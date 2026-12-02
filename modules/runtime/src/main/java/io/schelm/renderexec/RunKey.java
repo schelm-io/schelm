@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderexec;
 
 import java.util.regex.Pattern;

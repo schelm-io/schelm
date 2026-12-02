@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderplan;
 
 /** A diagnostic retaining the failing phase and original cause. */

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PreparedProduct;
 import io.schelm.distribution.ProductDescriptor;

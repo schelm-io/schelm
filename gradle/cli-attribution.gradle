@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.file.ArchiveOperations
+import org.gradle.api.file.FileSystemOperations
+
+// Shadow merges by entry path, where unrelated dependencies often use the same name.
+abstract class CollectCliAttribution extends DefaultTask {
+    static final class RuntimeJar implements Serializable {
+        @Input
+        final String coordinate
+
+        @InputFile
+        @PathSensitive(PathSensitivity.NONE)
+        final File archive
+
+        RuntimeJar(String coordinate, File archive) {
+            this.coordinate = coordinate
+            this.archive = archive
+        }
+    }
+
+    @Nested
+    abstract ListProperty<RuntimeJar> getRuntimeJars()
+
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getUpstreamTexts()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @Inject
+    abstract ArchiveOperations getArchives()
+
+    @Inject
+    abstract FileSystemOperations getFiles()
+
+    @TaskAction
+    void collect() {
+        files.sync {
+            into outputDirectory
+            includeEmptyDirs = false
+            duplicatesStrategy = DuplicatesStrategy.FAIL
+            from(upstreamTexts)
+            runtimeJars.get().each { jar ->
+                from(archives.zipTree(jar.archive)) {
+                    into jar.coordinate
+                    include { entry ->
+                        def matchedPath = entry.path.toUpperCase(Locale.ROOT)
+                        matchedPath ==~ /(?:META-INF\/)?(?:[A-Z0-9-]+-)?(?:LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT|THIRD-PARTY-NOTICES)(?:\.(?:TXT|MD|HTML))?/
+                    }
+                }
+            }
+        }
+    }
+}
+
+def selected = configurations.runtimeClasspath.incoming.artifactView {
+    componentFilter { it instanceof ModuleComponentIdentifier }
+}.artifacts
+def collectAttribution = tasks.register('collectCliAttribution', CollectCliAttribution) {
+    runtimeJars.set(selected.resolvedArtifacts.map { artifacts ->
+        artifacts.sort { it.id.displayName }.collect { artifact ->
+            def component = artifact.id.componentIdentifier
+            new CollectCliAttribution.RuntimeJar(
+                "${component.group}/${component.module}/${component.version}/${artifact.file.name}", artifact.file)
+        }
+    })
+    upstreamTexts.set(layout.projectDirectory.dir('third-party'))
+    outputDirectory.set(layout.buildDirectory.dir('cli-attribution'))
+}
+tasks.named('shadowJar') {
+    from(collectAttribution) { into 'META-INF/third-party' }
+}

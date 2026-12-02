@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution.schema
 
 import io.schelm.distribution.DescriptorPaths

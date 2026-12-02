@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import io.schelm.artifact.Artifact;
 import io.schelm.artifact.ArtifactChecks;
 import io.schelm.artifact.ArtifactPublisher;

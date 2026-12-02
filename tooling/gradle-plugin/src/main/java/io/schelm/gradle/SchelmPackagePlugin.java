@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.gradle;
 
 import groovy.json.JsonSlurper;
@@ -242,6 +243,8 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
             task.setDuplicatesStrategy(DuplicatesStrategy.FAIL); task.setPreserveFileTimestamps(false); task.setReproducibleFileOrder(true);
             task.from(descriptor); task.into("metadata", spec -> spec.from(bom)); task.into("lib", spec -> spec.from(selected));
             task.into("render", spec -> spec.from(renderInputs(extension)));
+            task.from(extension.getLicenseFile().map(file -> List.of(file.getAsFile())).orElse(List.of()),
+                    spec -> spec.rename(ignored -> "LICENSE"));
         });
     }
 

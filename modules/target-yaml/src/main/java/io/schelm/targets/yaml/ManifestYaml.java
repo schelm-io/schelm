@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.targets.yaml;
 
 import org.yaml.snakeyaml.DumperOptions;

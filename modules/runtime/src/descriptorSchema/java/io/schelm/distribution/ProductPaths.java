@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution;
 
 /** Shared intrinsic path spelling policy for descriptors and physical ZIP members. */

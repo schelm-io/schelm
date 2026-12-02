@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 plugins {
     id 'io.schelm.supplier' version '0.1.0-SNAPSHOT'
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'

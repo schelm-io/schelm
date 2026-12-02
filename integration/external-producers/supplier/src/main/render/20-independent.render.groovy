@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import example.render.SupplierPrefix
 import example.supplier.Messages
 

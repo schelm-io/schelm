@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution;
 
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
@@ -163,6 +164,7 @@ public final class ProductArchive {
         ProductDescriptor product = ProductDescriptor.read(descriptor, output.toString());
         Set<String> expected = product.files();
         if (hashes.containsKey("metadata/sbom.cdx.json")) expected.add("metadata/sbom.cdx.json");
+        if (hashes.containsKey("LICENSE")) expected.add("LICENSE");
         if (!hashes.keySet().equals(expected)) throw invalid("Archive files differ from declared product membership", output.toString());
         Set<String> parents = new HashSet<>();
         for (String file : expected) for (Path parent = Path.of(file).getParent(); parent != null; parent = parent.getParent()) parents.add(portable(parent));

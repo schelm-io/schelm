@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution
 
 /** Intrinsic declaration uniqueness; physical ZIP checks remain in ProductArchive. */

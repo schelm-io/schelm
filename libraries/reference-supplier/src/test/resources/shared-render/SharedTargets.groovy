@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package example.render
 
 import io.schelm.renderexec.RunKey

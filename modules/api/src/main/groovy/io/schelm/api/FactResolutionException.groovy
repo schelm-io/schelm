@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.api
 
 /** Raised when an Environment cannot supply one unambiguous Fact binding. */

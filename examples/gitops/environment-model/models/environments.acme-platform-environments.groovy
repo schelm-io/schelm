@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import io.schelm.supplier.SupplierEnvironment
 import io.schelm.api.KafkaCredentialManagement
 import groovy.transform.BaseScript

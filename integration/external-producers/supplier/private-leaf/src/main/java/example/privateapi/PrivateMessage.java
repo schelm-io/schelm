@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package example.privateapi;
 
 /** Ordinary transitive implementation dependency, without ScHelm metadata. */

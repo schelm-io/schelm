@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 plugins {
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
     id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.1'

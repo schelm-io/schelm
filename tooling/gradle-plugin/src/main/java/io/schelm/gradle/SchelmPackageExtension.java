@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.gradle;
 
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
 
@@ -11,4 +13,5 @@ public abstract class SchelmPackageExtension {
     public abstract Property<String> getGroupId();
     public abstract MapProperty<String, Object> getDescriptor();
     public abstract DirectoryProperty getRenderDirectory();
+    public abstract RegularFileProperty getLicenseFile();
 }

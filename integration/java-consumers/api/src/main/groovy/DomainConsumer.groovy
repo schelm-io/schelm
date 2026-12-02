@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Field
 import com.blackbuild.klum.ast.FieldType

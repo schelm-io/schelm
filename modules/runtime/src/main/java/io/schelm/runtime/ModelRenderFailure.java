@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.runtime;
 
 /** Controlled source roles; arbitrary Model/provider failures remain available as the cause. */
