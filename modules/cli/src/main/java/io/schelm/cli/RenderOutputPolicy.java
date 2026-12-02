@@ -1,0 +1,81 @@
+package io.schelm.cli;
+
+import io.schelm.artifact.ArtifactPublisher;
+import io.schelm.artifact.ArtifactSnapshot;
+import java.io.File;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.function.BiFunction;
+
+/** Completed-invocation output policy; Package rendering must finish before publication starts. */
+public final class RenderOutputPolicy {
+    public RenderOutputPolicy() { this(ArtifactPublisher::new); }
+    @FunctionalInterface interface PublisherFactory { ArtifactPublisher open(Path directory) throws IOException; }
+    private final PublisherFactory publishers;
+    // Package-private fault seam; production always uses the existing publisher.
+    RenderOutputPolicy(PublisherFactory publishers) { this.publishers = publishers; }
+
+    public void execute(File checkout, String environment, String output, PrintWriter out,
+                        BiFunction<File, String, ArtifactSnapshot> renderer) throws IOException {
+        checkCancellation();
+        ArtifactPublisher publisher;
+        try {
+            if (output != null) protectCheckout(checkout.toPath(), Path.of(output));
+        } catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT_PROTECTION, failure); }
+        try { publisher = output == null ? null : publishers.open(Path.of(output)); }
+        catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT_PREPARATION, failure); }
+        ArtifactSnapshot snapshot = renderer.apply(checkout, environment);
+        checkCancellation();
+        try {
+            if (output == null) out.print(YamlStdout.content(snapshot));
+            else publisher.publish(snapshot, List.of());
+        } catch (ArtifactPublisher.FatalPublicationException failure) { throw failure; }
+        catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT, failure); }
+    }
+    private static void checkCancellation() {
+        if (Thread.currentThread().isInterrupted())
+            throw new java.util.concurrent.CancellationException("Invocation interrupted before publication");
+    }
+
+    /** No part of the publisher's footprint may replace its checkout or product materialization. */
+    static void protectCheckout(Path checkout, Path output) throws IOException {
+        Path logicalRoot = checkout.toAbsolutePath().normalize();
+        Path root = resolvedPath(checkout);
+        Path cache = resolvedPath(checkout.resolve(".schelm"));
+        ArtifactPublisher.PublicationPaths planned = ArtifactPublisher.publicationPaths(output);
+        for (Path affected : List.of(planned.destination(), planned.staging(), planned.backup())) {
+            Path selected = resolvedPath(affected);
+            if (logicalRoot.startsWith(affected) || root.startsWith(selected))
+                throw new IllegalArgumentException("Output directory must not replace the checkout or an ancestor through its publication paths: " + affected);
+            if (reservedCacheDescendant(root, selected)
+                    || reservedCacheDescendant(logicalRoot, affected)
+                    || selected.startsWith(cache))
+                throw new IllegalArgumentException("Output directory must not replace checkout .schelm inputs through its publication paths: " + affected);
+        }
+    }
+
+    // Reserve this technical first segment even before it exists, including case aliases.
+    private static boolean reservedCacheDescendant(Path checkout, Path selected) {
+        return selected.startsWith(checkout) && selected.getNameCount() > checkout.getNameCount()
+                && checkout.relativize(selected).getName(0).toString().equalsIgnoreCase(".schelm");
+    }
+
+    // Match publisher normalization, resolving aliases even when the destination does not exist yet.
+    static Path resolvedPath(Path requested) throws IOException {
+        Path existing = requested.toAbsolutePath().normalize();
+        var suffix = new ArrayDeque<Path>();
+        while (!Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
+            suffix.addFirst(existing.getFileName());
+            existing = existing.getParent();
+        }
+        Path resolved = existing.toRealPath();
+        for (Path component : suffix) resolved = resolved.resolve(component);
+        return resolved.normalize();
+    }
+
+}

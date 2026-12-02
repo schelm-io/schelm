@@ -1,0 +1,34 @@
+plugins {
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'java'
+}
+
+def productArtifactId = 'worker-package'
+def productDescriptor = [
+    kind: 'application', id: 'order-worker',
+    roots: [application: [type: 'io.schelm.worker.WorkerApplication'],
+            environments: [type: 'io.schelm.supplier.SupplierEnvironments'],
+            overrides: [type: 'io.schelm.worker.WorkerEnvironments']],
+    renderer: [script: [:]],
+    targets: [types: ['io.schelm.targets.pinned.ConfigMap',
+                     'io.schelm.targets.pinned.KafkaTopic', 'io.schelm.targets.pinned.KafkaUser']],
+    scripts: [directory: 'render', entries: ['10-worker.render.groovy'], helpers: ['SupplierRender.groovy']],
+    provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
+]
+configurations { supplierScripts { transitive = false; canBeConsumed = false } }
+schelmRender { fromSupplier(configurations.supplierScripts, 'SupplierRender.groovy') }
+schelmPackage {
+    artifactId = productArtifactId
+    packageVersion = project.version.toString()
+    descriptor = productDescriptor
+}
+dependencies {
+    supplierScripts 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+    bundled project(':worker-config-projection')
+    bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    applicationOwner project(':worker-schema')
+    environmentsOwner 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+    overridesOwner project(':worker-schema')
+}

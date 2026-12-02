@@ -1,0 +1,14 @@
+plugins {
+    id 'com.blackbuild.klum-ast-schema'
+}
+
+dependencies {
+    api 'io.schelm:schelm-api:0.1.0-SNAPSHOT'
+}
+
+tasks.named('processResources') {
+    inputs.property 'packageVersion', project.version
+    filesMatching('META-INF/schelm/package.properties') {
+        expand(packageVersion: project.version)
+    }
+}

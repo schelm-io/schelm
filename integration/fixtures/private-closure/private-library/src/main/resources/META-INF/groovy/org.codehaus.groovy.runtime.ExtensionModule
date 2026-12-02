@@ -1,0 +1,4 @@
+moduleName=ordinary-library
+moduleVersion=1
+extensionClasses=fixture.Root
+staticExtensionClasses=

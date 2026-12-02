@@ -1,0 +1,13 @@
+springConfig:
+  server:
+    port: 8080
+  feature:
+    enabled: false
+    retries: 0
+  endpoints:
+    - url: "https://example.invalid/api"
+      weight: 2
+  numericLooking: "8080"
+  emptyMap: {}
+  emptyList: []
+  "literal.dotted.key": "keep this key"

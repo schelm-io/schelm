@@ -1,0 +1,108 @@
+package io.schelm.cli;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.OutputStreamAppender;
+import ch.qos.logback.classic.encoder.PatternLayoutEncoder;
+import org.slf4j.LoggerFactory;
+import org.slf4j.bridge.SLF4JBridgeHandler;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Set;
+
+/** One executable JVM owns this lifecycle. Callable services never invoke it. */
+public final class ProcessLogging implements AutoCloseable {
+    private static final java.util.concurrent.atomic.AtomicBoolean STARTED = new java.util.concurrent.atomic.AtomicBoolean();
+    private final LoggerContext context;
+    private final OutputStreamAppender<ILoggingEvent> appender;
+    private final PatternLayoutEncoder encoder;
+
+    public ProcessLogging(PrintStream stderr) throws Exception {
+        if (!STARTED.compareAndSet(false, true)) throw new IllegalStateException("Executable logging already started");
+        // Inspect names without constructing arbitrary providers (or letting SLF4J print their names).
+        ClassLoader loader = ProcessLogging.class.getClassLoader();
+        var names = new java.util.HashSet<String>();
+        for (var url : Collections.list(loader.getResources("META-INF/services/org.slf4j.spi.SLF4JServiceProvider"))) {
+            try (var input = url.openStream()) {
+                new String(input.readAllBytes(), StandardCharsets.UTF_8).lines()
+                        .map(line -> line.split("#", 2)[0].trim()).filter(line -> !line.isEmpty()).forEach(names::add);
+            }
+        }
+        if (!names.equals(Set.of("ch.qos.logback.classic.spi.LogbackServiceProvider"))
+                || loader.getResource("org/slf4j/impl/StaticLoggerBinder.class") != null)
+            throw new IllegalStateException("Unexpected logging provider");
+        var configurators = new java.util.HashSet<String>();
+        for (var url : Collections.list(loader.getResources("META-INF/services/ch.qos.logback.classic.spi.Configurator"))) {
+            try (var input = url.openStream()) {
+                new String(input.readAllBytes(), StandardCharsets.UTF_8).lines()
+                        .map(line -> line.split("#", 2)[0].trim()).filter(line -> !line.isEmpty()).forEach(configurators::add);
+            }
+        }
+        if (!configurators.equals(Set.of(ProcessLogConfigurator.class.getName())))
+            throw new IllegalStateException("Unexpected logging configurator");
+        // The executable owns transport diagnostics. Ambient JDK wire logging can print headers
+        // directly, before an exception reaches our credential-owned technical boundary.
+        System.clearProperty("javax.net.debug");
+        System.setProperty("jdk.httpclient.HttpClient.log", "");
+        System.setProperty("jdk.internal.httpclient.debug", "false");
+        System.setProperty("jdk.internal.httpclient.websocket.debug", "false");
+        System.setProperty("logback.statusListenerClass", "ch.qos.logback.core.status.NopStatusListener");
+        // Ignore ambient SLF4J/Logback selection; this executable owns its configuration.
+        System.setProperty("slf4j.provider", "ch.qos.logback.classic.spi.LogbackServiceProvider");
+        System.setProperty("slf4j.internal.verbosity", "ERROR");
+        System.setProperty("org.jboss.logging.provider", "slf4j");
+        System.setProperty("java.util.logging.config.class", ProcessJulConfiguration.class.getName());
+        context = (LoggerContext) LoggerFactory.getILoggerFactory();
+        // A new process must have only our silent configurator; never reset an embedding host.
+        if (context.getLoggerList().stream().anyMatch(logger -> logger.iteratorForAppenders().hasNext()))
+            throw new IllegalStateException("Logging already configured");
+        appender = new OutputStreamAppender<>();
+        appender.setContext(context);
+        appender.setName("schelm-stderr");
+        appender.setOutputStream(new java.io.FilterOutputStream(stderr) {
+            @Override public void write(byte[] bytes, int offset, int length) { stderr.write(bytes, offset, length); }
+            @Override public void close() throws java.io.IOException { flush(); }
+        });
+        encoder = new PatternLayoutEncoder();
+        encoder.setContext(context);
+        encoder.setCharset(StandardCharsets.UTF_8);
+        // Bootstrap is silent until the semantic level is selected; no semantic INFO copy here.
+        encoder.setPattern("%level %msg%n%nopex");
+        encoder.start();
+        appender.setEncoder(encoder);
+        appender.start();
+        context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).addAppender(appender);
+        select("ERROR"); // Until parsing selects a level, startup must stay silent.
+        java.util.logging.LogManager.getLogManager().reset();
+        SLF4JBridgeHandler.install();
+        for (String transport : Set.of("jdk.internal.httpclient", "jdk.httpclient.HttpClient", "java.net.http")) {
+            context.getLogger(transport).setLevel(Level.OFF);
+            java.util.logging.Logger.getLogger(transport).setLevel(java.util.logging.Level.OFF);
+        }
+        java.util.logging.Logger.getLogger("").setLevel(java.util.logging.Level.ALL);
+    }
+
+    public void select(String level) {
+        Level selected = Level.valueOf(level);
+        encoder.stop();
+        // Formatting is selected for the entire console, never from each event's own severity.
+        encoder.setPattern(selected.isGreaterOrEqual(Level.INFO)
+                ? "%level %msg%n%nopex" : "%level %logger{36} - %msg%n%nopex");
+        encoder.start();
+        context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).setLevel(selected);
+    }
+    public static void starting() { LoggerFactory.getLogger(ProcessLogging.class).debug("Starting selected operation"); }
+    public static void validated() { LoggerFactory.getLogger(ProcessLogging.class).trace("Invocation model validated"); }
+    public static void completed() { LoggerFactory.getLogger(ProcessLogging.class).debug("Selected operation completed"); }
+
+    @Override public void close() {
+        SLF4JBridgeHandler.uninstall();
+        appender.stop();
+        context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).detachAppender(appender);
+        // The wrapper flushes without closing the process stderr sink.
+        context.stop();
+    }
+
+}

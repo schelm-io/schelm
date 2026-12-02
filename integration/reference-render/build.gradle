@@ -1,0 +1,95 @@
+plugins {
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
+    id 'groovy'
+    id 'application'
+}
+
+groovyDependencies {
+    groovyVersion = '5.1.3'
+}
+
+// Plugin 4.3.0-m.1 derives an unpublished groovy-5.1 Spock variant.
+// The published groovy-5.0 variant supports the Groovy 5 compiler family.
+dependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0' }
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+group = 'io.schelm'
+version = '0.1.0-SNAPSHOT'
+
+configurations { productPackages { transitive = false; canBeConsumed = false } }
+
+dependencies {
+    productPackages 'io.schelm:order-package:0.1.0-SNAPSHOT@zip'
+    productPackages 'io.schelm:worker-package:0.1.0-SNAPSHOT@zip'
+    implementation 'io.schelm:order-schema:0.1.0-SNAPSHOT'
+    implementation 'io.schelm:order-config-projection:0.1.0-SNAPSHOT'
+    implementation 'io.schelm:worker-schema:0.1.0-SNAPSHOT'
+    implementation 'io.schelm:worker-config-projection:0.1.0-SNAPSHOT'
+    implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
+    runtimeOnly 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    testImplementation(testFixtures('io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'))
+    testImplementation 'org.apache.groovy:groovy-yaml'
+    testImplementation 'org.apache.groovy:groovy-json'
+    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+
+application {
+    mainClass = 'io.schelm.demo.RenderApplications'
+}
+
+// Render text comes from the same complete products as the CLI, with explicit original classpath JARs.
+def renderSources = tasks.register('prepareProductRenderSources', Sync) {
+    into layout.buildDirectory.dir('product-render-sources')
+    ['order', 'worker'].each { name ->
+        into(name) {
+            from({ zipTree(configurations.productPackages.files.find { it.name.startsWith(name + '-package-') }) }) { include 'render/**' }
+        }
+    }
+}
+// Local integration fixture; product package resolution and the GitOps format remain open.
+['test', 'run'].each { taskName ->
+    tasks.named(taskName) {
+        dependsOn renderSources
+        systemProperty 'schelm.renderSources', layout.buildDirectory.dir('product-render-sources').get().asFile.absolutePath
+        systemProperty 'schelm.operatorDirectory', file('../../examples/gitops').absolutePath
+        inputs.files(fileTree('../../examples/gitops') { include '*/models/*.groovy', '*/models/*.yaml', '*/models/*.yml' })
+        doFirst {
+            def artifacts = configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts
+            [order: 'order-schema', worker: 'worker-schema', operator: 'schelm-reference-platform-schema'].each { name, module ->
+                def selected = artifacts.findAll {
+                    it.moduleVersion.id.group == 'io.schelm' && it.name == module
+                }
+                if (selected.size() != 1) throw new GradleException("Expected one Package artifact for $module")
+                systemProperty "schelm.package.$name", selected.first().file.absolutePath
+            }
+            ['order', 'worker'].each { name ->
+                systemProperty "schelm.product.$name", configurations.productPackages.files.find { it.name.startsWith(name + '-package-') }.absolutePath
+            }
+            def targets = artifacts.findAll { it.name == 'schelm-manifests-kubernetes-strimzi' }
+            if (targets.size() != 1) throw new GradleException('Expected one maintained target JAR')
+            systemProperty 'schelm.targets', targets.first().file.absolutePath
+        }
+    }
+}
+
+// Compare the experiment against the current fixed full CLI references, including ownership formatting.
+tasks.named('test') {
+    systemProperty 'schelm.projectionGoldenDirectory', file('../../modules/cli/src/test/resources/order').absolutePath
+    inputs.files fileTree('../../modules/cli/src/test/resources/order') { include '*.yaml' }
+}
+
+// #94 research only: report copy/API observations without pinning defects in ordinary regression.
+// Deliberately not a dependency of test/check or of the full qualification runner.
+tasks.register('probeSupplierProjection', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.schelm.supplier.SupplierProjection94Probe'
+    args layout.buildDirectory.file('supplier-projection-94/report.json').get().asFile.absolutePath
+}

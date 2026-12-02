@@ -1,0 +1,19 @@
+pluginManagement { repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'io.schelm.package' } }
+        gradlePluginPortal() } }
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            url = uri('build/repository')
+            metadataSources {
+                mavenPom()
+                artifact()
+                ignoreGradleMetadataRedirection()
+            }
+        }
+        mavenLocal { content { includeGroup 'io.schelm' } }
+        mavenCentral()
+    }
+}
+rootProject.name = 'private-closure-fixture'
+include 'private-library', 'helper', 'bridge', 'variants'

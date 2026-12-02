@@ -1,0 +1,140 @@
+---
+apiVersion: "v1"
+data:
+  ORDER_APPLICATION_VERSION: "1.4.2"
+  ORDER_ENVIRONMENT: "prod"
+  ORDER_RESERVATION_TIMEOUT: "PT30S"
+  ORDER_MAXIMUM_SIZE: "100"
+  KAFKA_BOOTSTRAP_SERVERS: "kafka-bootstrap.kafka-prod.svc:9093"
+  KAFKA_ORDER_TOPIC: "order-service-orderTopic"
+  KAFKA_RESULT_TOPIC: "order-service-resultTopic"
+  KAFKA_CANCELLATION_TOPIC: "order-service-cancellationTopic"
+  KAFKA_ORDER_TOPIC_PARTITIONS: "8"
+  KAFKA_RESULT_TOPIC_PARTITIONS: "4"
+  KAFKA_CANCELLATION_TOPIC_PARTITIONS: "2"
+  DATABASE_HOST: "postgres-prod.database.svc"
+  DATABASE_PORT: "5432"
+kind: "ConfigMap"
+metadata:
+  name: "order-service-runtime"
+  annotations:
+    schelm.io/deployment-id: "acme-order"
+    schelm.io/managed-by: "schelm"
+    schelm.io/package: "order-service"
+    schelm.io/package-version: "0.1.0-SNAPSHOT"
+    schelm.io/environment: "prod"
+...
+---
+apiVersion: "kafka.strimzi.io/v1"
+kind: "KafkaTopic"
+metadata:
+  annotations:
+    schelm.example.com/input: "operations-model"
+    schelm.io/deployment-id: "acme-order"
+    schelm.io/managed-by: "schelm"
+    schelm.io/package: "order-service"
+    schelm.io/package-version: "0.1.0-SNAPSHOT"
+    schelm.io/environment: "prod"
+  labels:
+    strimzi.io/cluster: "prod-kafka"
+  name: "order-service-cancellation-topic"
+spec:
+  partitions: 2
+  replicas: 3
+  topicName: "order-service-cancellationTopic"
+...
+---
+apiVersion: "kafka.strimzi.io/v1"
+kind: "KafkaTopic"
+metadata:
+  annotations:
+    schelm.example.com/input: "operations-model"
+    schelm.io/deployment-id: "acme-order"
+    schelm.io/managed-by: "schelm"
+    schelm.io/package: "order-service"
+    schelm.io/package-version: "0.1.0-SNAPSHOT"
+    schelm.io/environment: "prod"
+  labels:
+    strimzi.io/cluster: "prod-kafka"
+  name: "order-service-order-topic"
+spec:
+  partitions: 8
+  replicas: 3
+  topicName: "order-service-orderTopic"
+...
+---
+apiVersion: "kafka.strimzi.io/v1"
+kind: "KafkaTopic"
+metadata:
+  annotations:
+    schelm.example.com/input: "operations-model"
+    schelm.io/deployment-id: "acme-order"
+    schelm.io/managed-by: "schelm"
+    schelm.io/package: "order-service"
+    schelm.io/package-version: "0.1.0-SNAPSHOT"
+    schelm.io/environment: "prod"
+  labels:
+    strimzi.io/cluster: "prod-kafka"
+  name: "order-service-result-topic"
+spec:
+  partitions: 4
+  replicas: 3
+  topicName: "order-service-resultTopic"
+...
+---
+apiVersion: "kafka.strimzi.io/v1"
+kind: "KafkaUser"
+metadata:
+  annotations:
+    schelm.example.com/input: "operations-model"
+    schelm.io/deployment-id: "acme-order"
+    schelm.io/managed-by: "schelm"
+    schelm.io/package: "order-service"
+    schelm.io/package-version: "0.1.0-SNAPSHOT"
+    schelm.io/environment: "prod"
+  labels:
+    strimzi.io/cluster: "prod-kafka"
+  name: "order-prod-client"
+spec:
+  authentication:
+    password:
+      valueFrom:
+        secretKeyRef:
+          key: "password"
+          name: "order-prod-kafka-credentials"
+    type: "scram-sha-512"
+  authorization:
+    acls:
+    - host: "*"
+      operations:
+      - "Write"
+      - "Describe"
+      resource:
+        name: "order-service-cancellationTopic"
+        patternType: "literal"
+        type: "topic"
+    - host: "*"
+      operations:
+      - "Write"
+      - "Describe"
+      resource:
+        name: "order-service-orderTopic"
+        patternType: "literal"
+        type: "topic"
+    - host: "*"
+      operations:
+      - "Read"
+      - "Describe"
+      resource:
+        name: "order-service-resultTopic"
+        patternType: "literal"
+        type: "topic"
+    - host: "*"
+      operations:
+      - "Read"
+      resource:
+        name: "order-prod-consumers"
+        patternType: "literal"
+        type: "group"
+    type: "simple"
+...

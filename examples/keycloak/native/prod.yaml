@@ -1,0 +1,22 @@
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: identity
+spec:
+  image: quay.io/keycloak/keycloak:26.4.7
+  instances: 3
+  db:
+    vendor: postgres
+    host: postgres-prod.database.svc
+    port: 5432
+    database: keycloak
+    usernameSecret: {name: keycloak-prod-db, key: username}
+    passwordSecret: {name: keycloak-prod-db, key: password}
+  http:
+    tlsSecret: keycloak-prod-tls
+  hostname:
+    hostname: login.example.com
+  resources:
+    requests: {cpu: '1', memory: 2Gi}
+    limits: {memory: 3Gi}

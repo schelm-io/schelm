@@ -1,0 +1,41 @@
+plugins {
+    id 'java-gradle-plugin'
+    id 'maven-publish'
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+dependencies {
+    implementation localGroovy()
+    // Used only by the isolated validation launcher, never Gradle's plugin classloader.
+    compileOnly 'org.apache.groovy:groovy:5.1.3'
+}
+repositories { mavenCentral() }
+gradlePlugin {
+    plugins {
+        schelmAuthorTesting {
+            id = 'io.schelm.author-testing'
+            implementationClass = 'io.schelm.gradle.SchelmAuthorTestingPlugin'
+            displayName = 'ScHelm opt-in author testing'
+            description = 'Configures the qualified author-test lane and original render source inputs.'
+        }
+        schelmSupplier {
+            id = 'io.schelm.supplier'
+            implementationClass = 'io.schelm.gradle.SchelmSupplierPlugin'
+            displayName = 'ScHelm Supplier render sources'
+            description = 'Validates and packages original Supplier render text in an ordinary library JAR.'
+        }
+        schelmPackage {
+            id = 'io.schelm.package'
+            implementationClass = 'io.schelm.gradle.SchelmPackagePlugin'
+            displayName = 'ScHelm Package authoring'
+            description = 'Assembles and qualifies complete compiled ScHelm Application and Operator Packages.'
+        }
+    }
+}
+tasks.named('jar') { preserveFileTimestamps = false; reproducibleFileOrder = true }
+def toolingVersion = project.version.toString()
+tasks.named('processResources') {
+    inputs.property('toolingVersion', toolingVersion)
+    filesMatching('io/schelm/gradle/tooling-version.properties') {
+        expand(toolingVersion: toolingVersion)
+    }
+}

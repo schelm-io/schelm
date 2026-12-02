@@ -1,0 +1,4 @@
+moduleName=ordinary-helper
+moduleVersion=1
+extensionClasses=fixture.Helper
+staticExtensionClasses=

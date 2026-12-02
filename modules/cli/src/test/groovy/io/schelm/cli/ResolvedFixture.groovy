@@ -1,0 +1,24 @@
+package io.schelm.cli
+
+import java.nio.file.Files
+import java.nio.file.Path
+
+/** Independent copies of files produced by prepareGitOpsFixtures for this CLI and Package build. */
+final class ResolvedFixture {
+    static void copyState(Path source, Path checkout) {
+        Files.copy(source.resolve('schelm.lock'), checkout.resolve('schelm.lock'))
+        copyTree(source.resolve('.schelm'), checkout.resolve('.schelm'))
+    }
+
+    static void copyTree(Path source, Path target) {
+        Files.walk(source).withCloseable { paths ->
+            paths.forEach { path ->
+                Path destination = target.resolve(source.relativize(path))
+                if (Files.isDirectory(path)) Files.createDirectories(destination)
+                else Files.copy(path, destination)
+            }
+        }
+    }
+
+    private ResolvedFixture() {}
+}

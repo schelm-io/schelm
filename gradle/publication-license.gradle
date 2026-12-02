@@ -1,0 +1,21 @@
+pluginManager.withPlugin('java') {
+    tasks.withType(Jar).configureEach {
+        // KlumAST validates an exact set of entries in the structured GDSL artifact.
+        if (name != 'klumGdslJar') {
+            from(rootProject.file('LICENSE')) { into 'META-INF' }
+        }
+    }
+}
+pluginManager.withPlugin('maven-publish') {
+    publishing.publications.withType(MavenPublication).configureEach {
+        pom {
+            licenses {
+                license {
+                    name = 'Apache License, Version 2.0'
+                    url = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+                    distribution = 'repo'
+                }
+            }
+        }
+    }
+}

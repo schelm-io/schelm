@@ -1,0 +1,212 @@
+package io.schelm.distribution
+
+import groovy.json.JsonOutput
+import spock.lang.Specification
+import spock.lang.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+
+class PackagedSchemasSpec extends Specification {
+    @TempDir Path temporary
+    PackageResolverSpec fixture
+    Path checkout
+    String root = 'example.App.schema.json'
+    String override = 'example.Inputs.schema.json'
+    String ops = 'example.Ops.schema.json'
+    String body = 'example.Ops.builder-body.schema.json'
+    String prefix = PackagedSchemas.PREFIX
+    byte[] rootBytes = '{ "description": "Grüße", "$ref": "#/$defs/Body", "$defs": {"Body": {"type":"object"}} }\r\n'.getBytes('UTF-8')
+    byte[] overrideBytes = '{"$defs":{"Body":{"type":"object"}},"type":"object"}\n'.bytes
+
+    def setup() {
+        fixture = new PackageResolverSpec(temporary: temporary)
+        checkout = Files.createDirectory(temporary.resolve('checkout'))
+    }
+
+    PackageResolver.Resolved products(Map<String, byte[]> appResources = [:], Map<String, byte[]> opsResources = [:], Map changes = [:], boolean privateCopy = false) {
+        def appEntries = ['example/App.class': [0, 1] as byte[], 'example/Inputs.class': [0, 1] as byte[], (prefix + root): rootBytes, (prefix + override): overrideBytes]
+        appResources.each { key, value -> if (value == null) appEntries.remove(prefix + key); else appEntries[prefix + key] = value }
+        def opsEntries = ['example/Ops.class': [0, 1] as byte[], (prefix + ops): '{}'.bytes, (prefix + body): '{}'.bytes]
+        opsResources.each { key, value -> if (value == null) opsEntries.remove(prefix + key); else opsEntries[prefix + key] = value }
+        def appChanges = ['roots.application.schemas': [root, override]] + changes
+        def appMembers = ['lib/app.jar': PackageResolverSpec.jar(appEntries)]
+        if (privateCopy) appMembers['lib/private.jar'] = PackageResolverSpec.jar(['private/library/Implementation.class': [0, 1] as byte[], (prefix + override): overrideBytes])
+        def application = fixture.product('application', appChanges, appMembers)
+        def operator = fixture.product('operator', ['roots.environment.schemas': [ops, body]], ['lib/ops.jar': PackageResolverSpec.jar(opsEntries)])
+        PackageResolver.resolve(checkout, null, new PackageResolver.Selection('sample-app', '1.0', application.toString()),
+                new PackageResolver.Selection('sample-ops', '1.0', operator.toString()))
+    }
+
+    def 'export reads declared resources byte for byte without loading invalid Package classes or render Scripts'() {
+        when:
+        def products = products()
+        def before = products.application().jars().collectEntries { [(it.name): it.bytes] }
+        def snapshot = PackagedSchemas.extract(products, [:])
+        def exported = snapshot.artifacts().collectEntries { [(it.path()): it.content().getBytes('UTF-8')] }
+
+        then:
+        exported[root] == rootBytes
+        exported[override] == overrideBytes
+        exported.keySet().containsAll([ops, body, 'io.schelm.api.EnvironmentProvider.schema.json',
+            'io.schelm.api.KafkaDeploymentInput.builder-body.schema.json'])
+        products.application().jars().every { it.bytes == before[it.name] }
+    }
+
+    def 'declared concrete Environment inputs cannot silently omit their actual authoring root'() {
+        when:
+        PackagedSchemas.extract(products([:], [:], [
+            'roots.overrides': [type: 'example.Inputs', jar: 'lib/app.jar'],
+            'roots.application.schemas': [root]]), [:])
+
+        then:
+        def failure = thrown(PackagedSchemas.SchemaProblem)
+        failure.resource() == override
+        failure.problem().contains('Concrete Environment input authoring resource is not declared')
+    }
+
+    def 'missing declared #resource identifies owning Package and never uses a private same-name resource'() {
+        when:
+        PackagedSchemas.extract(products([(resource): null], [:], [:], true), [:])
+
+        then:
+        def failure = thrown(PackagedSchemas.SchemaProblem)
+        failure.owner().contains('sample-app:1.0')
+        failure.owner().contains('lib/app.jar')
+        failure.resource() == resource
+        failure.problem().contains('Missing declared schema')
+
+        where:
+        resource << ['example.App.schema.json', 'example.Inputs.schema.json']
+    }
+
+    def 'output conflicts identify both Package owners even for equal schema bytes'() {
+        when:
+        PackagedSchemas.extract(products([(ops): '{}'.bytes], [:], ['roots.application.schemas': [root, override, ops]]), [:])
+
+        then:
+        def failure = thrown(PackagedSchemas.SchemaProblem)
+        failure.owner().contains('sample-ops:1.0')
+        failure.conflictingOwner().contains('sample-app:1.0')
+        failure.resource() == ops
+    }
+
+    def 'root owner mismatch is still rejected before resource export'() {
+        when:
+        products([:], [:], ['roots.application.jar': 'lib/private.jar'])
+
+        then:
+        thrown(IllegalArgumentException)
+    }
+
+    def 'unresolved reference or invalid JSON fails the complete export: #value'() {
+        when:
+        PackagedSchemas.extract(products([(override): value.bytes]), [:])
+
+        then:
+        def failure = thrown(PackagedSchemas.SchemaProblem)
+        failure.owner().contains('sample-app:1.0')
+
+        where:
+        value << ['{"$ref":"missing.schema.json"}', '{"$ref":"https://example.invalid/schema.json"}',
+                  '{"$ref":"#/$defs/missing"}', 'not json', '{"type":"object","type":"string"}']
+    }
+
+    def 'literal data containing reference and scope keys is opaque and exported unchanged'() {
+        given:
+        def literal = ['$ref': 'https://invalid.example/literal', '$id': 'literal-id',
+            properties: [value: ['$ref': '#/absent']], '$defs': ['$ref': 'literal-definition']]
+        byte[] bytes = JsonOutput.toJson([type: 'object', default: literal, examples: [literal],
+            const: literal, enum: [literal], 'x-author-data': literal,
+            properties: ['$ref': [type: 'string'], '$id': [type: 'string']]]).getBytes('UTF-8')
+
+        when:
+        def snapshot = PackagedSchemas.extract(products([(override): bytes]), [:])
+
+        then:
+        snapshot.artifacts().find { it.path() == override }.content().getBytes('UTF-8') == bytes
+    }
+
+    def 'generated schema-bearing location #location checks its real reference and leaves sibling literal data alone'() {
+        given:
+        def schema = ['$ref': '#/$defs/Body', default: ['$ref': '#/missing-literal']]
+        def nested = location.inject(schema) { child, keyword ->
+            keyword in ['$defs', 'properties'] ? [(keyword): [entry: child]] :
+                    keyword in ['allOf', 'anyOf'] ? [(keyword): [child]] : [(keyword): child]
+        }
+        // Definitions live at the resource root, just as the generator emits them.
+        if (!nested.containsKey('$defs')) nested['$defs'] = [:]
+        nested['$defs']['Body'] = [type: 'object']
+        def valid = JsonOutput.toJson(nested).bytes
+        def dangling = JsonOutput.toJson(nested).replace('#/$defs/Body', '#/$defs/Absent').bytes
+
+        expect:
+        PackagedSchemas.extract(products([(override): valid]), [:]).artifacts().find { it.path() == override }.content().bytes == valid
+
+        when:
+        Files.delete(checkout.resolve('schelm.lock'))
+        PackagedSchemas.extract(products([(override): dangling]), [:])
+
+        then:
+        def failure = thrown(PackagedSchemas.SchemaProblem)
+        failure.owner().contains('sample-app:1.0')
+        failure.resource() == override
+
+        where:
+        location << [[], ['properties'], ['additionalProperties'], ['items'], ['allOf'],
+                     ['items', 'properties'], ['properties', '$defs'], ['anyOf'],
+                     ['additionalProperties', 'anyOf'], ['items', 'anyOf']]
+    }
+
+    def 'unsupported reference semantics fail at schema locations: #schema'() {
+        when:
+        PackagedSchemas.extract(products([(override): JsonOutput.toJson(schema).bytes]), [:])
+
+        then:
+        thrown(PackagedSchemas.SchemaProblem)
+
+        where:
+        schema << [
+            ['$ref': 'example.App.schema.json#/$defs/Body'],
+            ['$ref': '#'], ['$ref': '#/default'], ['$ref': '#named-anchor'], ['$ref': 42],
+            ['$id': 'https://example.invalid/base'], ['$anchor': 'named'],
+            ['$dynamicRef': '#name'], ['$dynamicAnchor': 'name'], ['$recursiveRef': '#'], ['$recursiveAnchor': true]
+        ]
+    }
+
+    def 'percent encoding and JSON Pointer escaping in generated definition names resolve exactly'() {
+        given:
+        byte[] bytes = JsonOutput.toJson(['$ref': '#/$defs/example.Type_DSL%24Builder%3A%3Akeyless~1child~0name',
+            '$defs': ['example.Type_DSL$Builder::keyless/child~name': [type: 'object']]]).bytes
+
+        expect:
+        PackagedSchemas.extract(products([(override): bytes]), [:]).artifacts().find { it.path() == override }.content().bytes == bytes
+    }
+
+    def 'cached selection requires a lock and local archives and never retrieves them'() {
+        given:
+        def selected = products()
+        def app = new PackageResolver.Selection('sample-app', '1.0', 'https://127.0.0.1:1/app.zip')
+        def operator = new PackageResolver.Selection('sample-ops', '1.0', 'https://127.0.0.1:1/ops.zip')
+
+        expect:
+        PackageResolver.cached(checkout, null, app, operator).application().descriptor().id() == 'sample-app'
+
+        when:
+        Files.walk(checkout.resolve('.schelm/packages')).withCloseable { paths -> paths.filter { it.fileName.toString() == 'product.zip' }.forEach { Files.delete(it) } }
+        PackageResolver.cached(checkout, null, app, operator)
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains('Missing locally resolved')
+        Files.exists(checkout.resolve('schelm.lock'))
+
+        when:
+        Files.delete(checkout.resolve('schelm.lock'))
+        PackageResolver.cached(checkout, null, app, operator)
+
+        then:
+        def missing = thrown(IllegalArgumentException)
+        missing.message.contains('run')
+        !Files.exists(checkout.resolve('schelm.lock'))
+    }
+}

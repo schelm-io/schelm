@@ -1,0 +1,18 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+dependencies {
+    api project(':schelm-runtime')
+    implementation 'org.cyclonedx:cyclonedx-core-java:13.5.0'
+    testImplementation platform('org.junit:junit-bom:5.13.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.named('test') { useJUnitPlatform() }
+tasks.named('jar') {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+publishing { publications { tooling(MavenPublication) { from components.java } } }

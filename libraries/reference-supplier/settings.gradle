@@ -1,0 +1,20 @@
+pluginManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'io.schelm.package'; includeGroup 'io.schelm.author-testing'; includeGroup 'io.schelm.supplier' } }
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal {
+            content {
+                includeGroup 'io.schelm'
+            }
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'schelm-reference-supplier'
+

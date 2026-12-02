@@ -1,0 +1,21 @@
+plugins {
+    id 'java-library'
+    id 'groovy'
+}
+
+dependencies {
+    api project(':worker-schema')
+    implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
+}
+
+java {
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+        }
+    }
+}

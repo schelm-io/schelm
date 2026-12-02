@@ -1,0 +1,62 @@
+---
+apiVersion: "v1"
+data:
+  MESSAGE: "neutral"
+  PLATFORM_ZONE: "west"
+  DEAD_LETTER_TOPIC: "api.DLT"
+kind: "ConfigMap"
+metadata:
+  name: "api-service-runtime"
+  annotations:
+    schelm.io/deployment-id: "neutral-api-service"
+    schelm.io/managed-by: "schelm"
+    schelm.io/package: "api-service"
+    schelm.io/package-version: "0.1.0-SNAPSHOT"
+    schelm.io/environment: "test"
+...
+---
+apiVersion: "kafka.strimzi.io/v1"
+kind: "KafkaTopic"
+metadata:
+  labels:
+    strimzi.io/cluster: "neutral"
+  name: "api.dlt"
+  annotations:
+    schelm.io/deployment-id: "neutral-api-service"
+    schelm.io/managed-by: "schelm"
+    schelm.io/package: "api-service"
+    schelm.io/package-version: "0.1.0-SNAPSHOT"
+    schelm.io/environment: "test"
+spec:
+  partitions: 1
+  replicas: 1
+  topicName: "api.DLT"
+...
+---
+apiVersion: "kafka.strimzi.io/v1"
+kind: "KafkaUser"
+metadata:
+  labels:
+    strimzi.io/cluster: "neutral"
+  name: "api-service-test-kafka"
+  annotations:
+    schelm.io/deployment-id: "neutral-api-service"
+    schelm.io/managed-by: "schelm"
+    schelm.io/package: "api-service"
+    schelm.io/package-version: "0.1.0-SNAPSHOT"
+    schelm.io/environment: "test"
+spec:
+  authentication:
+    type: "scram-sha-512"
+  authorization:
+    acls:
+    - host: "*"
+      operations:
+      - "Write"
+      - "Describe"
+      resource:
+        name: "api.DLT"
+        patternType: "literal"
+        type: "topic"
+    type: "simple"
+...

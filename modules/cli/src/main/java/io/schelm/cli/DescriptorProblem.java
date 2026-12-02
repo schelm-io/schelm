@@ -1,0 +1,20 @@
+package io.schelm.cli;
+
+import java.util.List;
+
+/** Controlled descriptor advice with the original parse/construction failure retained as cause. */
+public final class DescriptorProblem extends RuntimeException {
+    private final String advice;
+    private final boolean unavailable;
+
+    // Only the descriptor projector and other owned CLI boundaries may construct this fact.
+    DescriptorProblem(List<String> facts, boolean unavailable, Throwable cause) {
+        super("Invalid schelm.yaml", cause);
+        this.unavailable = unavailable;
+        advice = "schelm.yaml: " + String.join("; ", List.copyOf(facts).stream().limit(16).toList());
+    }
+
+    public boolean unavailable() { return unavailable; }
+
+    public String advice() { return advice; }
+}

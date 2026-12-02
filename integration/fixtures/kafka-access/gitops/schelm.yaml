@@ -1,0 +1,14 @@
+deploymentId: neutral-source
+applicationPackage:
+  id: neutral-source
+  version: 0.1.0-SNAPSHOT
+  location: packages/neutral-source-package-0.1.0-SNAPSHOT.zip
+operatorPackage:
+  id: reference-ops
+  version: 0.1.0-SNAPSHOT
+  location: packages/ops-package-0.1.0-SNAPSHOT.zip
+models:
+  application: models/application.yaml
+  environments: models/environments.yaml
+render:
+  defaultNamespace: neutral-workloads

@@ -1,0 +1,4 @@
+id: order-service
+models:
+  application: io.schelm.order.OrderApplication
+  environment: io.schelm.environment.OrderEnvironments

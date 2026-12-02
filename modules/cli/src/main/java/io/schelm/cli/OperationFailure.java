@@ -1,0 +1,21 @@
+package io.schelm.cli;
+
+/** Owned operation phase context; exit classification belongs to the CLI process boundary. Messages contain only fixed advice. */
+public final class OperationFailure extends RuntimeException {
+    public enum Stage {
+        PROMOTION("Cannot promote Package; check the finished source/BOM, RC-to-Final transition and unused output path"),
+        DESCRIPTOR("Cannot load schelm.yaml; check its schema and required fields"),
+        RESOLUTION("Cannot resolve Package products; check descriptor selections and repository access"),
+        LOCK("Cannot verify schelm.lock and Package products; run resolve and review the lock"),
+        MODEL_SOURCES("Cannot select Model sources; check models.environments, models.overrides and models.application"),
+        RENDER_INPUTS("Cannot select render inputs; check render.inputs and Package roles"),
+        OUTPUT_PREPARATION("Cannot prepare output; check destination, staging and backup directories"),
+        OUTPUT_PROTECTION("Output directory must not replace the checkout or its .schelm inputs through publication paths"),
+        OUTPUT("Cannot form or publish complete output; inspect destination, staging and backup directories");
+        final String advice;
+        Stage(String advice) { this.advice = advice; }
+    }
+    private final Stage stage;
+    public OperationFailure(Stage stage, Throwable cause) { super(stage.advice, cause); this.stage = stage; }
+    public Stage stage() { return stage; }
+}

@@ -1,0 +1,69 @@
+package io.schelm.distribution.schema
+
+import io.schelm.distribution.DescriptorPaths
+import com.blackbuild.klum.ast.DSL
+import com.fasterxml.jackson.annotation.JsonPropertyOrder
+import com.blackbuild.klum.ast.Required
+import com.blackbuild.klum.ast.Struct
+import com.blackbuild.klum.ast.Validate
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
+
+/**
+ * Trusted ScHelm-owned outer compiled Package contract. Referenced types are names,
+ * never classes to load. Intrinsic relationships are validated here; physical
+ * membership, integrity and defining-artifact checks belong to ProductArchive.
+ */
+@DSL
+@JsonPropertyOrder(['format', 'representation', 'runtime', 'kind', 'id', 'version', 'jars', 'roots', 'inputs', 'renderer', 'targets', 'provided', 'scripts'])
+class PackageSchema {
+    /** Descriptor format understood by this runtime. */
+    @Required @Struct.Required @Pattern(regexp = '1') String format
+    /** Only finished compiled products enter consumption. */
+    @Required @Struct.Required @Pattern(regexp = 'compiled') String representation
+    /** Required ScHelm runtime contract. */
+    @Required @Struct.Required @Pattern(regexp = '1') String runtime
+    /** Logical product role, independent of its locator. */
+    @Required @Struct.Required PackageKind kind
+    /** Logical product identity. No surrounding whitespace. */
+    @Required @Struct.Required @Pattern(regexp = '\\S(?:[\\s\\S]*\\S)?') String id
+    /** Producer version, independent of archive content pins. */
+    @Required @Struct.Required @Pattern(regexp = '\\S(?:[\\s\\S]*\\S)?') String version
+    /** Ordered unique lib/*.jar members; original JAR bytes are preserved. */
+    @Struct.Required @Size(min = 1) List<String> jars
+    /** Concrete Model roots and their exact defining JARs. */
+    @Required @Struct.Required RootDeclarations roots
+    /** Named standalone checkout data; Application-only. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    Map<String, InputDeclaration> inputs
+    /** Application renderer implementation and exact defining JAR. */
+    RendererDeclaration renderer
+    /** Optional compiled target types and their shared exact defining JAR. */
+    TargetDeclaration targets
+    /** Optional externally provided Operator contract. */
+    ProvidedRequirements provided
+    /** Authoritative outer renderer text, ordered independently of ZIP order. */
+    ScriptDeclaration scripts
+
+    @Validate
+    void intrinsicContract() {
+        assert !id.isBlank() && id == id.trim(): 'Invalid Package id'
+        assert !version.isBlank() && version == version.trim(): 'Invalid Package version'
+        DescriptorPaths.unique(jars)
+        assert jars.every { it ==~ /lib\/[A-Za-z0-9][A-Za-z0-9._+-]*\.jar/ }: 'Expected declared lib/*.jar membership'
+        if (kind == PackageKind.APPLICATION) {
+            assert roots.application != null && renderer != null: 'Application requires application root and renderer'
+            if (renderer.script != null) {
+                assert targets != null && !targets.types.isEmpty(): 'Script renderer requires declared targets'
+                assert scripts != null && !scripts.entries.isEmpty(): 'Script renderer requires declared Scripts'
+            }
+        } else {
+            assert roots.environment != null: 'Operator requires environment root'
+            assert inputs.isEmpty() && roots.application == null && roots.overrides == null && renderer == null && targets == null && provided == null && scripts == null:
+                'Operator cannot declare Application/renderer/target/provided/Script roles'
+        }
+        ([roots.application?.jar, roots.environment?.jar, roots.environments?.jar, roots.overrides?.jar, renderer?.jar, targets?.jar] + inputs.values()*.jar).findAll { it != null }.each {
+            assert jars.contains(it): 'Role jar is not a declared member: ' + it
+        }
+    }
+}

@@ -1,0 +1,25 @@
+plugins {
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'java'
+}
+
+def productArtifactId = 'keycloak-package'
+def productDescriptor = [
+    kind: 'application', id: 'keycloak',
+    roots: [application: [type: 'io.schelm.keycloak.KeycloakApplication'],
+            environment: [type: 'io.schelm.keycloak.KeycloakEnvironment'],
+            overrides: [type: 'io.schelm.keycloak.KeycloakEnvironments']],
+    renderer: [type: 'io.schelm.keycloak.KeycloakPackageRenderer']
+]
+schelmPackage {
+    artifactId = productArtifactId
+    packageVersion = project.version.toString()
+    descriptor = productDescriptor
+}
+dependencies {
+    bundled project(':keycloak-renderer')
+    applicationOwner project(':keycloak-schema')
+    overridesOwner project(':keycloak-schema')
+    environmentOwner project(':keycloak-schema')
+    rendererOwner project(':keycloak-renderer')
+}

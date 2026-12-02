@@ -1,0 +1,253 @@
+import com.github.jengelman.gradle.plugins.shadow.transformers.GroovyExtensionModuleTransformer
+
+plugins {
+    id 'com.blackbuild.convention.groovy'
+    id 'groovy'
+    id 'application'
+    id 'com.gradleup.shadow'
+}
+
+apply plugin: 'com.blackbuild.klum-ast-schema'
+
+groovyDependencies {
+    groovyVersion = '5.1.3'
+}
+
+// Plugin 4.3.0-m.1 derives an unpublished groovy-5.1 Spock variant.
+// The published groovy-5.0 variant supports the Groovy 5 compiler family.
+dependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0' }
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+
+configurations {
+    gitOpsFixtures {
+        transitive = false
+        canBeConsumed = false
+    }
+}
+
+dependencies {
+    implementation project(':schelm-runtime')
+    // Producer promotion tooling is called only by the explicitly selected promote operation.
+    implementation project(':schelm-package-sbom')
+    implementation project(':schelm-target-yaml')
+    runtimeOnly project(':schelm-kubernetes-renderer')
+    testImplementation 'org.apache.groovy:groovy-yaml'
+    testImplementation 'org.apache.groovy:groovy-json'
+    implementation 'info.picocli:picocli:4.7.7'
+    implementation 'com.fasterxml.jackson.core:jackson-core:2.19.2'
+    implementation 'org.slf4j:slf4j-api:2.0.20'
+    implementation 'org.slf4j:jul-to-slf4j:2.0.20'
+    implementation 'ch.qos.logback:logback-classic:1.6.8'
+    compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.1'
+    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    gitOpsFixtures 'io.schelm:sync-service-package:0.1.0-SNAPSHOT@zip'
+    gitOpsFixtures 'io.schelm:api-service-package:0.1.0-SNAPSHOT@zip'
+    gitOpsFixtures 'io.schelm:order-package:0.1.0-SNAPSHOT@zip'
+    gitOpsFixtures 'io.schelm:worker-package:0.1.0-SNAPSHOT@zip'
+    gitOpsFixtures 'io.schelm:ops-package:0.1.0-SNAPSHOT@zip'
+}
+
+application {
+    mainClass = 'io.schelm.cli.SchelmCli'
+}
+
+// Package#getImplementationVersion must not label every shaded dependency as the CLI.
+// Retain the actual Validator package metadata used by its bootstrap diagnostic.
+def validatorImplementationVersion = providers.provider {
+    def artifact = configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts.find {
+        it.moduleVersion.id.group == 'org.hibernate.validator' && it.name == 'hibernate-validator'
+    }
+    if (artifact == null) throw new GradleException('Missing selected Hibernate Validator artifact')
+    new java.util.jar.JarFile(artifact.file).withCloseable { jar ->
+        def value = jar.manifest?.mainAttributes?.getValue('Implementation-Version')
+        if (!value) throw new GradleException('Selected Validator JAR lacks implementation version')
+        value
+    }
+}
+
+tasks.named('shadowJar') {
+    archiveFileName = 'schelm-cli.jar'
+    manifest {
+        attributes(['Implementation-Version': project.version], 'io/schelm/cli/')
+        attributes(['Implementation-Version': project.version], 'io/schelm/cli/invocation/')
+    }
+    doFirst {
+        manifest.attributes(['Implementation-Version': validatorImplementationVersion.get()],
+                'org/hibernate/validator/internal/util/')
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    mergeServiceFiles()
+    transform(GroovyExtensionModuleTransformer)
+    filesMatching(['META-INF/services/**', 'META-INF/groovy/org.codehaus.groovy.runtime.ExtensionModule']) {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
+}
+
+klumSchema.jsonSchema {
+    rootTypes.add('io.schelm.cli.GitOpsDescriptor')
+}
+
+['jar', 'shadowJar'].each { name ->
+    tasks.named(name) {
+        dependsOn tasks.named('generateKlumJsonSchema')
+        from(klumSchema.jsonSchema.outputDirectory) {
+            include '*.schema.json'
+            into 'META-INF/schelm/json-schema'
+        }
+    }
+}
+
+def manifestsRoot = providers.gradleProperty('schelmManifestsDir')
+    .orElse(providers.environmentVariable('SCHELM_MANIFESTS_DIR'))
+    .map { rootProject.file(it) }
+def gitOpsCheckouts = layout.buildDirectory.dir('gitops')
+def fixtureJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+def fixtures = tasks.register('prepareGitOpsFixtures', Sync) {
+    dependsOn tasks.named('shadowJar')
+    inputs.file tasks.named('shadowJar').flatMap { it.archiveFile }
+    into gitOpsCheckouts
+    ['order', 'worker'].each { name ->
+        into(name) {
+            from "fixtures/$name"
+            into('models') {
+                from rootProject.file('examples/gitops/environment-model/models')
+                from rootProject.file("examples/gitops/$name-model/models")
+                filter { line -> line.replace('../build/generated/schelm-json-schema/', '../schemas/') }
+            }
+            into('packages') {
+                from(configurations.gitOpsFixtures) {
+                    include 'ops-package-*.zip', "$name-package-*.zip"
+                }
+            }
+        }
+    }
+    ['sync-service', 'api-service'].each { name ->
+        into(name) {
+            from "fixtures/$name"
+            into('packages') {
+                from(configurations.gitOpsFixtures) { include 'ops-package-*.zip', "$name-package-*.zip" }
+            }
+        }
+    }
+    doLast {
+        ['order', 'worker', 'sync-service', 'api-service'].each { name ->
+            ['resolve', 'schemas'].each { command ->
+                providers.exec {
+                    commandLine fixtureJava.get().executablePath.asFile, '-jar',
+                            tasks.named('shadowJar').get().archiveFile.get().asFile,
+                            command, gitOpsCheckouts.get().dir(name).asFile
+                }.result.get().assertNormalExitValue()
+            }
+        }
+    }
+}
+
+def fixtureRepository = tasks.register('prepareFixtureRepository', Sync) {
+    into layout.buildDirectory.dir('fixture-repository')
+    from(configurations.gitOpsFixtures)
+    eachFile { entry ->
+        def module = entry.name.replace('-0.1.0-SNAPSHOT.zip', '')
+        entry.path = "io/schelm/$module/0.1.0-SNAPSHOT/${entry.name}"
+    }
+}
+
+// These suites consume complete Packages produced by the independent example builds.
+def publishedPackageSpecs = [
+    'CallableInvocationSpec',
+    'CliContractExecutableSpec',
+    'DeclaredInputJourneySpec',
+    'ExecutableJarSpec',
+    'HttpPackageJourneySpec',
+    'LocalPackageResolutionSpec',
+    'ModelDiagnosticsExecutableSpec',
+    'ProcessBoundarySpec',
+    'PromotionStatusExecutableSpec',
+    'RepositoryAuthenticationExecutableSpec',
+    'SchemaExportSpec',
+    'SupplierPackageJourneySpec'
+].collect { "io/schelm/cli/${it}.class" }
+
+tasks.named('test', Test) {
+    exclude publishedPackageSpecs
+}
+
+def publishedPackageTest = tasks.register('publishedPackageTest', Test) {
+    group = 'verification'
+    description = 'Test the packaged CLI with independently published Application and Operator Packages.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    javaLauncher = fixtureJava
+    useJUnitPlatform()
+    include publishedPackageSpecs
+    dependsOn fixtures, fixtureRepository
+    inputs.file manifestsRoot.map { new File(it, 'integration/examples/workload.render.groovy') }
+    inputs.dir gitOpsCheckouts
+    outputs.dir layout.buildDirectory.dir('rendered')
+    doFirst {
+        systemProperty 'schelm.cli.validator.version', validatorImplementationVersion.get()
+        systemProperty 'schelm.targets.root', manifestsRoot.get().absolutePath
+    }
+    systemProperty 'schelm.cli.fixtures', gitOpsCheckouts.get().asFile.absolutePath
+    systemProperty 'schelm.cli.rendered', layout.buildDirectory.dir('rendered').get().asFile.absolutePath
+}
+
+// Validate the actual packaged-CLI output against the pinned original definitions.
+def orderSchemas = tasks.register('validateOrderSchemas', Exec) {
+    dependsOn publishedPackageTest
+    doFirst { commandLine providers.environmentVariable('SCHELM_TARGETS_PYTHON').getOrElse('python3'),
+        new File(manifestsRoot.get(), 'qualification/validate-originals.py'), '--order-journey', layout.buildDirectory.dir('rendered').get().asFile }
+}
+// Expanded targets also cross the actual executable Package boundary, then validate offline.
+def workloadSchemas = tasks.register('validateWorkloadSchemas', Exec) {
+    dependsOn publishedPackageTest
+    doFirst { commandLine providers.environmentVariable('SCHELM_TARGETS_PYTHON').getOrElse('python3'),
+        new File(manifestsRoot.get(), 'qualification/validate-originals.py'), '--workload-journey', layout.buildDirectory.file('rendered/workload.yaml').get().asFile }
+}
+tasks.register('checkPublishedPackages') {
+    group = 'verification'
+    description = 'Test published Packages and validate CLI output against the original manifest schemas.'
+    dependsOn orderSchemas, workloadSchemas
+}
+
+// Neutral compiled Supplier/Application inputs exercised only through the real executable.
+sourceSets {
+    diagnosticFixtures {
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+}
+configurations.diagnosticFixturesCompileOnly.extendsFrom(configurations.compileOnly)
+def diagnosticFixtureJar = tasks.register('diagnosticFixtureJar', Jar) {
+    archiveFileName = 'diagnostic-fixtures.jar'
+    from sourceSets.diagnosticFixtures.output
+}
+def checkoutFixtureSchemas = tasks.register('generateCheckoutFixtureSchemas', com.blackbuild.klum.ast.gradle.GenerateKlumJsonSchema) {
+    dependsOn tasks.named('diagnosticFixturesClasses')
+    classpath.from(sourceSets.diagnosticFixtures.runtimeClasspath)
+    classpath.from(sourceSets.main.runtimeClasspath, sourceSets.main.compileClasspath)
+    rootTypes.set(['CatalogApplication', 'CatalogEnvironment', 'CatalogEnvironments', 'TopicCatalog'].collect { 'example.checkoutinputs.' + it })
+    outputDirectory.set(layout.buildDirectory.dir('checkout-input-schemas'))
+}
+diagnosticFixtureJar.configure {
+    dependsOn checkoutFixtureSchemas
+    from(checkoutFixtureSchemas.flatMap { it.outputDirectory }) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
+}
+[tasks.named('test', Test), publishedPackageTest].each { suite ->
+    suite.configure {
+        def executableJar = tasks.named('shadowJar').flatMap { it.archiveFile }
+        dependsOn diagnosticFixtureJar, tasks.named('shadowJar')
+        inputs.file executableJar
+        inputs.file diagnosticFixtureJar.flatMap { it.archiveFile }
+        systemProperty 'schelm.cli.jar', executableJar.get().asFile.absolutePath
+        systemProperty 'schelm.cli.diagnosticFixtures', diagnosticFixtureJar.get().archiveFile.get().asFile.absolutePath
+        systemProperty 'schelm.cli.test.stockJvm', providers.gradleProperty('schelmCliStockJvm').getOrElse('false')
+        systemProperty 'schelm.cli.java', javaLauncher.get().executablePath.asFile.absolutePath
+    }
+}

@@ -1,0 +1,1 @@
+Private resource survives final assembly.

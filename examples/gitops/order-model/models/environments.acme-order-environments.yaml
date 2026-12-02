@@ -1,0 +1,29 @@
+# $schema: ../build/generated/schelm-json-schema/io.schelm.environment.OrderEnvironments.schema.json
+environments:
+  test:
+    auditDatabase:
+      host: postgres-audit-test.database.svc
+      port: 5432
+    kafkaDeployments:
+      order-service:
+        userName: order-test-client
+        consumerGroupName: order-test-consumers
+        topicResourceNames:
+          cancellationTopic: order-test-cancellations
+        labels:
+          app.kubernetes.io/part-of: order-test
+  prod:
+    auditDatabase:
+      host: postgres-audit-prod.database.svc
+      port: 5432
+    messaging:
+      credentialManagement: OPERATOR_PROVIDED
+    kafkaDeployments:
+      order-service:
+        userName: order-prod-client
+        consumerGroupName: order-prod-consumers
+        credentialSecret:
+          name: order-prod-kafka-credentials
+          key: password
+        annotations:
+          schelm.example.com/input: operations-model

@@ -1,0 +1,447 @@
+# Transparent complete Packages: producer to GitOps consumer
+
+## Ownership and producer assembly
+
+| Product artifact | Bundled | Provided |
+| --- | --- | --- |
+| `order-package` | Order Schema, compiled renderer, outer Scripts/helpers, concrete maintained targets | Runtime 1; `reference-ops:0.1.0-SNAPSHOT` |
+| `worker-package` | Worker Schema and compiled renderer | Runtime 1; `reference-ops:0.1.0-SNAPSHOT` |
+| `ops-package` | Ops Schema and private closure | Runtime 1 |
+| `keycloak-package` | Keycloak Schema and compiled renderer | Runtime 1 |
+| `keycloak-operator-package` | Operator fixture Schema and private closure | Runtime 1 |
+
+The runtime provides API/shared Domain, Environment, Fact, Secret and resource-class
+bases, Groovy 5.1.3, KlumAST 4.3.0-m.1, validation and current CLI infrastructure,
+including Kubernetes helpers, target-support and target-yaml. OrderEnvironment
+extends OpsEnvironment; Worker links directly to OpsEnvironment. Only the Operator
+defines Ops types. Keycloak uses shared runtime APIs without a concrete fixture-type
+requirement. There is no populated production Supplier library today.
+
+The [producer convention](../../tooling/gradle-plugin/README.md) uses
+standard Gradle Zip tasks with deliberate bundled/provided configurations.
+Ordinary POM/private dependencies require no Schelm metadata. Gradle resolves
+transitives; assembly subtracts provided modules and rejects version disagreement.
+Order adds its compile-only concrete targets explicitly. Standalone Ops includes
+its own thin JAR plus its ordinary implementation/runtime dependency closure.
+Nontransitive role-owner configurations select the exact Schema/renderer/target
+JARs, independently of classpath order or filename guesses.
+
+```text
+package.yaml
+lib/order-schema-0.1.0-SNAPSHOT.jar
+lib/order-config-projection-0.1.0-SNAPSHOT.jar
+lib/schelm-manifests-kubernetes-strimzi-0.1.0-SNAPSHOT.jar
+render/10-order.render.groovy
+render/OrderViews.groovy
+```
+
+Every selected library is embedded byte-for-byte. Duplicate member names and
+classes fail; no relocation, metadata merge, nested loader or arbitrary duplicate
+exclusion is used. Service files and Groovy extension descriptors remain inside
+their original JARs and use ordinary multi-JAR discovery. Producer tests execute
+both service providers and private extensions from separate finished JARs.
+
+Order's owned renderer JAR production omits the complete technical render-resource
+prefix. Its executable text has one owner under outer `render/`; there is no hidden
+classpath copy or fallback. Foreign private JARs are never rewritten. Existing
+JSON Schemas, target provenance/original definitions/licenses and other resources
+remain in their original JARs. Order/Worker/Ops package their existing schemas;
+Keycloak Schema/fixture currently package none. GDSL remains a separate classified
+authoring artifact. No new editor acceptance is claimed.
+
+Use affected Wrappers with Java 21 and the same isolated Schelm Maven repository
+as prerequisite producers. After those are published, for example:
+
+```sh
+./examples/order/gradlew -p examples/order \
+  -Dmaven.repo.local=/path/to/isolated-maven check publishToMavenLocal
+```
+
+`packageZip` builds the product under `build/distributions`; `repeatPackageZip`
+and `verifyPackageAssembly` compare fixed-input archive bytes, original member
+bytes, role/resource ownership, provided exclusions and contract requirements.
+Publishing the complete product depends on verification. Thin compile/authoring
+artifacts remain useful. The product publication has extension `zip` and no private
+dependency POM contract for consumers. The convention retains the selected Gradle
+configurations and standard dependency-report evidence for the SBOM follow-up.
+Repeat assembly does not establish reproducible upstream compilation.
+
+Before original-input comparisons, every `verifyPackageAssembly` task calls the
+public runtime entry point `ProductArchive.validate(Path)`, using the published
+runtime and its normal provided dependency classpath as a build tool. That entry
+point uses the same production preparation implementation for layout, portable
+paths, type attributes, expansion, inner JARs and exact roles; the producer does
+not maintain another archive policy. Temporary materialization is always removed.
+Each call receives a fresh single-product budget with the existing invocation
+ceiling. Consumer resolution still shares one budget across the selected pair and
+checks cross-product classes and the provided Operator contract. Producer
+qualification needs no selected counterpart, locator, lock, checkout or Model.
+
+The Gradle-level negative control builds an otherwise valid product with a large
+ordinary private-JAR manifest: `packageZip` succeeds, while the actual
+`verifyPackageAssembly` task fails in runtime preflight. Original JAR/text byte
+comparisons, provided exclusions and repeated assembly remain separate producer
+checks after that preflight.
+
+## Authoritative outer descriptor
+
+All current producer-built products also carry a standard CycloneDX BOM at
+`metadata/sbom.cdx.json`. It describes selected JARs, executable text and external
+requirements; it is separate from this operational descriptor and whole-product
+pins. [SBOM producer contract](package-sbom.md)
+
+`package.yaml` uses the fixed ScHelm-owned
+[`PackageSchema`](../../modules/runtime/src/descriptorSchema/groovy/io/schelm/distribution/schema/PackageSchema.groovy).
+The producer declares Model roots with exact defining JARs, authoritative outer
+Scripts and optional compiled targets. Order and Worker select the built-in
+Script/YAML renderer; Keycloak selects a concrete class renderer. The choices
+are mutually exclusive:
+
+```yaml
+renderer:
+  script: {bundle: application.yaml}
+# Alternatively, for a class renderer:
+# renderer: {type: example.KeycloakRenderer, jar: lib/keycloak-renderer.jar}
+```
+
+Script mode requires nonempty targets and entries. Scope is mandatory on each
+selected class's `@TargetResource` annotation, owned by its defining target
+library and qualified against original definitions. The Application selects
+types without a separate scope mapping; GVK does not determine scope.
+There is no renderer JAR role in Script mode. Defining-artifact obligations remain
+for every actual Model/definition/override/target class. The complete emitted
+Order/Worker descriptors are generated from their Package projects' build.gradle.
+See [the Script renderer contract](script-package-renderer.md) for the bounded
+bundle, target-registration and Supplier-text selection rules, and
+typed Environment inputs for roots.environments
+and roots.overrides.
+
+Each Model root may declare `schemas`, a list of exact flat filenames below
+`META-INF/schelm/json-schema/` in that root's defining `jar`. The list is producer
+metadata for data-only authoring export, including auxiliary typed override roots
+and builder-body shapes. The Application's application root and Operator's
+Environment root must declare their own `<type>.schema.json` to support `schemas`;
+Declared concrete Environment definition/override roots must likewise declare
+their own authoring resource in their exact owner. Other resources are selected
+by exact declaration.
+A missing list/resource is an export failure, without changing render behavior.
+No arbitrary private-JAR resource search occurs. Order, Worker and Ops declare
+their existing generated resources; Keycloak still has no authoring resources.
+
+Applications may also declare named `inputs` for checkout data. Each declaration
+fixes `type`, exact `jar`, root `schemas` and a mandatory Boolean `required` flag.
+It binds the same-named direct typed LINK before Application authoring; the
+Application Schema owns consumption. Input resources use the same flat filenames
+and exact-owner extraction. Operators cannot declare inputs. See the
+[typed checkout contract](typed-checkout-inputs.md). These files are Git-owned
+deployment data, not extra archive roles or new lock entries.
+
+Explicit resource ownership in a **finished Package** is the consumption contract;
+producer authors need not enumerate
+all generated filenames.
+The [Gradle plugin](../../tooling/gradle-plugin/README.md) derives these declarations
+from existing root/body-root configuration and generated authoring-resource
+information where feasible, while retaining exact names and defining-JAR ownership
+in `package.yaml` and qualifying the finished result. Consumer-side discovery
+remains unchanged.
+
+The exporter's reference check is limited to the generated KlumAST 4.3.0-m.1 subset.
+The published plugin's `JsonSchemaProjection` emits a root `$ref` and `$defs`,
+object/property and map-value schemas, array `items`, and constraint `allOf`/`anyOf` entries.
+Its references are same-document JSON Pointers to one `$defs` entry, with URI
+percent encoding and JSON Pointer escaping. The packaged exports and their references are exercised by the CLI suite's
+independent reference census, including the concrete Supplier inputs.
+
+Inspection starts at the document root and descends only through values of `$defs`
+and `properties`, object-valued `additionalProperties` and `items`, and elements of
+`allOf`/`anyOf`. Definition/property **names** are data, including a name such as `$ref`.
+Annotation and literal payloads (`default`, `examples`, `const`, `enum`, extension
+metadata) are opaque, even when they contain objects with `$ref` or schema-like keys.
+Each inspected `$ref` must name an existing object-valued definition in the same
+resource. References are checked without following them, so recursive definitions
+need no reference traversal or class loading. Original resource bytes are unchanged.
+
+External-file/remote references, anchors, `$id` rebasing and dynamic/recursive
+reference keywords are outside this subset; reference/scope keywords at inspected
+schema locations fail export. Other keywords/applicators are not inspected. This
+is a bounded integrity check, not JSON Schema metaschema or instance validation,
+and it does not establish reference correctness for other dialects/applicators.
+A producer needing broader semantics must use existing JSON Schema tooling and
+qualify that boundary separately; this helper is not a general resolver.
+
+Operators declare `roots.environment`. Applications require `roots.application`
+and `renderer`; they may declare their own `roots.environment`. Every role's
+`jar` must be an exact member of `jars`. `targets` owns a nonempty unique list of
+class-name Strings and one defining JAR. The optional `provided.operator` requires
+both ID and version and declares the actually compiled/tested Operator contract;
+Order/Worker use it, Keycloak does not. No ABI/range mediation occurs. Operators
+cannot declare application, renderer, targets, provided or scripts objects.
+
+`scripts` requires `directory: render` and nonempty `entries`; `helpers` may be
+empty/absent. Entry paths end in `.render.groovy`, helpers in other `.groovy`
+names. Lists retain their declared order; paths and parent spelling must be unique
+without case aliases, and Script/helper selections must be disjoint. IDs/versions
+must be nonempty without surrounding whitespace. Class-name declarations must be
+fully qualified JVM names, always data rather than descriptor-selected types.
+
+The bounded UTF-8 parser retains the 64 KiB descriptor byte ceiling and allows
+at most 12 nested mapping/sequence containers. It rejects anchors (including unused
+ones), scalar/collection aliases, merge keys, multiple documents, duplicate keys, unsupported
+tags, unknown fields, invalid shapes and wrong scalar/list-item types. SnakeYAML's
+safe constructor and Klum's ordinary `PackageSchema.Create.FromStruct` are used.
+Scalar data is String or literal `true`/`false` Boolean where the fixed Schema
+admits it; mapping keys remain Strings. Booleans are needed for input requiredness,
+not a general scalar-coercion mode.
+No Package classes, Models, renderer implementations or Scripts are loaded during
+metadata construction. There is no Groovy descriptor input, polymorphic type
+selection, Package-source compilation or legacy outer Properties mode.
+
+Producer declarations use the same nested maps/lists and pass data through the
+small Java-callable `ProductDescriptor.fromStruct(Map, String)` contract.
+`PackageDescriptorWriter` bridges build tools in a Java-21 process: bounded data
+input, trusted FromStruct construction, ordinary KlumAST/Jackson structured
+output and deterministic YAML. Gradle supplies JSON as data to avoid loading Groovy 5 in Gradle's embedded
+Groovy. Emission uses fixed field order, ordinary plain Schema-owned keys,
+double-quoted String values with explicit escapes and LF; repeated fixed inputs
+preserve all semantic sequence orders and produce identical bytes. Before writing,
+the Writer reparses the emitted bytes through the same trusted contract and
+compares the complete typed projections with exact value/list-order equality.
+Parseable YAML alone is insufficient: any unsupported or value-changing emission
+fails before creating/replacing the descriptor. Scalar controls include NEL
+(U+0085), CR/LF/tab, Unicode line/paragraph separators, quotes/backslashes,
+NUL/control characters, BOM, supplementary Unicode and combining sequences.
+The common finished-product preflight still validates the assembled ZIP.
+
+### Existing KlumAST/Jackson structured output
+
+The completed trusted Schema uses the existing published `klum-ast-jackson:4.3.0-m.1`
+module's [ordinary POJO output](https://github.com/klum-dsl/klum-ast/blob/db6b42ee247dc34bfdbc52aeb8487521aceaf6e9/docs/user/Jackson-Integration.md#export)
+through `JsonMapper.convertValue`. A real Order
+probe confirmed exact field selection, nested objects and sequence order without
+Owner/Builder/synthetic state. Standard `NON_NULL` inclusion omits absent roles;
+root/type `@JsonPropertyOrder` and alphabetical fallback make member order stable.
+`@JsonProperty` on the two enum constants selects the same external tokens as
+`@Struct.Name` for FromStruct/JSON Schema. Struct naming does not configure Jackson
+implicitly. Jackson 2.19.2 remains the existing runtime baseline.
+
+This replaces the handwritten field-by-field projection. The mapper receives only
+ScHelm's fixed completed descriptor Schema, never selected Package objects. No
+KlumAST extension, custom serializer, generic YAML module or import path is added.
+The bounded parser still calls ordinary FromStruct; Jackson is used only for
+structured output before the small fixed-key YAML emitter and exact semantic
+reparse check described above.
+
+### JSON Schema and authoritative runtime constraints
+
+The same compiled Klum definition generates
+`META-INF/schelm/json-schema/io.schelm.distribution.schema.PackageSchema.schema.json`
+in the runtime JAR (also in the packaged CLI). It documents fields and projects
+object/list/scalar shapes, required input members, closed property sets, exact
+kind enum tokens and supported literal string patterns. The full qualification
+validates all five actually emitted descriptors against these exact packaged bytes, with malformed
+shape/requiredness/unknown-field negative controls.
+
+Ordinary Schema `@Validate` methods remain authoritative for kind-dependent
+required/forbidden roles, owner-to-membership relationships, unique target types,
+path and parent-case aliases, Script/helper suffixes and disjointness. These
+cross-field/element constraints are not projected into JSON Schema. The current
+KlumAST projector describes the Java whitespace-sensitive ID/version, class-name
+and JAR-path regular expressions rather than translating their character classes
+and groups. Their exact spelling/blankness constraints therefore remain runtime
+checks too. Collection `@Size` constraints are described but do not produce
+`minItems` in this projection; nonempty JAR/target/entry lists remain runtime
+constraints. JSON Schema acceptance therefore does not establish runtime validity: qualification explicitly shows that
+an Application without a renderer, or a descriptor with an empty JAR list, passes
+the projection but fails FromStruct.
+Physical membership, hashes/CRC, bounded extraction, class collisions and concrete
+class/CodeSource owners belong to `ProductArchive` and execution preflight,
+not Schema annotations. No editor-export command is introduced.
+
+Missing, unknown, duplicate or inconsistent fields fail data preflight. Each root,
+renderer and target class must occur in its declared defining JAR. Thin descriptors
+remain incidental compile resources and cannot override any outer field. Only
+explicit member JARs become ordinary file URLs in one parent-first loader, in App
+then Operator descriptor order. The extraction directory itself is never a load URL.
+Actual root/renderer/target class CodeSource and types are checked before renderer
+construction or Model evaluation; Order keeps its additional exact identity checks.
+
+## GitOps retrieval and pins
+
+A fresh checkout needs only Models and `schelm.yaml`, for example:
+
+```yaml
+deploymentId: order-east
+repository: https://example.invalid/maven/
+applicationPackage:
+  id: order-service
+  version: 0.1.0-SNAPSHOT
+  location: maven:io.schelm:order-package:0.1.0-SNAPSHOT
+operatorPackage:
+  id: reference-ops
+  version: 0.1.0-SNAPSHOT
+  location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT
+models:
+  application: models/application.acme-order-application.yaml
+  environments: models/environments.acme-platform-environments.groovy
+  overrides: models/environments.acme-order-environments.yaml
+render:
+  defaultNamespace: order-workloads
+```
+
+Locations also support relative/absolute local paths, absolute file URLs and direct
+HTTP(S) URLs. Only Maven locators need `repository`; they select literal
+`group/artifact/version/artifact-version.zip`. No POM/BOM resolution, version ranges,
+classifiers, timestamped snapshots, redirects or URI-userinfo/query/fragment
+handling is supplied. Resolve can use [one explicit HTTPS Basic repository
+binding](repository-authentication.md) with named env/file references outside the
+descriptor; it does not change pins or Package trust. A literal SNAPSHOT name works with reviewed immutable content pins.
+
+```sh
+java -jar /path/to/schelm-cli.jar resolve /path/to/gitops
+# Review and commit schelm.lock, descriptor, Models and configuration.
+java -jar /path/to/schelm-cli.jar render /path/to/gitops \
+  --environment test --output /path/to/rendered
+```
+
+Resolve creates a lock once; an existing lock is verified without refreshing.
+With an existing lock, `resolve` also reads and hashes each selected local path or
+file-URL source, including Maven locators backed by a file repository. A valid old
+cache does not establish that a local development source is unchanged. Different
+bytes at the same path/id/version fail with the selected Package role, safe
+location and expected/actual SHA-256, leaving the reviewed lock intact. A missing
+or unreadable local source fails with advice to restore it or use pinned replay.
+The bounded source read uses the same archive byte limit as retrieval and does
+not interpret or execute rejected replacement content.
+
+`render` is pinned replay: it verifies consumed cached archives and prepared inputs
+without checking source freshness. It can use a verified warm cache while local
+sources are changed or unavailable. Like `schemas`, it never retrieves from local
+or HTTP sources or reads credentials. Missing reviewed locks, pins or required
+Application/Operator archives return PACKAGE (6), with guidance to run `resolve`
+and review the lock first. Prepared trees cannot replace missing archives; verified
+cached archive bytes can be prepared locally without a previous extracted tree.
+This is ScHelm-owned retrieval separation, not a sandbox against trusted Groovy
+host access. Explicit `resolve` owns retrieval and preparation, including cold-cache
+replay under existing pins. HTTP(S) resolve (including HTTP-backed Maven locators)
+may use verified cache bytes and does not claim remote freshness. No remote
+mutable-version or dependency-resolution policy is introduced.
+
+To deliberately select rebuilt products, preserve the old lock in version control,
+remove **only `schelm.lock`**, then run `schelm resolve <checkout>`. Keep `.schelm`;
+no full cache purge or manual digest editing is needed. Initial resolution reads
+both selected sources even when old cached pins exist, validates both complete
+products, their identities and shared contract, then creates the new lock. Review
+and commit its diff before rendering the new baseline. A failed validation creates
+no lock; restore the reviewed lock from version control to return to its pins.
+The existing generated output remains intact on resolution/integrity failure.
+
+The lock has exactly `format`, `runtime`, `application.id`,
+`application.version`, `application.sha256`, `operator.id`, `operator.version` and
+`operator.sha256`. The hashes cover each entire archive including its outer
+contract and text. Missing/extra/inconsistent pins fail. Locations are hints, so
+identical bytes can move among file/HTTP/Maven without changing the lock or layout.
+Initial resolution trusts the selected source; hashes supply integrity after
+review, not publisher authentication.
+
+## Verified bounded preparation
+
+The downloaded cache is `.schelm/packages/<sha256>/product.zip`. The whole-product
+hash is verified before any extraction. A new `.schelm/prepared/<sha256>` tree is
+built in a fresh staging sibling and atomically promoted only after complete
+validation. A failed attempt never returns a partial prepared product. Use one
+exclusive writer and a local filesystem supporting the individual atomic moves.
+There is no automatic recovery or cache repair; remove invalid cache state
+explicitly and replay the reviewed lock if appropriate.
+
+Every reuse rehashes the outer ZIP and compares each prepared file with bytes from
+that pinned archive. Missing/extra files, modified JARs/text/descriptor, links and
+unexpected directories fail. A local cached hash manifest is not a trust source.
+
+Retrieval limits each product to 64 MiB while copying local files or receiving HTTP
+body bytes, including chunked responses without Content-Length. An excessive
+advertised length fails before body materialization; the actual streamed bound
+also applies when a hint is missing or false. Failed transfers leave no partial
+promoted archive or download temporary file.
+
+Each HTTP retrieval has a fixed 60-second deadline covering the complete response
+body and retains the 15-second connection timeout. The deadline waits for the
+asynchronous file subscriber to finish; it does not rely on the JDK request
+header timeout. Expiration or interruption cancels the request and active body
+subscription, closes the transfer file before cleanup and shuts down that
+one-request client without waiting on a stalled body. An interrupted caller keeps
+its interruption status. Tests inject a short package-private deadline; the
+production CLI exposes no new timeout configuration. Reviewed locks, existing
+prepared products and complete previous output survive a failed transfer.
+
+[Apache Commons Compress 1.28.0](package-archive-validation.md) supplies outer ZIP
+metadata and decompression. A small footer allocation guard and the JDK's actual
+entry count bound eager reader construction; ScHelm no longer decodes central or
+local headers itself. Outer size and each expanded member are limited to 64 MiB,
+total outer expansion to 128 MiB, outer entries to 4096 and descriptor bytes to
+64 KiB. Paths use at most 1024 ASCII characters and 32 portable segments; escaping, repeated, case-aliased,
+backslash, reserved device-name, file/directory-aliased and nonregular entries
+fail. Raw type attributes are checked regardless of claimed creator platform.
+ZIP64, multidisk/encryption, path-altering Unicode extras and unsupported
+compression methods fail. Stored/deflated entries and inert metadata use the
+library reader. Actual sizes/CRCs and declared membership remain mandatory;
+ScHelm does not validate the entire ZIP specification or require irrelevant
+local metadata to duplicate the authoritative central view.
+
+Inner JAR constructor preflight bounds allocation before opening each JAR.
+Per-JAR limits remain 16384 entries, 64 MiB per expanded resource, 128 MiB expanded
+data and 64 KiB per manifest. One invocation shares a 32768-entry and 256 MiB
+expanded-data allowance across both products, checked against declared sizes
+and actual bytes. Each resource is read and its size/CRC verified without
+activating JAR signature verification. Implicit Class-Path/index, multi-release
+classes, signed/sealed JARs, hidden technical render resources and duplicate
+classes within/between products or against runtime remain errors, including
+identical classes. Preserved bytes do not imply new signature/sealing or
+incompatible-private-library isolation support.
+
+The same outer pass writes staging or directly compares prepared bytes, retaining
+member hashes in memory. The inner verification pass records class ownership for
+role, cross-product and runtime collision checks, avoiding separate JAR rehashes
+and class scans. Every invocation still hashes the whole archive, verifies outer
+members and fully validates inner resources. No validation result, cache manifest
+or work allowance persists between invocations.
+
+## Text, provenance, inspection and execution
+
+Prepared Order text is the default source. `render.inputs` selects an explicit
+checkout replacement directory for the same declared relative paths. Both routes
+validate selected paths, reject escaping symlinks and prepare exactly declared
+entries/helpers. No incidental directory discovery or JAR-resource fallback runs.
+The planner captures the actual files; provenance distinguishes pinned Package
+source URI/digest from explicit checkout overrides and retains relative paths,
+source/contribution identities and captured bytes. It does not substitute a
+copied temporary file for the original source identity.
+
+Use ordinary ZIP/JAR tools, hashes and `diff` to inspect descriptors, original
+component bytes and outer render text without classloading, compilation or code
+execution. Inspect Worker or Keycloak renderer behavior through the producer
+source and qualified execution.
+
+Execution preserves RenderOutput → Operations/Schelm postprocessing → artifact
+formation/bundling → final ArtifactChecks → publication. Integrity, preparation,
+Model, processing and check failures stop before publication. `schelm.io/` is the
+fixed technical annotation identity; `deploymentId` remains independent of Package
+version and checkout. The [directory publisher contract](../../modules/runtime/PUBLICATION.md)
+retains staging, retained-backup refusal, individual atomic renames under documented
+filesystem assumptions, no automatic rollback, and fatal status 20 once replacement
+begins, or 21 for backup-cleanup errors with a complete promoted destination; see
+the [exit-status catalog](../reference/exit-status.md).
+
+Before opening that publisher or starting Package/Model work, the CLI protects its
+whole publication footprint: destination plus `.<name>.schelm-staging` and
+`.<name>.schelm-backup` siblings. All names come from the generic publisher's
+pure `ArtifactPublisher.publicationPaths(Path)` plan, also used by its constructor.
+Normalized paths, existing filesystem aliases and reserved absent case aliases
+cannot replace the checkout, an ancestor containing it, or resolver-owned
+`.schelm` inputs. A checkout at either derived sibling is rejected before stale
+staging cleanup or retained-backup handling; normal checkout child output remains
+supported. The publisher itself has no GitOps-specific path policy.
+
+Two product pins cover the external Package closure. Reproducing a render also
+requires fixed runtime executable/build bytes, Java/execution environment, checkout
+Models/configuration, selected Environment, replacement Scripts and other explicit
+processing/check inputs. A runtime contract number does not pin runtime bytes.

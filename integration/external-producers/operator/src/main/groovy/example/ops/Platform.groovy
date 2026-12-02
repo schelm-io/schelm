@@ -1,0 +1,9 @@
+package example.ops
+
+import com.blackbuild.klum.ast.DSL
+import io.schelm.api.Environment
+
+/** Platform-owned input contract; concrete values belong to Operations Models. */
+@DSL class Platform extends Environment {
+    String region
+}

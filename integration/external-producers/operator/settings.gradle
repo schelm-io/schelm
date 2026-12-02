@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'io.schelm.package'; includeGroup 'io.schelm.author-testing' } }
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'example.schelm' } }
+        mavenCentral()
+    }
+}
+rootProject.name = 'example-operator'

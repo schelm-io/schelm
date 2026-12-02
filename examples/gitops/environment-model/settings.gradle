@@ -1,0 +1,18 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal {
+            content {
+                includeGroup 'io.schelm'
+            }
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'environment-model'

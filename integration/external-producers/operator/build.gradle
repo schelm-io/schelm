@@ -1,0 +1,32 @@
+plugins {
+    id 'java-test-fixtures'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.1'
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+}
+group = 'example.schelm'
+version = '2.4.0' // Thin compile artifact, independent of the Package.
+groovyDependencies { groovyVersion = '5.1.3' }
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+dependencies {
+    spock 'org.spockframework:spock-core:2.4-groovy-5.0'
+    api 'io.schelm:schelm-api:0.1.0-SNAPSHOT'
+    bundled files(tasks.named('jar'))
+    environmentOwner files(tasks.named('jar'))
+}
+configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
+klumSchema.jsonSchema {
+    rootTypes.add('example.ops.Platform')
+    bodyRootTypes.add('example.ops.Platform')
+}
+tasks.named('jar') {
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
+}
+schelmPackage {
+    artifactId = 'example-operator-package'
+    packageVersion = providers.gradleProperty('operatorPackageVersion').orElse('3.2.0')
+    descriptor = [kind: 'operator', id: 'example-ops', roots: [environment: [type: 'example.ops.Platform']]]
+}
+// Standard Maven Publish repositories apply to thin JAR and verified Package publications.
+publishing { repositories { maven { name = 'qualification'; url = layout.buildDirectory.dir('repository') } } }

@@ -1,0 +1,82 @@
+plugins {
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.1'
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+}
+group = 'example.schelm'
+version = '9.0.0'
+groovyDependencies { groovyVersion = '5.1.3' }
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+// A separate, deliberately unresolvable workload graph must remain untouched.
+configurations { workload }
+def sharedRun = providers.gradleProperty('sharedRun').present
+def alphaConfig = 'alpha/2-config.render.groovy'
+def betaConfig = 'beta/2-config.render.groovy'
+def sharedEntries = ['main.render.groovy', betaConfig, alphaConfig]
+dependencies {
+    spock 'org.spockframework:spock-core:2.4-groovy-5.0'
+    workload 'example.unavailable:workload:99'
+    implementation 'io.schelm:schelm-target-yaml:0.1.0-SNAPSHOT'
+    api 'example.schelm:example-operator:2.4.0'
+    api "example.schelm:example-supplier:${providers.gradleProperty('supplierVersion').getOrElse('5.1.0')}"
+    bundled files(tasks.named('jar'))
+    applicationOwner files(tasks.named('jar'))
+    overridesOwner files(tasks.named('jar'))
+    if (sharedRun) {
+        bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+        targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    } else {
+        rendererOwner files(tasks.named('jar'))
+    }
+    providedOperator 'example.schelm:example-operator:2.4.0'
+}
+configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
+klumSchema {
+    jsonSchema {
+        rootTypes.add('example.app.ServiceApplication')
+        rootTypes.add('example.app.Overrides')
+    }
+    gdsl {
+        publish = true
+        mappings {
+            create('example-app') { fileNameSuffix = '.example-application.groovy'; modelType = 'example.app.ServiceApplication' }
+        }
+    }
+}
+tasks.named('jar') {
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
+}
+schelmPackage {
+    artifactId = sharedRun ? 'example-shared-package' : 'example-application-package'
+    packageVersion = providers.gradleProperty('packageVersion').orElse('1.2.0')
+    def declaration = [kind: 'application', id: 'example-service',
+        roots: [application: [type: 'example.app.ServiceApplication'], overrides: [type: 'example.app.Overrides']],
+        renderer: sharedRun ? [script: [:]] : [type: 'example.app.ExampleRenderer'],
+        scripts: sharedRun ? [directory: 'render', entries: sharedEntries] :
+            [directory: 'render', entries: ['main.render.groovy'], helpers: ['prefix.groovy', 'SupplierPrefix.groovy']],
+        provided: [operator: [id: 'example-ops', version: providers.gradleProperty('requiredOperatorVersion').orElse('3.2.0').get()]]]
+    if (sharedRun) declaration.targets = [types: ['io.schelm.targets.pinned.ConfigMap']]
+    descriptor = declaration
+}
+publishing { repositories { maven { name = 'qualification'; url = layout.buildDirectory.dir('repository') } } }
+
+configurations {
+    supplierScripts { transitive = false; canBeConsumed = false }
+    leafScripts { transitive = false; canBeConsumed = false }
+}
+dependencies {
+    def supplierVersion = providers.gradleProperty('supplierVersion').getOrElse('5.1.0')
+    supplierScripts "example.schelm:example-supplier:$supplierVersion"
+    leafScripts "example.schelm:private-leaf:$supplierVersion"
+    if (sharedRun) compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
+}
+schelmRender {
+    if (sharedRun) {
+        sourceDirectory = layout.projectDirectory.dir('src/shared/render')
+        fromSupplier(configurations.supplierScripts, alphaConfig)
+        fromSupplier(configurations.leafScripts, betaConfig)
+    } else {
+        fromSupplier(configurations.supplierScripts, 'SupplierPrefix.groovy')
+    }
+}

@@ -1,0 +1,23 @@
+pluginManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'io.schelm.package' } }
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal {
+            content {
+                includeGroup 'io.schelm'
+            }
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'worker-app'
+
+include 'worker-schema'
+include 'worker-config-projection'
+include 'worker-package'

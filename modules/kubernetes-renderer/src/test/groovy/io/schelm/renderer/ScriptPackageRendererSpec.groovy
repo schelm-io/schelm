@@ -1,0 +1,91 @@
+package io.schelm.renderer
+
+import com.blackbuild.klum.ast.DSL
+import com.blackbuild.klum.ast.Key
+import io.schelm.distribution.ProductDescriptor
+import io.schelm.targets.TargetResource
+import spock.lang.Specification
+import spock.lang.TempDir
+import java.nio.file.Path
+
+/** Trusted descriptor policy is checked before any Model or Script is evaluated. */
+class ScriptPackageRendererSpec extends Specification {
+    @TempDir Path temporary
+
+    static ProductDescriptor descriptor(List<Class<?>> selected) {
+        ProductDescriptor.fromStruct([format: '1', representation: 'compiled', runtime: '1',
+            kind: 'application', id: 'neutral', version: '1', jars: ['lib/targets.jar'],
+            roots: [application: [type: 'neutral.Application', jar: 'lib/targets.jar']], renderer: [script: [:]],
+            targets: [jar: 'lib/targets.jar', types: selected*.name],
+            scripts: [directory: 'render', entries: ['10-neutral.render.groovy']]], 'trusted test declaration')
+    }
+    static Path owner(Class type) { Path.of(type.protectionDomain.codeSource.location.toURI()) }
+
+    def 'GVK versions may share one explicit scope but conflicting scope authority fails'() {
+        when:
+        new ScriptPackageRenderer(descriptor([ClusterV1, ClusterV2]), owner(ClusterV1), getClass().classLoader)
+
+        then:
+        noExceptionThrown()
+
+        when:
+        new ScriptPackageRenderer(descriptor([ClusterV1, NamespacedV3]), owner(ClusterV1), getClass().classLoader)
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains('Conflicting target-owned resource scopes')
+    }
+
+    def 'declared target needs exact defining source and public unkeyed metadata contract'() {
+        when:
+        new ScriptPackageRenderer(descriptor([target]), owner(target), getClass().classLoader)
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains(diagnostic)
+
+        where:
+        target | diagnostic
+        MissingMetadata | 'TargetResource'
+        MalformedMetadata | 'Invalid TargetResource GVK'
+        KeyedTarget | 'unkeyed Create factory'
+    }
+
+    def 'target author must declare scope explicitly'() {
+        when:
+        new GroovyClassLoader(getClass().classLoader).withCloseable { loader ->
+            loader.parseClass('''
+                import io.schelm.targets.TargetResource
+                @TargetResource(apiVersion='v1', kind='Unqualified', schemaSha256='unused')
+                class UnqualifiedTarget {}
+            ''')
+        }
+
+        then:
+        def failure = thrown(org.codehaus.groovy.control.MultipleCompilationErrorsException)
+        failure.message.contains('scope')
+    }
+
+    def 'same target binary name does not authorize another defining artifact'() {
+        when:
+        new ScriptPackageRenderer(descriptor([ClusterV1]), temporary, getClass().classLoader)
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains('explicitly declared targetsJar')
+    }
+}
+
+@DSL @TargetResource(scope = TargetResource.Scope.CLUSTER, apiVersion = 'neutral.example/v1', kind = 'Cluster', schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
+class ClusterV1 {}
+@DSL @TargetResource(scope = TargetResource.Scope.CLUSTER, apiVersion = 'neutral.example/v2', kind = 'Cluster', schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
+class ClusterV2 {}
+@DSL class MissingMetadata {}
+@DSL @TargetResource(scope = TargetResource.Scope.NAMESPACED, apiVersion = 'neutral.example/v1', kind = 'Keyed', schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
+class KeyedTarget { @Key String name }
+
+@DSL @TargetResource(scope = TargetResource.Scope.NAMESPACED, apiVersion = ' ', kind = 'Malformed', schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
+class MalformedMetadata {}
+
+@DSL @TargetResource(scope = TargetResource.Scope.NAMESPACED, apiVersion = 'neutral.example/v3', kind = 'Cluster', schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
+class NamespacedV3 {}

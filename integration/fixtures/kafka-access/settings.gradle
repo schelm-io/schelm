@@ -1,0 +1,11 @@
+pluginManagement { repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'io.schelm.package' } }
+        gradlePluginPortal() } }
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm' } }
+        mavenCentral()
+    }
+}
+rootProject.name = 'neutral-kafka-access'
+include 'supplier-schema', 'application', 'application-package'

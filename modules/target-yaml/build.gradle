@@ -1,0 +1,21 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) { from components.java }
+    }
+}
+
+dependencies { api project(':schelm-target-support'); api project(':schelm-api') }
+
+
+// Existing safe parser and emitter; no additional YAML codec.
+dependencies { implementation 'org.yaml:snakeyaml:2.4' }

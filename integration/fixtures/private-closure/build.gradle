@@ -1,0 +1,176 @@
+plugins {
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'java'
+}
+group = 'ordinary'
+version = '1'
+def productArtifactId = 'fixture-package'
+def productDescriptor = [kind: 'operator', id: 'fixture', roots: [environment: [type: 'fixture.Root']]]
+if (providers.gradleProperty('operatorMismatch').isPresent()) {
+    productDescriptor.provided = [operator: [id: 'wrong-ops', version: '0.1.0-SNAPSHOT']]
+}
+if (providers.gradleProperty('wrongTarget').isPresent()) productDescriptor.targets = [types: ['fixture.Root']]
+if (providers.gradleProperty('operatorMismatch').isPresent() || providers.gradleProperty('wrongTarget').isPresent()) {
+    productDescriptor.kind = 'application'
+    productDescriptor.roots.application = [type: 'fixture.Root']
+    productDescriptor.renderer = [type: 'fixture.Root']
+}
+if (providers.gradleProperty('standaloneOperator').isPresent()) productDescriptor.roots.environment.type = 'fixture.Standalone'
+schelmPackage {
+    artifactId = productArtifactId
+    packageVersion = '1'
+    descriptor = productDescriptor
+}
+dependencies {
+    // A version constraint must not be reported as an additional product root.
+    constraints { bundled 'ordinary:helper:1' }
+    // Published ordinary JAR and POM, without any Schelm metadata. Its helper
+    // is discovered by Gradle through the POM, never by the consumer runtime.
+    if (providers.gradleProperty('standaloneOperator').isPresent()) {
+        implementation 'ordinary:private-library:1'
+        bundled files(tasks.named('jar'))
+        environmentOwner files(tasks.named('jar'))
+    } else if (providers.gradleProperty('artifactlessBridge').isPresent()) {
+        bundled project(':private-library')
+        environmentOwner project(':private-library')
+    } else {
+        def coordinate = providers.gradleProperty('singleClassifier').isPresent() ?
+            'ordinary:private-library:1:selected' : 'ordinary:private-library:1'
+        bundled coordinate
+        environmentOwner(providers.gradleProperty('wrongRole').isPresent() ? 'ordinary:helper:1' : coordinate)
+    }
+    if (providers.gradleProperty('dualVariants').isPresent()) {
+        bundled(project(':variants')) { capabilities { requireCapability 'ordinary:variants-first:1' } }
+        bundled(project(':variants')) { capabilities { requireCapability 'ordinary:variants-second:1' } }
+    }
+    if (providers.gradleProperty('aliasedArtifacts').isPresent()) {
+        bundled(project(':variants')) { capabilities { requireCapability 'ordinary:variants-aliased:1' } }
+    }
+    if (providers.gradleProperty('variantContextMismatch').isPresent()) {
+        providedRuntime(project(':variants')) { capabilities { requireCapability 'ordinary:variants-first:1' } }
+        bundled(project(':variants')) { capabilities { requireCapability 'ordinary:variants-second:1' } }
+    }
+    if (providers.gradleProperty('dualClassifiers').isPresent()) {
+        bundled 'ordinary:private-library:1:auxiliary'
+    }
+    if (providers.gradleProperty('nameCollision').isPresent()) bundled files('collision/helper-1.jar')
+    if (providers.gradleProperty('wrongTarget').isPresent()) targetsOwner 'ordinary:helper:1'
+    if (providers.gradleProperty('provideHelper').isPresent()) providedRuntime 'ordinary:helper:1'
+    if (providers.gradleProperty('providedClassifier').isPresent()) providedRuntime 'ordinary:private-library:1:auxiliary'
+    if (providers.gradleProperty('providedArtifactType').isPresent()) providedRuntime 'ordinary:private-library:1@zip'
+    if (providers.gradleProperty('dualProvidedClassifiers').isPresent()) {
+        providedRuntime 'ordinary:private-library:1'
+        providedRuntime 'ordinary:private-library:1:auxiliary'
+    }
+    if (providers.gradleProperty('providedVersionMismatch').isPresent()) {
+        bundled 'ordinary:helper:2'
+        providedRuntime 'ordinary:helper:1'
+    }
+    if (providers.gradleProperty('operatorMismatch').isPresent()) providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    if (providers.gradleProperty('operatorMismatch').isPresent() || providers.gradleProperty('wrongTarget').isPresent()) {
+        applicationOwner 'ordinary:private-library:1'
+        rendererOwner 'ordinary:private-library:1'
+    }
+}
+if (providers.gradleProperty('standaloneOperator').isPresent()) {
+    configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
+}
+subprojects { child ->
+    def platformProject = child.name == 'bridge'
+    apply plugin: platformProject ? 'java-platform' : 'java-library'
+    apply plugin: 'maven-publish'
+    group = 'ordinary'
+    version = '1'
+    if (!platformProject) java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+    publishing {
+        publications {
+            ordinary(MavenPublication) {
+                from(platformProject ? components.javaPlatform : components.java)
+                pom {
+                    url = 'https://github.com/schelm-io/schelm'
+                    scm { url = 'https://github.com/schelm-io/schelm' }
+                }
+            }
+        }
+        repositories { maven { name = 'fixture'; url = rootProject.layout.buildDirectory.dir('repository') } }
+    }
+}
+project(':bridge') {
+    javaPlatform { allowDependencies() }
+    dependencies { api project(':helper') }
+}
+project(':private-library') {
+    dependencies {
+        if (rootProject.providers.gradleProperty('artifactlessBridge').isPresent()) api(platform(project(':bridge')))
+        else api project(':helper')
+    }
+    def selectedJar = tasks.register('selectedJar', Jar) {
+        archiveClassifier = 'selected'
+        from sourceSets.main.output
+    }
+    def auxiliaryJar = tasks.register('auxiliaryJar', Jar) {
+        archiveClassifier = 'auxiliary'
+        from(sourceSets.main.resources) { include 'ordinary-data.txt' }
+    }
+    def alternateType = tasks.register('alternateType', Jar) {
+        archiveExtension = 'zip'
+        from sourceSets.main.output
+    }
+    publishing.publications.ordinary {
+        artifact selectedJar
+        artifact auxiliaryJar
+        artifact alternateType
+    }
+}
+project(':helper') {
+    publishing.publications {
+        second(MavenPublication) {
+            groupId = 'ordinary'
+            artifactId = 'helper'
+            version = '2'
+            artifact tasks.named('jar')
+        }
+    }
+}
+project(':variants') {
+    def firstJar = tasks.register('firstJar', Jar) { archiveClassifier = 'first' }
+    def secondJar = tasks.register('secondJar', Jar) { archiveClassifier = 'second' }
+    ['first', 'second'].each { name ->
+        configurations.create(name) {
+            canBeResolved = false
+            canBeConsumed = true
+            attributes {
+                attribute(org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE, objects.named(org.gradle.api.attributes.Usage, org.gradle.api.attributes.Usage.JAVA_RUNTIME))
+                attribute(org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE, objects.named(org.gradle.api.attributes.Category, org.gradle.api.attributes.Category.LIBRARY))
+                attribute(org.gradle.api.attributes.LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(org.gradle.api.attributes.LibraryElements, org.gradle.api.attributes.LibraryElements.JAR))
+            }
+            outgoing.capability("ordinary:variants-${name}:1")
+            outgoing.artifact(rootProject.providers.gradleProperty('variantContextMismatch').isPresent() ? tasks.named('jar') :
+                (name == 'first' ? firstJar : secondJar))
+        }
+    }
+    dependencies {
+        first 'ordinary:helper:1'
+        second 'ordinary:private-library:1'
+    }
+    if (rootProject.providers.gradleProperty('aliasedArtifacts').isPresent()) {
+        configurations.create('aliased') {
+            canBeResolved = false
+            canBeConsumed = true
+            attributes {
+                attribute(org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE, objects.named(org.gradle.api.attributes.Usage, org.gradle.api.attributes.Usage.JAVA_RUNTIME))
+                attribute(org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE, objects.named(org.gradle.api.attributes.Category, org.gradle.api.attributes.Category.LIBRARY))
+                attribute(org.gradle.api.attributes.LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(org.gradle.api.attributes.LibraryElements, org.gradle.api.attributes.LibraryElements.JAR))
+            }
+            outgoing.capability('ordinary:variants-aliased:1')
+            // Distinct selected identities may alias one physical task output.
+            // File-set deduplication must not turn them into one invented identity.
+            outgoing.artifact(tasks.named('jar')) { classifier = 'first' }
+            outgoing.artifact(tasks.named('jar')) { classifier = 'second' }
+        }
+    }
+}
+tasks.register('publishFixtures') {
+    dependsOn ':helper:publishOrdinaryPublicationToFixtureRepository', ':helper:publishSecondPublicationToFixtureRepository',
+        ':private-library:publishOrdinaryPublicationToFixtureRepository'
+}

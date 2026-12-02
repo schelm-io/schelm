@@ -1,0 +1,41 @@
+environments:
+  test:
+    messaging:
+      clusterName: test-kafka
+      topicReplicas: 1
+      explicitTopicNaming:
+        deadLetter: Orders.DLT
+        existing: Existing.Orders
+        source: Sources.
+        control: Orders.Control
+      userNaming: '{application}-{environment}'
+      consumerGroupNaming: '{user}-cg'
+      credentialManagement: PLATFORM_GENERATED
+    kafkaDeployments:
+      neutral-source:
+        userName: neutral-reader
+        consumerGroupName: neutral-readers
+        labels: {neutral.example/team: integration}
+        annotations: {neutral.example/purpose: qualification}
+        topicResourceNames: {deadLetter: neutral-dlt, control: neutral-control}
+  prod:
+    messaging:
+      clusterName: prod-kafka
+      topicReplicas: 3
+      applicationTopicNaming:
+        neutral-source:
+          deadLetter: Orders.Production.DLT
+          existing: Existing.Production.Orders
+          source: Sources.Production.
+          control: Orders.Production.Control
+      userNaming: '{application}-{environment}'
+      consumerGroupNaming: '{user}-cg'
+      credentialManagement: OPERATOR_PROVIDED
+    kafkaDeployments:
+      neutral-source:
+        userName: neutral-prod-reader
+        consumerGroupName: neutral-prod-readers
+        credentialSecret: {name: neutral-client, key: password}
+        labels: {neutral.example/team: integration}
+        annotations: {neutral.example/purpose: qualification}
+        topicResourceNames: {deadLetter: neutral-prod-dlt, control: neutral-prod-control}

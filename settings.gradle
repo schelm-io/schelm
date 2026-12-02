@@ -1,0 +1,31 @@
+pluginManagement {
+    repositories { gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm' } }
+        mavenCentral()
+    }
+}
+rootProject.name = 'schelm'
+
+include 'schelm-api'
+project(':schelm-api').projectDir = file('modules/api')
+include 'schelm-runtime'
+project(':schelm-runtime').projectDir = file('modules/runtime')
+include 'schelm-cli'
+project(':schelm-cli').projectDir = file('modules/cli')
+include 'schelm-target-support'
+project(':schelm-target-support').projectDir = file('modules/target-support')
+include 'schelm-target-yaml'
+project(':schelm-target-yaml').projectDir = file('modules/target-yaml')
+include 'schelm-kubernetes-renderer'
+project(':schelm-kubernetes-renderer').projectDir = file('modules/kubernetes-renderer')
+include 'schelm-test-support'
+project(':schelm-test-support').projectDir = file('modules/test-support')
+include 'schelm-package-sbom'
+project(':schelm-package-sbom').projectDir = file('tooling/package-sbom')
+include 'schelm-gradle-plugin'
+project(':schelm-gradle-plugin').projectDir = file('tooling/gradle-plugin')
+include 'schelm-reference-platform-schema'
+project(':schelm-reference-platform-schema').projectDir = file('libraries/reference-platform-schema')

@@ -1,0 +1,45 @@
+plugins {
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'java'
+    id 'groovy'
+}
+
+def productArtifactId = 'order-package'
+def productDescriptor = [
+    kind: 'application', id: 'order-service',
+    roots: [application: [type: 'io.schelm.order.OrderApplication'],
+            environment: [type: 'io.schelm.environment.OrderEnvironment'],
+            overrides: [type: 'io.schelm.environment.OrderEnvironments']],
+    renderer: [script: [:]],
+    targets: [types: ['io.schelm.targets.pinned.ConfigMap',
+                     'io.schelm.targets.pinned.KafkaTopic', 'io.schelm.targets.pinned.KafkaUser',
+                     'io.schelm.targets.pinned.Deployment', 'io.schelm.targets.pinned.Service']],
+    scripts: [directory: 'render', entries: ['10-order.render.groovy'], helpers: ['OrderViews.groovy', 'SupplierRender.groovy']],
+    provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
+]
+configurations { supplierScripts { transitive = false; canBeConsumed = false } }
+schelmRender { fromSupplier(configurations.supplierScripts, 'SupplierRender.groovy') }
+schelmPackage {
+    artifactId = productArtifactId
+    packageVersion = project.version.toString()
+    descriptor = productDescriptor
+}
+dependencies {
+    supplierScripts 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+    bundled project(':order-config-projection')
+    bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    applicationOwner project(':order-schema')
+    overridesOwner project(':order-schema')
+    environmentOwner project(':order-schema')
+    targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'org.apache.groovy:groovy-json'
+}
+
+tasks.named('test') {
+    inputs.dir '../../../integration/fixtures/private-closure'
+    systemProperty 'schelm.packaging.fixture', file('../../../integration/fixtures/private-closure').absolutePath
+    systemProperty 'schelm.packaging.wrapper', rootProject.file('gradlew').absolutePath
+    systemProperty 'schelm.packaging.maven', System.getProperty('maven.repo.local', new File(System.getProperty('user.home'), '.m2/repository').absolutePath)
+}

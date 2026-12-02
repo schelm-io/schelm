@@ -1,0 +1,6 @@
+b6ffd476585eeff85494319a35c57ae0f2c09b4715b4865d7ba9c81abd55d875  26.4.7/keycloaks.k8s.keycloak.org-v1.yml
+7dd185d27af5fbbffba5ed7ec35f0c9ccd2b9d4c773d4957f8c6f2a3cd0d3afe  26.4.7/keycloakrealmimports.k8s.keycloak.org-v1.yml
+36cb55f8138ee843f8a59cc2afad258551b316541a03d685ac192221ecda473f  26.4.7/kubernetes.yml
+846783b8de418a5b4187705d9f651af46d1740df58fa4b4348b5e10a91e1678a  26.6.4/keycloaks.k8s.keycloak.org-v1.yml
+4b2220309a91f04e7b561fe1c3bdabe112612842d3e2658193e364721579d762  26.6.4/keycloakrealmimports.k8s.keycloak.org-v1.yml
+b363f8032616bb8b3c6d33fc83af32e89fa72d48c064c33aa56055f3d310a14c  26.6.4/kubernetes.yml

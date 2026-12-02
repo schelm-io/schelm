@@ -1,0 +1,45 @@
+plugins {
+    id 'groovy'
+}
+
+repositories { mavenCentral() }
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+
+dependencies {
+    implementation 'org.apache.groovy:groovy:5.1.3'
+    implementation 'org.apache.groovy:groovy-json:5.1.3'
+    implementation 'org.apache.groovy:groovy-templates:5.1.3'
+    implementation 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.1'
+    implementation 'org.yaml:snakeyaml:2.4'
+}
+
+tasks.register('probe', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'designprobe.Probe'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    args projectDir.absolutePath, layout.buildDirectory.dir('evidence').get().asFile.absolutePath
+}
+def scriptEvidence = layout.buildDirectory.dir('script-evidence')
+tasks.register('bindingScopeProbe', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'groovy.ui.GroovyMain'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    args file('probes/BindingProbe.groovy').absolutePath, scriptEvidence.get().asFile.absolutePath
+}
+
+['baseScriptProbe': 'BaseScriptProbe.groovy', 'renderRootProbe': 'RootRenderProbe.groovy'].each { name, source ->
+    tasks.register(name, JavaExec) {
+        dependsOn tasks.named('bindingScopeProbe')
+        classpath = sourceSets.main.runtimeClasspath + files(scriptEvidence.map { it.dir('classes') })
+        mainClass = 'groovy.ui.GroovyMain'
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+        args file("probes/$source").absolutePath, scriptEvidence.get().asFile.absolutePath
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('probe'), tasks.named('baseScriptProbe'), tasks.named('renderRootProbe')
+}

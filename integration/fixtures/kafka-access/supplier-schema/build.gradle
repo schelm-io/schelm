@@ -1,0 +1,2 @@
+plugins { id 'com.blackbuild.klum-ast-schema' }
+dependencies { api 'io.schelm:schelm-api:0.1.0-SNAPSHOT' }

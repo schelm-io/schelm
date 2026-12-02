@@ -1,0 +1,3 @@
+# $schema: ../schemas/io.schelm.supplier.NeutralApplication.schema.json
+version: '1.0'
+config: {MESSAGE: neutral}

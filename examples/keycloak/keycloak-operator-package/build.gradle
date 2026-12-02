@@ -1,0 +1,19 @@
+plugins {
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'java'
+}
+
+def productArtifactId = 'keycloak-operator-package'
+def productDescriptor = [
+    kind: 'operator', id: 'keycloak-test-platform',
+    roots: [environment: [type: 'io.schelm.keycloak.fixture.FixtureEnvironment']]
+]
+schelmPackage {
+    artifactId = productArtifactId
+    packageVersion = project.version.toString()
+    descriptor = productDescriptor
+}
+dependencies {
+    bundled project(':operator-fixture')
+    environmentOwner project(':operator-fixture')
+}

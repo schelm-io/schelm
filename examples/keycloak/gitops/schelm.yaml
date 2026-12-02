@@ -1,0 +1,13 @@
+deploymentId: acme-keycloak
+applicationPackage:
+  id: keycloak
+  version: 0.1.0-SNAPSHOT
+  location: packages/keycloak-package-0.1.0-SNAPSHOT.zip
+operatorPackage:
+  id: keycloak-test-platform
+  version: 0.1.0-SNAPSHOT
+  location: packages/keycloak-operator-package-0.1.0-SNAPSHOT.zip
+models:
+  application: models/application.yaml
+  environments: models/base.groovy
+  overrides: models/environments.yaml

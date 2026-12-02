@@ -1,0 +1,28 @@
+plugins {
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
+}
+
+groovyDependencies {
+    groovyVersion = '5.1.3'
+}
+
+subprojects { appModule ->
+    apply plugin: 'com.blackbuild.convention.groovy'
+    apply plugin: 'maven-publish'
+    pluginManager.withPlugin('groovy') {
+        dependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0' }
+    }
+
+    appModule.pluginManager.withPlugin('java') {
+        appModule.java {
+            toolchain {
+                languageVersion = JavaLanguageVersion.of(21)
+            }
+        }
+    }
+}
+
+allprojects {
+    group = 'io.schelm'
+    version = '0.1.0-SNAPSHOT'
+}

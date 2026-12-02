@@ -1,0 +1,14 @@
+# $schema: ../schemas/io.schelm.supplier.SupplierEnvironments.schema.json
+environments:
+  test:
+    platform: {zone: west}
+    messaging:
+      bootstrapServers: kafka.neutral.svc:9093
+      clusterName: neutral
+      topicReplicas: 1
+      applicationTopicNaming:
+        sync-service: {deadLetter: sync.DLT}
+        api-service: {deadLetter: api.DLT}
+      userNaming: '{application}-{environment}-kafka'
+      consumerGroupNaming: '{user}-cg'
+      credentialManagement: PLATFORM_GENERATED

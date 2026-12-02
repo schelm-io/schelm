@@ -1,0 +1,125 @@
+// Qualification/CI guard. Gradle's embedded Groovy and plugin classpath are
+// intentionally separate from the compiler, test and application classpaths.
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.tasks.compile.GroovyCompile
+
+def expectedGroovy = '5.1.3'
+def expectedKlum = '4.3.0-m.1'
+def hash = { File file ->
+    def digest = MessageDigest.getInstance('SHA-256')
+    file.withInputStream { input ->
+        byte[] buffer = new byte[65536]
+        int count
+        while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count)
+    }
+    digest.digest().encodeHex().toString()
+}
+
+// Only JUnit XML from Test tasks selected by this qualification belongs in its report.
+def junitDirectories = System.getProperty('schelm.junit.directories')
+if (junitDirectories) {
+    gradle.taskGraph.whenReady { graph ->
+        new File(junitDirectories).withWriterAppend('UTF-8') { writer ->
+            graph.allTasks.findAll { it instanceof Test && it.reports.junitXml.required.get() }.each {
+                writer.println(it.reports.junitXml.outputLocation.get().asFile.canonicalPath)
+            }
+        }
+    }
+}
+
+gradle.projectsEvaluated {
+    assert System.getProperty('java.specification.version') == '21': 'Qualification requires Java 21'
+    def directory = System.getProperty('schelm.baseline.evidence')
+    def records = []
+    def recordFiles = { String project, String boundary, files, File pluginGradleHome = null ->
+        files.findAll { it.isFile() }.each { file ->
+            if (file.name ==~ /groovy(-[a-z0-9-]+)?-\d.*\.jar/) {
+                // Gradle plugin implementation runs inside the Wrapper's embedded
+                // Groovy, not the product compiler/runtime. Only distribution-local
+                // files in an actual java-gradle-plugin build use that version;
+                // Maven-resolved and every product classpath retain the public pin.
+                def embedded = pluginGradleHome != null &&
+                    file.canonicalPath.startsWith(pluginGradleHome.canonicalPath + File.separator)
+                def required = embedded ? GroovySystem.version : expectedGroovy
+                assert file.name.endsWith("-${required}.jar"): "Mixed Groovy at $project $boundary: $file"
+            }
+            if (directory) records << [project: project, boundary: boundary, file: file.absolutePath, sha256: hash(file)]
+        }
+    }
+    assert gradle.includedBuilds.empty: 'Qualification must use published artifacts'
+    rootProject.allprojects.each { project ->
+        project.tasks.withType(GroovyCompile).configureEach { task ->
+            task.doFirst {
+                assert task.groovyClasspath.files.any { it.name == "groovy-${expectedGroovy}.jar" }
+                recordFiles(project.path, task.name + '.groovyClasspath', task.groovyClasspath.files)
+            }
+        }
+    }
+    def guard = rootProject.tasks.register('verifyGroovyBaseline') {
+        doLast {
+            rootProject.allprojects.each { project ->
+                // The applied convention/schema/model implementation is part of the matched graph.
+                def plugins = project.buildscript.configurations.findByName('classpath')
+                if (plugins != null && plugins.canBeResolved) {
+                    plugins.incoming.resolutionResult.allComponents.each { component ->
+                        def id = component.id
+                        if (id instanceof ModuleComponentIdentifier &&
+                            (id.group == 'com.blackbuild.klum.ast' || id.group in [
+                                'com.blackbuild.convention.groovy', 'com.blackbuild.klum-ast-schema', 'com.blackbuild.klum-ast-model'])) {
+                            assert id.version == expectedKlum: "Unexpected KlumAST plugin: $id"
+                            if (directory) records << [project: project.path, boundary: 'pluginClasspath', coordinate: id.displayName]
+                        }
+                    }
+                }
+                ['groovy', 'spock', 'compileClasspath', 'runtimeClasspath', 'testCompileClasspath', 'testRuntimeClasspath'].each { name ->
+                    def configuration = project.configurations.findByName(name)
+                    if (configuration == null || !configuration.canBeResolved) return
+                    configuration.incoming.resolutionResult.allComponents.each { component ->
+                        def id = component.id
+                        if (!(id instanceof ModuleComponentIdentifier)) return
+                        if (id.group in ['org.apache.groovy', 'org.codehaus.groovy']) {
+                            assert id.group == 'org.apache.groovy' && id.version == expectedGroovy: "Mixed Groovy: $id"
+                        }
+                        if (id.group == 'org.spockframework') {
+                            assert id.version == '2.4-groovy-5.0': "Unexpected Spock: $id"
+                        }
+                        if (id.group == 'com.blackbuild.klum.ast') {
+                            assert id.version == expectedKlum: "Unexpected KlumAST: $id"
+                        }
+                        if (directory) records << [project: project.path, boundary: name, coordinate: id.displayName]
+                    }
+                    configuration.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+                        def id = artifact.moduleVersion.id
+                        if (id.group in ['org.apache.groovy', 'com.blackbuild.klum.ast']) {
+                            assert artifact.file.canonicalPath.startsWith(gradle.gradleUserHomeDir.canonicalPath + File.separator): "Non-public cached artifact: $artifact"
+                        }
+                        if (id.group == 'io.schelm' &&
+                                artifact.id.componentIdentifier instanceof ModuleComponentIdentifier) {
+                            def repository = new File(System.getProperty('maven.repo.local')).canonicalPath
+                            assert artifact.file.canonicalPath.startsWith(repository + File.separator): "Non-isolated Schelm artifact: $artifact"
+                        }
+                    }
+                    recordFiles(project.path, name, configuration.files,
+                        project.plugins.hasPlugin('java-gradle-plugin') ? gradle.gradleHomeDir : null)
+                }
+            }
+            if (directory) {
+                def label = rootProject.projectDir.canonicalPath.replaceAll('[^a-zA-Z0-9.-]', '_')
+                File output = new File(directory, label + '.json')
+                output.parentFile.mkdirs()
+                output.text = JsonOutput.prettyPrint(JsonOutput.toJson([
+                    embeddedGroovy: GroovySystem.version, gradle: gradle.gradleVersion,
+                    java: System.getProperty('java.version'), records: records])) + '\n'
+            }
+        }
+    }
+    guard.configure {
+        rootProject.allprojects.each { project ->
+            mustRunAfter project.tasks.withType(GroovyCompile)
+            mustRunAfter project.tasks.withType(org.gradle.api.tasks.testing.Test)
+        }
+    }
+    rootProject.tasks.matching { it.name in ['check', 'run'] }.configureEach { dependsOn guard }
+}

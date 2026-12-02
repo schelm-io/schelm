@@ -1,0 +1,47 @@
+{
+  "managed-external": {
+    "model": {},
+    "names": {"deadLetter": "Orders.DLT", "existing": "Orders.DLT", "source": "Sources.", "control": "Orders.Control"},
+    "acls": [
+      ["topic", "Orders.DLT", "literal", "Write", "*"],
+      ["topic", "Orders.DLT", "literal", "Describe", "*"],
+      ["topic", "Orders.DLT", "literal", "Read", "*"],
+      ["topic", "Sources.", "prefix", "Read", "*"],
+      ["topic", "Sources.", "prefix", "Describe", "*"],
+      ["topic", "Orders.Control", "literal", "Read", "*"],
+      ["topic", "Orders.Control", "literal", "Write", "*"],
+      ["topic", "Orders.Control", "literal", "Describe", "*"],
+      ["group", "neutral-readers", "literal", "Read", "*"]
+    ]
+  },
+  "multiple-external": {
+    "model": {"source": {"management": "EXTERNAL", "pattern": "LITERAL"}},
+    "names": {"deadLetter": "Orders.DLT", "existing": "Sources.", "source": "Sources.", "control": "Orders.Control"},
+    "acls": [
+      ["topic", "Orders.DLT", "literal", "Write", "*"],
+      ["topic", "Orders.DLT", "literal", "Describe", "*"],
+      ["topic", "Sources.", "literal", "Read", "*"],
+      ["topic", "Sources.", "literal", "Describe", "*"],
+      ["topic", "Orders.Control", "literal", "Read", "*"],
+      ["topic", "Orders.Control", "literal", "Write", "*"],
+      ["topic", "Orders.Control", "literal", "Describe", "*"],
+      ["group", "neutral-readers", "literal", "Read", "*"]
+    ]
+  },
+  "literal-prefix": {
+    "model": {},
+    "names": {"deadLetter": "Orders.DLT", "existing": "Sources.", "source": "Sources.", "control": "Orders.Control"},
+    "acls": [
+      ["topic", "Orders.DLT", "literal", "Write", "*"],
+      ["topic", "Orders.DLT", "literal", "Describe", "*"],
+      ["topic", "Sources.", "literal", "Read", "*"],
+      ["topic", "Sources.", "literal", "Describe", "*"],
+      ["topic", "Sources.", "prefix", "Read", "*"],
+      ["topic", "Sources.", "prefix", "Describe", "*"],
+      ["topic", "Orders.Control", "literal", "Read", "*"],
+      ["topic", "Orders.Control", "literal", "Write", "*"],
+      ["topic", "Orders.Control", "literal", "Describe", "*"],
+      ["group", "neutral-readers", "literal", "Read", "*"]
+    ]
+  }
+}

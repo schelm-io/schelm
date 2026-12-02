@@ -1,0 +1,55 @@
+plugins {
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT' apply false
+}
+
+group = 'io.schelm'
+version = '0.1.0-SNAPSHOT'
+
+subprojects {
+    group = rootProject.group
+    version = rootProject.version
+    apply plugin: 'java'
+    java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+}
+
+def neutralEntries = ['prepare-neutral.render.groovy', '10-neutral.render.groovy', '2-kafka.render.groovy', '20-options.render.groovy']
+
+// Both neutral consumers deliberately package the reusable Supplier graph.
+subprojects {
+    apply plugin: 'io.schelm.package'
+    def productArtifactId = project.name + '-package'
+    def importedEntries = project.name == 'sync-service' ? neutralEntries.tail() : neutralEntries
+    def selectedEntries = project.name == 'sync-service' ? ['main.render.groovy'] + importedEntries : importedEntries
+    def productDescriptor = [
+        kind: 'application', id: project.name,
+        roots: [application: [type: 'io.schelm.supplier.NeutralApplication'],
+                environment: [type: 'io.schelm.supplier.SupplierEnvironment'],
+                environments: [type: 'io.schelm.supplier.SupplierEnvironments']],
+        renderer: [script: project.name == 'api-service' ? [bundle: 'manifests/resources.yml'] : [:]],
+        targets: [types: ['io.schelm.targets.pinned.ConfigMap',
+                         'io.schelm.targets.pinned.KafkaTopic', 'io.schelm.targets.pinned.KafkaUser']],
+        scripts: [directory: 'render', entries: selectedEntries, helpers: ['SupplierRender.groovy']],
+        provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
+    ]
+    configurations { supplierScripts { transitive = false; canBeConsumed = false } }
+    dependencies { supplierScripts 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT' }
+    schelmRender {
+        // Import order is deliberately distinct from the descriptor's execution order.
+        fromSupplier(configurations.supplierScripts, (importedEntries.reverse() + 'SupplierRender.groovy') as String[])
+    }
+    schelmPackage {
+        artifactId = productArtifactId
+        packageVersion = project.version.toString()
+        descriptor = productDescriptor
+    }
+    dependencies {
+        bundled 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+        bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+        providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+        applicationOwner 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+        environmentOwner 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+        environmentsOwner 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+        targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    }
+}
+

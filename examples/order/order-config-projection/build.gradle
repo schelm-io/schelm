@@ -1,0 +1,28 @@
+plugins {
+    id 'java-library'
+    id 'groovy'
+}
+
+dependencies {
+    api project(':order-schema')
+    implementation 'org.slf4j:slf4j-api:2.0.20'
+    implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
+    compileOnly 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    testImplementation 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+        }
+    }
+}
+
+// Package-owned executable text is authoritative in the outer product render/.
+tasks.named('jar') { exclude 'META-INF/schelm/render/**' }

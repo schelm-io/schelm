@@ -1,0 +1,23 @@
+version: workload-42
+settings:
+  image: example.invalid/service:42
+  springConfig:
+    server:
+      port: 8080
+    feature:
+      enabled: false
+      retries: 0
+    endpoints:
+      - url: "https://example.invalid/api"
+        weight: 2
+    numericLooking: "8080"
+    emptyMap: {}
+    emptyList: []
+    "literal.dotted.key": "keep this key"
+    largeInteger: 9007199254740993
+    beyondLong: 123456789012345678901234567890
+    preciseDecimal: 0.12345678901234567890123456789
+    nestedNull: null
+    multiline: |
+      line one
+      line two

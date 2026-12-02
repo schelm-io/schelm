@@ -1,0 +1,24 @@
+plugins {
+    id 'base'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1' apply false
+    id 'com.gradleup.shadow' version '9.6.1' apply false
+}
+
+subprojects {
+    group = 'io.schelm'
+    version = '0.1.0-SNAPSHOT'
+    apply from: rootProject.file('gradle/publication-license.gradle')
+}
+
+// Some public types are generated in a separate Schema source set. Downstream
+// compilation uses the complete project JAR that contains those types.
+subprojects {
+    pluginManager.withPlugin('java') {
+        configurations.configureEach {
+            if (canBeResolved && (name == 'compileClasspath' || name.endsWith('CompileClasspath'))) {
+                attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+                    objects.named(LibraryElements, LibraryElements.JAR))
+            }
+        }
+    }
+}

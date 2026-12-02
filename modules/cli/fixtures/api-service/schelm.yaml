@@ -1,0 +1,15 @@
+# $schema: ./schemas/io.schelm.cli.GitOpsDescriptor.schema.json
+deploymentId: neutral-api-service
+applicationPackage:
+  id: api-service
+  version: 0.1.0-SNAPSHOT
+  location: packages/api-service-package-0.1.0-SNAPSHOT.zip
+operatorPackage:
+  id: reference-ops
+  version: 0.1.0-SNAPSHOT
+  location: packages/ops-package-0.1.0-SNAPSHOT.zip
+models:
+  application: models/application.yaml
+  environments: models/environment.yaml
+render:
+  defaultNamespace: neutral

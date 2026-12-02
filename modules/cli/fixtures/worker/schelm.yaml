@@ -1,0 +1,16 @@
+# $schema: ./schemas/io.schelm.cli.GitOpsDescriptor.schema.json
+deploymentId: acme-worker
+applicationPackage:
+  id: order-worker
+  version: 0.1.0-SNAPSHOT
+  location: packages/worker-package-0.1.0-SNAPSHOT.zip
+operatorPackage:
+  id: reference-ops
+  version: 0.1.0-SNAPSHOT
+  location: packages/ops-package-0.1.0-SNAPSHOT.zip
+models:
+  application: models/application.acme-worker-application.yaml
+  environments: models/environments.acme-platform-environments.groovy
+  overrides: models/environments.acme-worker-environments.yaml
+render:
+  defaultNamespace: worker-workloads

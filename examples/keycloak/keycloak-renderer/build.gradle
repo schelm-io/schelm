@@ -1,0 +1,18 @@
+plugins {
+    id 'groovy'
+    id 'java-library'
+}
+
+dependencies {
+    api project(':keycloak-schema')
+    implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
+
+    testImplementation project(':operator-fixture')
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    def fixture = rootProject.layout.projectDirectory.dir('gitops/models')
+    inputs.dir(fixture)
+    systemProperty 'schelm.keycloak.models', fixture.asFile.absolutePath
+}

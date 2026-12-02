@@ -1,0 +1,4 @@
+# $schema: ../build/generated/schelm-json-schema/io.schelm.worker.WorkerApplication.schema.json
+version: '0.1.0'
+workload:
+  replicas: 1

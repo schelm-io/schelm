@@ -1,0 +1,59 @@
+package io.schelm.supplier
+
+import io.schelm.api.PackageMetadata
+import io.schelm.renderexec.RenderExecutionException
+import io.schelm.renderplan.InputRoot
+import io.schelm.targets.pinned.ConfigMap
+import io.schelm.testing.ScriptRenderTest
+import io.schelm.testing.YamlDocuments
+import spock.lang.Specification
+import java.nio.file.Path
+
+class RenderSupportSpec extends Specification {
+    def 'Supplier catalog rejects a wrong defining artifact'() {
+        when:
+        new ScriptRenderTest(getClass().classLoader,
+            Path.of(RenderFixture.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains('fixture targets')
+    }
+
+    def 'original entry cannot render an undeclared target through the support seam'() {
+        given:
+        def renderer = new ScriptRenderTest(getClass().classLoader,
+            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+        def prepared = renderer.prepare(new InputRoot('supplier', Path.of(System.getProperty('schelm.renderSources'))),
+            RenderFixture.ENTRIES, ['SupplierRender.groovy'])
+        def application = AuthorModels.application()
+        when:
+        prepared.render(
+            [metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application],
+            'application.yaml', 'fixture', [], [])
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == RenderExecutionException.Phase.FACTORY
+        failure.cause instanceof IllegalArgumentException
+        failure.cause.message.contains('No factory/backend registration')
+        failure.source().relativePath() == '2-kafka.render.groovy'
+    }
+    def 'prepared handle cannot be executed through an unrelated target configuration'() {
+        given:
+        def unrelated = new ScriptRenderTest(getClass().classLoader,
+            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+        def prepared = RenderFixture.prepare()
+        def application = AuthorModels.application()
+        def bindings = [metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application]
+        // This plan emits ConfigMap, KafkaTopic and KafkaUser: all three scopes belong to its handle.
+        def snapshot = prepared.render(bindings, 'application.yaml', 'fixture', [], [])
+        assert YamlDocuments.documents(YamlDocuments.artifact(snapshot, 'application.yaml'))*.kind ==
+            ['ConfigMap', 'KafkaTopic', 'KafkaUser']
+        when:
+        unrelated.render(prepared, bindings, 'application.yaml', 'fixture', [], [])
+        then:
+        def failure = thrown(MissingMethodException)
+        failure.method == 'render'
+        failure.type == ScriptRenderTest
+    }
+
+}

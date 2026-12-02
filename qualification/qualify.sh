@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fresh_cache=false
+if [[ "${1:-}" == --fresh-cache ]]; then
+    fresh_cache=true
+    shift
+fi
+if [[ $# -ne 3 ]]; then
+    echo "Usage: $0 [--fresh-cache] <new-output-directory> <verified-keycloak-upstream> <manifests-checkout>" >&2
+    exit 2
+fi
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+upstream="$(cd "$2" && pwd)"
+export SCHELM_MANIFESTS_DIR="$(cd "$3" && pwd)"
+export SCHELM_TARGETS_PYTHON="${SCHELM_TARGETS_PYTHON:-python3}"
+if ! "$SCHELM_TARGETS_PYTHON" -c 'import yaml, jsonschema'; then
+    echo 'Use SCHELM_TARGETS_PYTHON with qualification/yaml-validation-requirements.txt installed' >&2
+    exit 2
+fi
+command -v kubeconform >/dev/null
+mkdir "$1"
+evidence="$(cd "$1" && pwd)"
+# Regression runs keep the caller's Gradle cache; Schelm publications are always isolated.
+export GRADLE_OPTS="${GRADLE_OPTS:-} -Dmaven.repo.local=$evidence/maven-local"
+if [[ "$fresh_cache" == true ]]; then
+    export GRADLE_USER_HOME="$evidence/gradle-user-home"
+    export GRADLE_OPTS="$GRADLE_OPTS -Dschelm.baseline.evidence=$evidence/resolution -Dorg.gradle.logging.level=info"
+fi
+test -n "${JAVA_HOME:?Select Java 21}"
+"$JAVA_HOME/bin/java" -version > "$evidence/java.txt" 2>&1
+cd "$root"
+{
+    git -C "$root" rev-parse HEAD
+    git -C "$SCHELM_MANIFESTS_DIR" rev-parse HEAD
+} > "$evidence/source-revisions.txt"
+if [[ "$fresh_cache" == true ]]; then
+    git rev-parse HEAD > "$evidence/source-revision.txt"
+    git diff --binary HEAD > "$evidence/source.patch"
+    git ls-files -z | xargs -0 shasum -a 256 > "$evidence/source-sha256.txt"
+    (cd "$SCHELM_MANIFESTS_DIR" && git ls-files -z | xargs -0 shasum -a 256) > "$evidence/manifests-source-sha256.txt"
+fi
+
+# Retain dependency identities even when a real gate fails. Do not retry a gate.
+retain_artifacts() {
+    if [[ "$fresh_cache" == true && -d "$GRADLE_USER_HOME/caches/modules-2/files-2.1" ]]; then
+        find "$GRADLE_USER_HOME/caches/modules-2/files-2.1" -type f -exec shasum -a 256 {} + \
+            | sort > "$evidence/public-artifact-sha256.txt"
+    fi
+    if [[ -d "$evidence/maven-local" ]]; then
+        find "$evidence/maven-local" -type f -exec shasum -a 256 {} + \
+            | sort > "$evidence/schelm-artifact-sha256.txt"
+    fi
+}
+trap retain_artifacts EXIT
+
+bash qualification/artifact-boundaries.sh \
+    -I "$root/qualification/groovy-baseline.gradle" \
+    "-Dschelm.junit.directories=$evidence/junit-directories.txt" \
+    2>&1 | tee "$evidence/boundaries.log"
+
+"$SCHELM_TARGETS_PYTHON" qualification/validate-raw-data.py \
+    2>&1 | tee "$evidence/raw-data-schema.log"
+
+"$SCHELM_TARGETS_PYTHON" qualification/validate-package-descriptors.py \
+    --output "$evidence/package-descriptors.json" 2>&1 | tee "$evidence/package-descriptors.log"
+
+for model in environment-model order-model worker-model; do
+    build="$root/examples/gitops/$model"
+    "$build/gradlew" -p "$build" prepareModelAuthoring --offline --console=plain \
+        2>&1 | tee "$evidence/authoring-$model.log"
+done
+"$SCHELM_TARGETS_PYTHON" qualification/validate-yaml-models.py \
+    --output "$evidence/yaml-models.json" 2>&1 | tee "$evidence/yaml-models.log"
+cli="$root/modules/cli/build/libs/schelm-cli.jar"
+"$JAVA_HOME/bin/java" -cp "$cli" groovy.ui.GroovyMain \
+    -e "assert GroovySystem.version == '5.1.3'; println GroovySystem.version" \
+    2>&1 | tee "$evidence/cli-groovy.txt"
+
+# The producer builds live outside this checkout and load only published markers/artifacts.
+"$SCHELM_TARGETS_PYTHON" qualification/qualify-gradle-plugin.py \
+    "$evidence/maven-local" "$cli" "$evidence/gradle-plugin" \
+    2>&1 | tee "$evidence/gradle-plugin.log"
+
+"$SCHELM_TARGETS_PYTHON" qualification/qualify-author-testing.py \
+    "$evidence/maven-local" "$evidence/author-testing" "$evidence/gradle-plugin/producer" \
+    2>&1 | tee "$evidence/author-testing.log"
+
+"$SCHELM_TARGETS_PYTHON" qualification/qualify-checkout-inputs.py \
+    "$evidence/maven-local" "$cli" "$evidence/gradle-plugin/producer" "$evidence/checkout-inputs" \
+    2>&1 | tee "$evidence/checkout-inputs.log"
+
+"$SCHELM_TARGETS_PYTHON" qualification/qualify-promotion.py \
+    "$evidence/maven-local" "$cli" "$evidence/promotion" \
+    2>&1 | tee "$evidence/promotion.log"
+
+bash examples/keycloak/qualify.sh "$cli" "$upstream" "$evidence/keycloak" \
+    2>&1 | tee "$evidence/keycloak.log"
+
+bash integration/fixtures/kafka-access/qualify.sh "$cli" "$evidence/kafka-access" \
+    2>&1 | tee "$evidence/kafka-access.log"
+
+"$SCHELM_TARGETS_PYTHON" qualification/report-test-time.py "$evidence/junit-directories.txt" "$SCHELM_MANIFESTS_DIR" | tee "$evidence/test-time.txt"
+
+if [[ "$fresh_cache" == true ]]; then
+    shasum -a 256 "$cli" > "$evidence/cli-sha256.txt"
+    shasum -a 256 -c "$evidence/source-sha256.txt" > "$evidence/source-comparison.txt"
+    (cd "$SCHELM_MANIFESTS_DIR" && shasum -a 256 -c "$evidence/manifests-source-sha256.txt") > "$evidence/manifests-source-comparison.txt"
+    echo "Fresh-cache public-dependency qualification passed: $evidence"
+else
+    echo "Schelm regression checks passed: $evidence"
+fi

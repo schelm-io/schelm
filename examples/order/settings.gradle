@@ -1,0 +1,23 @@
+pluginManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'io.schelm.package' } }
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal {
+            content {
+                includeGroup 'io.schelm'
+            }
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'order-app'
+
+include 'order-schema'
+include 'order-config-projection'
+include 'order-package'

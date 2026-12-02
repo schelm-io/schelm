@@ -1,0 +1,40 @@
+{
+  "test": {
+    "config": {"deadLetter": "Orders.DLT", "existing": "Existing.Orders", "source": "Sources.", "control": "Orders.Control"},
+    "topics": [["neutral-dlt", "Orders.DLT", 3, 1], ["neutral-control", "Orders.Control", 1, 1]],
+    "user": "neutral-reader",
+    "cluster": "test-kafka",
+    "acls": [
+      ["topic", "Orders.DLT", "literal", "Write", "*"],
+      ["topic", "Orders.DLT", "literal", "Describe", "*"],
+      ["topic", "Existing.Orders", "literal", "Read", "*"],
+      ["topic", "Existing.Orders", "literal", "Describe", "*"],
+      ["topic", "Sources.", "prefix", "Read", "*"],
+      ["topic", "Sources.", "prefix", "Describe", "*"],
+      ["topic", "Orders.Control", "literal", "Read", "*"],
+      ["topic", "Orders.Control", "literal", "Write", "*"],
+      ["topic", "Orders.Control", "literal", "Describe", "*"],
+      ["group", "neutral-readers", "literal", "Read", "*"]
+    ],
+    "authentication": {"type": "scram-sha-512"}
+  },
+  "prod": {
+    "config": {"deadLetter": "Orders.Production.DLT", "existing": "Existing.Production.Orders", "source": "Sources.Production.", "control": "Orders.Production.Control"},
+    "topics": [["neutral-prod-dlt", "Orders.Production.DLT", 3, 3], ["neutral-prod-control", "Orders.Production.Control", 1, 3]],
+    "user": "neutral-prod-reader",
+    "cluster": "prod-kafka",
+    "acls": [
+      ["topic", "Orders.Production.DLT", "literal", "Write", "*"],
+      ["topic", "Orders.Production.DLT", "literal", "Describe", "*"],
+      ["topic", "Existing.Production.Orders", "literal", "Read", "*"],
+      ["topic", "Existing.Production.Orders", "literal", "Describe", "*"],
+      ["topic", "Sources.Production.", "prefix", "Read", "*"],
+      ["topic", "Sources.Production.", "prefix", "Describe", "*"],
+      ["topic", "Orders.Production.Control", "literal", "Read", "*"],
+      ["topic", "Orders.Production.Control", "literal", "Write", "*"],
+      ["topic", "Orders.Production.Control", "literal", "Describe", "*"],
+      ["group", "neutral-prod-readers", "literal", "Read", "*"]
+    ],
+    "authentication": {"type": "scram-sha-512", "password": {"valueFrom": {"secretKeyRef": {"name": "neutral-client", "key": "password"}}}}
+  }
+}

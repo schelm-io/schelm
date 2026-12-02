@@ -1,0 +1,170 @@
+package io.schelm.renderexec;
+
+import io.schelm.renderexec.RenderExecutionException.EntryOrigin;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.List;
+
+/** Owner-thread state for one traversal of the prepared plan. */
+final class RunCatalog {
+    private static final int CYCLE_FRAMES = 8;
+
+    private enum State { UNRESOLVED, CONSTRUCTING, READY, FAILED }
+
+    private static final class Slot {
+        final RunKey<?> key;
+        final EntryOrigin registration;
+        State state;
+        RunFactory<?> factory;
+        Object value;
+
+        Slot(RunKey<?> key, EntryOrigin registration, State state) {
+            this.key = key;
+            this.registration = registration;
+            this.state = state;
+        }
+    }
+
+    record Provider(RunKey<?> key, EntryOrigin origin) {}
+
+    private final Thread owner = Thread.currentThread();
+    private final Map<String, Provider> providers;
+    private final Map<String, Slot> slots = new HashMap<>();
+    private final Deque<Slot> constructing = new ArrayDeque<>();
+    private final ExecutionFailure failure;
+
+    RunCatalog(Map<String, Provider> providers, ExecutionFailure failure) {
+        this.providers = providers;
+        this.failure = failure;
+    }
+
+    boolean onOwnerThread() { return Thread.currentThread() == owner; }
+
+    RunValues open(EntryOrigin origin) {
+        failure.active(origin);
+        return new RunValues(origin, failure, this);
+    }
+
+    void verifyProvided(RunValues active, List<RunKey<?>> promised) {
+        failure.verifySuccess();
+        for (var key : promised) {
+            if (!slots.containsKey(key.name()))
+                throw active.reject("provides", key, null, active.origin(), "Promised value was not registered", null);
+        }
+    }
+
+    void value(RunValues active, RunKey<?> key, Object value) {
+        var slot = register(active, "value", key, State.READY);
+        slot.value = checkedValue(active, "value", slot, value);
+    }
+
+    void factory(RunValues active, String operation, RunKey<?> key, RunFactory<?> factory, boolean eager) {
+        var slot = register(active, operation, key, State.UNRESOLVED);
+        if (factory == null) throw reject(active, operation, slot, "Factory is null");
+        slot.factory = factory;
+        if (eager) construct(active, operation, slot);
+    }
+
+    <T> T require(RunValues active, RunKey<T> key) {
+        var slot = lookup(active, "require", key);
+        return key.type().cast(switch (slot.state) {
+            case READY -> slot.value;
+            case UNRESOLVED -> construct(active, "require", slot);
+            case CONSTRUCTING -> throw reject(active, "require", slot, cycle(slot));
+            case FAILED -> throw new IllegalStateException("Failed construction without a recorded failure");
+        });
+    }
+
+    private Slot register(RunValues active, String operation, RunKey<?> key, State state) {
+        validateKey(active, operation, key);
+        var provider = providers.get(key.name());
+        if (provider != null) {
+            if (!provider.origin().equals(active.origin()))
+                throw active.reject(operation, key, null, provider.origin(), "Only the declaring provider may register this key", null);
+            if (provider.key().type() != key.type())
+                throw active.reject(operation, key, null, provider.origin(),
+                    "Declared class " + provider.key().type().getName() + " has a different Class identity", null);
+        }
+        var slot = new Slot(key, active.origin(), state);
+        var previous = slots.putIfAbsent(key.name(), slot);
+        if (previous != null)
+            throw active.reject(operation, key, previous.registration, providerOrigin(key),
+                "Duplicate registration; already declared as " + previous.key.type().getName(), null);
+        return slot;
+    }
+
+    private Slot lookup(RunValues active, String operation, RunKey<?> key) {
+        validateKey(active, operation, key);
+        var slot = slots.get(key.name());
+        if (slot == null) throw active.reject(operation, key, null, providerOrigin(key), "Value is unregistered", null);
+        if (slot.key.type() != key.type())
+            throw active.reject(operation, key, slot.registration, providerOrigin(key),
+                "Declared class " + slot.key.type().getName() + " has a different Class identity", null);
+        return slot;
+    }
+
+    private void validateKey(RunValues active, String operation, RunKey<?> key) {
+        failure.verifySuccess();
+        String problem = RunKey.problem(key);
+        if (problem != null) throw active.reject(operation, key, null, null, problem, null);
+    }
+
+    private EntryOrigin providerOrigin(RunKey<?> key) {
+        var provider = providers.get(key.name());
+        return provider == null ? null : provider.origin();
+    }
+
+    private Object checkedValue(RunValues active, String operation, Slot slot, Object value) {
+        if (!slot.key.type().isInstance(value))
+            throw reject(active, operation, slot, "Expected nonnull " + slot.key.type().getName()
+                + ", received " + (value == null ? "null" : value.getClass().getName()));
+        return value;
+    }
+
+    private Object construct(RunValues active, String operation, Slot slot) {
+        var factory = slot.factory;
+        slot.factory = null;
+        slot.state = State.CONSTRUCTING;
+        constructing.addLast(slot);
+        try {
+            Object value = factory.create(active);
+            failure.verifySuccess();
+            slot.value = checkedValue(active, operation, slot, value);
+            slot.state = State.READY;
+            return slot.value;
+        } catch (VirtualMachineError | ThreadDeath fatal) {
+            throw fatal;
+        } catch (Throwable cause) {
+            failure.verifySuccess();
+            throw active.reject(operation, slot.key, slot.registration, providerOrigin(slot.key), "Factory failed", cause);
+        } finally {
+            constructing.removeLast();
+            if (slot.state == State.CONSTRUCTING) slot.state = State.FAILED;
+        }
+    }
+
+    private String cycle(Slot repeated) {
+        var chain = new StringBuilder("Recursive shared construction: ").append(frame(repeated));
+        int count = 0;
+        for (var frames = constructing.descendingIterator(); frames.hasNext();) {
+            var slot = frames.next();
+            if (slot == repeated) break;
+            if (count++ == CYCLE_FRAMES) {
+                chain.append(" <- ...");
+                break;
+            }
+            chain.append(" <- ").append(frame(slot));
+        }
+        return chain.append(" <- ").append(frame(repeated)).toString();
+    }
+
+    private static String frame(Slot slot) {
+        return slot.key.name() + " at " + slot.registration;
+    }
+
+    private RenderExecutionException reject(RunValues active, String operation, Slot slot, String reason) {
+        return active.reject(operation, slot.key, slot.registration, providerOrigin(slot.key), reason, null);
+    }
+}

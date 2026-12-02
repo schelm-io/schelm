@@ -1,0 +1,21 @@
+.DS_Store
+**/.DS_Store
+
+# Local synced reference material
+/sources/
+
+# Gradle and generated output
+**/.gradle/
+**/build/
+
+# IDE-local state
+**/.idea/
+**/*.iml
+
+# Local runtime files
+*.log
+*.pid
+
+
+# Python verification bytecode
+__pycache__/

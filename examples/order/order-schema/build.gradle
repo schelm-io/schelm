@@ -1,0 +1,52 @@
+plugins {
+    id 'com.blackbuild.klum-ast-schema'
+}
+
+def packageDescriptor = [
+    id: 'order-service',
+    version: project.version.toString(),
+    applicationType: 'io.schelm.order.OrderApplication',
+    environmentType: 'io.schelm.environment.OrderEnvironment'
+]
+
+klumSchema {
+    gdsl {
+        publish = true
+        mappings {
+            create('acme-order-application') {
+                fileNameSuffix = '.acme-order-application.groovy'
+                modelType = packageDescriptor.applicationType
+            }
+            create('acme-order-environments') {
+                fileNameSuffix = '.acme-order-environments.groovy'
+                modelType = 'io.schelm.environment.OrderEnvironments'
+            }
+        }
+    }
+}
+
+tasks.named('processResources') {
+    inputs.properties(packageDescriptor)
+    filesMatching('META-INF/schelm/package.properties') {
+        expand(packageDescriptor)
+    }
+}
+
+dependencies {
+    api 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+    api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// The Package owns publication of its generated input schemas.
+klumSchema.jsonSchema {
+    rootTypes.add('io.schelm.order.OrderApplication')
+    rootTypes.add('io.schelm.environment.OrderEnvironments')
+}
+tasks.named('jar') {
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) {
+        include '*.schema.json'
+        into 'META-INF/schelm/json-schema'
+    }
+}

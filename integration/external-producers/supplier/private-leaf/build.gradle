@@ -1,0 +1,11 @@
+plugins { id 'java-library'; id 'maven-publish'; id 'io.schelm.supplier' }
+group = 'example.schelm'
+version = rootProject.version
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+publishing {
+    publications { library(MavenPublication) { from components.java } }
+}
+tasks.named('jar') { preserveFileTimestamps = false; reproducibleFileOrder = true }
+
+dependencies { renderCompiler 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT' }
+schelmRender { entries = ['beta/2-config.render.groovy'] }

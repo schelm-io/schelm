@@ -1,0 +1,67 @@
+package io.schelm.gradle;
+
+import groovy.lang.GroovyClassLoader;
+import groovy.lang.GroovySystem;
+import org.codehaus.groovy.control.CompilationUnit;
+import org.codehaus.groovy.control.CompilerConfiguration;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.CodeSource;
+import java.util.*;
+
+/** Isolated Java 21 / producer Groovy launcher. Never loaded by Gradle. */
+public final class CompileRenderSources {
+    public static void main(String[] args) throws Exception {
+        if (!"5.1.3".equals(GroovySystem.getVersion()))
+            throw new IllegalStateException("Render validation requires project Groovy 5.1.3, got " + GroovySystem.getVersion());
+        Path source = Path.of(args[0]);
+        Path output = Path.of(args[1]);
+        int entryCount = Integer.parseInt(args[2]);
+        List<String> entries = Arrays.asList(args).subList(3, 3 + entryCount);
+        List<String> helpers = Arrays.asList(args).subList(3 + entryCount, args.length);
+        Class<?> base = Class.forName("io.schelm.renderscript.RenderScript");
+        // Each entry and its captured helpers share one unit, exactly as at runtime.
+        for (int index = 0; index < entries.size(); index++) {
+            CompilerConfiguration config = new CompilerConfiguration();
+            config.setScriptBaseClass(base.getName());
+            config.setTargetDirectory(output.resolve(Integer.toString(index)).toFile());
+            try (GroovyClassLoader loader = new GroovyClassLoader(CompileRenderSources.class.getClassLoader(), config) {
+                @Override protected CompilationUnit createCompilationUnit(CompilerConfiguration configuration, CodeSource codeSource) {
+                    CompilationUnit unit = super.createCompilationUnit(configuration, codeSource);
+                    for (String helper : helpers) {
+                        Path file = selected(source, helper);
+                        try { unit.addSource(file.toUri().toString(), Files.readString(file, StandardCharsets.UTF_8)); }
+                        catch (java.io.IOException failure) { throw new IllegalArgumentException("Cannot read render helper " + helper, failure); }
+                    }
+                    return unit;
+                }
+            }) {
+                loader.setResourceLoader(name -> null);
+                Path entry = selected(source, entries.get(index));
+                loader.parseClass(Files.readString(entry, StandardCharsets.UTF_8), entry.toUri().toString()).asSubclass(base);
+            }
+        }
+        if (entries.isEmpty() && !helpers.isEmpty()) {
+            CompilerConfiguration config = new CompilerConfiguration();
+            config.setScriptBaseClass(base.getName()); config.setTargetDirectory(output.resolve("helpers").toFile());
+            try (GroovyClassLoader loader = new GroovyClassLoader(CompileRenderSources.class.getClassLoader(), config)) {
+                loader.setResourceLoader(name -> null);
+                CompilationUnit unit = new CompilationUnit(config, null, loader);
+                for (String helper : helpers) {
+                    Path file = selected(source, helper);
+                    unit.addSource(file.toUri().toString(), Files.readString(file, StandardCharsets.UTF_8));
+                }
+                unit.compile();
+            }
+        }
+        Files.createDirectories(output);
+        System.out.println("Compiled " + entries.size() + " independent render entries with Groovy " + GroovySystem.getVersion() + "; entry bodies were not executed");
+    }
+
+    private static Path selected(Path directory, String relative) {
+        Path selected = directory.resolve(relative).normalize();
+        if (!selected.startsWith(directory) || !Files.isRegularFile(selected))
+            throw new IllegalArgumentException("Missing or invalid declared render source: " + relative);
+        return selected;
+    }
+}

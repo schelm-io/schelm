@@ -1,0 +1,343 @@
+package io.schelm.cli
+
+import groovy.json.JsonSlurper
+import groovy.yaml.YamlBuilder
+import groovy.yaml.YamlSlurper
+import spock.lang.Specification
+import spock.lang.TempDir
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/** The ordinary executable in separate GitOps/caller directories, without test-only extraction. */
+class SchemaExportSpec extends Specification {
+    @TempDir Path temporary
+    Path checkout
+    Path caller
+    String prefix = 'META-INF/schelm/json-schema/'
+
+    void prepare(String application = 'order') {
+        checkout = Files.createDirectory(temporary.resolve('GitOps ' + application))
+        caller = Files.createDirectory(temporary.resolve('caller'))
+        Path source = Path.of(System.getProperty('schelm.cli.fixtures'), application)
+        Files.copy(source.resolve('schelm.yaml'), checkout.resolve('schelm.yaml'))
+        ['models', 'packages'].each { name -> ResolvedFixture.copyTree(source.resolve(name), checkout.resolve(name)) }
+    }
+
+    Map invoke(List<String> arguments) {
+        def java = System.getProperty('schelm.cli.java')
+        def options = Boolean.getBoolean('schelm.cli.test.stockJvm') ? [] : ['-XX:TieredStopAtLevel=1']
+        def process = new ProcessBuilder([java] + options + ['-jar', System.getProperty('schelm.cli.jar')] + arguments)
+                .directory(caller.toFile()).redirectOutput(caller.resolve('stdout').toFile())
+                .redirectError(caller.resolve('stderr').toFile())
+        process.environment().remove('SCHELM_VERBOSITY')
+        def child = process.start()
+        child.outputStream.close()
+        assert child.waitFor(60, TimeUnit.SECONDS)
+        [status: child.exitValue(), out: Files.readString(caller.resolve('stdout')), err: Files.readString(caller.resolve('stderr'))]
+    }
+
+    Map command(String verb, List<String> extra = []) { invoke([verb, checkout.toString()] + extra) }
+    void resolve() { def result = command('resolve'); assert result.status == 0 : result.err }
+
+    Map digests(Path directory) {
+        Files.walk(directory).withCloseable { paths -> paths.filter { Files.isRegularFile(it) }.toList().collectEntries { path ->
+            [(directory.relativize(path).toString()): HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(path)))]
+        } }
+    }
+
+    Map<String, byte[]> unzip(byte[] bytes) {
+        def result = [:]
+        new ZipInputStream(new ByteArrayInputStream(bytes)).withCloseable { zip ->
+            for (def entry = zip.nextEntry; entry != null; entry = zip.nextEntry) {
+                if (!entry.directory) result[entry.name] = zip.readAllBytes()
+            }
+        }
+        result
+    }
+    byte[] zip(Map<String, byte[]> entries) {
+        def bytes = new ByteArrayOutputStream()
+        new ZipOutputStream(bytes).withCloseable { output -> entries.each { name, value ->
+            output.putNextEntry(new ZipEntry(name)); output.write(value); output.closeEntry()
+        } }
+        bytes.toByteArray()
+    }
+
+    def '#application exports exact selected bytes and resolves all current modelines without evaluating Models'() {
+        given:
+        prepare(application)
+        def descriptor = new YamlSlurper().parseText(Files.readString(checkout.resolve('schelm.yaml')))
+        // Deliberately invalid code and absent inputs must be irrelevant to schema export.
+        Files.writeString(checkout.resolve(descriptor.models.environments), "throw new AssertionError('MODEL_EVALUATED')\ninvalid Groovy !!!")
+        Files.delete(checkout.resolve(descriptor.models.application))
+        resolve()
+        def before = digests(checkout)
+
+        when:
+        def result = command('schemas')
+
+        then:
+        result.status == 0
+        result.out.empty
+        !result.err.contains('MODEL_EVALUATED')
+        def exported = checkout.resolve('schemas')
+        Files.isDirectory(exported)
+        digests(checkout).findAll { !it.key.startsWith('schemas/') } == before
+        [descriptor.applicationPackage, descriptor.operatorPackage].each { selection ->
+            def product = unzip(Files.readAllBytes(checkout.resolve(selection.location)))
+            def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
+            contract.roots.values().each { root ->
+                (root.schemas ?: []).each { name ->
+                    assert Files.readAllBytes(exported.resolve(name)) == unzip(product[root.jar])[prefix + name]
+                }
+            }
+        }
+        ['io.schelm.cli.GitOpsDescriptor.schema.json', 'io.schelm.api.EnvironmentProvider.schema.json',
+         'io.schelm.api.KafkaDeploymentInput.schema.json', 'io.schelm.api.KafkaDeploymentInput.builder-body.schema.json'].each { name ->
+            new ZipFile(System.getProperty('schelm.cli.jar')).withCloseable { executable ->
+                assert executable.getInputStream(executable.getEntry(prefix + name)).bytes == Files.readAllBytes(exported.resolve(name))
+            }
+        }
+        // Actual copied source modelines resolve to the generated directory after fixture preparation.
+        def overrides = checkout.resolve(descriptor.models.overrides)
+        String reference = Files.readAllLines(overrides).first().substring('# $schema: '.length())
+        Files.exists(overrides.parent.resolve(reference).normalize())
+        def originalApplication = Path.of(System.getProperty('schelm.cli.fixtures'), application, descriptor.models.application)
+        String appRef = Files.readAllLines(originalApplication).first().substring('# $schema: '.length())
+        Files.exists(checkout.resolve(descriptor.models.application).parent.resolve(appRef).normalize())
+        String descriptorRef = Files.readAllLines(checkout.resolve('schelm.yaml')).first().substring('# $schema: '.length())
+        Files.exists(checkout.resolve(descriptorRef))
+
+        when:
+        def previous = digests(checkout)
+        // Every entry belongs to the generated directory, regardless of extension or nesting.
+        Files.writeString(exported.resolve('notes.txt'), 'discarded generated content')
+        Files.createDirectories(exported.resolve('old/nested'))
+        Files.writeString(exported.resolve('old/nested/stale.json'), 'discarded generated content')
+        def repeated = command('schemas', ['-q'])
+
+        then:
+        repeated.status == 0
+        repeated.out.empty
+        repeated.err.empty
+        digests(checkout) == previous
+
+        where:
+        application << ['order', 'worker']
+    }
+
+    def 'actual packaged KlumAST projections use self-contained definition references'() {
+        given:
+        def resources = [:]
+        ['order', 'worker'].each { application ->
+            Files.list(Path.of(System.getProperty('schelm.cli.fixtures'), application, 'schemas')).withCloseable { paths ->
+                paths.forEach { path -> resources[path.fileName.toString()] = Files.readAllBytes(path) }
+            }
+        }
+        int references = 0
+
+        expect:
+        !resources.empty
+        resources.each { name, bytes ->
+            def schema = new JsonSlurper().parse(bytes)
+            assert schema['$schema'] == 'https://json-schema.org/draft/2020-12/schema'
+            assert schema['$defs'] instanceof Map
+            assert schema['$ref'].startsWith('#/$defs/')
+            Closure census
+            census = { value ->
+                if (value instanceof Map) {
+                    assert !value.keySet().any { it in ['$id', '$anchor', '$dynamicRef', '$dynamicAnchor', '$recursiveRef', '$recursiveAnchor'] }
+                    if (value.containsKey('$ref')) {
+                        String ref = value['$ref']
+                        assert ref.startsWith('#/$defs/')
+                        String token = URI.create(ref).fragment.substring('/$defs/'.length()).replace('~1', '/').replace('~0', '~')
+                        assert schema['$defs'][token] instanceof Map
+                        references++
+                    }
+                    value.values().each { census(it) }
+                } else if (value instanceof List) value.each { census(it) }
+            }
+            census(schema)
+        }
+        references > resources.size()
+    }
+
+    def 'schemas requires explicit resolve and cannot fetch missing local pinned products'() {
+        given:
+        prepare()
+
+        when:
+        def missingLock = command('schemas')
+
+        then:
+        missingLock.status == 6
+        missingLock.out.empty
+        missingLock.err.contains('[LOCK]')
+        !Files.exists(checkout.resolve('schelm.lock'))
+        !Files.exists(checkout.resolve('schemas'))
+
+        when:
+        resolve()
+        Files.walk(checkout.resolve('.schelm/packages')).withCloseable { paths -> paths.filter { it.fileName.toString() == 'product.zip' }.forEach { Files.delete(it) } }
+        def missingArchive = command('schemas')
+
+        then:
+        missingArchive.status == 6
+        missingArchive.out.empty
+        missingArchive.err.contains('[LOCK]')
+        !Files.exists(checkout.resolve('schemas'))
+    }
+
+    def 'missing packaged override reports exact owner without falling back to an unrelated JAR'() {
+        given:
+        prepare()
+        Path archive = checkout.resolve('packages/order-package-0.1.0-SNAPSHOT.zip')
+        def product = unzip(Files.readAllBytes(archive))
+        def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
+        def owner = contract.roots.application.jar
+        String missing = contract.roots.overrides.schemas.find { it.contains('OrderEnvironments') }
+        def entries = unzip(product[owner])
+        entries.remove(prefix + missing)
+        product[owner] = zip(entries)
+        Files.write(archive, zip(product))
+        resolve()
+        Files.createDirectory(checkout.resolve('schemas'))
+        Files.writeString(checkout.resolve('schemas/old.schema.json'), '{}')
+        def before = digests(checkout)
+
+        when:
+        def result = command('schemas')
+
+        then:
+        result.status == 6
+        result.out.empty
+        result.err.contains('Missing declared schema')
+        result.err.contains('order-service:0.1.0-SNAPSHOT')
+        result.err.contains(owner)
+        result.err.contains(missing)
+        digests(checkout) == before
+    }
+
+    def 'packaged schema conflict safely reports both owners and preserves previous output'() {
+        given:
+        prepare()
+        String conflict = 'io.schelm.order.OrderApplication.schema.json'
+        ['order', 'ops'].each { name ->
+            Path archive = checkout.resolve('packages/' + name + '-package-0.1.0-SNAPSHOT.zip')
+            def product = unzip(Files.readAllBytes(archive))
+            def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
+            if (name == 'order') {
+                contract.id = 'order-service\nFORGED'
+            } else {
+                def owner = contract.roots.environment.jar
+                contract.roots.environment.schemas.add(conflict)
+                def entries = unzip(product[owner])
+                entries[prefix + conflict] = '{}'.bytes
+                product[owner] = zip(entries)
+            }
+            def builder = new YamlBuilder()
+            builder.call(contract)
+            product['package.yaml'] = builder.toString().getBytes('UTF-8')
+            Files.write(archive, zip(product))
+        }
+        Path descriptor = checkout.resolve('schelm.yaml')
+        Files.writeString(descriptor, Files.readString(descriptor).replace('id: order-service', 'id: "order-service\\nFORGED"'))
+        resolve()
+        Files.createDirectory(checkout.resolve('schemas'))
+        Files.writeString(checkout.resolve('schemas/old.schema.json'), '{}')
+        def before = digests(checkout)
+
+        when:
+        def result = command('schemas')
+
+        then:
+        result.status == 6
+        result.out.empty
+        result.err.contains('Schema output conflicts')
+        result.err.contains('reference-ops:0.1.0-SNAPSHOT')
+        result.err.contains('order-service\\u000aFORGED:0.1.0-SNAPSHOT')
+        !result.err.contains('\nFORGED')
+        result.err.contains(conflict)
+        digests(checkout) == before
+    }
+
+    def 'schema publication cleanup failure retains the complete new directory and fatal status'() {
+        given:
+        prepare()
+        ResolvedFixture.copyState(Path.of(System.getProperty('schelm.cli.fixtures'), 'order'), checkout)
+        Path output = Files.createDirectory(checkout.resolve('schemas'))
+        Path backup = checkout.resolve('.schemas.schelm-backup')
+        Files.writeString(output.resolve('old.txt'), 'old generated output')
+        Files.setPosixFilePermissions(output, PosixFilePermissions.fromString('r-x------'))
+
+        when:
+        def result = command('schemas')
+
+        then:
+        result.status == 21
+        result.out.empty
+        result.err.contains('[CLEANUP_BACKUP]')
+        result.err.contains('new destination is complete')
+        Files.exists(output.resolve('io.schelm.cli.GitOpsDescriptor.schema.json'))
+        Files.readString(backup.resolve('old.txt')) == 'old generated output'
+        !Files.exists(checkout.resolve('.schemas.schelm-staging'))
+
+        cleanup:
+        [output, backup].findAll { Files.isDirectory(it) }.each {
+            Files.setPosixFilePermissions(it, PosixFilePermissions.fromString('rwx------'))
+        }
+    }
+
+    def 'conflicting schema output preserves authored inputs and prior output: #collision'() {
+        given:
+        prepare()
+        ResolvedFixture.copyState(Path.of(System.getProperty('schelm.cli.fixtures'), 'order'), checkout)
+        switch (collision) {
+            case 'Model path':
+                def descriptor = checkout.resolve('schelm.yaml')
+                Files.writeString(descriptor, Files.readString(descriptor).replace('models/application.', 'schemas/application.'))
+                break
+            case 'staging Model path':
+            case 'backup Model path':
+                String sibling = collision.startsWith('staging') ? '.schemas.schelm-staging' : '.schemas.schelm-backup'
+                Files.createDirectory(checkout.resolve(sibling))
+                Files.writeString(checkout.resolve(sibling + '/model.yaml'), 'authored')
+                Path descriptor = checkout.resolve('schelm.yaml')
+                Files.writeString(descriptor, Files.readString(descriptor).replaceAll('application: models/.*', 'application: ' + sibling + '/model.yaml'))
+                break
+            case 'retained backup':
+                Files.createDirectory(checkout.resolve('.schemas.schelm-backup'))
+                Files.writeString(checkout.resolve('.schemas.schelm-backup/retained.txt'), 'retained prior output')
+                break
+            case 'checkout alias':
+                Files.createSymbolicLink(checkout.resolve('schemas'), checkout)
+                break
+            case 'cache alias':
+                Files.createSymbolicLink(checkout.resolve('schemas'), checkout.resolve('.schelm'))
+                break
+            case 'symlink':
+                Files.createSymbolicLink(checkout.resolve('schemas'), checkout.resolve('models'))
+                break
+        }
+        def before = digests(checkout)
+
+        when:
+        def result = command('schemas')
+
+        then:
+        result.status == (collision == 'retained backup' ? 11 : 3)
+        result.out.empty
+        result.err.contains('[OUTPUT_')
+        digests(checkout) == before
+
+        where:
+        collision << ['Model path', 'staging Model path', 'backup Model path', 'symlink', 'checkout alias', 'cache alias', 'retained backup']
+    }
+}

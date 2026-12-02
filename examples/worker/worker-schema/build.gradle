@@ -1,0 +1,50 @@
+plugins {
+    id 'com.blackbuild.klum-ast-schema'
+}
+
+def packageDescriptor = [
+    id: 'order-worker',
+    version: project.version.toString(),
+    applicationType: 'io.schelm.worker.WorkerApplication'
+]
+
+klumSchema {
+    gdsl {
+        publish = true
+        mappings {
+            create('acme-worker-application') {
+                fileNameSuffix = '.acme-worker-application.groovy'
+                modelType = packageDescriptor.applicationType
+            }
+            create('acme-worker-environments') {
+                fileNameSuffix = '.acme-worker-environments.groovy'
+                modelType = 'io.schelm.worker.WorkerEnvironments'
+            }
+        }
+    }
+}
+
+tasks.named('processResources') {
+    inputs.properties(packageDescriptor)
+    filesMatching('META-INF/schelm/package.properties') {
+        expand(packageDescriptor)
+    }
+}
+
+dependencies {
+    api 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+    api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+}
+
+// The Package owns publication of its generated input schemas.
+klumSchema.jsonSchema {
+    rootTypes.add('io.schelm.worker.WorkerApplication')
+    rootTypes.add('io.schelm.worker.WorkerEnvironments')
+}
+tasks.named('jar') {
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) {
+        include '*.schema.json'
+        into 'META-INF/schelm/json-schema'
+    }
+}

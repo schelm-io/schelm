@@ -1,0 +1,7 @@
+# $schema: ../build/generated/schelm-json-schema/io.schelm.order.OrderApplication.schema.json
+version: '1.4.2'
+workload:
+  replicas: 2
+config:
+  reservationTimeout: PT30S
+  maximumOrderSize: 100

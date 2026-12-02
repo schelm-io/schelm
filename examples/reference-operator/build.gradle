@@ -1,0 +1,16 @@
+plugins {
+    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+}
+group = 'io.schelm'
+version = '0.1.0-SNAPSHOT'
+
+schelmPackage {
+    artifactId = 'ops-package'
+    packageVersion = project.version.toString()
+    descriptor = [kind: 'operator', id: 'reference-ops',
+                  roots: [environment: [type: 'io.schelm.ops.OpsEnvironment']]]
+}
+dependencies {
+    bundled 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    environmentOwner 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+}

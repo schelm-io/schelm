@@ -1,0 +1,15 @@
+# $schema: ../build/generated/schelm-json-schema/io.schelm.worker.WorkerEnvironments.schema.json
+environments:
+  test: {}
+  prod:
+    messaging:
+      credentialManagement: OPERATOR_PROVIDED
+    kafkaDeployments:
+      order-worker:
+        userName: worker-prod-client
+        consumerGroupName: worker-prod-consumers
+        topicResourceNames:
+          jobs: worker-prod-jobs
+        credentialSecret:
+          name: worker-prod-kafka-credentials
+          key: password

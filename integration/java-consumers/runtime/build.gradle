@@ -1,0 +1,28 @@
+plugins {
+    id 'application'
+}
+
+repositories {
+    mavenLocal {
+        content { includeGroup 'io.schelm' }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
+    runtimeOnly 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
+    implementation 'io.schelm:schelm-target-yaml:0.1.0-SNAPSHOT'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+application {
+    mainClass = 'RuntimeRendererConsumer'
+}
+
+tasks.named('run') {
+    args providers.systemProperty('schelm.runtime.orderCheckout').get()
+}

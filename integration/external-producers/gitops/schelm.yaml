@@ -1,0 +1,15 @@
+deploymentId: external-gradle-example
+applicationPackage:
+  id: example-service
+  version: 1.2.0
+  location: packages/example-application-package-1.2.0.zip
+operatorPackage:
+  id: example-ops
+  version: 3.2.0
+  location: packages/example-operator-package-3.2.0.zip
+models:
+  application: models/application.yaml
+  environments: models/environments.groovy
+  overrides: models/overrides.yaml
+render:
+  defaultNamespace: example

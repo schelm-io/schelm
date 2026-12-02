@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+manifests="${SCHELM_MANIFESTS_DIR:?Select the pinned manifests checkout}"
+engine() {
+    "$root/gradlew" -p "$root" --console=plain "$@"
+}
+build() {
+    local directory="$1"
+    shift
+    "$directory/gradlew" -p "$directory" --console=plain "$@"
+}
+
+# Construct engine artifacts, the CLI and all three plugin markers before independent consumption.
+engine clean publishToMavenLocal :schelm-cli:shadowJar "$@"
+build "$manifests" clean :schelm-manifests-kubernetes-strimzi:publishToMavenLocal check "$@"
+
+# Reusable Supplier and fixtures are published before independent Package producers.
+build "$root/libraries/reference-supplier" clean check publishToMavenLocal "$@"
+build "$root/examples/reference-operator" clean check publishToMavenLocal "$@"
+build "$root/examples/standard-applications" clean check publishToMavenLocal "$@"
+build "$root/examples/order" clean check publishToMavenLocal "$@"
+build "$root/examples/worker" clean check publishToMavenLocal "$@"
+build "$root/examples/keycloak" clean check :keycloak-schema:jar :keycloak-package:packageZip :keycloak-operator-package:packageZip "$@"
+build "$root/integration/fixtures/kafka-access" clean check "$@"
+
+# Integration includes the production-module tests and the CLI's actual Package inputs.
+for model in environment-model order-model worker-model; do
+    build "$root/examples/gitops/$model" clean check publishToMavenLocal "$@"
+done
+build "$root/integration/java-consumers/api" clean run "$@"
+build "$root/integration/reference-render" clean check --offline "$@"
+for application in order worker; do
+    for environment in test prod; do
+        build "$root/integration/reference-render" run --args="$application $environment" --offline "$@"
+    done
+done
+engine check :schelm-cli:checkPublishedPackages "$@"
+build "$root/integration/java-consumers/runtime" \
+    -Dschelm.runtime.orderCheckout="$root/modules/cli/build/gitops/order" clean run "$@"
+build "$root/integration/renderer-scope" clean check "$@"

@@ -1,0 +1,70 @@
+# topicNaming shows the TemplateNamingStrategy input shape.
+# Polymorphic strategy type aliases remain a future YAML input-layer contract.
+environments:
+  test:
+    registryBasePath: registry.test.example.com/apps
+    resourceClasses:
+      LOW:
+        cpu: 125m
+        memory: 256Mi
+      MEDIUM:
+        cpu: 250m
+        memory: 512Mi
+        maxMemory: 768Mi
+        jvm:
+          initialRamPercentage: 50
+          maxRamPercentage: 75
+      LARGE:
+        cpu: 500m
+        memory: 1Gi
+    messaging:
+      bootstrapServers: kafka-bootstrap.kafka-test.svc:9093
+      clusterName: test-kafka
+      topicReplicas: 1
+      topicNaming:
+        template: "{application}-{topic}"
+      userNaming: "{application}-{environment}-kafka"
+      consumerGroupNaming: "{user}-cg"
+      credentialManagement: PLATFORM_GENERATED
+    database:
+      host: postgres-test.database.svc
+      port: 5432
+    network:
+      baseDomain: test.example.com
+    vault:
+      address: https://vault.example.com
+      root: applications/test
+  prod:
+    registryBasePath: registry.prod.example.com/apps
+    resourceClasses:
+      LOW:
+        cpu: 500m
+        memory: 1Gi
+      MEDIUM:
+        cpu: "1"
+        memory: 2Gi
+        nodeSelector: application
+        jvm:
+          initialRamPercentage: 50
+          maxRamPercentage: 75
+      LARGE:
+        cpu: "2"
+        memory: 4Gi
+        nodeSelector: application-large
+    messaging:
+      bootstrapServers: kafka-bootstrap.kafka-prod.svc:9093
+      clusterName: prod-kafka
+      topicReplicas: 3
+      topicNaming:
+        template: "{application}-{topic}"
+      userNaming: "{application}-{environment}-kafka"
+      consumerGroupNaming: "{user}-cg"
+      credentialManagement: PLATFORM_GENERATED
+    database:
+      host: postgres-prod.database.svc
+      port: 5432
+    network:
+      baseDomain: example.com
+    vault:
+      address: https://vault.example.com
+      root: applications/prod

@@ -1,0 +1,16 @@
+plugins { id 'com.blackbuild.klum-ast-schema' }
+dependencies {
+    api project(':supplier-schema')
+    api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+}
+klumSchema.jsonSchema {
+    rootTypes.add('neutral.application.SourceApplication')
+    rootTypes.add('neutral.application.SourceEnvironments')
+}
+tasks.named('jar') {
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) {
+        include '*.schema.json'
+        into 'META-INF/schelm/json-schema'
+    }
+}

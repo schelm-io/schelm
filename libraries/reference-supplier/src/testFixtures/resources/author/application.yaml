@@ -1,0 +1,3 @@
+version: '1'
+config: {MESSAGE: 'Grüße', COUNT: '0'}
+optionalOutput: {enabled: false}

@@ -1,0 +1,6 @@
+version: 1.4.2
+workload:
+  replicas: 2
+config:
+  reservationTimeout: 30s
+  maximumOrderSize: 100

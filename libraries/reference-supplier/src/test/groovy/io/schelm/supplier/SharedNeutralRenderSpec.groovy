@@ -1,0 +1,295 @@
+package io.schelm.supplier
+
+import io.schelm.api.PackageMetadata
+import io.schelm.postprocess.ContributionProcessor
+import io.schelm.renderexec.ContributionContent
+import io.schelm.renderexec.RenderExecutionException
+import io.schelm.renderplan.InputRoot
+import io.schelm.targets.pinned.*
+import io.schelm.testing.ModelFixtures
+import io.schelm.testing.ScriptRenderTest
+import io.schelm.testing.YamlDocuments
+import spock.lang.*
+
+import java.nio.file.*
+
+class SharedNeutralRenderSpec extends Specification {
+    private static final List<String> SELECTED = [
+        'main.render.groovy', '10-neutral.render.groovy', 'replacement-projection.render.groovy', 'workload.render.groovy',
+        'network.render.groovy', '2-kafka.render.groovy']
+    private static final List<String> HELPERS = ['SharedTargets.groovy', 'SupplierRender.groovy']
+    private static final String BUNDLE = 'manifests/output.yaml'
+
+    @TempDir Path sources
+    ScriptRenderTest renderer
+
+    def setup() {
+        renderer = new ScriptRenderTest(getClass().classLoader,
+            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap, Deployment, Service, KafkaTopic, KafkaUser])
+        Path original = Path.of(System.getProperty('schelm.renderSources'))
+        ['10-neutral.render.groovy', '2-kafka.render.groovy', 'SupplierRender.groovy'].each {
+            Files.copy(original.resolve(it), sources.resolve(it))
+        }
+        // Record reference identities in the original Supplier consumers without changing their render bodies.
+        ['10-neutral.render.groovy', '2-kafka.render.groovy'].each {
+            Files.writeString(sources.resolve(it), '\nprobe.observe(this.shared.require(NeutralRenderValues.CONFIG))\n',
+                StandardOpenOption.APPEND)
+        }
+        (HELPERS.take(1) + [
+            'main.render.groovy', 'workload.render.groovy', 'network.render.groovy', 'combined.render.groovy',
+            'default-input.render.groovy', 'default-projection.render.groovy', 'replacement-projection.render.groovy',
+            'lazy-prepare.render.groovy', 'lazy-config.render.groovy', 'lazy-workload.render.groovy'
+        ]).each { name ->
+            getClass().getResourceAsStream("/shared-render/$name").withCloseable {
+                Files.copy(it, sources.resolve(name))
+            }
+        }
+    }
+
+    def 'completed config and selected replacement share one snapshot with exact complete output'() {
+        given:
+        def west = AuthorModels.environment()
+        def secondWest = AuthorModels.environment()
+        def first = application(west)
+        def second = application(secondWest)
+        def probe = new Probe()
+        def split = prepare(SELECTED)
+        def combined = prepare(['combined.render.groovy'])
+        assert probe.resolutions == 0
+        assert probe.completions == 0
+
+        when:
+        def baseline = run(combined, first, new Probe())
+        def snapshot = run(split, first, probe)
+        def repeat = run(split, second, probe)
+        def docs = documents(snapshot)
+
+        then:
+        snapshot.artifacts()*.path() == [BUNDLE]
+        snapshot.artifacts().first().origins()*.entryPosition() == [1, 3, 4, 5, 5]
+        snapshot.artifacts()*.content() == baseline.artifacts()*.content()
+        repeat.artifacts()*.content() == snapshot.artifacts()*.content()
+        docs*.kind == ['ConfigMap', 'Deployment', 'Service', 'KafkaTopic', 'KafkaUser']
+        snapshot.transformations()*.processorId().unique() == ['operations', 'schelm']
+        probe.resolutions == 2
+        probe.completions == 2
+        probe.defaultProjectionCalls == 0
+        probe.selections[0].is(west)
+        probe.selections[1].is(secondWest)
+        !west.is(secondWest)
+        first.messaging.facts.is(west.messaging)
+        second.messaging.facts.is(secondWest.messaging)
+        probe.observations.take(5).every { it.is(probe.snapshots[0]) }
+        probe.observations.drop(5).every { it.is(probe.snapshots[1]) }
+        !probe.snapshots[0].is(probe.snapshots[1])
+        probe.observations.take(5).every {
+            it.configEntries.is(probe.snapshots[0].configEntries) && it.names.is(probe.snapshots[0].names)
+        }
+
+        def config = resource(docs, 'v1', 'ConfigMap', 'neutral-runtime')
+        def deployment = resource(docs, 'apps/v1', 'Deployment', 'neutral-runtime-app')
+        def service = resource(docs, 'v1', 'Service', 'neutral-runtime-app')
+        def topic = resource(docs, 'kafka.strimzi.io/v1', 'KafkaTopic', 'events.dlt')
+        def user = resource(docs, 'kafka.strimzi.io/v1', 'KafkaUser', 'neutral-test-kafka')
+        config.data == [MESSAGE: 'Grüße', COUNT: '0', APPLICATION: 'alpha', PLATFORM_ZONE: 'west', DEAD_LETTER_TOPIC: 'events.DLT']
+        deployment.spec.template.spec.volumes[0].configMap.name == config.metadata.name
+        deployment.spec.template.spec.containers*.image == ['example/replacement:1']
+        hash(docs) == probe.snapshots.first().configHash
+        service.spec.selector == deployment.spec.selector.matchLabels
+        topic.spec.topicName == config.data.DEAD_LETTER_TOPIC
+        user.spec.authorization.acls[0].resource.name == topic.spec.topicName
+
+        when:
+        def changed = documents(run(split, second, new Probe(), 'changed'))
+        def scaled = documents(run(split, second, new Probe(), 'alpha', 3))
+
+        then:
+        changed[0].data.APPLICATION == 'changed'
+        hash(changed) != hash(docs)
+        scaled[1].spec.replicas == 3
+        hash(scaled) == hash(docs)
+        scaled[0] == docs[0]
+    }
+
+    def 'the same workload consumer accepts either selected projection and rejects selecting both'() {
+        given:
+        def replacement = 'replacement-projection.render.groovy'
+        def defaultProjection = 'default-projection.render.groovy'
+        def defaultEntries = ['default-input.render.groovy'] + SELECTED.collect { it == replacement ? defaultProjection : it }
+        def app = application(AuthorModels.environment())
+        def probe = new Probe()
+        when:
+        def result = documents(run(prepare(defaultEntries), app, probe))
+
+        then:
+        result*.kind == ['ConfigMap', 'Deployment', 'Service', 'KafkaTopic', 'KafkaUser']
+        result[1].spec.template.spec.containers*.image == ['example/default:1']
+        probe.defaultProjectionCalls == 1
+
+        when:
+        def duplicateProbe = new Probe()
+        run(prepare([defaultProjection] + SELECTED), app, duplicateProbe)
+
+        then:
+        def duplicate = thrown(RenderExecutionException)
+        duplicate.phase() == RenderExecutionException.Phase.DECLARATION
+        duplicate.cause.message.contains('Duplicate declared provider')
+        duplicateProbe.resolutions == 0
+        duplicateProbe.defaultProjectionCalls == 0
+
+        when:
+        // If a non-selected source were instantiated, this initializer would fail the replacement run.
+        Files.writeString(sources.resolve(defaultProjection), """
+            @groovy.transform.Field final Object omitted = failOnInstantiation()
+            Object failOnInstantiation() { throw new AssertionError('unselected provider instantiated') }
+        """, StandardOpenOption.APPEND)
+        def selected = documents(run(prepare(SELECTED), app, new Probe()))
+
+        then:
+        selected[1].spec.template.spec.containers*.image == ['example/replacement:1']
+
+        when:
+        run(prepare(defaultEntries - 'default-input.render.groovy'), app, new Probe())
+
+        then:
+        def initializer = thrown(RenderExecutionException)
+        initializer.phase() == RenderExecutionException.Phase.INSTANTIATION
+        initializer.cause.message == 'unselected provider instantiated'
+    }
+
+    def 'conflicting setting fails before completion and the same plan succeeds after that failure'() {
+        given:
+        def plan = prepare(SELECTED)
+        def selected = AuthorModels.environment()
+        def fixture = application(selected) { config([PLATFORM_ZONE: 'duplicate']) }
+        def probe = new Probe()
+        when:
+        run(plan, fixture, probe)
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == RenderExecutionException.Phase.SHARED
+        failure.cause.cause.message.contains('Duplicate neutral configuration setting: PLATFORM_ZONE')
+        probe.completions == 0
+        probe.snapshots.empty
+
+        when:
+        run(plan, application(selected), probe)
+        def stable = probe.snapshots.first()
+
+        then:
+        probe.completions == 1
+
+        when:
+        stable.configEntries.put('APPLICATION', 'late')
+        then:
+        thrown(UnsupportedOperationException)
+        when:
+        stable.names.clear()
+        then:
+        thrown(UnsupportedOperationException)
+    }
+
+    def 'original entries exchange a lazy projection and a previously registered string'() {
+        given:
+        List<String> entries = ['lazy-prepare.render.groovy', 'lazy-config.render.groovy', 'lazy-workload.render.groovy']
+        def app = application(AuthorModels.environment())
+        def ready = prepare(entries)
+        def early = prepare([entries[0], entries[2], entries[1]])
+        def probe = new Probe()
+        assert probe.resolutions == 0
+
+        when:
+        def rendered = documents(run(ready, app, probe))
+
+        then:
+        rendered*.kind == ['ConfigMap', 'Deployment']
+        probe.resolutions == 1
+        probe.completions == 1
+        probe.observations.size() == 2
+        probe.observations.every { it.is(probe.snapshots.first()) }
+        hash(rendered) == probe.snapshots.first().configHash
+
+        when:
+        def earlyProbe = new Probe()
+        run(early, app, earlyProbe)
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == RenderExecutionException.Phase.DECLARATION
+        failure.cause.message.contains('must precede')
+        failure.cause.producer().source().relativePath() == 'lazy-config.render.groovy'
+        earlyProbe.resolutions == 0
+
+        when:
+        def emptyProbe = new Probe()
+        Files.writeString(sources.resolve(entries[1]), '')
+        run(prepare(entries.take(2)), app, emptyProbe)
+
+        then:
+        def empty = thrown(IllegalArgumentException)
+        empty.message.contains('no YAML contributions')
+        emptyProbe.resolutions == 0
+    }
+
+    private ScriptRenderTest.PreparedRender prepare(List<String> entries) {
+        renderer.prepare(new InputRoot('shared-neutral', sources), entries, HELPERS)
+    }
+
+    private NeutralApplication application(SupplierEnvironment env, Closure overrides = null) {
+        ModelFixtures.yamlResource(NeutralApplication, getClass().classLoader, 'author/application.yaml', null,
+            [environment: env], overrides)
+    }
+
+    private static def run(ScriptRenderTest.PreparedRender prepared, NeutralApplication app, Probe probe,
+                           String applicationSetting = 'alpha', int replicaCount = 1) {
+        def operations = new ContributionProcessor.Step('operations', { content, origin ->
+            new ContributionContent("# operations\n" + content.content(), content.mediaType())
+        })
+        def schelm = new ContributionProcessor.Step('schelm', { content, origin ->
+            assert content.content().startsWith('# operations\n')
+            new ContributionContent("# schelm\n" + content.content(), content.mediaType())
+        })
+        prepared.render([metadata: new PackageMetadata('neutral', [:]), environment: app.environment, model: app,
+            probe: probe, applicationSetting: applicationSetting, replicaCount: replicaCount], BUNDLE, 'fixture', [operations], [schelm])
+    }
+
+    private static List<Map> documents(def snapshot) {
+        YamlDocuments.documents(YamlDocuments.artifact(snapshot, BUNDLE))
+    }
+
+    private static Map resource(List<Map> docs, String version, String kind, String name) {
+        YamlDocuments.resource(docs, version, kind, name)
+    }
+
+    private static String hash(List<Map> docs) { docs[1].spec.template.spec.containers[0].env.find { it.name == 'CONFIG_HASH' }.value }
+
+    static final class Probe {
+        int resolutions
+        int completions
+        int defaultProjectionCalls
+        String producedText
+        final List<SupplierEnvironment> selections = []
+        final List<NeutralRenderValues> snapshots = []
+        final List<NeutralRenderValues> observations = []
+
+        NeutralRenderValues prepare(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app, String setting) {
+            selections.add(environment)
+            resolutions++
+            Map resolved = SupplierKafkaProjection.resolve(metadata, environment, app)
+            NeutralRenderValues value = NeutralRenderValues.complete(metadata, environment, resolved, app.config + [APPLICATION: setting])
+            completions++
+            snapshots.add(value)
+            value
+        }
+
+        void observe(NeutralRenderValues value) {
+            assert value.class.is(NeutralRenderValues)
+            observations.add(value)
+        }
+
+        String resolveDefault(String imageName) {
+            defaultProjectionCalls++
+            imageName
+        }
+    }
+}

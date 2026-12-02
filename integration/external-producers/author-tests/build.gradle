@@ -1,0 +1,36 @@
+plugins {
+    // Deliberately apply author-testing first: native plugin order must coexist.
+    id 'io.schelm.author-testing' version '0.1.0-SNAPSHOT'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.1'
+}
+group = 'example.schelm'
+version = '1.0'
+groovyDependencies { groovyVersion = '5.1.3' }
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+schelmAuthorTesting { testSupport = true }
+dependencies {
+    api 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+    testImplementation(testFixtures('io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'))
+    testImplementation(testFixtures('example.schelm:example-operator:2.4.0'))
+}
+
+abstract class AuthorGraphs extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.ABSOLUTE) abstract ConfigurableFileCollection getRuntimeFiles()
+    @InputFiles @PathSensitive(PathSensitivity.ABSOLUTE) abstract ConfigurableFileCollection getTestFiles()
+    @InputFiles @PathSensitive(PathSensitivity.ABSOLUTE) abstract ConfigurableFileCollection getCompilerFiles()
+    @InputFiles @PathSensitive(PathSensitivity.ABSOLUTE) abstract ConfigurableFileCollection getExecutionFiles()
+    @OutputFile abstract RegularFileProperty getReport()
+    @TaskAction void reportGraphs() {
+        report.get().asFile.text = [runtimeFiles, testFiles, compilerFiles, executionFiles].collect { files ->
+            files.files.collect { it.absolutePath }.sort().join(',')
+        }.join('\n') + '\n'
+    }
+}
+tasks.register('authorGraphs', AuthorGraphs) {
+    runtimeFiles.from(configurations.runtimeClasspath)
+    testFiles.from(configurations.testRuntimeClasspath)
+    compilerFiles.from(configurations.testCompileClasspath)
+    executionFiles.from(tasks.named('test', Test).map { it.classpath })
+    report = layout.buildDirectory.file('author-graphs.txt')
+}

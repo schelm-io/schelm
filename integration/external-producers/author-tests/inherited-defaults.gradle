@@ -1,0 +1,61 @@
+// Metadata-only role probe: sentinel selections are never resolved or compiled.
+plugins {
+    id 'groovy'
+    id 'java-test-fixtures'
+    id 'io.schelm.author-testing' version '0.1.0-SNAPSHOT'
+}
+schelmAuthorTesting { testSupport = true }
+configurations {
+    inheritedRuntime { canBeResolved = false; canBeConsumed = false }
+    inheritedCompiler { canBeResolved = false; canBeConsumed = false }
+    inheritedFramework { canBeResolved = false; canBeConsumed = false }
+    misplacedCompiler { canBeResolved = false; canBeConsumed = false }
+}
+dependencies {
+    inheritedRuntime 'org.apache.groovy:groovy:5.0.6'
+    inheritedRuntime 'com.blackbuild.klum.ast:klum-ast-runtime:4.2.0'
+    inheritedCompiler 'com.blackbuild.klum.ast:klum-ast:4.2.0'
+    inheritedFramework 'org.spockframework:spock-core:2.3-groovy-4.0'
+    inheritedFramework 'org.junit.platform:junit-platform-launcher:inherited-launcher'
+    inheritedFramework 'io.schelm:schelm-test-support:inherited-support'
+    misplacedCompiler 'com.blackbuild.klum.ast:klum-ast:runtime-only-compiler'
+}
+configurations.testImplementation.extendsFrom(configurations.inheritedRuntime, configurations.inheritedFramework)
+configurations.testFixturesImplementation.extendsFrom(configurations.inheritedRuntime, configurations.misplacedCompiler)
+configurations.testCompileOnly.extendsFrom(configurations.inheritedCompiler)
+// The fixture's runtime-visible compiler must not satisfy its compile-only compiler role.
+configurations.configureEach {
+    incoming.beforeResolve { throw new GradleException('Dependency-role probe must not resolve configurations') }
+}
+
+abstract class InheritedDefaults extends DefaultTask {
+    @Input abstract ListProperty<String> getSelections()
+    @OutputFile abstract RegularFileProperty getReport()
+    @TaskAction void writeReport() { report.get().asFile.text = selections.get().join('\n') + '\n' }
+}
+tasks.register('verifyInheritedDefaults', InheritedDefaults) {
+    // Realize declaration callbacks lazily when this task is selected, without resolving a graph.
+    def roles = [
+        ['testImplementation', 'testImplementation', 'org.apache.groovy', 'groovy', '5.0.6', false],
+        ['testFixturesImplementation', 'testFixturesImplementation', 'org.apache.groovy', 'groovy', '5.0.6', false],
+        ['testImplementation', 'testImplementation', 'com.blackbuild.klum.ast', 'klum-ast-runtime', '4.2.0', false],
+        ['testFixturesImplementation', 'testFixturesImplementation', 'com.blackbuild.klum.ast', 'klum-ast-runtime', '4.2.0', false],
+        ['testCompileOnly', 'testCompileOnly', 'com.blackbuild.klum.ast', 'klum-ast', '4.2.0', false],
+        ['testFixturesCompileOnly', 'testFixturesCompileOnly', 'com.blackbuild.klum.ast', 'klum-ast', '4.3.0-m.1', true],
+        ['schelmAuthorSpock', 'testImplementation', 'org.spockframework', 'spock-core', '2.3-groovy-4.0', false],
+        ['testRuntimeOnly', 'testRuntimeClasspath', 'org.junit.platform', 'junit-platform-launcher', 'inherited-launcher', false],
+        ['testImplementation', 'testImplementation', 'io.schelm', 'schelm-test-support', 'inherited-support', false]
+    ]
+    selections = roles.collect { target, visible, group, module, expected, own ->
+        def targetConfiguration = configurations.getByName(target)
+        targetConfiguration.incoming.dependencies // Runs declaration actions, not resolution.
+        def visibleConfiguration = configurations.getByName(visible)
+        def selected = visibleConfiguration.incoming.dependencies.findAll { it.group == group && it.name == module }
+        assert selected*.version == [expected]: "Unexpected declaration for $visible/$module: $selected"
+        def direct = targetConfiguration.dependencies.findAll { it.group == group && it.name == module }
+        assert direct*.version == (own ? [expected] : []): "Convention added a competing default to $target/$module: $direct"
+        "$target/$module=$expected;directDefault=$own".toString()
+    }
+    assert configurations.runtimeClasspath.incoming.dependencies.empty: 'Test defaults reached main runtime'
+    report = layout.buildDirectory.file('inherited-defaults.txt')
+}

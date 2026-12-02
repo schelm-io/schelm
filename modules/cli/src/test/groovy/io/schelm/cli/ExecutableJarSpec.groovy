@@ -1,0 +1,707 @@
+package io.schelm.cli
+
+import io.schelm.artifact.ArtifactPublisher
+import groovy.yaml.YamlSlurper
+import spock.lang.Shared
+import spock.lang.Specification
+import spock.lang.TempDir
+
+import java.util.concurrent.TimeUnit
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.jar.JarFile
+import java.util.jar.JarInputStream
+import java.util.zip.ZipFile
+
+class ExecutableJarSpec extends Specification {
+    @TempDir File workingDirectory
+    @Shared private final Map<String, PreviousPublication> previousPublications =
+        [test: new PreviousPublication(), prod: new PreviousPublication()].asImmutable()
+
+    def 'external #application package renders #environment from an independent working directory'() {
+        when:
+        def result = runJar(fixture(application), environment)
+
+        then:
+        assert result.exitCode == 0 : result.stderr
+        result.stdout.startsWith('---\n')
+        def documents = result.stdout.split('(?m)^---$').findAll { !it.isBlank() }.collect {
+            new YamlSlurper().parseText(it)
+        }
+        documents*.kind == ['ConfigMap'] + ['KafkaTopic'] * topics + ['KafkaUser']
+        documents.every { document ->
+            document.metadata.annotations.findAll { key, value -> key.startsWith('schelm.io/') } == [
+                'schelm.io/deployment-id': 'acme-' + application,
+                'schelm.io/managed-by': 'schelm',
+                'schelm.io/package': application == 'order' ? 'order-service' : 'order-worker',
+                'schelm.io/package-version': '0.1.0-SNAPSHOT',
+                'schelm.io/environment': environment]
+        }
+        documents[0].data[application.toUpperCase(Locale.ROOT) + '_ENVIRONMENT'] == environment
+
+        where:
+        application | environment | topics
+        'order'     | 'test'      | 3
+        'order'     | 'prod'      | 3
+        'worker'    | 'test'      | 1
+        'worker'    | 'prod'      | 1
+    }
+
+    def 'packaged Worker binds and renders a configured Domain below its services Provider'() {
+        given:
+        File original = fixture('worker')
+        File checkout = new File(workingDirectory, 'worker-checkout')
+        checkout.mkdir()
+        String descriptor = new File(original, 'schelm.yaml').text
+            .replace('packages/', "${original.absolutePath}/packages/")
+            .replace('models/', "${original.absolutePath}/models/")
+            .replaceAll('application: .*', 'application: worker.yaml')
+        new File(checkout, 'schelm.yaml').text = descriptor
+        ResolvedFixture.copyState(original.toPath(), checkout.toPath())
+        new File(checkout, 'worker.yaml').text = new File(original,
+            'models/application.acme-worker-application.yaml').text +
+            '\nservices:\n  messaging:\n    jobs:\n      partitions: 3\n'
+
+        when:
+        def result = runJar(checkout, 'test')
+
+        then:
+        assert result.exitCode == 0 : result.stderr
+        def rendered = documents(result.stdout)
+        rendered.find { it.kind == 'ConfigMap' }.data.KAFKA_JOBS_TOPIC_PARTITIONS == '3'
+        def topic = rendered.find { it.kind == 'KafkaTopic' }
+        topic.spec.partitions == 3
+        topic.spec.topicName == 'order-worker-jobs'
+        !topic.metadata.name.contains('services')
+    }
+
+    def 'packaged renderer consumes expanded workload targets beside existing Domain projections'() {
+        given:
+        // The ordinary Package supplies Schema, renderer and target JAR; only authored text is local.
+        File targetRoot = new File(System.getProperty('schelm.targets.root'))
+        String workload = new File(targetRoot, 'integration/examples/workload.render.groovy').text
+            .split('// Additional standalone fixture resources;')[0]
+            .replace('String workloadName = model.name', "String workloadName = configName + '-workload'")
+            .replace("String runtimeConfigName = workloadName + '-runtime'", 'String runtimeConfigName = configName')
+        File checkout = localOrderInputs { it + '\n' + workload }
+        when:
+        def result = runJar(checkout, 'test')
+        then:
+        assert result.exitCode == 0 : result.stderr
+        def rendered = documents(result.stdout)
+        rendered*.kind == ['ConfigMap','KafkaTopic','KafkaTopic','KafkaTopic','KafkaUser','Deployment','Service']
+        def pod = rendered.find { it.kind == 'Deployment' }.spec.template.spec
+        pod.volumes[0].configMap.name == rendered[0].metadata.name
+        pod.containers[0].readinessProbe.httpGet.port == 'http'
+        pod.containers[0].livenessProbe.tcpSocket.port == 8080
+        rendered.find { it.kind == 'Service' }.spec.ports[0].targetPort == 'http'
+        and:
+        writeRendered('workload', result.stdout)
+    }
+
+    def 'actual SLF4J-using renderer consumes host API without bundling a provider or duplicate API'() {
+        expect:
+        new ZipFile(new File(fixture('order'), 'packages/order-package-0.1.0-SNAPSHOT.zip')).withCloseable { product ->
+            product.entries().toList().findAll { it.name.endsWith('.jar') }.each { member ->
+                new JarInputStream(product.getInputStream(member)).withCloseable { jar ->
+                    for (def entry = jar.nextJarEntry; entry != null; entry = jar.nextJarEntry) {
+                        assert !entry.name.startsWith('org/slf4j/')
+                        assert !entry.name.startsWith('ch/qos/logback/')
+                        assert !entry.name.startsWith('META-INF/services/org.slf4j.')
+                    }
+                }
+            }
+            true
+        }
+        new JarFile(System.getProperty('schelm.cli.jar')).withCloseable { host ->
+            host.getJarEntry('org/slf4j/LoggerFactory.class') != null
+        }
+    }
+
+    def 'unknown Environment reports the selected source role without echoing values or emitting YAML'() {
+        when:
+        def result = runJar(fixture('order'), 'missing')
+
+        then:
+        result.exitCode == 3
+        result.stdout.empty
+        result.stderr.contains('ENVIRONMENT_SELECTION')
+        result.stderr.contains("available Environments: ['prod', 'test']")
+        !result.stderr.contains("unknown Environment 'missing'")
+    }
+
+    def 'wrong package version #version safely identifies resolution failure'() {
+        given:
+        File checkout = orderCheckout { it.replaceFirst('version: 0.1.0-SNAPSHOT', "version: '$version'") }
+
+        when:
+        def result = resolve(checkout)
+
+        then:
+        result.exitCode == 6
+        result.stdout.empty
+        result.stderr.contains('[RESOLUTION]')
+        !result.stderr.contains('order-service:99.0.0')
+
+        where:
+        version << ['99.0.0']
+    }
+
+    def 'invalid descriptor #problem identifies schelm.yaml without dumping values'() {
+        given:
+        File checkout = orderCheckout(edit)
+
+        when:
+        def result = resolve(checkout)
+
+        then:
+        result.exitCode == 3
+        result.stdout.empty
+        result.stderr.contains('schelm.yaml:')
+        result.stderr.contains('[DESCRIPTOR]')
+        result.stderr.contains(problem == 'unknown member' ? 'unknown member under models' : problem == 'missing deployment' ? 'deploymentId' : 'applicationPackage.version')
+        !result.stderr.contains(new File(checkout, 'schelm.yaml').absolutePath)
+        !result.stderr.contains('unexpected')
+
+        where:
+        problem            | edit                                                                 | member                       | message
+        'missing deployment' | { it.replaceAll('deploymentId: .*\\n', '') } | '<root>' | '#deploymentId: must not be blank'
+        'unknown member'   | { it.replace('  overrides:', '  typo: unexpected\n  overrides:') }     | '/models/typo'                | 'expected an admitted entry'
+        'missing version'  | { it.replaceFirst('  version: 0.1.0-SNAPSHOT\n', '') }                  | '<root>.applicationPackage'   | '#version: must not be blank'
+        'numeric version'  | { it.replaceFirst('version: 0.1.0-SNAPSHOT', 'version: 99') }           | '/applicationPackage/version' | 'expected String'
+        'blank version'    | { it.replaceFirst('version: 0.1.0-SNAPSHOT', "version: '  '") }         | '<root>.applicationPackage'   | '#version: must not be blank'
+    }
+
+    def '#application fixture links to the descriptor schema bundled in the executable'() {
+        given:
+        File checkout = fixture(application)
+        String modeline = new File(checkout, 'schelm.yaml').readLines('UTF-8').first()
+        String prefix = '# $schema: '
+
+        expect:
+        modeline.startsWith(prefix)
+        File schema = new File(checkout, modeline.substring(prefix.length()))
+        schema.isFile()
+        new JarFile(System.getProperty('schelm.cli.jar')).withCloseable { archive ->
+            def resource = archive.getJarEntry('META-INF/schelm/json-schema/' + schema.name)
+            assert resource != null
+            archive.getInputStream(resource).withCloseable { it.bytes == schema.bytes }
+        }
+
+        where:
+        application << ['order', 'worker']
+    }
+
+    def '#application fixture links its YAML Models to schemas from the selected Application Package'() {
+        given:
+        File checkout = fixture(application)
+        def descriptor = new YamlSlurper().parseText(new File(checkout, 'schelm.yaml').getText('UTF-8'))
+        File packageJar = new File(checkout, descriptor.applicationPackage.location)
+        String prefix = '# $schema: '
+
+        expect:
+        [descriptor.models.application, descriptor.models.overrides].each { modelPath ->
+            File model = new File(checkout, modelPath)
+            String modeline = model.readLines('UTF-8').first()
+            assert modeline.startsWith(prefix)
+            File schema = new File(model.parentFile, modeline.substring(prefix.length()))
+            assert schema.isFile()
+            assert innerResource(packageJar, 'applicationJar', 'META-INF/schelm/json-schema/' + schema.name) == schema.bytes
+        }
+
+
+        where:
+        application << ['order', 'worker']
+    }
+
+    def 'diagnostics printed by a Groovy model go to stderr'() {
+        given:
+        File source = new File(fixture('order'), 'models/environments.acme-platform-environments.groovy')
+        File checkout = resolvedOrderCheckout { it.replace(source.absolutePath, 'base.groovy') }
+        new File(checkout, 'base.groovy').text = source.text + "\nSystem.out.println('model-diagnostic')\n"
+
+        when:
+        def result = runJar(checkout, 'test')
+
+        then:
+        assert result.exitCode == 0 : result.stderr
+        result.stdout.startsWith('---\n')
+        !result.stdout.contains('model-diagnostic')
+        result.stderr.contains('model-diagnostic')
+    }
+
+    def 'CLI provides infrastructure while concrete Schemas and targets belong to the products'() {
+        expect:
+        new JarFile(System.getProperty('schelm.cli.jar')).withCloseable { jar ->
+            assert jar.getJarEntry('io/schelm/runtime/RenderRuntime.class') != null
+            assert jar.getJarEntry('io/schelm/targets/yaml/TargetYamlBackend.class') != null
+            assert jar.getJarEntry('io/schelm/order/OrderApplication.class') == null
+            assert jar.getJarEntry('io/schelm/targets/pinned/ConfigMap.class') == null
+            assert jar.getJarEntry('io/schelm/ops/OpsEnvironment.class') == null
+            true
+        }
+    }
+
+    def 'Order journey preserves every expected resource and value for #environment'() {
+        when:
+        def current = runJar(fixture('order'), environment)
+
+        then:
+        assert current.exitCode == 0 : current.stderr
+        String expected = getClass().getResource('/order/' + environment + '.yaml').getText('UTF-8')
+        current.stdout == expected
+        documents(current.stdout).size() == 5
+        writeRendered(environment, current.stdout)
+        noTemporaryInputCopies()
+
+        where:
+        environment << ['test', 'prod']
+    }
+
+    def 'directory output writes exact completed Order #environment artifact bytes and keeps stdout empty'() {
+        given:
+        File checkout = resolvedOrderCheckout { it }
+        def snapshot = GitOpsRenderer.render(checkout, environment)
+        File directory = new File(workingDirectory, 'rendered')
+
+        when:
+        def result = runJar(checkout, environment, ['--output', 'rendered'])
+
+        then:
+        assert result.exitCode == 0 : result.stderr
+        result.stdout.empty
+        snapshot.artifacts().each { artifact ->
+            assert new File(directory, artifact.path()).bytes == artifact.content().getBytes('UTF-8')
+        }
+        directory.list().toList() == ['application.yaml']
+
+        when:
+        new File(directory, 'operations.txt').text = 'extra'
+        new File(directory, 'application.yaml').text = 'manually edited'
+        def repeated = runJar(checkout, environment, ['--output', 'rendered'])
+        def stdout = runJar(checkout, environment)
+
+        then:
+        assert repeated.exitCode == 0 : repeated.stderr
+        repeated.stdout.empty
+        new File(directory, 'application.yaml').bytes == stdout.stdout.getBytes('UTF-8')
+        !new File(directory, 'operations.txt').exists()
+        noTemporaryInputCopies()
+
+        where:
+        environment << ['test', 'prod']
+    }
+
+    def 'protected output stops before resolution and preserves a resolved checkout and prepared products'() {
+        given:
+        File checkout = orderCheckout { it }
+        byte[] descriptor = new File(checkout, 'schelm.yaml').bytes
+        new File(checkout, 'rendered').mkdir()
+        new File(checkout, 'rendered/application.yaml').text = 'previous complete output'
+
+        when:
+        def unresolved = [checkout, new File(checkout, '.SCHELM')].collect { selected ->
+            invoke(checkout, ['render', checkout.absolutePath, '--environment', 'test', '--output', selected.absolutePath])
+        }
+
+        then:
+        unresolved.every { it.exitCode == 3 && it.stdout.empty && it.stderr.contains('Output directory must not replace') }
+        new File(checkout, 'schelm.yaml').bytes == descriptor
+        !new File(checkout, 'schelm.lock').exists()
+        !new File(checkout, '.schelm').exists()
+        !new File(checkout, '.SCHELM').exists()
+        new File(checkout, 'rendered/application.yaml').text == 'previous complete output'
+
+        when:
+        def resolved = resolve(checkout)
+        assert resolved.exitCode == 0 : resolved.stderr
+        def before = checkoutDigests(checkout)
+        def rejected = [checkout, new File(checkout, '.schelm')].collect { selected ->
+            invoke(checkout, ['render', checkout.absolutePath, '--environment', 'test', '--output', selected.absolutePath])
+        }
+
+        then:
+        rejected.every { it.exitCode == 3 && it.stdout.empty && it.stderr.contains('Output directory must not replace') }
+        checkoutDigests(checkout) == before
+    }
+
+    def 'checkout at the actual publisher #role sibling survives executable output rejection byte for byte'() {
+        given:
+        def outputPath = new File(workingDirectory, 'rendered').toPath()
+        def planned = ArtifactPublisher.publicationPaths(outputPath)
+        File checkout = (role == 'staging' ? planned.staging() : planned.backup()).toFile()
+        checkout.mkdirs()
+        File original = fixture('order')
+        new File(checkout, 'schelm.yaml').bytes = new File(original, 'schelm.yaml').bytes
+        ['models', 'packages'].each { name ->
+            new File(original, name).eachFileRecurse { source ->
+                File destination = new File(checkout, name + '/' + new File(original, name).toPath().relativize(source.toPath()))
+                if (source.directory) destination.mkdirs()
+                else { destination.parentFile.mkdirs(); destination.bytes = source.bytes }
+            }
+        }
+        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        model.text = "println 'MODEL_EXECUTED'\n" + model.text
+        def resolved = resolve(checkout)
+        assert resolved.exitCode == 0 : resolved.stderr
+        Files.createDirectories(planned.destination())
+        Files.writeString(planned.destination().resolve('application.yaml'), 'previous complete output')
+        def other = role == 'staging' ? planned.backup() : planned.staging()
+        Files.createDirectories(other)
+        Files.writeString(other.resolve('retained.txt'), 'retained publication sibling')
+        def before = checkoutDigests(workingDirectory)
+
+        when:
+        def result = invoke(checkout, ['render', checkout.absolutePath, '--environment', 'test', '--output', outputPath.toString()])
+
+        then:
+        result.exitCode == 3
+        result.stdout.empty
+        result.stderr.contains('Output directory must not replace')
+        !result.stderr.contains('Retained backup blocks publication')
+        !result.stderr.contains('MODEL_EXECUTED')
+        checkoutDigests(workingDirectory).findAll { path, hash -> !(path in ['stdout', 'stderr']) } ==
+            before.findAll { path, hash -> !(path in ['stdout', 'stderr']) }
+
+        where:
+        role << ['staging', 'backup']
+    }
+
+    private static Map checkoutDigests(File root) {
+        Files.walk(root.toPath()).withCloseable { paths ->
+            paths.toList().collectEntries { path ->
+                [(root.toPath().relativize(path).toString()): Files.isDirectory(path) ? 'directory'
+                    : HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(path)))]
+            }
+        }
+    }
+
+    def 'non-directory output path reports an ordinary error and leaves it unchanged'() {
+        given:
+        File output = new File(workingDirectory, 'rendered')
+        output.text = 'not a directory'
+
+        when:
+        def result = runJar(fixture('order'), 'test', ['--output', 'rendered'])
+
+        then:
+        result.exitCode == 11
+        result.stdout.empty
+        result.stderr.contains('[OUTPUT_PREPARATION]')
+        output.text == 'not a directory'
+    }
+
+    def 'explicit local Script edits participate in ConfigMap construction and diagnostics stay on stderr'() {
+        given:
+        File checkout = localOrderInputs { script ->
+            "println 'script-diagnostic'\n" + script.replace('SupplierRender.render(this, OrderViews.from(metadata, environment, model))', "def view = OrderViews.from(metadata, environment, model)\nview.configEntries = view.configEntries + ['SCRIPT_MARKER':'local']\nSupplierRender.render(this, view)")
+        }
+
+        when:
+        def result = runJar(checkout, 'prod')
+
+        then:
+        assert result.exitCode == 0 : result.stderr
+        documents(result.stdout)[0].data.SCRIPT_MARKER == 'local'
+        !result.stdout.contains('script-diagnostic')
+        result.stderr.contains('script-diagnostic')
+        noTemporaryInputCopies()
+    }
+
+    def 'literal String data survives real CLI ownership bundling and publication with a local line diff'() {
+        given:
+        Map entries = ['application.yaml': 'server:\n  port: 8080\nlogging:\n  level: INFO',
+                       'notes.txt': 'First line\nSecond line\n', keep: 'trailing\n\n',
+                       indented: '  nested\n    value\n', crlf: 'first\r\nsecond\r\n',
+                       escaped: 'first\\nsecond']
+        File checkout = localOrderInputs { script ->
+            script.replace('SupplierRender.render(this, OrderViews.from(metadata, environment, model))',
+                'def view = OrderViews.from(metadata, environment, model)\nview.configEntries = view.configEntries + ' +
+                    entries.inspect() + '\nSupplierRender.render(this, view)')
+        }
+
+        when:
+        def stdout = runJar(checkout, 'test')
+        def publication = runJar(checkout, 'test', ['--output', 'rendered'])
+        File published = new File(workingDirectory, 'rendered/application.yaml')
+        String before = published.getText('UTF-8')
+        def decoded = decodeMultiline(published, entries)
+
+        then:
+        assert stdout.exitCode == 0: stdout.stderr
+        assert publication.exitCode == 0: publication.stderr
+        publication.stdout.empty
+        before == stdout.stdout
+        assert decoded.exitCode == 0: decoded.output
+        documents(before).first().data.subMap(entries.keySet()) == entries
+        before.contains('application.yaml: |-\n')
+        before.contains('notes.txt: |\n')
+        before.contains('keep: |+\n')
+        before.contains('schelm.io/deployment-id: "acme-order"')
+        documents(before)*.kind == ['ConfigMap', 'KafkaTopic', 'KafkaTopic', 'KafkaTopic', 'KafkaUser']
+
+        when:
+        File script = new File(checkout, 'inputs').listFiles().find { it.name.endsWith('.render.groovy') }
+        script.setText(script.getText('UTF-8').replace('level: INFO', 'level: DEBUG'), 'UTF-8')
+        def changed = runJar(checkout, 'test', ['--output', 'rendered'])
+        String after = published.getText('UTF-8')
+        Map expected = entries + ['application.yaml': entries['application.yaml'].replace('level: INFO', 'level: DEBUG')]
+        def decodedChanged = decodeMultiline(published, expected)
+
+        then:
+        assert changed.exitCode == 0: changed.stderr
+        assert decodedChanged.exitCode == 0: decodedChanged.output
+        after.readLines().size() == before.readLines().size()
+        List differences = (0..<before.readLines().size()).findAll { before.readLines()[it] != after.readLines()[it] }
+        differences.size() == 1
+        before.readLines()[differences.first()] == '      level: INFO'
+        after.readLines()[differences.first()] == '      level: DEBUG'
+        documents(after).first().data.subMap(expected.keySet()) == expected
+        noTemporaryInputCopies()
+        retainMultilineEvidence(before, after)
+    }
+
+    private static boolean retainMultilineEvidence(String before, String after) {
+        File evidence = new File(System.getProperty('schelm.cli.rendered'), 'multiline')
+        evidence.mkdirs()
+        new File(evidence, 'before.yaml').setText(before, 'UTF-8')
+        new File(evidence, 'after.yaml').setText(after, 'UTF-8')
+        true
+    }
+
+    private Map decodeMultiline(File manifest, Map entries) {
+        // A local exact enum constrains the real Kubernetes YAML-to-JSON decoder.
+        File schema = new File(workingDirectory, 'multiline.schema.json')
+        schema.setText(groovy.json.JsonOutput.toJson([type: 'object', properties: [data: [type: 'object',
+            required: entries.keySet().toList(), properties: entries.collectEntries { key, value ->
+                [(key): [type: 'string', enum: [value]]]
+            }]]]), 'UTF-8')
+        File report = new File(workingDirectory, 'multiline.validation.json')
+        def process = new ProcessBuilder('kubeconform', '-output', 'json', '-schema-location', schema.toURI().toString(), manifest.absolutePath)
+            .redirectErrorStream(true).redirectOutput(report).start()
+        try {
+            assert process.waitFor(30, TimeUnit.SECONDS): 'Kubernetes decoder validation timed out'
+            [exitCode: process.exitValue(), output: report.getText('UTF-8')]
+        } finally {
+            if (process.alive) process.destroyForcibly()
+        }
+    }
+
+    def 'late #phase failure emits no partial Engine YAML or temporary input copies'() {
+        given:
+        File published = previousPublication(fixture('order'), 'prod')
+        def previous = published.bytes
+        File checkout = localOrderInputs { it + suffix }
+
+        when:
+        def stdoutResult = runJar(checkout, 'test')
+        def result = runJar(checkout, 'test', ['--output', 'rendered'])
+
+        then:
+        stdoutResult.exitCode == (phase == 'interrupt' ? 12 : phase in ['uncheckable', 'check'] ? 10 : 9)
+        stdoutResult.stdout.empty
+        stdoutResult.stderr.contains(message)
+        result.exitCode == (phase == 'interrupt' ? 12 : phase in ['uncheckable', 'check'] ? 10 : 9)
+        result.stdout.empty
+        result.stderr.contains(message)
+        published.bytes == previous
+        if (phase in ['prepare', 'script', 'backend']) {
+            assert result.stderr.contains('source role=render inputs')
+            assert !result.stderr.contains(new File(checkout, 'inputs').absolutePath)
+        }
+        noTemporaryInputCopies()
+
+        where:
+        phase     | suffix                                                                                                                    | message
+        'interrupt' | "\nthrow new java.util.concurrent.CancellationException('SECRET_CANCEL_SENTINEL')\n" | 'Invocation interrupted'
+        'prepare' | "\nthis is invalid Groovy !!!!\n"                                                                                        | 'PREPARATION'
+        'script'  | "\nthrow new IllegalStateException('late-script-failure')\n"                                                               | 'phase=SCRIPT'
+        'backend' | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'Wrong'; metadata { name 'later' } }\n"                                        | 'phase=BACKEND'
+        'uncheckable' | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap' }\n"                                                        | 'MISSING_IDENTITY'
+        'postprocess' | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap'; metadata { name 'later'; annotations(['schelm.io/deployment-id':'other']) } }\n" | 'phase=POSTPROCESS'
+        'roundtrip' | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap'; metadata { name 'later' }; data(['VALUE':'a' + ((char) 0) + 'b']) }\n" | 'phase=POSTPROCESS'
+        'check'   | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap'; metadata { name 'order-service-runtime' } }\n"                    | 'DUPLICATE_RESOURCE'
+    }
+
+    def 'missing declared #path fails before output without temporary input copies'() {
+        given:
+        File checkout = localOrderInputs { it }
+        assert new File(checkout, "inputs/$path").delete()
+
+        when:
+        def result = runJar(checkout, 'test')
+
+        then:
+        result.exitCode == 9
+        result.stdout.empty
+        result.stderr.contains('RENDERING')
+        !result.stderr.contains(new File(checkout, 'inputs').absolutePath)
+        noTemporaryInputCopies()
+
+        where:
+        path << ['10-order.render.groovy', 'OrderViews.groovy', 'SupplierRender.groovy']
+    }
+
+    def 'invalid YAML numeric #problem publishes no output and preserves previous complete files'() {
+        given:
+        File checkout = resolvedOrderCheckout { it.replaceAll('application: .*', 'application: numbers.yaml') }
+        File source = new File(checkout, 'numbers.yaml')
+        String valid = new File(fixture('order'), 'models/application.acme-order-application.yaml').getText('UTF-8')
+        source.setText(valid, 'UTF-8')
+        File published = previousPublication(checkout, 'test')
+        byte[] previous = published.bytes
+        source.setText(valid.replace('maximumOrderSize: 100', 'maximumOrderSize: ' + literal), 'UTF-8')
+        byte[] original = source.bytes
+
+        when:
+        def stdout = runJar(checkout, 'test')
+        def directory = runJar(checkout, 'test', ['--output', 'rendered'])
+
+        then:
+        [stdout, directory].every {
+            it.exitCode == 5 && it.stdout.empty && it.stderr.contains('APPLICATION_MODEL')
+        }
+        published.bytes == previous
+        source.bytes == original
+        !stdout.stderr.contains(literal)
+        !directory.stderr.contains(literal)
+        noTemporaryInputCopies()
+
+        where:
+        problem           | literal
+        'integer budget'  | '9' * 1001
+        'decimal scale'   | '1e1001'
+        'non finite'      | '.NaN'
+        'target overflow' | '123456789012345678901234567890'
+    }
+
+    def 'invalid completed application returns diagnostics and no YAML'() {
+        given:
+        File checkout = resolvedOrderCheckout { it.replaceAll('application: .*', 'application: invalid.yaml') }
+        new File(checkout, 'invalid.yaml').text = new File(fixture('order'), 'models/application.acme-order-application.yaml')
+            .text.replace('  maximumOrderSize: 100', '')
+
+        when:
+        def result = runJar(checkout, 'prod')
+
+        then:
+        result.exitCode == 5
+        result.stdout.empty
+        result.stderr.contains('APPLICATION_MODEL')
+        result.stderr.contains('maximumOrderSize')
+    }
+
+    def 'render check context follows the descriptor schema and cannot infer namespace'() {
+        given:
+        File checkout = resolvedOrderCheckout { it.replaceAll('render:\n  defaultNamespace: .*\n', '') }
+
+        when:
+        def result = runJar(checkout, 'prod')
+
+        then:
+        result.exitCode == 10
+        result.stdout.empty
+        result.stderr.contains('MISSING_NAMESPACE')
+    }
+
+    private File localOrderInputs(Closure<String> edit) {
+        File checkout = resolvedOrderCheckout { it + '  inputs: inputs\n' }
+        File inputs = new File(checkout, 'inputs')
+        inputs.mkdirs()
+        new ZipFile(new File(fixture('order'), 'packages/order-package-0.1.0-SNAPSHOT.zip')).withCloseable { archive ->
+            def descriptor = archive.getInputStream(archive.getEntry('package.yaml')).withCloseable { io.schelm.distribution.ProductDescriptor.read(it.bytes, 'local input fixture') }
+            (descriptor.scriptEntries() + descriptor.scriptHelpers()).each { path ->
+                String source = archive.getInputStream(archive.getEntry('render/' + path)).withCloseable { it.getText('UTF-8') }
+                new File(inputs, path).text = path.endsWith('.render.groovy') ? edit('import io.schelm.targets.pinned.ConfigMap\nString configName = io.schelm.renderer.ConfigMapProjection.runtimeName(metadata.id)\n' + source) : source
+            }
+        }
+        checkout
+    }
+
+    private static byte[] innerResource(File product, String role, String resource) {
+        byte[] found = new ZipFile(product).withCloseable { archive ->
+            def descriptor = archive.getInputStream(archive.getEntry('package.yaml')).withCloseable {
+                io.schelm.distribution.ProductDescriptor.read(it.bytes, 'executable fixture')
+            }
+            new JarInputStream(archive.getInputStream(archive.getEntry(descriptor.roleJar(role)))).withCloseable { jar ->
+                for (def entry; (entry = jar.nextJarEntry) != null;) {
+                    if (entry.name == resource) return jar.bytes
+                }
+            }
+        }
+        if (found == null) throw new AssertionError('Missing ' + resource + ' in ' + product)
+        found
+    }
+
+    private static boolean writeRendered(String environment, String yaml) {
+        def directory = new File(System.getProperty('schelm.cli.rendered'))
+        directory.mkdirs()
+        new File(directory, "${environment}.yaml").text = yaml
+        true
+    }
+
+    private static List documents(String yaml) {
+        yaml.split('(?m)^---$').findAll { !it.isBlank() }.collect { new YamlSlurper().parseText(it) }
+    }
+
+    private boolean noTemporaryInputCopies() {
+        File directory = new File(workingDirectory, 'process-tmp')
+        !directory.listFiles().any { it.name.startsWith('schelm-render-input-') }
+    }
+
+    private static File fixture(String name) {
+        new File(System.getProperty('schelm.cli.fixtures'), name)
+    }
+
+    private File orderCheckout(Closure<String> editDescriptor) {
+        File original = fixture('order')
+        File checkout = new File(workingDirectory, 'checkout')
+        checkout.mkdir()
+        String descriptor = new File(original, 'schelm.yaml').text
+            .replace('packages/', "${original.absolutePath}/packages/")
+            .replace('models/', "${original.absolutePath}/models/")
+        new File(checkout, 'schelm.yaml').text = editDescriptor(descriptor)
+        checkout
+    }
+
+    private File resolvedOrderCheckout(Closure<String> editDescriptor) {
+        File checkout = orderCheckout(editDescriptor)
+        ResolvedFixture.copyState(fixture('order').toPath(), checkout.toPath())
+        checkout
+    }
+
+    private File previousPublication(File checkout, String environment) {
+        File published = new File(workingDirectory, 'rendered/application.yaml')
+        previousPublications[environment].prepare(published.toPath()) {
+            def result = runJar(checkout, environment, ['--output', 'rendered'])
+            assert result.exitCode == 0 : result.stderr
+            assert result.stdout.empty
+            assert published.bytes == getClass().getResource('/order/' + environment + '.yaml').bytes
+        }
+        published
+    }
+
+    private Map runJar(File checkout, String environment, List<String> outputOptions = []) {
+        invoke(checkout, ['render', checkout.absolutePath, '--environment', environment] + outputOptions)
+    }
+
+    private Map resolve(File checkout) {
+        invoke(checkout, ['resolve', checkout.absolutePath])
+    }
+
+    private Map invoke(File checkout, List<String> arguments) {
+        File output = new File(workingDirectory, 'stdout')
+        File errors = new File(workingDirectory, 'stderr')
+        File temporary = new File(workingDirectory, 'process-tmp')
+        temporary.mkdirs()
+        Process process = new ProcessBuilder(JourneyJava.command() + ['-Djava.io.tmpdir=' + temporary.absolutePath, '-jar',
+            System.getProperty('schelm.cli.jar')] + arguments)
+            .directory(workingDirectory).redirectOutput(output).redirectError(errors).start()
+        try {
+            assert process.waitFor(45, TimeUnit.SECONDS): 'schelm-cli.jar did not exit'
+            [exitCode: process.exitValue(), stdout: output.getText('UTF-8'), stderr: errors.getText('UTF-8')]
+        } finally {
+            if (process.alive) process.destroyForcibly()
+        }
+    }
+}

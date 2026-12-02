@@ -1,0 +1,85 @@
+# Built-in Script Package renderer
+
+An Application chooses either `renderer: {type: fully.qualified.Class, jar:
+lib/exact.jar}` or `renderer: {script: {}}`. The two forms are mutually exclusive.
+The Script form is a fixed host implementation in `kubernetes-renderer`; runtime
+loads that one platform class through its own loader. There is no Package-selected
+implementation class, fictitious renderer JAR, scanning, service registry or third
+runtime Package role. Class rendering remains useful for native integrations such
+as Keycloak.
+
+The Script form requires nonempty `targets.types` and `scripts.entries`.
+Each selected target declares its required `TargetResource.scope` (`NAMESPACED`
+or `CLUSTER`). Targets retain one explicit original defining JAR. Registration
+verifies the selected loader, defining artifact, concrete Klum Schema,
+`TargetResource` GVK annotation and exact public unkeyed `Create` factory. Factory
+construction runs the ordinary Klum lifecycle. Keyed root inference is excluded.
+
+## Scope authority
+
+Scope belongs to the target library alongside GVK and original-schema provenance.
+The Application selects exact types; it does not repeat or override their scope.
+`TargetResource.scope` is mandatory and has no default. Supplier CRD libraries
+own the declaration just as the maintained Kubernetes target library does.
+
+The maintained library's ordinary build qualifies compiled annotations against
+hash-pinned originals. CRDs supply `spec.scope`, bound to the selected group,
+kind, version and exact schema pointer. Kubernetes Swagger supplies an explicitly
+selected `scopePath` create operation: its GVK, body/response schema references,
+API route and required path parameters establish scope. This original endpoint
+selection is build-time provenance, not Application configuration. The optional
+bootstrap uses the same qualification and emits the annotation; normal builds
+still compile maintained sources directly.
+
+GVK/source digest alone does **not** establish scope. No cluster lookup,
+class-name heuristic, rendered namespace inspection or unknown-kind default is
+used. Different target versions of one Group/Kind must agree on scope. Exact
+class/defining-JAR checks precede use of the annotation. The final Kubernetes
+check still reports VIOLATION versus UNCHECKABLE, including missing identity,
+namespace or unknown scope introduced by postprocessing. Operations supplies
+`defaultNamespace` explicitly.
+
+## Output and execution
+
+The first contract forms one YAML bundle from **all** ledger contributions in
+execution order. The default is `application.yaml`; `renderer.script.bundle`
+may select a safe relative `.yaml`/`.yml` path, including named subdirectories.
+Empty complete output fails. Multi-file assignment is deferred; there is no new
+driver language. The existing finalizer, postprocessing, ArtifactChecks and
+Directory Publisher own their existing boundaries. Any later failure prevents
+publication of a partial result. Bundle formation preserves values and origin
+ranges; duplicate destinations and unassigned contributions remain errors.
+
+The existing authoritative Script inputs and local-directory replacement rules
+remain in force. Each entry receives only its own `metadata`, `environment`,
+`model` bindings and captured helper compilation inputs. The runtime validates
+product/root/target ownership before evaluating Models, restores TCCL and closes
+the selected product loader on both success and failure. Deployment input never
+selects JVM class names. Typed Environment roots
+provide the same completed Environment construction seam to both renderer forms.
+
+## Supplier recipe and qualified examples
+
+`libraries/reference-supplier` is an independently published Schema,
+projection and text library. Its compiled SupplierKafkaProjection resolves shared
+semantic requirements against Facts. Applications retain their configuration-entry
+mapping. SupplierRender accepts ordinary projection values, including the existing
+compiled Order config projection and Adhoc values; no projection base class or
+hidden shared Script namespace is required.
+
+Order and Worker each invoke SupplierRender once. Their concrete Package renderer
+and Journey classes are removed. Producers copy the explicitly selected helper
+from the finished Supplier JAR into the authoritative outer render plan, preserving
+the original Supplier JAR. The two neutral Application products `sync-service` and
+`api-service` select the same Supplier entry/helper/optional-output Scripts. They
+do not enumerate low-level resource renderers. Both declare the Supplier-owned
+complete Environment definition and use different `deadLetter` names solely from
+Environment data. api-service also exercises `manifests/resources.yml`.
+
+Disabled optional output contributes nothing. Enabled optional output without its
+required value fails in the later Supplier Script after earlier contributions,
+without replacing the previously published result. Enabled Kafka requirements
+must resolve normally; failed Facts, naming or projections never become a false
+applicability result. The initial Order test/prod golden files capture the complete
+pre-Built-in CLI output, including ownership formatting. The current executable
+must reproduce their exact bytes, in addition to schema/value qualification.

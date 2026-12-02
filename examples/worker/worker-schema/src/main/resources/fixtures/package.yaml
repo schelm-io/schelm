@@ -1,0 +1,4 @@
+id: order-worker
+models:
+  application: io.schelm.worker.WorkerApplication
+  environment: io.schelm.worker.WorkerEnvironments
