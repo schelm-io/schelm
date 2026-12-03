@@ -15,5 +15,5 @@ publishing {
     }
 }
 
-dependencies { api 'org.apache.groovy:groovy:5.1.3'; api 'com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.1' }
+dependencies { api libs.groovy.core; api libs.klum.runtime }
 

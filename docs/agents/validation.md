@@ -2,6 +2,7 @@
 
 Use Java 21 and the Gradle Wrapper for the affected build. The current build
 pins Groovy 5.1.3, KlumAST 4.3.0-m.1 and Spock 2.4-groovy-5.0.
+See the [dependency policy and lock update procedure](dependencies.md).
 
 ## One complete qualification path
 

@@ -624,7 +624,8 @@ public final class Contract {
     }
     for name, (change, expected) in negatives.items():
         build_file.write_text(original_build + change)
-        gradle('application', name, 'verifyPackageAssembly', expected=expected)
+        mutation = ('-PfixtureDependencyMutation',) if name == 'wrong-owner' else ()
+        gradle('application', name, 'verifyPackageAssembly', *mutation, expected=expected)
     build_file.write_text(original_build)
     gradle('application', 'restore-valid-product', 'verifyPackageAssembly')
 

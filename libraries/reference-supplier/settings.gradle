@@ -19,3 +19,4 @@ dependencyResolutionManagement {
 
 rootProject.name = 'schelm-reference-supplier'
 
+apply from: file('../../gradle/dependency-locking.gradle')

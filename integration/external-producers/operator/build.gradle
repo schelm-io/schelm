@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
+buildscript {
+    configurations.classpath.resolutionStrategy.activateDependencyLocking()
+}
+
 plugins {
     id 'java-test-fixtures'
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
     id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.1'
     id 'io.schelm.package' version '0.1.0-SNAPSHOT'
 }
+
+dependencyLocking {
+    lockAllConfigurations()
+    lockMode = LockMode.STRICT
+}
+
 group = 'example.schelm'
 version = '2.4.0' // Thin compile artifact, independent of the Package.
 groovyDependencies { groovyVersion = '5.1.3' }

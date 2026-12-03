@@ -30,3 +30,5 @@ include 'schelm-gradle-plugin'
 project(':schelm-gradle-plugin').projectDir = file('tooling/gradle-plugin')
 include 'schelm-reference-platform-schema'
 project(':schelm-reference-platform-schema').projectDir = file('libraries/reference-platform-schema')
+
+apply from: file('gradle/dependency-locking.gradle')

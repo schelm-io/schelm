@@ -21,3 +21,5 @@ rootProject.name = 'keycloak-app'
 
 include 'keycloak-schema', 'keycloak-renderer', 'operator-fixture'
 include 'keycloak-package', 'keycloak-operator-package'
+
+apply from: file('../../gradle/dependency-locking.gradle')

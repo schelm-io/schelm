@@ -12,3 +12,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = 'reference-operator'
+
+apply from: file('../../gradle/dependency-locking.gradle')

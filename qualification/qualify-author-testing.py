@@ -122,7 +122,7 @@ def main():
     consumer_build = consumer / 'build.gradle'
     original_build = consumer_build.read_text()
     consumer_build.write_text(original_build + "\napply plugin: 'io.schelm.package'\n")
-    gradle(consumer, 'schema-tests-without-render-directory', 'test', 'authorGraphs')
+    gradle(consumer, 'schema-tests-without-render-directory', 'test', 'authorGraphs', '-PfixtureDependencyMutation')
     consumer_build.write_text(original_build)
     consumer_build.write_text(original_build + "\ndependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0'; testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.1' }\n")
     gradle(consumer, 'explicit-qualified-author-overrides', 'test', 'authorGraphs')
@@ -135,7 +135,7 @@ def main():
     ]
     for name, suffix, expected in cases:
         consumer_build.write_text(original_build + suffix)
-        gradle(consumer, name, 'compileTestGroovy', expected=expected)
+        gradle(consumer, name, 'compileTestGroovy', '-PfixtureDependencyMutation', expected=expected)
     consumer_build.write_text(original_build)
     gradle(consumer, 'negative-controls-restored', 'test', 'authorGraphs')
 

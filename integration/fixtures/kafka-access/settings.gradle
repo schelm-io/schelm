@@ -10,3 +10,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'neutral-kafka-access'
 include 'supplier-schema', 'application', 'application-package'
+
+apply from: file('../../../gradle/dependency-locking.gradle')
