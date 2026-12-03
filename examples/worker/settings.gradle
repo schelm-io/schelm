@@ -22,3 +22,5 @@ rootProject.name = 'worker-app'
 include 'worker-schema'
 include 'worker-config-projection'
 include 'worker-package'
+
+apply from: file('../../gradle/dependency-locking.gradle')

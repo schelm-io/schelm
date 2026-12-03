@@ -22,3 +22,5 @@ rootProject.name = 'order-app'
 include 'order-schema'
 include 'order-config-projection'
 include 'order-package'
+
+apply from: file('../../gradle/dependency-locking.gradle')

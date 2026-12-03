@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+gradle.lifecycle.beforeProject {
+    dependencyLocking {
+        lockAllConfigurations()
+        lockMode = LockMode.STRICT
+    }
+    buildscript.configurations.classpath.resolutionStrategy.activateDependencyLocking()
+}

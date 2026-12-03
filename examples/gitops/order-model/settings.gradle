@@ -17,3 +17,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'order-model'
+
+apply from: file('../../../gradle/dependency-locking.gradle')

@@ -12,12 +12,12 @@ apply plugin: 'com.blackbuild.klum-ast-schema'
 apply from: rootProject.file('gradle/cli-attribution.gradle')
 
 groovyDependencies {
-    groovyVersion = '5.1.3'
+    groovyVersion = libs.versions.groovy.get()
 }
 
 // Plugin 4.3.0-m.1 derives an unpublished groovy-5.1 Spock variant.
 // The published groovy-5.0 variant supports the Groovy 5 compiler family.
-dependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0' }
+dependencies { spock libs.spock.core }
 
 java {
     toolchain {
@@ -41,13 +41,16 @@ dependencies {
     runtimeOnly project(':schelm-kubernetes-renderer')
     testImplementation 'org.apache.groovy:groovy-yaml'
     testImplementation 'org.apache.groovy:groovy-json'
-    implementation 'info.picocli:picocli:4.7.7'
-    implementation 'com.fasterxml.jackson.core:jackson-core:2.22.4'
-    implementation 'org.slf4j:slf4j-api:2.0.20'
-    implementation 'org.slf4j:jul-to-slf4j:2.0.20'
-    implementation 'ch.qos.logback:logback-classic:1.6.8'
-    compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.1'
-    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.1'
+    implementation libs.picocli
+    implementation platform(libs.cli.jackson.bom)
+    implementation libs.jackson.core
+    implementation platform(libs.cli.slf4j.bom)
+    implementation libs.slf4j.api
+    implementation libs.slf4j.jul
+    implementation libs.logback.classic
+    constraints { implementation libs.snakeyaml }
+    compileOnly libs.klum.compiler
+    testCompileOnly libs.klum.compiler
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     gitOpsFixtures 'io.schelm:sync-service-package:0.1.0-SNAPSHOT@zip'

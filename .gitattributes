@@ -9,6 +9,8 @@
 *.yml text eol=lf
 *.sh text eol=lf
 gradlew text eol=lf
+mvnw text eol=lf
+mvnw.cmd text eol=crlf
 *.bat text eol=crlf
 
 *.jar binary

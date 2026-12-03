@@ -2,11 +2,14 @@
 
 Use Java 21 and the Gradle Wrapper for the affected build. The current build
 pins Groovy 5.1.3, KlumAST 4.3.0-m.1 and Spock 2.4-groovy-5.0.
+See the [dependency policy and lock update procedure](dependencies.md).
 
 ## One complete qualification path
 
-Check out exact engine and manifests revisions. Install checksum-verified
-kubeconform v0.7.0 on PATH. Create a Python environment, install
+Check out exact engine and manifests revisions. The published Java consumer
+check uses its [checksum-pinned Maven Wrapper](../../qualification/maven-consumer/.mvn/wrapper/maven-wrapper.properties).
+Install checksum-verified kubeconform v0.7.0 on PATH. Create a Python
+environment and install
 [yaml-validation-requirements.txt](../../qualification/yaml-validation-requirements.txt)
 and set `SCHELM_TARGETS_PYTHON` to its Python executable. Fetch and verify the
 [pinned Keycloak contracts](../../examples/keycloak/README.md#reproduce-the-artifact-checks).

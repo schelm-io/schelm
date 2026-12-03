@@ -17,3 +17,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'render-demo'
+
+apply from: file('../../gradle/dependency-locking.gradle')

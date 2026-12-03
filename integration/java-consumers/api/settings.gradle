@@ -1,2 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
 rootProject.name = 'renderer-api-consumer'
+
+apply from: file('../../../gradle/dependency-locking.gradle')

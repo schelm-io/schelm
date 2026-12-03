@@ -64,11 +64,19 @@ gradle.projectsEvaluated {
                 // The applied convention/schema/model implementation is part of the matched graph.
                 def plugins = project.buildscript.configurations.findByName('classpath')
                 if (plugins != null && plugins.canBeResolved) {
-                    plugins.incoming.resolutionResult.allComponents.each { component ->
-                        def id = component.id
-                        if (id instanceof ModuleComponentIdentifier &&
-                            (id.group == 'com.blackbuild.klum.ast' || id.group in [
-                                'com.blackbuild.convention.groovy', 'com.blackbuild.klum-ast-schema', 'com.blackbuild.klum-ast-model'])) {
+                    def externalPlugins = plugins.incoming.resolutionResult.allComponents*.id.findAll {
+                        it instanceof ModuleComponentIdentifier
+                    }
+                    if (externalPlugins) {
+                        File lockfile = project.file('buildscript-gradle.lockfile')
+                        assert lockfile.isFile() && lockfile.readLines('UTF-8').any {
+                            !it.startsWith('#') && it.contains(':') && it.endsWith('=classpath')
+                        }:
+                            "Missing native buildscript lock entries for ${project.path} at $lockfile"
+                    }
+                    externalPlugins.each { id ->
+                        if (id.group == 'com.blackbuild.klum.ast' || id.group in [
+                                'com.blackbuild.convention.groovy', 'com.blackbuild.klum-ast-schema', 'com.blackbuild.klum-ast-model']) {
                             assert id.version == expectedKlum: "Unexpected KlumAST plugin: $id"
                             if (directory) records << [project: project.path, boundary: 'pluginClasspath', coordinate: id.displayName]
                         }

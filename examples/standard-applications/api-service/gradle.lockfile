@@ -1,0 +1,48 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :api-service:dependencies --write-locks
+com.blackbuild.annodocimal:anno-docimal-annotations:1.0.1=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-m.1=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-m.1=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-bom:4.3.0-m.1=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-jackson:4.3.0-m.1=bundled,packageSbomTooling,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.1=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.cast:klum-cast-annotations:0.5.0=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.ethlo.time:itu:1.14.0=packageSbomTooling
+com.fasterxml.jackson.core:jackson-annotations:2.22=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.fasterxml.jackson.core:jackson-core:2.22.4=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.fasterxml.jackson.core:jackson-databind:2.22.4=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.22.4=packageSbomTooling
+com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.4=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.fasterxml.jackson:jackson-bom:2.22.4=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.fasterxml.woodstox:woodstox-core:7.2.0=packageSbomTooling
+com.fasterxml:classmate:1.5.1=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.networknt:json-schema-validator:2.0.8=packageSbomTooling
+commons-codec:commons-codec:1.19.0=bundled,packageSbomTooling,providedRuntime,renderCompiler
+commons-io:commons-io:2.20.0=bundled,packageSbomTooling,providedRuntime,renderCompiler
+io.schelm:schelm-api:0.1.0-SNAPSHOT=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT=bundled,providedRuntime
+io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT=bundled,targetsOwner
+io.schelm:schelm-package-sbom:0.1.0-SNAPSHOT=packageSbomTooling
+io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT=bundled,providedOperator
+io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT=applicationOwner,bundled,environmentOwner,environmentsOwner,supplierScripts
+io.schelm:schelm-runtime:0.1.0-SNAPSHOT=bundled,packageSbomTooling,providedRuntime,renderCompiler
+io.schelm:schelm-target-support:0.1.0-SNAPSHOT=bundled,providedRuntime
+io.schelm:schelm-target-yaml:0.1.0-SNAPSHOT=bundled,providedRuntime
+jakarta.validation:jakarta.validation-api:3.0.2=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+org.apache.commons:commons-compress:1.28.0=bundled,packageSbomTooling,providedRuntime,renderCompiler
+org.apache.commons:commons-lang3:3.18.0=bundled,packageSbomTooling,providedRuntime,renderCompiler
+org.apache.groovy:groovy-bom:5.1.3=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+org.apache.groovy:groovy-json:5.1.3=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+org.apache.groovy:groovy-yaml:5.1.3=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+org.apache.groovy:groovy:5.1.3=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+org.codehaus.woodstox:stax2-api:4.3.0=packageSbomTooling
+org.cyclonedx:cyclonedx-core-java:13.5.0=packageSbomTooling
+org.hibernate.validator:hibernate-validator:8.0.3.Final=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+org.jboss.logging:jboss-logging:3.4.3.Final=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+org.jspecify:jspecify:1.0.0=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+org.slf4j:slf4j-api:2.0.20=bundled,packageSbomTooling,providedRuntime,renderCompiler
+org.slf4j:slf4j-bom:2.0.20=bundled,packageSbomTooling,providedRuntime,renderCompiler
+org.yaml:snakeyaml:2.5=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+empty=annotationProcessor,compileClasspath,overridesOwner,renderAnnotationProcessor,renderCompileClasspath,renderRuntimeClasspath,rendererOwner,runtimeClasspath,testAnnotationProcessor,testCompileClasspath,testRuntimeClasspath

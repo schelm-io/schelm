@@ -19,6 +19,9 @@ if ! "$SCHELM_TARGETS_PYTHON" -c 'import yaml, jsonschema'; then
     exit 2
 fi
 command -v kubeconform >/dev/null
+for checkout in "$root" "$SCHELM_MANIFESTS_DIR"; do
+    git -C "$checkout" diff --exit-code HEAD -- ':(glob)**/buildscript-gradle.lockfile'
+done
 mkdir "$1"
 evidence="$(cd "$1" && pwd)"
 # Regression runs keep the caller's Gradle cache; Schelm publications are always isolated.
@@ -29,6 +32,7 @@ if [[ "$fresh_cache" == true ]]; then
 fi
 test -n "${JAVA_HOME:?Select Java 21}"
 "$JAVA_HOME/bin/java" -version > "$evidence/java.txt" 2>&1
+(cd "$root/qualification/maven-consumer" && ./mvnw --version) 2>&1 | tee "$evidence/maven.txt"
 cd "$root"
 {
     git -C "$root" rev-parse HEAD
@@ -54,7 +58,7 @@ retain_artifacts() {
 }
 trap retain_artifacts EXIT
 
-bash qualification/artifact-boundaries.sh \
+bash qualification/artifact-boundaries.sh "$evidence/maven-local" \
     -I "$root/qualification/groovy-baseline.gradle" \
     "-Dschelm.junit.directories=$evidence/junit-directories.txt" \
     2>&1 | tee "$evidence/boundaries.log"
