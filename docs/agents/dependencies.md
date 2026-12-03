@@ -119,30 +119,60 @@ checksums.
 The engine's [Renovate configuration](../../renovate.json) sets a Monday
 06:00–11:00 Europe/Berlin window and caps open bot PRs at two. It batches
 routine Gradle, SHA-pinned GitHub Actions and Python validation updates by
-purpose. The maintainer designates an owner to review proposed updates and
-their qualification before merge. Automatic merge is disabled.
+purpose. A designated maintainer owns review and qualification of update
+PRs. Automatic merge is disabled.
 
-- Approve Wrapper, KlumAST, major and policy-sensitive Gradle proposals in the
-  Dependency Dashboard. For Wrappers, check the distribution URL and checksum,
-  Wrapper JAR and scripts across all affected roots. Regenerate and verify
-  the files using Java 21 if the bot cannot do so.
-- Confirm the full KlumAST library and plugin train is available at the same
-  version. Complete any missed declarations, Java defaults and qualification
-  assertions in the same PR. Check the resolved Groovy and Spock selections
-  and preserve the inherited-baseline and negative fixture inputs.
-- Apply the version policy and lock update procedure above to Gradle PRs.
-  Renovate keeps existing Gradle ranges. Change their bounds through a
-  maintainer-authored update. Complete the affected project and buildscript
-  locks in the isolated publication setup. Review resolved graphs and CLI
-  attribution when the shipped closure changes. Run the applicable existing
-  checks on the exact candidate head.
-- For an urgent alert from resolved-graph or artifact scanning, the owner
-  opens a focused fix outside the weekly window and defers any duplicate
-  routine PR. Identify the affected selected component and its owning
-  declaration or BOM, verify the fixed version in the affected closure,
-  and qualify the remediation. Record an owner and review date for deferrals.
+- Approve the separate Gradle lockfile maintenance proposal in the Dependency
+  Dashboard. Renovate runs the checked-in Gradle Wrappers to refresh project
+  and buildscript locks within Gradle's declared policy. Keep lockfile-only
+  changes to private resolution separate from deliberate changes to published
+  floors. Review the resolved graphs, including BOM alignment, and CLI
+  attribution when the shipped closure changes.
+- For native lockfile maintenance, the runner needs permission to execute the
+  checked-in Gradle Wrapper under Java 21 and an isolated Maven repository
+  populated for the exact engine and manifests pair. Use the existing
+  publication order in the [validation guide](validation.md), then point
+  the runner's Gradle subprocesses at that repository with
+  `maven.repo.local`. An empty repository cannot resolve the ScHelm
+  plugin markers used by independent builds. Approve the proposal once
+  the runner has these inputs. Verify that every supported build resolves
+  its required configurations and regenerates the expected locks. Gradle dependency
+  reports can contain failed edges even when the command succeeds. Keep the
+  documented unavailable workload and other negative fixture inputs intact.
+- Use the Dependency Dashboard for Gradle Wrapper, Maven Wrapper, major and
+  other policy-sensitive proposals. Verify Wrapper distribution URLs and
+  checksums, and any changed scripts and Wrapper JARs. Run the affected
+  Gradle checks or the [published Maven consumer check](#maven-consumer-check)
+  on the exact candidate head. The dependency plugin version in the Maven
+  check script is maintained by the same owner. Review it alongside the
+  Maven toolchain and rerun the consumer check after a plugin update.
+- Approve KlumAST only after the compiler, runtime and plugin train is
+  available at the same version. Complete any missed declarations, Java
+  defaults and qualification assertions in the same PR. Review Groovy and
+  Spock proposals independently of the KlumAST release cadence. Align the
+  Groovy catalog and convention DSL requests and check the Spock variant
+  against the selected compiler. Preserve the inherited-baseline fixture.
+- The dependency-update owner reviews Java and GitHub runner changes when
+  upstream releases, support changes or security advisories warrant them.
+  Use a focused PR and verify the Java 21 build and qualification contract,
+  Wrapper compatibility and the hosted toolchain on the proposed runner.
+- For an urgent alert, the owner opens a focused fix outside the weekly
+  window and defers any duplicate routine PR. Identify the affected selected
+  component and its owning declaration or BOM, verify the fixed version in
+  the affected closure, and qualify the remediation. Record an owner and
+  review date for deferrals.
 
-Activation requires a separate maintainer decision on hosting, permissions
-and engine enrollment. On the first hosted run, verify the Dependency
-Dashboard and approval gates, Actions lookup and SHA/tag preservation, the
-weekly grouping and PR limits, and the Wrapper and lockfile behavior.
+Operational activation requires maintainer approval for engine enrollment,
+runner permissions and artifact inputs. Confirm that independent scanning of
+resolved dependencies or shipped artifacts delivers a test notification to
+the assigned triage owner before enabling the pilot. Check that the owner can
+route findings tied to the selected graph or artifact digest, including
+upstream advisories that the scanner missed. Review coverage and feed
+freshness before relying on the reports.
+
+On the first authorized hosted run, verify the Dashboard gates, weekly
+grouping and PR limits, Actions lookup and SHA/tag preservation, and Wrapper
+checksums. Exercise native lock generation with the prepublished isolated
+repository and inspect project and buildscript locks and resolved graphs
+before accepting the first batch. Qualify changes through the applicable
+existing checks on the exact candidate head.
