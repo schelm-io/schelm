@@ -113,3 +113,36 @@ checksums, including plugin artifacts. The development Maven repository has
 mutable local ScHelm SNAPSHOTs. A repository-wide verification policy needs
 an explicit treatment of those publications and provenance for trusted
 checksums.
+
+## Renovate pilot
+
+The engine's [Renovate configuration](../../renovate.json) sets a Monday
+06:00–11:00 Europe/Berlin window and caps open bot PRs at two. It batches
+routine Gradle, SHA-pinned GitHub Actions and Python validation updates by
+purpose. The maintainer designates an owner to review proposed updates and
+their qualification before merge. Automatic merge is disabled.
+
+- Approve Wrapper, KlumAST, major and policy-sensitive Gradle proposals in the
+  Dependency Dashboard. For Wrappers, check the distribution URL and checksum,
+  Wrapper JAR and scripts across all affected roots. Regenerate and verify
+  the files using Java 21 if the bot cannot do so.
+- Confirm the full KlumAST library and plugin train is available at the same
+  version. Complete any missed declarations, Java defaults and qualification
+  assertions in the same PR. Check the resolved Groovy and Spock selections
+  and preserve the inherited-baseline and negative fixture inputs.
+- Apply the version policy and lock update procedure above to Gradle PRs.
+  Renovate keeps existing Gradle ranges. Change their bounds through a
+  maintainer-authored update. Complete the affected project and buildscript
+  locks in the isolated publication setup. Review resolved graphs and CLI
+  attribution when the shipped closure changes. Run the applicable existing
+  checks on the exact candidate head.
+- For an urgent alert from resolved-graph or artifact scanning, the owner
+  opens a focused fix outside the weekly window and defers any duplicate
+  routine PR. Identify the affected selected component and its owning
+  declaration or BOM, verify the fixed version in the affected closure,
+  and qualify the remediation. Record an owner and review date for deferrals.
+
+Activation requires a separate maintainer decision on hosting, permissions
+and engine enrollment. On the first hosted run, verify the Dependency
+Dashboard and approval gates, Actions lookup and SHA/tag preservation, the
+weekly grouping and PR limits, and the Wrapper and lockfile behavior.
