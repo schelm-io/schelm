@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Reassess retained ScHelm CycloneDX subjects with an isolated Trivy cache."""
+import argparse
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import time
+from zipfile import BadZipFile
+
+from inventory import REVISION, package_bom, require, sha, write_json
+
+EVIDENCE_ERRORS = (ValueError, KeyError, TypeError, AttributeError, OSError, BadZipFile, subprocess.SubprocessError)
+LIMITS = [
+    "Assessment covers recognized Maven coordinates and any supplied publisher triage.",
+    "First-party code, recursive upstream shading, non-Maven requirements, the host JDK, and build/CI exposures are outside this scope.",
+    "External provider matches describe declared selections. Deployment applicability requires the actual host's loaded versions and class sources.",
+    "Advisories can be missing from the feed. Keep relevant unresolved publisher findings in the private triage input.",
+]
+
+
+def occurrences(subject):
+    binding = json.loads((subject / "binding.json").read_bytes())
+    require(REVISION.fullmatch(binding["sourceRevision"]), "Invalid producing revision")
+    companion = binding["companionRevision"]
+    require(companion is None or REVISION.fullmatch(companion), "Invalid companion revision")
+    kind = binding["kind"]
+    require(kind in {"package", "thin", "shaded", "plugin-execution"}, "Unsupported subject kind")
+    artifact = subject / ("artifact.zip" if kind == "package" else "artifact.jar")
+    inventory = subject / "inventory.cdx.json"
+    require(sha(artifact) == binding["artifact"]["sha256"], "Artifact digest mismatch")
+    require(sha(inventory) == binding["inventory"]["sha256"], "Inventory digest mismatch")
+
+    payload = inventory.read_bytes()
+    bom = json.loads(payload)
+    require(bom["bomFormat"] == "CycloneDX" and bom["specVersion"] == "1.7", "Expected CycloneDX 1.7")
+    root = bom["metadata"]["component"]
+    if kind == "package":
+        require(package_bom(artifact) == payload, "Inventory differs from embedded Package BOM")
+    else:
+        require({"alg": "SHA-256", "content": binding["artifact"]["sha256"]} in root["hashes"],
+                "CycloneDX subject digest mismatch")
+
+    seen_refs = set()
+    known, outside = defaultdict(list), []
+    for component in [root, *bom["components"]]:
+        ref = component["bom-ref"]
+        require(ref and ref not in seen_refs, f"Missing or duplicate BOM reference: {ref}")
+        seen_refs.add(ref)
+        props = {prop["name"]: prop["value"] for prop in component.get("properties", [])}
+        role = props.get("schelm:inventory:role")
+        if kind == "package":
+            role = ("subject" if component is root else
+                    "external-provider" if component.get("isExternal") else "bundled")
+        require(role, f"Unknown inventory role for {ref}")
+        entry = {"bomRef": ref, "role": role, "name": component["name"]}
+        purl = component.get("purl", "")
+        if purl.startswith("pkg:maven/"):
+            known[purl].append(entry)
+        else:
+            outside.append(entry)
+    require(known, "Inventory contains no expected Maven identities")
+    gaps = [
+        item["value"] for item in bom["metadata"].get("properties", [])
+        if item["name"] == "schelm:inventory:unrepresented-runtime-node"
+    ]
+    gaps.extend(
+        item["bomRef"] for item in outside
+        if kind != "package" and item["role"] != "gradle-distribution"
+    )
+    return binding, inventory, known, outside, gaps
+
+
+def validate_feed(cache):
+    metadata = json.loads((cache / "db/metadata.json").read_bytes())
+    return {"metadata": metadata, "sha256": sha(cache / "db/trivy.db")}
+
+
+def require_fresh(feed):
+    metadata = feed["metadata"]
+    now = datetime.now(timezone.utc)
+    updated = datetime.fromisoformat(metadata["UpdatedAt"])
+    next_update = datetime.fromisoformat(metadata["NextUpdate"])
+    require(metadata["Version"] == 2 and
+            now - timedelta(hours=24) <= updated <= now <= next_update,
+            "Stale or invalid Trivy vulnerability database metadata")
+
+
+def run(command, out, env, name):
+    start = time.monotonic()
+    with (out / f"{name}.json").open("wb") as result, (out / f"{name}.log").open("wb") as log:
+        subprocess.run(command, cwd=out, env=env, stdout=result, stderr=log, check=True, timeout=180)
+    return round(time.monotonic() - start, 3)
+
+
+def correlate(purl, aliases, evidence, known, findings):
+    require(purl in known, f"Finding has no matching Maven occurrence: {purl}")
+    require(aliases and all(isinstance(alias, str) and alias for alias in aliases), "Invalid advisory aliases")
+    for occurrence in known[purl]:
+        matches = [
+            entry for entry in findings
+            if entry["bomRef"] == occurrence["bomRef"] and set(entry["aliases"]).intersection(aliases)
+        ]
+        for match in matches:
+            aliases = sorted(set(aliases).union(match["aliases"]))
+        evidence_rows = [item for match in matches for item in match["evidence"]]
+        for match in matches:
+            findings.remove(match)
+        findings.append({**occurrence, "purl": purl, "aliases": sorted(aliases),
+                         "evidence": [*evidence_rows, evidence]})
+
+
+def scan_subject(command, out, env, subject, manual, report, name):
+    binding, inventory, known, outside, gaps = occurrences(subject)
+    snapshot = out / f"{name}.inventory.cdx.json"
+    shutil.copyfile(inventory, snapshot)
+    require(sha(snapshot) == binding["inventory"]["sha256"], "Inventory changed during scan setup")
+    report.update(binding=binding, outsideMavenScope=outside, inventoryGaps=gaps)
+    findings = []
+    report["findings"] = findings
+    report["scanSeconds"] = run(
+        [*command, "sbom", "--skip-db-update", "--skip-java-db-update", "--skip-vex-repo-update",
+         "--offline-scan", "--scanners", "vuln", "--list-all-pkgs", "--ignorefile", "",
+         "--format", "json", "--exit-code", "0", str(snapshot)],
+        out, env, f"{name}.trivy",
+    )
+    raw = json.loads((out / f"{name}.trivy.json").read_bytes())
+    recognized = set()
+    unmapped = []
+    for result in raw.get("Results") or []:
+        for package in result.get("Packages") or []:
+            recognized.add((package.get("Identifier") or {}).get("PURL") or "<missing PURL>")
+        for finding in result.get("Vulnerabilities") or []:
+            purl = (finding.get("PkgIdentifier") or {}).get("PURL")
+            if purl not in known:
+                unmapped.append(finding["VulnerabilityID"])
+                continue
+            correlate(
+                purl, [finding["VulnerabilityID"]],
+                {"origin": "trivy", "severity": finding["Severity"], "fixedVersion": finding.get("FixedVersion")},
+                known, findings,
+            )
+    for advisory in manual:
+        purl = advisory["purl"]
+        if purl in known:
+            require(advisory["severity"] and advisory["source"], "Publisher evidence needs a source and severity")
+            correlate(purl, advisory["aliases"],
+                      {"origin": "publisher", "source": advisory["source"], "severity": advisory["severity"]},
+                      known, findings)
+
+    missing, unexpected = sorted(known.keys() - recognized), sorted(recognized - known.keys())
+    report.update(
+        recognized=sorted(recognized & known.keys()), missingRecognition=missing,
+        unexpectedRecognition=unexpected, unmappedFindings=unmapped,
+    )
+    require(not (missing or unexpected or unmapped or gaps), "Incomplete inventory or scanner recognition")
+
+
+def reassess(args):
+    os.umask(0o077)
+    out = args.output.resolve()
+    out.mkdir()
+    report = {
+        "startedUtc": datetime.now(timezone.utc).isoformat(),
+        "status": "incomplete",
+        "scopeLimits": LIMITS,
+        "subjects": [],
+    }
+    cache = args.cache.resolve()
+    try:
+        # Fail before any feed access if a retained subject has the wrong bytes.
+        for subject in args.subjects:
+            occurrences(subject)
+        manual = json.loads(args.publisher_evidence.read_bytes()) if args.publisher_evidence else []
+        report["publisherEvidenceSha256"] = sha(args.publisher_evidence) if args.publisher_evidence else None
+        trivy = shutil.which("trivy")
+        require(trivy, "Trivy executable required")
+        env = {key: value for key, value in os.environ.items() if not key.startswith("TRIVY_")}
+        env["TMPDIR"] = str(out)
+        report["trivyVersion"] = subprocess.check_output(
+            [trivy, "--version"], env=env, text=True, timeout=15).splitlines()[0]
+        report["trivySha256"] = sha(Path(trivy))
+        command = [trivy, "--cache-dir", str(cache), "--config", "", "--skip-version-check", "--timeout", "120s"]
+        if not args.cached:
+            report["dbRefreshSeconds"] = run([*command, "image", "--download-db-only"], out, env, "db-refresh")
+        report["vulnerabilityDb"] = validate_feed(cache)
+        require_fresh(report["vulnerabilityDb"])
+
+        for index, subject in enumerate(args.subjects, 1):
+            item = {"input": str(subject), "status": "incomplete"}
+            report["subjects"].append(item)
+            try:
+                scan_subject(command, out, env, subject, manual, item, f"subject-{index}")
+                item["status"] = "matches-requiring-triage" if item["findings"] else "no-advisory-matches"
+            except EVIDENCE_ERRORS as error:
+                item["error"] = str(error)
+        require(validate_feed(cache) == report["vulnerabilityDb"], "Trivy database changed during reassessment")
+        require_fresh(report["vulnerabilityDb"])
+        statuses = {item["status"] for item in report["subjects"]}
+        if "incomplete" not in statuses:
+            report["status"] = "matches-requiring-triage" if "matches-requiring-triage" in statuses else "no-advisory-matches"
+    except EVIDENCE_ERRORS as error:
+        report["error"] = str(error)
+        for item in report["subjects"]:
+            item["status"] = "incomplete"
+    finally:
+        write_json(out / "summary.json", report)
+    print(f'{report["status"]} — {out / "summary.json"}')
+    return int(report["status"] == "incomplete")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="new directory for private reassessment evidence")
+    parser.add_argument("subjects", type=Path, nargs="+", help="retained artifact and inventory directories")
+    parser.add_argument("--cache", type=Path, required=True, help="dedicated Trivy cache for this assessment")
+    parser.add_argument("--cached", action="store_true", help="use a retained database without refreshing; freshness still applies")
+    parser.add_argument("--publisher-evidence", type=Path, help="private JSON file of unresolved, exact-PURL advisory matches")
+    return reassess(parser.parse_args())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
