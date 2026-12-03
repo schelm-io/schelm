@@ -25,6 +25,10 @@ def subjects = [
 
 gradle.projectsEvaluated {
     def root = gradle.rootProject
+    def revision = root.providers.exec {
+        workingDir root.projectDir
+        commandLine 'git', 'rev-parse', 'HEAD'
+    }.standardOutput.asText.get().trim()
     def aggregate = root.tasks.register('securityInventories') {
         group = 'verification'
         description = 'Retain finished JARs and paired CycloneDX runtime inventories.'
@@ -99,19 +103,11 @@ gradle.projectsEvaluated {
                     'python3', new File(securityDir, 'inventory.py').absolutePath,
                     'gradle', root.projectDir.absolutePath, evidence.toString(), output.get().asFile.absolutePath,
                 ]
-                def companion = root.providers.gradleProperty('securityCompanionRevision').orNull
-                if (companion) command += ['--companion', companion]
-                def result = producer.providers.exec { commandLine command }
-                result.result.get().assertNormalExitValue()
-                logger.lifecycle(result.standardOutput.asText.get().trim())
+                runInventory(producer, command, revision)
             }
         }
         aggregate.configure { dependsOn inventory }
     }
-}
-
-gradle.projectsEvaluated {
-    def root = gradle.rootProject
     root.allprojects.each { producer ->
         if (!producer.tasks.names.contains('verifyPackageAssembly')) return
         def archive = producer.tasks.named('packageZip')
@@ -123,13 +119,18 @@ gradle.projectsEvaluated {
                     'package', root.projectDir.absolutePath, archive.get().archiveFile.get().asFile.absolutePath,
                     producer.layout.buildDirectory.dir('security-inventory').get().asFile.absolutePath,
                 ]
-                def companion = root.providers.gradleProperty('securityCompanionRevision').orNull
-                if (companion) command += ['--companion', companion]
-                def result = producer.providers.exec { commandLine command }
-                result.result.get().assertNormalExitValue()
-                logger.lifecycle(result.standardOutput.asText.get().trim())
+                runInventory(producer, command, revision)
             }
         }
-        root.tasks.named('securityInventories').configure { dependsOn inventory }
+        aggregate.configure { dependsOn inventory }
     }
+}
+
+def runInventory(Project producer, List<String> command, String revision) {
+    command += ['--revision', revision]
+    def companion = producer.providers.gradleProperty('securityCompanionRevision').orNull
+    if (companion) command += ['--companion', companion]
+    def result = producer.providers.exec { commandLine command }
+    result.result.get().assertNormalExitValue()
+    producer.logger.lifecycle(result.standardOutput.asText.get().trim())
 }

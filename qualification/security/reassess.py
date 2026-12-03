@@ -57,7 +57,7 @@ def occurrences(subject):
             role = ("subject" if component is root else
                     "external-provider" if component.get("isExternal") else "bundled")
         require(role, f"Unknown inventory role for {ref}")
-        entry = {"bomRef": ref, "role": role, "name": component["name"]}
+        entry = {"bomRef": ref, "role": role, "name": component["name"], "type": component["type"]}
         purl = component.get("purl", "")
         if purl.startswith("pkg:maven/"):
             known[purl].append(entry)
@@ -70,7 +70,8 @@ def occurrences(subject):
     ]
     gaps.extend(
         item["bomRef"] for item in outside
-        if kind != "package" and item["role"] not in {"subject", "gradle-distribution"}
+        if (kind == "package" and item["type"] == "library") or
+        (kind != "package" and item["role"] not in {"subject", "gradle-distribution"})
     )
     return binding, inventory, known, outside, gaps
 
@@ -189,6 +190,10 @@ def reassess(args):
         require(trivy, "Trivy executable required")
         env = {key: value for key, value in os.environ.items() if not key.startswith("TRIVY_")}
         env["TMPDIR"] = str(out)
+        # Trivy uses public OCI mirrors. Keep their requests independent of host registry credentials.
+        registry_config = out / "docker-config"
+        registry_config.mkdir()
+        env["DOCKER_CONFIG"] = str(registry_config)
         report["trivyVersion"] = subprocess.check_output(
             [trivy, "--version"], env=env, text=True, timeout=15).splitlines()[0]
         report["trivySha256"] = sha(Path(trivy))

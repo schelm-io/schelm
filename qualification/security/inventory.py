@@ -148,6 +148,7 @@ def jar_bom(record, subject_sha):
 
 def retain(args):
     revision = source_revision(args.root)
+    require(revision == args.revision, "Source revision changed after Gradle configuration")
     require(not args.companion or REVISION.fullmatch(args.companion), "Expected an exact companion Git revision")
     if args.command == "gradle":
         record = json.loads(args.artifact.read_bytes())
@@ -196,6 +197,7 @@ def main():
     parser.add_argument("root", type=Path, help="clean producing Git checkout")
     parser.add_argument("artifact", type=Path, help="Gradle resolution input or verified finished Package ZIP")
     parser.add_argument("output", type=Path, help="parent directory for retained subjects")
+    parser.add_argument("--revision", required=True, help="producing revision observed before assembly")
     parser.add_argument("--companion", help="exact companion Git revision")
     args = parser.parse_args()
     try:
