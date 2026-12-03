@@ -11,7 +11,6 @@ initscript {
 import org.cyclonedx.Version
 import org.cyclonedx.gradle.CyclonedxPlugin
 import org.cyclonedx.model.Component
-import org.cyclonedx.parsers.JsonParser
 
 def security = gradle.startParameter.initScripts.find { it.name == 'inventory.gradle' }.parentFile
 
@@ -66,10 +65,8 @@ gradle.projectsEvaluated {
                     producer.layout.buildDirectory.dir('security-inventory').get().asFile.absolutePath,
                 ]
                 if (sourceBom) {
-                    def snapshot = new File(temporaryDir, 'validated.cdx.json')
-                    snapshot.bytes = sourceBom.get().jsonOutput.get().asFile.bytes
-                    validateInventory(snapshot.bytes)
-                    command += ['--inventory', snapshot.absolutePath]
+                    // The pinned plugin validates its declared JSON output and fails on schema errors.
+                    command += ['--inventory', sourceBom.get().jsonOutput.get().asFile.absolutePath]
                 }
                 def companion = root.providers.gradleProperty('securityCompanionRevision').orNull
                 if (companion) command += ['--companion', companion]
@@ -80,9 +77,4 @@ gradle.projectsEvaluated {
         }
         aggregate.configure { dependsOn inventory }
     }
-}
-
-void validateInventory(byte[] bytes) {
-    def errors = new JsonParser().validate(bytes, Version.VERSION_17)
-    if (!errors.empty) throw new GradleException("Invalid CycloneDX inventory: ${errors}")
 }

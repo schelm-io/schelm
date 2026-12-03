@@ -26,7 +26,8 @@ done
 
 The task prints the retained subject directory under its project's
 `build/security-inventory/`. Keep its three files together. The standard
-CycloneDX 1.7 direct BOM is validated and retained byte for byte. Packages
+CycloneDX 1.7 plugin validates its direct BOM and fails on schema errors.
+The task retains the generated JSON byte for byte. Packages
 keep their original embedded BOM after ordinary assembly verification.
 `binding.json` holds the SHA-256 digests of the finished JAR or ZIP and
 `inventory.cdx.json`, along with the producing checkout revision. The
