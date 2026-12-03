@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// Match authored JVM and build sources, including standalone builds and RenderScripts.
+spotless {
+    format 'sourceHeaders', {
+        target fileTree(rootDir) {
+            include '**/*.java', '**/*.groovy', '**/*.gradle'
+            exclude '**/build/**', '**/.gradle/**', '**/.git/**', '**/bin/**', '**/out/**', '**/third-party/**', 'definitions/**'
+        }
+        // Keep leading comments, including attribution already present in the source.
+        licenseHeader '// SPDX-License-Identifier: Apache-2.0', '(?m)^(?!// SPDX-License-Identifier:)'
+    }
+}

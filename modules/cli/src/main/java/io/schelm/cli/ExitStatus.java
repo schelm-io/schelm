@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
 /** Process API. Full triggers, publication guarantees and retry rules: doc/reference/exit-status.md. */

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package example.ops
 
 /** Operations owns the values and the explicit selection of this minimal valid context. */

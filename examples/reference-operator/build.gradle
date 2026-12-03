@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 plugins {
     id 'io.schelm.package' version '0.1.0-SNAPSHOT'
 }
@@ -5,6 +6,7 @@ group = 'io.schelm'
 version = '0.1.0-SNAPSHOT'
 
 schelmPackage {
+    licenseFile = rootProject.file('../../LICENSE')
     artifactId = 'ops-package'
     packageVersion = project.version.toString()
     descriptor = [kind: 'operator', id: 'reference-ops',

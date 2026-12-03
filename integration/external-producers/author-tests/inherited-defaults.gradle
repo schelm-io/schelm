@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Metadata-only role probe: sentinel selections are never resolved or compiled.
 plugins {
     id 'groovy'

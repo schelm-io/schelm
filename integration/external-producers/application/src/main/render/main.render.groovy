@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import io.schelm.targets.yaml.ManifestYaml
 
 // Supplier owns the configuration contract; the Application projects its completed subtree.

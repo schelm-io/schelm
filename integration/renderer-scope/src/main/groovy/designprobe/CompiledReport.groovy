@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package designprobe
 
 /** Ordinary precompiled implementation of the fixture contract. */

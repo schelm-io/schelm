@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution;
 
 /** Owned credential boundary. Causes/suppressed objects are retained, never projected as raw technical text. */

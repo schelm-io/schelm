@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 pluginManager.withPlugin('java') {
     tasks.withType(Jar).configureEach {
         from(rootProject.file('../../LICENSE')) { into 'META-INF' }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import com.github.jengelman.gradle.plugins.shadow.transformers.GroovyExtensionModuleTransformer
 
 plugins {
@@ -8,6 +9,7 @@ plugins {
 }
 
 apply plugin: 'com.blackbuild.klum-ast-schema'
+apply from: rootProject.file('gradle/cli-attribution.gradle')
 
 groovyDependencies {
     groovyVersion = '5.1.3'

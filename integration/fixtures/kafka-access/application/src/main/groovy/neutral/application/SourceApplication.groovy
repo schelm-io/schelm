@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package neutral.application
 
 import com.blackbuild.klum.ast.*

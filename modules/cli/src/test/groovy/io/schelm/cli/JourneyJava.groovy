@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli
 
 /** The journey tests launch the same Java toolchain as their Gradle test worker. */

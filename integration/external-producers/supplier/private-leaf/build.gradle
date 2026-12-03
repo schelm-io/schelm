@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 plugins { id 'java-library'; id 'maven-publish'; id 'io.schelm.supplier' }
 group = 'example.schelm'
 version = rootProject.version

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import io.schelm.supplier.SupplierKafkaProjection
 import io.schelm.renderer.ConfigMapProjection
 import supplier.render.SupplierRender

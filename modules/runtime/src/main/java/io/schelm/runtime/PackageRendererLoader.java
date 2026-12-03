@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.runtime;
 
 import io.schelm.api.PackageMetadata;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution
 
 import spock.lang.Specification
@@ -765,6 +766,29 @@ class PackageResolverSpec extends Specification {
         where:
         path << ['../escaped', '/absolute', 'lib/../escaped', 'lib//alias.jar', './alias', 'lib/./alias.jar',
             'lib\\windows.jar', 'C:/drive.jar', 'metadata/NUL', 'metadata/trailing.', 'render/MAIN.render.groovy', 'render/Helpers.groovy/child']
+    }
+
+    def 'Package resolution retains the optional root license bytes'() {
+        given:
+        byte[] license = 'license text\n'.getBytes('UTF-8')
+        app = product('application', [:], ['LICENSE': license])
+
+        expect:
+        Files.readAllBytes(resolve().application().directory().resolve('LICENSE')) == license
+    }
+
+    def 'only the exact root license member is admitted: #path'() {
+        given:
+        app = product('application', [:], [(path): 'not a supported license member'.bytes])
+
+        when:
+        resolve()
+
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        path << ['license', 'LICENSE.txt', 'metadata/LICENSE', 'LICENSE/extra']
     }
 
     def 'case-aliased parent directories are rejected even when full member names differ'() {

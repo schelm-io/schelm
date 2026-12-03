@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
 /** Owned operation phase context; exit classification belongs to the CLI process boundary. Messages contain only fixed advice. */

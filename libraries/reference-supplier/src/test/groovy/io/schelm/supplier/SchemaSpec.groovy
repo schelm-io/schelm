@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.supplier
 
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException

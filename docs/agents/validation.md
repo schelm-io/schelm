@@ -57,3 +57,16 @@ Use the complete path for changes to published contracts, Package verification,
 runtime assembly or a new engine/manifests pairing. It exercises original Script
 execution and sharing, classloader identity, independent producer metadata and
 repeat assembly, real output preservation and pinned offline rendering.
+
+## Source license headers
+
+The root `./gradlew spotlessCheck` checks the Apache-2.0 SPDX header on
+maintained Java, Groovy and Gradle sources, including standalone builds and
+RenderScripts. Use `./gradlew spotlessApply` to add it. Spotless applies only
+the header step. Build outputs, the Gradle Wrapper, pinned upstream material,
+data and documentation are outside this check. The root LICENSE covers the
+repository's first-party material.
+
+Published JARs carry the ScHelm license in `META-INF/LICENSE`. Structured GDSL
+classifiers use the owning Maven publication's license metadata and companion
+main or sources JAR. Their entries follow the KlumAST classifier format.

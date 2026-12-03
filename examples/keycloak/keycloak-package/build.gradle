@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 plugins {
     id 'io.schelm.package' version '0.1.0-SNAPSHOT'
     id 'java'
@@ -12,6 +13,7 @@ def productDescriptor = [
     renderer: [type: 'io.schelm.keycloak.KeycloakPackageRenderer']
 ]
 schelmPackage {
+    licenseFile = rootProject.file('../../LICENSE')
     artifactId = productArtifactId
     packageVersion = project.version.toString()
     descriptor = productDescriptor

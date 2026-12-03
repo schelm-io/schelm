@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import io.schelm.api.Application;
 import io.schelm.api.Domain;
 import io.schelm.api.DomainProvider;

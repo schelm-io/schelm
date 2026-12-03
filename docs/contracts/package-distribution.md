@@ -83,6 +83,13 @@ ordinary private-JAR manifest: `packageZip` succeeds, while the actual
 comparisons, provided exclusions and repeated assembly remain separate producer
 checks after that preflight.
 
+A producer may set `schelmPackage.licenseFile` to include a license at the
+exact root path `LICENSE`. ScHelm's example Packages use this for their own
+material, including original render text. Bundled libraries retain their own
+legal resources inside their unchanged JARs. The optional license member is
+covered by the whole-archive digest and follows the same ZIP validation as
+every other member.
+
 ## Authoritative outer descriptor
 
 All current producer-built products also carry a standard CycloneDX BOM at

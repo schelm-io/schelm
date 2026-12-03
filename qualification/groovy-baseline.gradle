@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Qualification/CI guard. Gradle's embedded Groovy and plugin classpath are
 // intentionally separate from the compiler, test and application classpaths.
 import groovy.json.JsonOutput

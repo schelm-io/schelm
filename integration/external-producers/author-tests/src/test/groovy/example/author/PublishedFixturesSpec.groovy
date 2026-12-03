@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package example.author
 
 import groovy.transform.CompileStatic

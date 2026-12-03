@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution;
 
 /** Exact Maven-layout product coordinate. No ranges, classifiers, POM inference or snapshot indirection. */

@@ -17,3 +17,6 @@ gradlew text eol=lf
 *.jpeg binary
 *.gif binary
 *.pdf binary
+
+# Preserve the exact bytes of vendored attribution.
+modules/cli/third-party/** -text -whitespace

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import groovy.json.JsonOutput
 import groovy.util.DelegatingScript
 import org.codehaus.groovy.control.CompilerConfiguration

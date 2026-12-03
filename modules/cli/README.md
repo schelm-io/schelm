@@ -15,6 +15,12 @@ working directory and pass the path to a checkout that contains `schelm.yaml`.
 Gradle Shadow merges the runtime service registrations and Groovy extension
 metadata into the executable. [Shadow resource merging](https://github.com/GradleUp/shadow/tree/9.6.1/docs/configuration/merging)
 
+The executable carries the ScHelm license at `META-INF/LICENSE`. Find external
+attribution under `META-INF/third-party/`, organized by group, module and
+version. Legal files carried in the original JAR retain their paths under that
+JAR's filename. Versioned supplemental files document their exact upstream
+sources.
+
 ```sh
 java -jar /path/to/schelm-cli.jar resolve /path/to/gitops/order
 java -jar /path/to/schelm-cli.jar render /path/to/gitops/order --environment test
