@@ -70,7 +70,7 @@ def occurrences(subject):
     ]
     gaps.extend(
         item["bomRef"] for item in outside
-        if kind != "package" and item["role"] != "gradle-distribution"
+        if kind != "package" and item["role"] not in {"subject", "gradle-distribution"}
     )
     return binding, inventory, known, outside, gaps
 
@@ -99,22 +99,24 @@ def run(command, out, env, name):
 
 def correlate(purl, aliases, evidence, known, findings):
     require(purl in known, f"Finding has no matching Maven occurrence: {purl}")
-    require(aliases and all(isinstance(alias, str) and alias for alias in aliases), "Invalid advisory aliases")
+    require(isinstance(aliases, list) and aliases and all(isinstance(alias, str) and alias for alias in aliases),
+            "Invalid advisory aliases")
     for occurrence in known[purl]:
+        occurrence_aliases = set(aliases)
         matches = [
             entry for entry in findings
             if entry["bomRef"] == occurrence["bomRef"] and set(entry["aliases"]).intersection(aliases)
         ]
         for match in matches:
-            aliases = sorted(set(aliases).union(match["aliases"]))
+            occurrence_aliases.update(match["aliases"])
         evidence_rows = [item for match in matches for item in match["evidence"]]
         for match in matches:
             findings.remove(match)
-        findings.append({**occurrence, "purl": purl, "aliases": sorted(aliases),
+        findings.append({**occurrence, "purl": purl, "aliases": sorted(occurrence_aliases),
                          "evidence": [*evidence_rows, evidence]})
 
 
-def scan_subject(command, out, env, subject, manual, report, name):
+def scan_subject(command, flags, out, env, subject, manual, report, name):
     binding, inventory, known, outside, gaps = occurrences(subject)
     snapshot = out / f"{name}.inventory.cdx.json"
     shutil.copyfile(inventory, snapshot)
@@ -123,7 +125,7 @@ def scan_subject(command, out, env, subject, manual, report, name):
     findings = []
     report["findings"] = findings
     report["scanSeconds"] = run(
-        [*command, "sbom", "--skip-db-update", "--skip-java-db-update", "--skip-vex-repo-update",
+        [*command, "sbom", *flags, "--skip-db-update", "--skip-java-db-update", "--skip-vex-repo-update",
          "--offline-scan", "--scanners", "vuln", "--list-all-pkgs", "--ignorefile", "",
          "--format", "json", "--exit-code", "0", str(snapshot)],
         out, env, f"{name}.trivy",
@@ -175,8 +177,14 @@ def reassess(args):
         # Fail before any feed access if a retained subject has the wrong bytes.
         for subject in args.subjects:
             occurrences(subject)
-        manual = json.loads(args.publisher_evidence.read_bytes()) if args.publisher_evidence else []
-        report["publisherEvidenceSha256"] = sha(args.publisher_evidence) if args.publisher_evidence else None
+        publisher_snapshot = out / "publisher-evidence.json"
+        shutil.copyfile(args.publisher_evidence, publisher_snapshot)
+        manual = json.loads(publisher_snapshot.read_bytes())
+        require(isinstance(manual, list), "Expected an array of publisher evidence")
+        for advisory in manual:
+            require(advisory["purl"].startswith("pkg:maven/") and advisory["aliases"] and
+                    advisory["severity"] and advisory["source"], "Invalid publisher evidence")
+        report["publisherEvidenceSha256"] = sha(publisher_snapshot)
         trivy = shutil.which("trivy")
         require(trivy, "Trivy executable required")
         env = {key: value for key, value in os.environ.items() if not key.startswith("TRIVY_")}
@@ -184,9 +192,10 @@ def reassess(args):
         report["trivyVersion"] = subprocess.check_output(
             [trivy, "--version"], env=env, text=True, timeout=15).splitlines()[0]
         report["trivySha256"] = sha(Path(trivy))
-        command = [trivy, "--cache-dir", str(cache), "--config", "", "--skip-version-check", "--timeout", "120s"]
+        command = [trivy, "--cache-dir", str(cache), "--config", ""]
+        flags = ["--skip-version-check", "--disable-telemetry", "--timeout", "120s"]
         if not args.cached:
-            report["dbRefreshSeconds"] = run([*command, "image", "--download-db-only"], out, env, "db-refresh")
+            report["dbRefreshSeconds"] = run([*command, "image", *flags, "--download-db-only"], out, env, "db-refresh")
         report["vulnerabilityDb"] = validate_feed(cache)
         require_fresh(report["vulnerabilityDb"])
 
@@ -194,7 +203,7 @@ def reassess(args):
             item = {"input": str(subject), "status": "incomplete"}
             report["subjects"].append(item)
             try:
-                scan_subject(command, out, env, subject, manual, item, f"subject-{index}")
+                scan_subject(command, flags, out, env, subject, manual, item, f"subject-{index}")
                 item["status"] = "matches-requiring-triage" if item["findings"] else "no-advisory-matches"
             except EVIDENCE_ERRORS as error:
                 item["error"] = str(error)
@@ -219,7 +228,7 @@ def main():
     parser.add_argument("subjects", type=Path, nargs="+", help="retained artifact and inventory directories")
     parser.add_argument("--cache", type=Path, required=True, help="dedicated Trivy cache for this assessment")
     parser.add_argument("--cached", action="store_true", help="use a retained database without refreshing; freshness still applies")
-    parser.add_argument("--publisher-evidence", type=Path, help="private JSON file of unresolved, exact-PURL advisory matches")
+    parser.add_argument("--publisher-evidence", type=Path, required=True, help="private JSON file of unresolved, exact-PURL advisory matches")
     return reassess(parser.parse_args())
 
 

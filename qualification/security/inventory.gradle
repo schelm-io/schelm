@@ -2,6 +2,7 @@
 import groovy.json.JsonOutput
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.attributes.Category
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
 
 // Opt-in init script shared by the engine and manifests Wrappers.
@@ -73,13 +74,22 @@ gradle.projectsEvaluated {
                         .collectMany { graphIds[it.selected.id] ?: [] }.unique().sort()
                     graphIds[component.id].collect { [ref: it, dependsOn: refs] }
                 }
-                def unrepresented = resolution.allDependencies.findAll {
+                def artifactless = resolution.allDependencies.findAll {
                     it instanceof ResolvedDependencyResult && !it.constraint && !graphIds[it.selected.id]
-                }.collect { it.selected.id.displayName }.unique().sort()
+                }
+                def platforms = artifactless.findAll { dependency ->
+                    def category = dependency.resolvedVariant.attributes.getAttribute(Category.CATEGORY_ATTRIBUTE)?.name
+                    category in [Category.REGULAR_PLATFORM, Category.ENFORCED_PLATFORM] &&
+                        dependency.selected.getDependenciesForVariant(dependency.resolvedVariant).every {
+                            it instanceof ResolvedDependencyResult && it.constraint
+                        }
+                }
+                def names = { results -> results.collect { it.selected.id.displayName }.unique().sort() }
                 def data = [
                     artifact: archiveTask.archiveFile.get().asFile.absolutePath,
                     coordinate: [producer.group.toString(), producer.name, producer.version.toString()],
-                    role: role, rows: rows, edges: edges, graphGaps: unrepresented,
+                    role: role, rows: rows, edges: edges,
+                    graphGaps: names(artifactless - platforms), platforms: names(platforms),
                     attribution: role == 'shaded' ?
                         producer.tasks.named('collectCliAttribution').get().runtimeJars.get().collect { it.coordinate } : [],
                 ]
@@ -91,7 +101,9 @@ gradle.projectsEvaluated {
                 ]
                 def companion = root.providers.gradleProperty('securityCompanionRevision').orNull
                 if (companion) command += ['--companion', companion]
-                producer.providers.exec { commandLine command }.result.get().assertNormalExitValue()
+                def result = producer.providers.exec { commandLine command }
+                result.result.get().assertNormalExitValue()
+                logger.lifecycle(result.standardOutput.asText.get().trim())
             }
         }
         aggregate.configure { dependsOn inventory }
@@ -113,7 +125,9 @@ gradle.projectsEvaluated {
                 ]
                 def companion = root.providers.gradleProperty('securityCompanionRevision').orNull
                 if (companion) command += ['--companion', companion]
-                producer.providers.exec { commandLine command }.result.get().assertNormalExitValue()
+                def result = producer.providers.exec { commandLine command }
+                result.result.get().assertNormalExitValue()
+                logger.lifecycle(result.standardOutput.asText.get().trim())
             }
         }
         root.tasks.named('securityInventories').configure { dependsOn inventory }

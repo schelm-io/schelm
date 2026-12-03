@@ -89,7 +89,8 @@ def jar_bom(record, subject_sha):
     role = record["role"]
     coordinate = record["coordinate"]
     root = component("subject", "application" if role == "shaded" else "library",
-                     "subject", coordinate[1], coordinate, subject_sha)
+                     "subject", coordinate[1], coordinate if role != "shaded" else None, subject_sha)
+    root["version"] = coordinate[2]
     rows = record["rows"]
     components = []
     edges = list(record["edges"])
@@ -134,6 +135,8 @@ def jar_bom(record, subject_sha):
             "properties": [
                 {"name": "schelm:inventory:configuration", "value": "runtimeClasspath"},
                 {"name": "schelm:inventory:excluded", "value": "Compilation, tests, buildscript, CI, host JDK"},
+                *[{"name": "schelm:inventory:platform-constraint", "value": node}
+                  for node in record["platforms"]],
                 *[{"name": "schelm:inventory:unrepresented-runtime-node", "value": node}
                   for node in record["graphGaps"]],
             ],
