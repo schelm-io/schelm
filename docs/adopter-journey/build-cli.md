@@ -20,7 +20,7 @@ set -e
 schelm_checkout="$(pwd)"
 schelm_adopter_maven="$(mktemp -d "${TMPDIR:-/tmp}/schelm-adopter-maven.XXXXXX")"
 
-./gradlew :schelm-cli:shadowJar
+./gradlew :schelm-cli:shadowDistTar
 
 schelm_cli="$schelm_checkout/modules/cli/build/libs/schelm-cli.jar"
 java -jar "$schelm_cli" --help
@@ -39,6 +39,54 @@ run tests, or establish full qualification. The complete
 [qualification path](../agents/validation.md)
 also builds those examples and requires its documented Python, kubeconform and
 Keycloak-schema inputs. The CLI build above does not require those test tools.
+
+## Install the `schelm` command
+
+The Wrapper writes `modules/cli/build/distributions/schelm-<version>.tar.gz`.
+On a POSIX host, extract it into a directory you own and put its `bin`
+directory on `PATH`. Use a compatible, maintained Java 21 runtime for your
+host. Building from source requires a Java 21 JDK. The extracted archive's
+Package journey has also run on the Temurin 21.0.13.1+2 JRE on macOS AArch64.
+
+```sh
+version=0.1.0-SNAPSHOT # Use the version in the archive file name.
+install_root="$HOME/.local/opt"
+mkdir -p "$install_root"
+tar -xzf "modules/cli/build/distributions/schelm-$version.tar.gz" -C "$install_root"
+export PATH="$install_root/schelm-$version/bin:$PATH"
+schelm --version
+```
+
+For a stable command path, put `$HOME/.local/bin` on `PATH` and link to
+the executable in the versioned directory. Choose either this link or the
+versioned `PATH` entry above so the intended version takes precedence.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$install_root/schelm-$version/bin/schelm" "$HOME/.local/bin/schelm"
+export PATH="$HOME/.local/bin:$PATH"
+schelm --version
+```
+
+To update, extract the new archive beside the old version and switch the
+`PATH` entry or replace your link with one pointing to the new executable.
+Confirm the selection with `command -v schelm` and `schelm --version`.
+Keep each version's `bin` and `lib` together if you move it. Remove an unused
+version by deleting its extracted directory after switching away from it.
+You can also run the installed JAR with
+`java -jar "$install_root/schelm-$version/lib/schelm-cli.jar"`.
+
+The launcher uses `$JAVA_HOME/bin/java` when `JAVA_HOME` is set and finds
+`java` on `PATH` otherwise. It accepts JVM flags in `JAVA_OPTS` and
+`SCHELM_OPTS`, in that order. Quote an option value containing spaces inside
+the environment value, for example `SCHELM_OPTS='-Dexample.label="two words"'`.
+Use one line of options with balanced quotes. Java's own startup channels,
+including `JDK_JAVA_OPTIONS` and `JAVA_TOOL_OPTIONS`, also apply and can emit
+startup diagnostics on stderr. Keep credentials in the documented
+[repository authentication inputs](../contracts/repository-authentication.md).
+The JVM can report startup options before ScHelm initializes.
+[Launcher and process exit status](../reference/exit-status.md#number-selection-and-launchers)
+describes the failure and signal boundaries.
 
 ## Use the CLI with finished Packages
 

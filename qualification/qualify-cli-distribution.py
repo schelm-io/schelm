@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Exercise the finished Shadow archive against the independent Order/Operator Packages."""
+
+import argparse
+import base64
+from contextlib import contextmanager
+import hashlib
+import http.server
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import signal
+import ssl
+import subprocess
+import tarfile
+from threading import Thread
+import time
+import zipfile
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+JAR = "lib/schelm-cli.jar"
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def extract(archive, jar, output):
+    stem = archive.name.removesuffix(".tar.gz")
+    assert archive.name == stem + ".tar.gz" and stem.startswith("schelm-"), archive
+    files = {"LICENSE", "bin/schelm", "bin/schelm.bat", JAR}
+    with tarfile.open(archive, "r:gz") as tar:
+        members = tar.getmembers()
+        assert len({entry.name for entry in members}) == len(members), "duplicate archive entry"
+        assert {entry.name for entry in members if entry.isfile()} == {f"{stem}/{name}" for name in files}
+        assert all(entry.isfile() or entry.isdir() and entry.name in {
+            stem, f"{stem}/bin", f"{stem}/lib"
+        } for entry in members), "unexpected archive entry"
+        assert tar.getmember(f"{stem}/bin/schelm").mode & 0o111 == 0o111
+        assert tar.extractfile(f"{stem}/LICENSE").read() == (ROOT / "LICENSE").read_bytes()
+    subprocess.run(["tar", "-xzf", archive, "-C", output], check=True)
+    packaged_jar = output / stem / JAR
+    assert sha256(packaged_jar.read_bytes()) == sha256(jar.read_bytes())
+    with zipfile.ZipFile(packaged_jar) as shaded:
+        assert shaded.read("META-INF/LICENSE") == (ROOT / "LICENSE").read_bytes()
+        assert any(name.startswith("META-INF/third-party/") and not name.endswith("/")
+                   for name in shaded.namelist())
+    return output / stem, stem.removeprefix("schelm-")
+
+
+def prepare_checkout(checkout, repository):
+    shutil.copytree(ROOT / "modules/cli/fixtures/order", checkout)
+    for project in ("environment-model", "order-model"):
+        for model in (ROOT / f"examples/gitops/{project}/models").iterdir():
+            destination = checkout / "models" / model.name
+            destination.parent.mkdir(exist_ok=True)
+            shutil.copyfile(model, destination)
+    descriptor = yaml.safe_load((checkout / "schelm.yaml").read_text())
+    products = {}
+    for role, module in (("applicationPackage", "order-package"), ("operatorPackage", "ops-package")):
+        selected = descriptor[role]
+        package = repository / "io/schelm" / module / selected["version"] / Path(selected["location"]).name
+        destination = checkout / selected["location"]
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copyfile(package, destination)
+        products[role] = destination
+    with zipfile.ZipFile(products["operatorPackage"]) as operator:
+        descriptor = yaml.safe_load(operator.read("package.yaml"))
+        root = descriptor["roots"]["environment"]
+        defining_jar = root["jar"]
+        expected = sha256(operator.read(defining_jar))
+    with zipfile.ZipFile(products["applicationPackage"]) as application:
+        application_descriptor = yaml.safe_load(application.read("package.yaml"))
+        application_root = application_descriptor["roots"]["application"]
+        application_jar = application_root["jar"]
+        application_sha = sha256(application.read(application_jar))
+        bundled_sources = {
+            "10-order.render.groovy": ROOT / "examples/order/order-package/src/main/render/10-order.render.groovy",
+            "OrderViews.groovy": ROOT / "examples/order/order-package/src/main/render/OrderViews.groovy",
+            "SupplierRender.groovy": ROOT / "libraries/reference-supplier/src/main/render/SupplierRender.groovy",
+        }
+        for name, source in bundled_sources.items():
+            assert application.read(f"render/{name}") == source.read_bytes(), name
+        schema_name, = application_root["schemas"]
+        with zipfile.ZipFile(BytesIO(application.read(application_jar))) as schema_jar:
+            schema = schema_jar.read(f"META-INF/schelm/json-schema/{schema_name}")
+    model = next((checkout / "models").glob("*.groovy"))
+    original = model.read_text()
+    marker = "def defaultEnvironment"
+    assert original.count(marker) == 1
+    tracer = f"""def operatorType = SupplierEnvironment.superclass
+assert operatorType.name == '{root["type"]}'
+def definingJar = new File(operatorType.protectionDomain.codeSource.location.toURI())
+assert definingJar.name == '{Path(defining_jar).name}'
+assert java.security.MessageDigest.getInstance('SHA-256').digest(definingJar.bytes).encodeHex().toString() == '{expected}'
+def applicationType = SupplierEnvironment.classLoader.loadClass('{application_root["type"]}')
+def applicationJar = new File(applicationType.protectionDomain.codeSource.location.toURI())
+assert applicationJar.name == '{Path(application_jar).name}'
+assert java.security.MessageDigest.getInstance('SHA-256').digest(applicationJar.bytes).encodeHex().toString() == '{application_sha}'
+println 'archive Groovy Model: ' + System.getProperty('schelm.distribution.first', 'unset') +
+        ', ' + System.getProperty('schelm.distribution.second', 'unset')
+if (System.getenv('SCHELM_TEST_CANCEL') == 'true') throw new java.util.concurrent.CancellationException()
+if (System.getenv('SCHELM_TEST_SIGNAL') == 'true') Thread.sleep(60_000)
+"""
+    model.write_text(original.replace(marker, tracer + "\n" + marker))
+    return {path.name: sha256(path.read_bytes()) for path in products.values()}, schema_name, schema
+
+
+@contextmanager
+def https_repository(work, java_home, application):
+    """Serve one exact archive through a scoped synthetic Basic credential."""
+    tls = work / "tls"
+    tls.mkdir()
+    config = tls / "certificate.cnf"
+    config.write_text("[req]\ndistinguished_name = dn\nprompt = no\nx509_extensions = ext\n"
+                      "[dn]\nCN = localhost\n[ext]\nsubjectAltName = IP:127.0.0.1\n")
+    cert, key, truststore = (tls / name for name in ("cert.pem", "key.pem", "trust.p12"))
+    with (tls / "setup.log").open("wb") as log:
+        subprocess.run(["openssl", "req", "-new", "-x509", "-nodes", "-newkey", "rsa:2048",
+                        "-days", "1", "-config", config, "-keyout", key, "-out", cert],
+                       check=True, stdout=log, stderr=log)
+        subprocess.run([java_home / "bin/keytool", "-importcert", "-noprompt", "-alias", "fixture",
+                        "-file", cert, "-keystore", truststore, "-storepass", "changeit"],
+                       check=True, stdout=log, stderr=log)
+    auth = "Basic " + base64.b64encode(b"archive-fixture:archive-fixture-pass").decode()
+    requests = []
+    path = f"/repo/{application.name}"
+    package_bytes = application.read_bytes()
+
+    class Peer(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append((self.path, self.headers.get("Authorization") == auth))
+            if requests[-1] != (path, True):
+                self.send_error(403)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(package_bytes)))
+            self.end_headers()
+            self.wfile.write(package_bytes)
+
+        def log_message(self, *_):
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Peer) as server:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield f"https://127.0.0.1:{server.server_port}/repo/", truststore
+            assert requests == [(path, True)], requests
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def wait_for_signal(entry, args, work, env, sig):
+    with (work / f"{sig.name}.stdout").open("wb") as stdout, (work / f"{sig.name}.stderr").open("wb") as stderr:
+        with subprocess.Popen([entry, *args], cwd=work, env=env | {"SCHELM_TEST_SIGNAL": "true"},
+                              stdout=stdout, stderr=stderr) as child:
+            try:
+                deadline = time.monotonic() + 30
+                while b"archive Groovy Model:" not in Path(stderr.name).read_bytes():
+                    assert child.poll() is None and time.monotonic() < deadline, Path(stderr.name).read_text()
+                    time.sleep(0.05)
+                process = subprocess.check_output(["ps", "-p", str(child.pid), "-o", "comm="], text=True)
+                assert Path(process.strip()).name == "java", process
+                child.send_signal(sig)
+                status = child.wait(10)
+                assert status in (-sig, 128 + sig), status
+                assert Path(stdout.name).stat().st_size == 0
+                print(f"{sig.name}: {status}; Java owns launcher PID", flush=True)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+
+def qualify(archive, jar, repository, output):
+    output.mkdir()
+    installation, version = extract(archive, jar, output)
+    java_home = Path(os.environ["JAVA_HOME"])
+    env = {key: value for key, value in os.environ.items() if key not in {
+        "JAVA_OPTS", "SCHELM_OPTS", "JDK_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
+        "SCHELM_VERBOSITY", "SCHELM_TEST_CANCEL", "SCHELM_TEST_SIGNAL"
+    }}
+    java = subprocess.run([java_home / "bin/java", "-version"], env=env, capture_output=True,
+                          text=True, check=True).stderr
+    assert 'version "21' in java, java
+    work = output / "invocation"
+    work.mkdir()
+    entry = installation / "bin/schelm"
+
+    def run(label, *args, status=0, options=None):
+        result = subprocess.run([entry, *args], cwd=work, env=env | (options or {}),
+                                capture_output=True, timeout=60)
+        (work / f"{label}.stdout").write_bytes(result.stdout)
+        (work / f"{label}.stderr").write_bytes(result.stderr)
+        assert result.returncode == status, (label, result.returncode, result.stderr.decode(errors="replace"))
+        print(f"{label}: {result.returncode}", flush=True)
+        return result
+
+    help_result = run("help", "--help")
+    assert b"Usage: schelm" in help_result.stdout and not help_result.stderr
+    version_result = run("version", "--version")
+    assert version.encode() in version_result.stdout and not version_result.stderr
+    assert not run("usage", "--unknown", status=2).stdout
+    assert b"JAVA_HOME" in run("invalid-java-home", "--version", status=1,
+                               options={"JAVA_HOME": str(work / "missing Java")}).stderr
+    assert run("path-java", "--version", options={"JAVA_HOME": "",
+               "PATH": f"{java_home}/bin{os.pathsep}{env['PATH']}"}).stdout == version_result.stdout
+    assert b"Picked up JDK_JAVA_OPTIONS" in run("jdk-options", "--version",
+        options={"JDK_JAVA_OPTIONS": "-Dschelm.distribution.startup=true"}).stderr
+
+    installation = installation.rename(output / "relocated Ü 'install'")
+    links = output / "user bin"
+    links.mkdir()
+    (links / "schelm").symlink_to(Path("..") / installation.name / "bin/schelm")
+    entry = "schelm"
+    env["PATH"] = f"{links}{os.pathsep}{env['PATH']}"
+    relative = "-répo 'one' $data"
+    checkout = work / relative
+    packages, schema_name, application_schema = prepare_checkout(checkout, repository)
+    render = ("render", "-e", "test", "--", relative)
+    assert not run("cold-render", *render, status=6).stdout
+    config = checkout / "schelm.yaml"
+    application = next((checkout / "packages").glob("order-package-*.zip"))
+    with https_repository(work, java_home, application) as (scope, truststore):
+        config.write_text(config.read_text().replace(f"packages/{application.name}", scope + application.name))
+        resolved = run("cold-resolve", "resolve", "--repository-auth-scope", scope,
+                       "--repository-username-env", "ARCHIVE_USER", "--repository-password-env", "ARCHIVE_PASSWORD",
+                       "--", relative, options={
+                           "ARCHIVE_USER": "archive-fixture",
+                           "ARCHIVE_PASSWORD": "archive-fixture-pass",
+                           "SCHELM_OPTS": (
+                               f'-Djavax.net.ssl.trustStore="{truststore}" '
+                               "-Djavax.net.ssl.trustStorePassword=changeit"
+                           ),
+                       })
+        assert not resolved.stdout and b"archive-fixture-pass" not in resolved.stderr
+    lock = (checkout / "schelm.lock").read_bytes()
+    (checkout / "packages").rename(work / "unavailable sources")
+    result = run("offline-render", *render, options={
+        "JAVA_OPTS": '-Dschelm.distribution.first="java opts"',
+        "SCHELM_OPTS": '-Dschelm.distribution.second="schelm opts"'
+    })
+    documents = list(yaml.safe_load_all(result.stdout))
+    assert {document["kind"] for document in documents} == {"ConfigMap", "KafkaTopic", "KafkaUser"}
+    assert any(document.get("data", {}).get("ORDER_ENVIRONMENT") == "test" for document in documents)
+    assert b"archive Groovy Model: java opts, schelm opts" in result.stderr
+    assert b"archive Groovy Model" not in result.stdout
+    direct = subprocess.run([java_home / "bin/java", "-jar", jar, *render], cwd=work, env=env,
+                            capture_output=True, timeout=60, check=True)
+    assert direct.stdout == result.stdout
+    target = "rendered Ü 'output'"
+    assert not run("directory-render", "render", "-e", "test", "-o", target, "--", relative).stdout
+    assert list((work / target).rglob("*.yaml"))
+    assert not run("offline-schemas", "schemas", "--", relative).stdout
+    assert (checkout / "schemas" / schema_name).read_bytes() == application_schema
+    assert (checkout / "schelm.lock").read_bytes() == lock
+    assert not run("cooperative-cancellation", *render, status=12,
+                   options={"SCHELM_TEST_CANCEL": "true"}).stdout
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        wait_for_signal(entry, render, work, env, sig)
+    evidence = {
+        "platform": platform.platform(), "java": java.strip(), "version": version,
+        "archive": {"name": archive.name, "sha256": sha256(archive.read_bytes())},
+        "containedJar": {"path": JAR, "sha256": sha256(jar.read_bytes())},
+        "packages": packages, "stdoutYamlSha256": sha256(result.stdout),
+    }
+    (output / "archive-binding.json").write_text(json.dumps(evidence, indent=2) + "\n")
+    print(json.dumps(evidence, indent=2))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("archive", "jar", "repository", "output"):
+        parser.add_argument(name, type=lambda value: Path(value).resolve())
+    args = parser.parse_args()
+    qualify(args.archive, args.jar, args.repository, args.output)

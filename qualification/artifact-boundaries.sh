@@ -15,7 +15,7 @@ build() {
 }
 
 # Construct engine artifacts, the CLI and all three plugin markers before independent consumption.
-engine clean publishToMavenLocal :schelm-cli:shadowJar "$@"
+engine clean publishToMavenLocal :schelm-cli:shadowDistTar "$@"
 (
     TIMEFORMAT='Published Maven consumer elapsed: %3R seconds'
     time bash "$root/qualification/check-published-maven.sh" "$repository"

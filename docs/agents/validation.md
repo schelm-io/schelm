@@ -55,6 +55,11 @@ revision from `SCHELM_ENGINE_REVISION`.
   repository containing the reference ZIPs. Select the pinned manifests checkout
   with `SCHELM_MANIFESTS_DIR` or `-PschelmManifestsDir=/absolute/checkout` and use
   the Python environment described above.
+- CLI distribution: `./gradlew :schelm-cli:shadowDistTar` builds the versioned
+  archive. The complete qualification path exercises its extracted launcher
+  against the independently built Order and Operator Packages. The check uses
+  OpenSSL and the build JDK's `keytool` to prepare a synthetic loopback HTTPS
+  peer. The log records the host, Java build, archive and contained JAR digests.
 
 Use the complete path for changes to published contracts, Package verification,
 runtime assembly or a new engine/manifests pairing. It exercises original Script

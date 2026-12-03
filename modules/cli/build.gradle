@@ -61,7 +61,18 @@ dependencies {
 }
 
 application {
+    applicationName = 'schelm'
     mainClass = 'io.schelm.cli.SchelmCli'
+}
+
+distributions.named('shadow') {
+    distributionBaseName = 'schelm'
+    contents.from(rootProject.file('LICENSE'))
+}
+
+tasks.named('shadowDistTar', Tar) {
+    compression = Compression.GZIP
+    archiveExtension = 'tar.gz'
 }
 
 // Package#getImplementationVersion must not label every shaded dependency as the CLI.
