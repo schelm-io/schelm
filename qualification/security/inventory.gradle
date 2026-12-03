@@ -42,7 +42,7 @@ gradle.projectsEvaluated {
                 def archiveTask = archive.get()
                 def selected = runtime.incoming.artifacts.artifacts
                 if (role == 'shaded') {
-                    if (archiveTask.configurations.get() != [runtime] ||
+                    if (archiveTask.configurations.get().toList() != [runtime] ||
                             archiveTask.includedDependencies.files != runtime.files) {
                         throw new GradleException('Shadow inputs differ from the selected runtime artifacts')
                     }
