@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+plugins { id 'java' }
+
+repositories {
+    gradlePluginPortal()
+    mavenCentral()
+}
+
+dependencyLocking {
+    lockAllConfigurations()
+    lockMode = LockMode.STRICT
+}
+
+dependencies {
+    // Use the same patched Jackson line as the product, isolated from product resolution.
+    runtimeOnly platform('com.fasterxml.jackson:jackson-bom:2.22.4')
+    runtimeOnly 'org.cyclonedx:cyclonedx-gradle-plugin:3.6.1'
+}
+
+tasks.register('prepareInventoryTooling', Sync) {
+    from configurations.runtimeClasspath
+    into layout.buildDirectory.dir('classpath')
+}

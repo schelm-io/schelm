@@ -1,18 +1,19 @@
 # Artifact inventories and advisory reassessment
 
-Use the producing checkout's Java 21 Wrapper and Python 3.11 or newer. The
-inventory tasks are opt-in. The engine provides one Gradle init script for both
-repositories and the existing standalone Package builds. Use a clean Git
-checkout and an isolated Maven repository for joined builds. Build and publish
-prerequisites in the [usual order](validation.md).
+Use the producing checkouts' Java 21 Wrappers and Python 3.11 or newer. The
+engine supplies an opt-in Gradle init script for both repositories and the
+standalone Package builds. Use clean Git checkouts and an isolated Maven
+repository. Publish the prerequisites in the [usual order](validation.md).
+The CycloneDX Gradle plugin and its strict lock live in a separate tooling
+build. Ordinary product builds and publications keep their own classpaths.
 
-From the engine checkout, with `engine`, `manifests` and `repository` set to
-absolute paths and the required producers published to `repository`:
+With `engine`, `manifests` and `repository` set to absolute paths:
 
 ```sh
 inventory="$engine/qualification/security/inventory.gradle"
 engine_rev=$(git -C "$engine" rev-parse HEAD)
 manifests_rev=$(git -C "$manifests" rev-parse HEAD)
+"$engine/gradlew" -p "$engine/qualification/security/tooling" prepareInventoryTooling
 "$engine/gradlew" -p "$engine" -I "$inventory" securityInventories
 "$manifests/gradlew" -p "$manifests" -I "$inventory" securityInventories \
   "-Dmaven.repo.local=$repository" "-PsecurityCompanionRevision=$engine_rev"
@@ -23,25 +24,29 @@ for example in reference-operator order; do
 done
 ```
 
-Each task prints the retained subject directory under its project's
-`build/security-inventory/`. Keep its three files together. The copied JAR or
-ZIP is the finished task output. `binding.json` records the SHA-256 of both the
-artifact and `inventory.cdx.json`, the producing commit, and the companion
-commit supplied for paired builds. Keep bindings in trusted storage with their
-inputs. The hashes provide integrity checks against that retained record.
+The task prints the retained subject directory under its project's
+`build/security-inventory/`. Keep its three files together. The standard
+CycloneDX 1.7 direct BOM is validated and retained byte for byte. Packages
+keep their original embedded BOM after ordinary assembly verification.
+`binding.json` holds the SHA-256 digests of the finished JAR or ZIP and
+`inventory.cdx.json`, along with the producing checkout revision. The
+optional `companionSource` is explicitly **asserted**. Its Git SHA identifies
+the caller's intended pairing. To establish a publication association,
+retain separate evidence from the isolated producer and consumer runs
+that matches the actual selected publication bytes to the producing revision.
+Keep the binding with its inputs in trusted storage. These are integrity
+records without authenticated provenance.
 
 | Subject | Inventory scope |
 | --- | --- |
-| Shaded CLI | The locked runtime JARs actually selected by Shadow, checked against attribution and finished class bytes, plus inspected components already shaded into Woodstox. Original input hashes identify the shading inputs. The root hash identifies the finished CLI. The Woodstox input pin asks for a fresh inspection when its bytes change. |
-| Engine and manifests thin JARs | Producer-resolved runtime requirements. Components identify the selected variant's coordinates. The host can select different versions. |
-| Gradle plugin implementation JAR | The plugin's runtime resolution. Gradle's bundled Groovy and companion files supplied by `localGroovy()` are listed separately from identified Maven artifacts. The Package plugin's separately resolved tooling is represented by the engine's tooling JAR inventory. |
-| Application and Operator Packages | A copy of the exact embedded CycloneDX BOM after ordinary assembly verification, including bundled members and declared external requirements. |
+| Shaded CLI | The standard Gradle BOM describes the resolved runtime closure. The opt-in task compares Shadow's actual selected inputs against that closure. The detached binding identifies the finished JAR. Upstream-shaded components, including previously inspected components inside Woodstox, remain outside routine recognition. Recheck that coverage when shading inputs change or before the first public release. |
+| Engine and manifests thin JARs | The producer's resolved runtime requirements. The host can select different versions. Platform BOMs are dependency constraints (`type=pom`) with no shipped JAR and are outside the required runtime recognition set. |
+| Gradle plugin implementation JAR | The plugin project's Gradle runtime resolution. Local files from the Gradle distribution such as `localGroovy()`, the host Gradle API and separately selected tooling are outside this Maven inventory. The engine tooling JAR has its own inventory. |
+| Application and Operator Packages | The exact embedded BOM covers the bundled members and declared external requirements. Assembly verification checks its schema and member evidence. |
 
-Compilation, annotation processing, tests, buildscript and CI inputs are
-outside these runtime inventories. Artifactless platforms are listed as
-resolution constraints. The Gradle plugin markers, alternate classifiers,
-bootstrap, host Gradle and JDK closures, and recursively shaded content beyond
-the inspected Woodstox input are outside this first slice.
+Compilation, annotation processing, tests, buildscript, CI, host JDK,
+plugin markers and alternate classifiers are outside this first slice.
+A scanner's advisory result is limited to the identities and versions in scope.
 
 ## Reassess retained subjects
 
@@ -67,29 +72,36 @@ downloads only the vulnerability DB. A `--cached` run uses the given snapshot
 and still requires its update time to be within 24 hours and its next refresh
 time to be in the future.
 
-- `no-advisory-matches` means the agreed Maven scope was recognized and the
-  consulted feed and publisher input supplied zero matches.
-- `matches-requiring-triage` retains applicable version matches by occurrence.
-  For external requirements, confirm the host's actual loaded version and
-  class source before making a deployment applicability decision.
-- `incomplete` means invalid evidence, stale feeds, scanner failure, missing
-  recognition or an unidentified runtime input. This is the only finding
-  status with a nonzero exit. These checks are independent of product CI.
+- `no-advisory-matches` reports full recognition in the agreed scope and zero
+  consulted feed or publisher matches. It exits 0.
+- `matches-requiring-triage` retains advisory version matches by occurrence and
+  exits 0. For external requirements, confirm the host's actual loaded version
+  and class source before making a deployment applicability decision.
+- `incomplete` reports invalid evidence, stale feeds, scanner failure or missing
+  recognition in `summary.json` and exits 1.
+- An execution failure can leave no usable report, for example when the output
+  directory already exists or the disk cannot be written. The command exits
+  nonzero. Any future monitoring must notify its owner of both incomplete
+  reports and failed executions with an absent or unreadable report.
+
+Run the offline regression tests independently with
+`python3 -m unittest discover -s qualification/security`. The usual product
+qualification runs them before the product builds. The tests use synthetic
+scanner input and require neither Trivy nor a network connection.
 
 ## Operating proposal
 
 Run the command daily against the unchanged active subjects, refresh the
 feed, and notify a designated private Hive/security triage owner of new or
-materially changed matches and incomplete assessments. Keep all severities.
-Retain each active subject and binding for its supported life in existing
-private storage. For an initial trial, keep ordinary raw runs and superseded
-subjects for 30 days and retain change/triage evidence for 90 days. Preserve
-open triage evidence and positive controls while they remain relevant.
+materially changed matches and incomplete or failed assessments. Keep all
+severities. Retain each active subject and binding for its supported life in
+existing private storage. For an initial trial, keep ordinary raw runs and
+superseded subjects for 30 days and retain change/triage evidence for 90 days.
+Preserve open triage evidence and positive controls while they remain relevant.
 A private GitHub Actions artifact or an existing private file store can retain
 these directories. Retrieval should reconstruct the three-file subject and
 pass binding and recognition checks before the retained copy is relied on.
 
 Cadence, owner, notification destination, retention and any hosted path need
-maintainer confirmation. A successful manual scan supplies assessment evidence.
-Operational alerting also needs proof of detection and delivery to the named
-owner.
+maintainer confirmation. Operational alerting also needs proof of detection
+and delivery to the named owner.

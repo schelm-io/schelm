@@ -1,27 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-import groovy.json.JsonOutput
-import org.gradle.api.artifacts.component.ModuleComponentIdentifier
-import org.gradle.api.artifacts.component.ProjectComponentIdentifier
-import org.gradle.api.attributes.Category
-import org.gradle.api.artifacts.result.ResolvedDependencyResult
+initscript {
+    def security = gradle.startParameter.initScripts.find { it.name == 'inventory.gradle' }.parentFile
+    def tooling = new File(security, 'tooling/build/classpath')
+    if (!tooling.isDirectory()) {
+        throw new GradleException('Run prepareInventoryTooling before using the inventory init script')
+    }
+    dependencies { classpath fileTree(tooling) { include '*.jar' } }
+}
 
-// Opt-in init script shared by the engine and manifests Wrappers.
-def securityDir = gradle.startParameter.initScripts.find { it.name == 'inventory.gradle' }.parentFile
-def subjects = [
-    'schelm': [
-        'schelm-cli': 'shaded',
-        'schelm-gradle-plugin': 'plugin-execution',
-        'schelm-api': 'thin',
-        'schelm-runtime': 'thin',
-        'schelm-target-support': 'thin',
-        'schelm-target-yaml': 'thin',
-        'schelm-kubernetes-renderer': 'thin',
-        'schelm-reference-platform-schema': 'thin',
-        'schelm-package-sbom': 'thin',
-        'schelm-test-support': 'thin',
-    ],
-    'schelm-manifests': ['schelm-manifests-kubernetes-strimzi': 'thin'],
-]
+import org.cyclonedx.Version
+import org.cyclonedx.gradle.CyclonedxPlugin
+import org.cyclonedx.model.Component
+import org.cyclonedx.parsers.JsonParser
+
+def security = gradle.startParameter.initScripts.find { it.name == 'inventory.gradle' }.parentFile
 
 gradle.projectsEvaluated {
     def root = gradle.rootProject
@@ -31,106 +23,65 @@ gradle.projectsEvaluated {
     }.standardOutput.asText.get().trim()
     def aggregate = root.tasks.register('securityInventories') {
         group = 'verification'
-        description = 'Retain finished JARs and paired CycloneDX runtime inventories.'
+        description = 'Retain finished artifacts and paired CycloneDX runtime inventories.'
     }
-    root.subprojects.each { producer ->
-        def role = subjects[root.name]?.get(producer.name)
-        if (!role) return
+    root.allprojects.each { producer ->
+        def isPackage = producer.tasks.names.contains('verifyPackageAssembly')
+        def isCli = producer.name == 'schelm-cli' && producer.tasks.names.contains('shadowJar')
+        if (!isPackage && !isCli && !producer.plugins.hasPlugin('maven-publish')) return
+        if (!isPackage && !producer.tasks.names.contains('jar')) return
 
-        def archive = producer.tasks.named(role == 'shaded' ? 'shadowJar' : 'jar')
-        def runtime = producer.configurations.runtimeClasspath
+        def kind = isPackage ? 'package' : isCli ? 'shaded' :
+            producer.plugins.hasPlugin('java-gradle-plugin') ? 'plugin-execution' : 'thin'
+        def archive = producer.tasks.named(isPackage ? 'packageZip' : isCli ? 'shadowJar' : 'jar')
+        def sourceBom
+        if (!isPackage) {
+            producer.pluginManager.apply(CyclonedxPlugin)
+            sourceBom = producer.tasks.named('cyclonedxDirectBom') {
+                includeConfigs = ['runtimeClasspath']
+                includeMetadataResolution = false
+                includeBuildSystem = false
+                failOnUnresolvedDependencies = true
+                schemaVersion = Version.VERSION_17
+                projectType = isCli ? Component.Type.APPLICATION : Component.Type.LIBRARY
+                xmlOutput.convention((RegularFile) null)
+            }
+        }
         def inventory = producer.tasks.register('securityInventory') {
-            dependsOn archive, runtime
-            def output = producer.layout.buildDirectory.dir('security-inventory')
-            // Always take a fresh snapshot of the finished artifact and checkout identity.
+            dependsOn archive
+            dependsOn isPackage ? producer.tasks.named('verifyPackageAssembly') : sourceBom
             doLast {
                 def archiveTask = archive.get()
-                def selected = runtime.incoming.artifacts.artifacts
-                if (role == 'shaded') {
+                if (isCli) {
+                    def runtime = producer.configurations.runtimeClasspath
                     if (archiveTask.configurations.get().toList() != [runtime] ||
                             archiveTask.includedDependencies.files != runtime.files) {
                         throw new GradleException('Shadow inputs differ from the selected runtime artifacts')
                     }
                 }
-                def resolution = runtime.incoming.resolutionResult
-                def components = resolution.allComponents.collectEntries { [(it.id): it] }
-                def graphIds = [:]
-                def rows = selected.sort { [it.id.displayName, it.file.name].join('/') }.collect { artifact ->
-                    def id = artifact.id.componentIdentifier
-                    def component = components[id]
-                    def version = component?.moduleVersion
-                    def coordinate = null
-                    // This slice qualifies main JARs. Retain other files as unknown occurrences.
-                    if ((id instanceof ModuleComponentIdentifier || id instanceof ProjectComponentIdentifier)
-                            && version && artifact.file.name == "${version.name}-${version.version}.jar") {
-                        coordinate = [version.group, version.name, version.version]
-                    }
-                    def ref = "runtime/${artifact.id.displayName}"
-                    graphIds.computeIfAbsent(id) { [] }.add(ref)
-                    [ref: ref, file: artifact.file.absolutePath, coordinate: coordinate,
-                     project: id instanceof ProjectComponentIdentifier,
-                     gradleDistribution: artifact.file.toPath().startsWith(gradle.gradleHomeDir.toPath().resolve('lib'))]
-                }
-                def rootComponent = resolution.root
-                graphIds[rootComponent.id] = ['subject']
-                def edges = components.values().findAll { graphIds[it.id] }.collectMany { component ->
-                    def refs = component.dependencies.findAll { it instanceof ResolvedDependencyResult && !it.constraint }
-                        .collectMany { graphIds[it.selected.id] ?: [] }.unique().sort()
-                    graphIds[component.id].collect { [ref: it, dependsOn: refs] }
-                }
-                def artifactless = resolution.allDependencies.findAll {
-                    it instanceof ResolvedDependencyResult && !it.constraint && !graphIds[it.selected.id]
-                }
-                def platforms = artifactless.findAll { dependency ->
-                    def category = dependency.resolvedVariant.attributes.getAttribute(Category.CATEGORY_ATTRIBUTE)?.name
-                    category in [Category.REGULAR_PLATFORM, Category.ENFORCED_PLATFORM] &&
-                        dependency.selected.getDependenciesForVariant(dependency.resolvedVariant).every {
-                            it instanceof ResolvedDependencyResult && it.constraint
-                        }
-                }
-                def names = { results -> results.collect { it.selected.id.displayName }.unique().sort() }
-                def data = [
-                    artifact: archiveTask.archiveFile.get().asFile.absolutePath,
-                    coordinate: [producer.group.toString(), producer.name, producer.version.toString()],
-                    role: role, rows: rows, edges: edges,
-                    graphGaps: names(artifactless - platforms), platforms: names(platforms),
-                    attribution: role == 'shaded' ?
-                        producer.tasks.named('collectCliAttribution').get().runtimeJars.get().collect { it.coordinate } : [],
-                ]
-                def evidence = temporaryDir.toPath().resolve('resolution.json')
-                evidence.toFile().text = JsonOutput.toJson(data)
                 def command = [
-                    'python3', new File(securityDir, 'inventory.py').absolutePath,
-                    'gradle', root.projectDir.absolutePath, evidence.toString(), output.get().asFile.absolutePath,
-                ]
-                runInventory(producer, command, revision)
-            }
-        }
-        aggregate.configure { dependsOn inventory }
-    }
-    root.allprojects.each { producer ->
-        if (!producer.tasks.names.contains('verifyPackageAssembly')) return
-        def archive = producer.tasks.named('packageZip')
-        def inventory = producer.tasks.register('securityInventory') {
-            dependsOn producer.tasks.named('verifyPackageAssembly')
-            doLast {
-                def command = [
-                    'python3', new File(securityDir, 'inventory.py').absolutePath,
-                    'package', root.projectDir.absolutePath, archive.get().archiveFile.get().asFile.absolutePath,
+                    'python3', new File(security, 'inventory.py').absolutePath,
+                    root.projectDir.absolutePath, revision, kind, archiveTask.archiveFile.get().asFile.absolutePath,
                     producer.layout.buildDirectory.dir('security-inventory').get().asFile.absolutePath,
                 ]
-                runInventory(producer, command, revision)
+                if (sourceBom) {
+                    def snapshot = new File(temporaryDir, 'validated.cdx.json')
+                    snapshot.bytes = sourceBom.get().jsonOutput.get().asFile.bytes
+                    validateInventory(snapshot.bytes)
+                    command += ['--inventory', snapshot.absolutePath]
+                }
+                def companion = root.providers.gradleProperty('securityCompanionRevision').orNull
+                if (companion) command += ['--companion', companion]
+                def result = producer.providers.exec { commandLine command }
+                result.result.get().assertNormalExitValue()
+                logger.lifecycle(result.standardOutput.asText.get().trim())
             }
         }
         aggregate.configure { dependsOn inventory }
     }
 }
 
-def runInventory(Project producer, List<String> command, String revision) {
-    command += ['--revision', revision]
-    def companion = producer.providers.gradleProperty('securityCompanionRevision').orNull
-    if (companion) command += ['--companion', companion]
-    def result = producer.providers.exec { commandLine command }
-    result.result.get().assertNormalExitValue()
-    producer.logger.lifecycle(result.standardOutput.asText.get().trim())
+void validateInventory(byte[] bytes) {
+    def errors = new JsonParser().validate(bytes, Version.VERSION_17)
+    if (!errors.empty) throw new GradleException("Invalid CycloneDX inventory: ${errors}")
 }

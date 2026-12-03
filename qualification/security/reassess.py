@@ -6,10 +6,13 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import time
+import sys
+from urllib.parse import parse_qs, unquote, urlsplit
 from zipfile import BadZipFile
 
 from inventory import REVISION, package_bom, require, sha, write_json
@@ -17,17 +20,25 @@ from inventory import REVISION, package_bom, require, sha, write_json
 EVIDENCE_ERRORS = (ValueError, KeyError, TypeError, AttributeError, OSError, BadZipFile, subprocess.SubprocessError)
 LIMITS = [
     "Assessment covers recognized Maven coordinates and any supplied publisher triage.",
-    "First-party code, recursive upstream shading, non-Maven requirements, the host JDK, and build/CI exposures are outside this scope.",
+    "First-party code, upstream-shaded components, non-Maven requirements, the host JDK/Gradle and build/CI exposures are outside this scope.",
     "External provider matches describe declared selections. Deployment applicability requires the actual host's loaded versions and class sources.",
     "Advisories can be missing from the feed. Keep relevant unresolved publisher findings in the private triage input.",
 ]
 
 
+def purl_key(purl):
+    # Trivy decodes the Gradle-specific project path qualifier. Match the same
+    # identity while keeping each original CycloneDX occurrence and PURL.
+    return re.sub(r"([?&]project_path=)([^&#]+)", lambda match: match[1] + unquote(match[2]), purl)
+
+
 def occurrences(subject):
     binding = json.loads((subject / "binding.json").read_bytes())
     require(REVISION.fullmatch(binding["sourceRevision"]), "Invalid producing revision")
-    companion = binding["companionRevision"]
-    require(companion is None or REVISION.fullmatch(companion), "Invalid companion revision")
+    companion = binding["companionSource"]
+    require(companion is None or
+            (REVISION.fullmatch(companion["revision"]) and companion["association"] == "asserted"),
+            "Standalone companion source must be explicitly asserted")
     kind = binding["kind"]
     require(kind in {"package", "thin", "shaded", "plugin-execution"}, "Unsupported subject kind")
     artifact = subject / ("artifact.zip" if kind == "package" else "artifact.jar")
@@ -41,39 +52,38 @@ def occurrences(subject):
     root = bom["metadata"]["component"]
     if kind == "package":
         require(package_bom(artifact) == payload, "Inventory differs from embedded Package BOM")
-    else:
-        require({"alg": "SHA-256", "content": binding["artifact"]["sha256"]} in root["hashes"],
-                "CycloneDX subject digest mismatch")
+
 
     seen_refs = set()
     known, outside = defaultdict(list), []
-    for component in [root, *bom["components"]]:
+    for component in [root, *bom.get("components", [])]:
         ref = component["bom-ref"]
         require(ref and ref not in seen_refs, f"Missing or duplicate BOM reference: {ref}")
         seen_refs.add(ref)
-        props = {prop["name"]: prop["value"] for prop in component.get("properties", [])}
-        role = props.get("schelm:inventory:role")
-        if kind == "package":
-            role = ("subject" if component is root else
-                    "external-provider" if component.get("isExternal") else "bundled")
-        require(role, f"Unknown inventory role for {ref}")
-        entry = {"bomRef": ref, "role": role, "name": component["name"], "type": component["type"]}
         purl = component.get("purl", "")
-        if purl.startswith("pkg:maven/"):
-            known[purl].append(entry)
+        if component is root:
+            role = "subject"
+        elif kind == "package":
+            role = "external-provider" if component.get("isExternal") else "bundled"
+        elif parse_qs(urlsplit(purl).query).get("type") == ["pom"]:
+            role = "platform-constraint"
+        elif kind == "shaded" and "project_path" in parse_qs(urlsplit(purl).query):
+            role = "bundled-first-party"
         else:
+            role = {"shaded": "bundled", "thin": "external-runtime", "plugin-execution": "plugin-execution"}[kind]
+        entry = {"bomRef": ref, "role": role, "name": component["name"], "type": component["type"]}
+        if purl.startswith("pkg:maven/"):
+            entry["inventoryPurl"] = purl
+            known[purl_key(purl)].append(entry)
+        if role == "platform-constraint" or not purl.startswith("pkg:maven/"):
             outside.append(entry)
-    require(known, "Inventory contains no expected Maven identities")
+    expected = {purl for purl, rows in known.items() if any(row["role"] != "platform-constraint" for row in rows)}
+    require(expected, "Inventory contains no expected runtime Maven identities")
     gaps = [
-        item["value"] for item in bom["metadata"].get("properties", [])
-        if item["name"] == "schelm:inventory:unrepresented-runtime-node"
-    ]
-    gaps.extend(
         item["bomRef"] for item in outside
-        if (kind == "package" and item["type"] == "library") or
-        (kind != "package" and item["role"] not in {"subject", "gradle-distribution"})
-    )
-    return binding, inventory, known, outside, gaps
+        if kind == "package" and item["type"] == "library"
+    ]
+    return binding, inventory, known, expected, outside, gaps
 
 
 def validate_feed(cache):
@@ -118,11 +128,11 @@ def correlate(purl, aliases, evidence, known, findings):
 
 
 def scan_subject(command, flags, out, env, subject, manual, report, name):
-    binding, inventory, known, outside, gaps = occurrences(subject)
+    binding, inventory, known, expected, outside, gaps = occurrences(subject)
     snapshot = out / f"{name}.inventory.cdx.json"
     shutil.copyfile(inventory, snapshot)
     require(sha(snapshot) == binding["inventory"]["sha256"], "Inventory changed during scan setup")
-    report.update(binding=binding, outsideMavenScope=outside, inventoryGaps=gaps)
+    report.update(binding=binding, outsideRequiredRecognition=outside, inventoryGaps=gaps)
     findings = []
     report["findings"] = findings
     report["scanSeconds"] = run(
@@ -136,9 +146,9 @@ def scan_subject(command, flags, out, env, subject, manual, report, name):
     unmapped = []
     for result in raw.get("Results") or []:
         for package in result.get("Packages") or []:
-            recognized.add((package.get("Identifier") or {}).get("PURL") or "<missing PURL>")
+            recognized.add(purl_key((package.get("Identifier") or {}).get("PURL") or "<missing PURL>"))
         for finding in result.get("Vulnerabilities") or []:
-            purl = (finding.get("PkgIdentifier") or {}).get("PURL")
+            purl = purl_key((finding.get("PkgIdentifier") or {}).get("PURL") or "")
             if purl not in known:
                 unmapped.append(finding["VulnerabilityID"])
                 continue
@@ -148,14 +158,14 @@ def scan_subject(command, flags, out, env, subject, manual, report, name):
                 known, findings,
             )
     for advisory in manual:
-        purl = advisory["purl"]
+        purl = purl_key(advisory["purl"])
         if purl in known:
             require(advisory["severity"] and advisory["source"], "Publisher evidence needs a source and severity")
             correlate(purl, advisory["aliases"],
                       {"origin": "publisher", "source": advisory["source"], "severity": advisory["severity"]},
                       known, findings)
 
-    missing, unexpected = sorted(known.keys() - recognized), sorted(recognized - known.keys())
+    missing, unexpected = sorted(expected - recognized), sorted(recognized - known.keys())
     report.update(
         recognized=sorted(recognized & known.keys()), missingRecognition=missing,
         unexpectedRecognition=unexpected, unmappedFindings=unmapped,
@@ -234,7 +244,11 @@ def main():
     parser.add_argument("--cache", type=Path, required=True, help="dedicated Trivy cache for this assessment")
     parser.add_argument("--cached", action="store_true", help="use a retained database without refreshing; freshness still applies")
     parser.add_argument("--publisher-evidence", type=Path, required=True, help="private JSON file of unresolved, exact-PURL advisory matches")
-    return reassess(parser.parse_args())
+    try:
+        return reassess(parser.parse_args())
+    except OSError as error:
+        print(f"Execution failed without a complete report: {error}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

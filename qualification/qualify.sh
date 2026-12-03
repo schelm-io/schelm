@@ -58,6 +58,9 @@ retain_artifacts() {
 }
 trap retain_artifacts EXIT
 
+"$SCHELM_TARGETS_PYTHON" -m unittest discover -s qualification/security -p 'test_*.py' \
+    2>&1 | tee "$evidence/security-regression.log"
+
 bash qualification/artifact-boundaries.sh "$evidence/maven-local" \
     -I "$root/qualification/groovy-baseline.gradle" \
     "-Dschelm.junit.directories=$evidence/junit-directories.txt" \
