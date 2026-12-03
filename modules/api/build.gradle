@@ -37,7 +37,9 @@ dependencies {
     api groovyDependencies.groovyVersionDependency
     api 'com.blackbuild.klum.ast:klum-ast-bean-validation'
     implementation 'org.apache.groovy:groovy-yaml'
-    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.19.2'
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.4'
+    // Keep Maven consumers from selecting Groovy YAML's older transitive Databind.
+    runtimeOnly 'com.fasterxml.jackson.core:jackson-databind:2.22.4'
     testCompileOnly 'com.blackbuild.klum.ast:klum-ast'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation 'com.blackbuild.klum.ast:klum-ast-jackson'

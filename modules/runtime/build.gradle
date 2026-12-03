@@ -22,7 +22,7 @@ dependencies {
     // The host-provided closure supplies the library API, never a provider/bridge.
     implementation 'org.slf4j:slf4j-api:2.0.20'
     implementation 'com.blackbuild.klum.ast:klum-ast-jackson:4.3.0-m.1'
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.19.2'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.4'
     implementation 'org.yaml:snakeyaml:2.4'
     implementation 'org.apache.commons:commons-compress:1.28.0'
     testImplementation 'org.apache.groovy:groovy-json'
