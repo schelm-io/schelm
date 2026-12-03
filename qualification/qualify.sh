@@ -19,10 +19,6 @@ if ! "$SCHELM_TARGETS_PYTHON" -c 'import yaml, jsonschema'; then
     exit 2
 fi
 command -v kubeconform >/dev/null
-if ! command -v mvn >/dev/null; then
-    echo 'Install Maven and add it to PATH for the published consumer check' >&2
-    exit 2
-fi
 for checkout in "$root" "$SCHELM_MANIFESTS_DIR"; do
     git -C "$checkout" diff --exit-code HEAD -- ':(glob)**/buildscript-gradle.lockfile'
 done
@@ -36,7 +32,7 @@ if [[ "$fresh_cache" == true ]]; then
 fi
 test -n "${JAVA_HOME:?Select Java 21}"
 "$JAVA_HOME/bin/java" -version > "$evidence/java.txt" 2>&1
-mvn --version > "$evidence/maven.txt" 2>&1
+(cd "$root/qualification/maven-consumer" && ./mvnw --version) 2>&1 | tee "$evidence/maven.txt"
 cd "$root"
 {
     git -C "$root" rev-parse HEAD

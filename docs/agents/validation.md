@@ -6,9 +6,10 @@ See the [dependency policy and lock update procedure](dependencies.md).
 
 ## One complete qualification path
 
-Check out exact engine and manifests revisions. Have Maven on PATH for the
-published Java consumer check. Install checksum-verified
-kubeconform v0.7.0 on PATH. Create a Python environment, install
+Check out exact engine and manifests revisions. The published Java consumer
+check uses its [checksum-pinned Maven Wrapper](../../qualification/maven-consumer/.mvn/wrapper/maven-wrapper.properties).
+Install checksum-verified kubeconform v0.7.0 on PATH. Create a Python
+environment and install
 [yaml-validation-requirements.txt](../../qualification/yaml-validation-requirements.txt)
 and set `SCHELM_TARGETS_PYTHON` to its Python executable. Fetch and verify the
 [pinned Keycloak contracts](../../examples/keycloak/README.md#reproduce-the-artifact-checks).

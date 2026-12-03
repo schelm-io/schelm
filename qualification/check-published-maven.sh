@@ -29,11 +29,12 @@ repo="$output/repository"
 mkdir -p "$repo/io"
 # Resolve Maven's public dependencies separately from the retained producer publications.
 cp -R "$published/io/schelm" "$repo/io/"
+cd "$probe"
 for artifact in schelm-api schelm-runtime schelm-reference-platform-schema; do
     echo "Checking Maven consumer of io.schelm:$artifact:$engine_version"
     test -f "$repo/io/schelm/$artifact/$engine_version/$artifact-$engine_version.pom"
     test -f "$repo/io/schelm/$artifact/$engine_version/$artifact-$engine_version.jar"
-    mvn -B -ntp -f "$probe/pom.xml" "-Dmaven.repo.local=$repo" \
+    ./mvnw -B -ntp "-Dmaven.repo.local=$repo" \
         "-Dschelm.artifact=$artifact" "-Dschelm.version=$engine_version" \
         "-Dmdep.outputFile=$output/$artifact.classpath" \
         org.apache.maven.plugins:maven-dependency-plugin:3.9.0:build-classpath

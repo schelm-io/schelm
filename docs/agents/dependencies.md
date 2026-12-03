@@ -39,8 +39,11 @@ qualify a particular pair.
 ## Maven consumer check
 
 The paired qualification runs this check after the engine publishes to its
-isolated Maven repository. It can also be run directly with Java 21 and
-Maven on PATH.
+isolated Maven repository. It can also be run directly with Java 21.
+The checked-in Maven Wrapper pins Maven 3.9.11 and verifies the distribution
+ZIP against its SHA-256 on first use. Bootstrap needs network access,
+`unzip` and either `sha256sum` or `shasum`. Set `MAVEN_USER_HOME` to an empty
+directory to exercise a clean wrapper bootstrap.
 
 ```sh
 bash qualification/check-published-maven.sh "$repo"
