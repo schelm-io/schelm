@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+initscript {
+    def security = gradle.startParameter.initScripts.find { it.name == 'inventory.gradle' }.parentFile
+    def tooling = new File(security, 'tooling/build/classpath')
+    if (!tooling.isDirectory()) {
+        throw new GradleException('Run prepareInventoryTooling before using the inventory init script')
+    }
+    dependencies { classpath fileTree(tooling) { include '*.jar' } }
+}
+
+import org.cyclonedx.Version
+import org.cyclonedx.gradle.CyclonedxPlugin
+import org.cyclonedx.model.Component
+
+def security = gradle.startParameter.initScripts.find { it.name == 'inventory.gradle' }.parentFile
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    def revision = root.providers.exec {
+        workingDir root.projectDir
+        commandLine 'git', 'rev-parse', 'HEAD'
+    }.standardOutput.asText.get().trim()
+    def aggregate = root.tasks.register('securityInventories') {
+        group = 'verification'
+        description = 'Retain finished artifacts and paired CycloneDX runtime inventories.'
+    }
+    root.allprojects.each { producer ->
+        def isPackage = producer.tasks.names.contains('verifyPackageAssembly')
+        def isCli = producer.name == 'schelm-cli' && producer.tasks.names.contains('shadowJar')
+        def isPublishedJar = root.name in ['schelm', 'schelm-manifests'] &&
+            producer.plugins.hasPlugin('maven-publish') && producer.tasks.names.contains('jar')
+        if (!isPackage && !isCli && !isPublishedJar) return
+
+        def kind = isPackage ? 'package' : isCli ? 'shaded' :
+            producer.plugins.hasPlugin('java-gradle-plugin') ? 'plugin-execution' : 'thin'
+        def archive = producer.tasks.named(isPackage ? 'packageZip' : isCli ? 'shadowJar' : 'jar')
+        def sourceBom
+        if (!isPackage) {
+            producer.pluginManager.apply(CyclonedxPlugin)
+            sourceBom = producer.tasks.named('cyclonedxDirectBom') {
+                includeConfigs = ['runtimeClasspath']
+                includeMetadataResolution = false
+                includeBuildSystem = false
+                failOnUnresolvedDependencies = true
+                schemaVersion = Version.VERSION_17
+                projectType = isCli ? Component.Type.APPLICATION : Component.Type.LIBRARY
+                xmlOutput.convention((RegularFile) null)
+            }
+        }
+        def inventory = producer.tasks.register('securityInventory') {
+            dependsOn archive
+            dependsOn isPackage ? producer.tasks.named('verifyPackageAssembly') : sourceBom
+            doLast {
+                def archiveTask = archive.get()
+                if (isCli) {
+                    def runtime = producer.configurations.runtimeClasspath
+                    if (archiveTask.configurations.get().toList() != [runtime] ||
+                            archiveTask.includedDependencies.files != runtime.files) {
+                        throw new GradleException('Shadow inputs differ from the selected runtime artifacts')
+                    }
+                }
+                def command = [
+                    'python3', new File(security, 'inventory.py').absolutePath,
+                    root.projectDir.absolutePath, revision, kind, archiveTask.archiveFile.get().asFile.absolutePath,
+                    producer.layout.buildDirectory.dir('security-inventory').get().asFile.absolutePath,
+                ]
+                if (sourceBom) {
+                    // The pinned plugin validates its declared JSON output and fails on schema errors.
+                    command += ['--inventory', sourceBom.get().jsonOutput.get().asFile.absolutePath]
+                }
+                def companion = root.providers.gradleProperty('securityCompanionRevision').orNull
+                if (companion) command += ['--companion', companion]
+                def result = producer.providers.exec { commandLine command }
+                result.result.get().assertNormalExitValue()
+                logger.lifecycle(result.standardOutput.asText.get().trim())
+            }
+        }
+        aggregate.configure { dependsOn inventory }
+    }
+}
