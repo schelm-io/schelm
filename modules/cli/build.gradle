@@ -42,12 +42,13 @@ dependencies {
     testImplementation 'org.apache.groovy:groovy-yaml'
     testImplementation 'org.apache.groovy:groovy-json'
     implementation libs.picocli
-    implementation platform(libs.jackson.bom)
+    implementation platform(libs.cli.jackson.bom)
     implementation libs.jackson.core
-    implementation platform(libs.slf4j.bom)
+    implementation platform(libs.cli.slf4j.bom)
     implementation libs.slf4j.api
     implementation libs.slf4j.jul
-    implementation 'ch.qos.logback:logback-classic:1.6.8'
+    implementation libs.logback.classic
+    constraints { implementation libs.snakeyaml }
     compileOnly libs.klum.compiler
     testCompileOnly libs.klum.compiler
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

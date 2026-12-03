@@ -7,39 +7,50 @@ including examples and Java consumers that resolve those publications.
 
 ## Version policy
 
-The root version catalog contains the engine's Groovy, KlumAST and Spock lane
-and the CLI's allowable picocli patch range. The upstream Jackson BOM aligns
-the provider family, and the API keeps a direct runtime Databind dependency
-for Maven mediation. A KlumAST train change needs
-explicit review across the plugin requests, libraries and qualification
-assertions. The existing public Klum conventions supply the Groovy and KlumAST
-BOMs to the projects that use them. SLF4J uses its upstream BOM so the CLI API
-and JUL bridge move together. Spock and its JUnit platform use the upstream
-constraints selected by the qualified Spock variant.
+The engine catalog distinguishes the compiler and publication trains from
+the independently updatable CLI runtime graph. Gradle's rich versions set the
+allowed ranges in private configurations. Strict lockfiles record the exact
+selected versions.
+
+| Scope | Policy |
+| --- | --- |
+| CLI picocli and Logback | Patch updates in the qualified 4.7 and 1.6 lines, starting at 4.7.7 and 1.6.8 |
+| CLI Jackson and SLF4J | Ordinary BOMs with bounded 2.22 and 2.0 ranges, starting at 2.22.4 and 2.0.20. The BOMs own module versions. |
+| CLI SnakeYAML | Transitive constraint for the 2.x line, starting at 2.5 |
+| Engine API, Runtime and Renderer publications | Ordinary BOM imports publish explicit provider floors. The API keeps a direct runtime Databind dependency for Maven mediation. The Jackson and SLF4J modules take their versions from those BOMs. |
+| KlumAST, Groovy and Spock | Deliberate coordinated changes. KlumAST convention and Schema requests, marker and implementation locks, BOM, compiler, Schema/runtime modules and qualification assertions must advance together. The Spock artifact and Groovy compiler are a qualified pair. |
+| Gradle Wrapper, Spotless and Shadow | Explicit build-tool changes require checking plugin compatibility with the Wrapper, artifact assembly and source attribution. Plugin transitive versions remain in native script locks. |
+| Other publication and tooling inputs | Commons Compress reads untrusted ZIP structures as part of the Package contract. CycloneDX validates the supported inventory/schema format. Their declarations change with an explicit compatibility review. Published SnakeYAML requests retain the existing API/runtime mediation floor. |
+
+The producer POMs publish declared dependencies and concrete ordinary BOM
+imports. Maven cannot resolve a version range in a BOM import. Gradle's
+runtime publication mapping also retains strict/rejected version semantics
+from rich declarations in module metadata. Keeping bounded ranges in private
+graphs allows lock-only updates while leaving downstream version selection
+to the existing publication contract. Advance a published provider floor
+deliberately and qualify the resulting consumer and Package graphs.
 
 Independent authoring builds declare versions for their own build boundary.
-Always advance the engine modules and plugin markers as one train. Manifests
-and engine retain separate publication versions and qualify a particular pair.
-
-Library publications describe declared dependencies and imported BOMs. The
-project and script lockfiles record local resolution and are excluded from
-publication. A normal Gradle platform lets downstream builds participate in
-version selection. Packages still derive their inventory and provider
-requirements from their own resolved inputs.
+Keep deliberate fixture inputs, including the inherited older compiler and
+unavailable dependencies. Advance the engine modules and plugin markers as
+one train. Manifests and engine retain separate publication versions and
+qualify a particular pair.
 
 ## Maven consumer check
 
-After publishing the engine to a new isolated local repository, run this check
-with Java 21 and Maven on PATH.
+The paired qualification runs this check after the engine publishes to its
+isolated Maven repository. It can also be run directly with Java 21 and
+Maven on PATH.
 
 ```sh
-bash qualification/check-published-maven.sh "$repo" 0.1.0-SNAPSHOT 2.22.4
+bash qualification/check-published-maven.sh "$repo"
 ```
 
-The check uses the API, Runtime and Operator Schema POMs from the finished
-publications. It observes the actual Jackson classes and JARs on each ordinary
-Maven classpath. Update the expected Jackson argument when qualifying an
-intentional provider version change.
+Maven resolves the finished API, Runtime and Operator Schema POMs with
+ordinary mediation in a separate temporary repository. The expected
+provider version comes from the API runtime's committed Jackson BOM lock.
+The probe checks the actual class versions and JARs, and qualification
+records its elapsed time in the boundaries log.
 
 ## Refreshing a lock
 
@@ -77,7 +88,12 @@ check the resulting graph. Retain the explicit plugin version declarations
 because the script classpath can resolve when its lockfile is missing. Keep
 script lockfiles that record external components. Core-only script
 classpaths and the local version catalog can generate empty files. There
-are currently no settings plugin requests.
+are currently no settings plugin requests. Paired qualification rejects
+working-tree changes to committed script locks in either checkout. The
+existing classpath guard also requires a nonempty native lock for every
+external plugin classpath it observes. Commit intentional lock updates
+before invoking the paired qualification. Copied and deliberate
+graph-mutation fixtures retain their own qualification paths.
 
 The standalone private-closure fixture intentionally constructs alternate
 versions, variants and classifiers. The external producer and author-test
