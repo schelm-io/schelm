@@ -42,7 +42,7 @@ dependencies {
     testImplementation 'org.apache.groovy:groovy-yaml'
     testImplementation 'org.apache.groovy:groovy-json'
     implementation 'info.picocli:picocli:4.7.7'
-    implementation 'com.fasterxml.jackson.core:jackson-core:2.19.2'
+    implementation 'com.fasterxml.jackson.core:jackson-core:2.22.4'
     implementation 'org.slf4j:slf4j-api:2.0.20'
     implementation 'org.slf4j:jul-to-slf4j:2.0.20'
     implementation 'ch.qos.logback:logback-classic:1.6.8'
