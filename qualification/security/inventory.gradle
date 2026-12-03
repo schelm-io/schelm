@@ -28,8 +28,9 @@ gradle.projectsEvaluated {
     root.allprojects.each { producer ->
         def isPackage = producer.tasks.names.contains('verifyPackageAssembly')
         def isCli = producer.name == 'schelm-cli' && producer.tasks.names.contains('shadowJar')
-        if (!isPackage && !isCli && !producer.plugins.hasPlugin('maven-publish')) return
-        if (!isPackage && !producer.tasks.names.contains('jar')) return
+        def isPublishedJar = root.name in ['schelm', 'schelm-manifests'] &&
+            producer.plugins.hasPlugin('maven-publish') && producer.tasks.names.contains('jar')
+        if (!isPackage && !isCli && !isPublishedJar) return
 
         def kind = isPackage ? 'package' : isCli ? 'shaded' :
             producer.plugins.hasPlugin('java-gradle-plugin') ? 'plugin-execution' : 'thin'
