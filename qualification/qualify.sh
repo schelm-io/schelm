@@ -19,6 +19,7 @@ if ! "$SCHELM_TARGETS_PYTHON" -c 'import yaml, jsonschema'; then
     exit 2
 fi
 command -v kubeconform >/dev/null
+command -v openssl >/dev/null
 for checkout in "$root" "$SCHELM_MANIFESTS_DIR"; do
     git -C "$checkout" diff --exit-code HEAD -- ':(glob)**/buildscript-gradle.lockfile'
 done
@@ -80,6 +81,10 @@ done
 "$SCHELM_TARGETS_PYTHON" qualification/validate-yaml-models.py \
     --output "$evidence/yaml-models.json" 2>&1 | tee "$evidence/yaml-models.log"
 cli="$root/modules/cli/build/libs/schelm-cli.jar"
+"$SCHELM_TARGETS_PYTHON" qualification/qualify-cli-distribution.py \
+    "$root"/modules/cli/build/distributions/schelm-*.tar.gz "$cli" \
+    "$evidence/maven-local" "$evidence/cli-distribution" \
+    2>&1 | tee "$evidence/cli-distribution.log"
 "$JAVA_HOME/bin/java" -cp "$cli" groovy.ui.GroovyMain \
     -e "assert GroovySystem.version == '5.1.3'; println GroovySystem.version" \
     2>&1 | tee "$evidence/cli-groovy.txt"

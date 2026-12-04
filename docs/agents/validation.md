@@ -8,7 +8,9 @@ See the [dependency policy and lock update procedure](dependencies.md).
 
 Check out exact engine and manifests revisions. The published Java consumer
 check uses its [checksum-pinned Maven Wrapper](../../qualification/maven-consumer/.mvn/wrapper/maven-wrapper.properties).
-Install checksum-verified kubeconform v0.7.0 on PATH. Create a Python
+Install checksum-verified kubeconform v0.7.0 and make `openssl` available
+on PATH. Use a Java 21 JDK with `keytool` to build the artifacts and
+prepare the archive check's synthetic HTTPS fixture. Create a Python
 environment and install
 [yaml-validation-requirements.txt](../../qualification/yaml-validation-requirements.txt)
 and set `SCHELM_TARGETS_PYTHON` to its Python executable. Fetch and verify the
@@ -55,11 +57,64 @@ revision from `SCHELM_ENGINE_REVISION`.
   repository containing the reference ZIPs. Select the pinned manifests checkout
   with `SCHELM_MANIFESTS_DIR` or `-PschelmManifestsDir=/absolute/checkout` and use
   the Python environment described above.
+- CLI distribution: `./gradlew :schelm-cli:shadowDistTar` builds the versioned
+  archive. The complete qualification path exercises its extracted launcher
+  against the independently built Order and Operator Packages. The log
+  records the host, Java build, archive and contained JAR digests.
 
 Use the complete path for changes to published contracts, Package verification,
 runtime assembly or a new engine/manifests pairing. It exercises original Script
 execution and sharing, classloader identity, independent producer metadata and
 repeat assembly, real output preservation and pinned offline rendering.
+
+## Replay the archive with a Java 21 JRE
+
+Build the archive and publish the finished Package inputs with a Java 21 JDK.
+Run the following from the engine root with the pinned manifests checkout and
+a new absolute Maven repository path. The macOS AArch64 verification used
+Zulu 21.0.2+13-LTS for these Wrapper builds.
+
+```bash
+export JAVA_HOME=/absolute/path/to/jdk-21/Contents/Home
+manifests=/absolute/path/to/schelm-manifests
+repository=/absolute/path/to/new-maven-repository
+
+./gradlew "-Dmaven.repo.local=$repository" :schelm-cli:shadowDistTar publishToMavenLocal
+"$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$repository" \
+    :schelm-manifests-kubernetes-strimzi:publishToMavenLocal
+for producer in libraries/reference-supplier examples/reference-operator examples/order; do
+    "$producer/gradlew" -p "$producer" "-Dmaven.repo.local=$repository" publishToMavenLocal
+done
+```
+
+The archive probe makes a cold copy of the Order checkout from the existing
+descriptor and Models and takes both ZIPs from that same repository. The
+existing `prepareGitOpsFixtures` task resolves its checkouts up front and
+exports their schemas through the direct JAR. Using its prepared state would
+skip the archive's cold resolve. The JVM test suite's HTTPS fixture runs a
+JSSE peer backed by PKCS12. The focused archive probe runs a Python peer that
+loads a PEM certificate and private key, generated together by OpenSSL.
+`keytool` imports the certificate into the probe client's truststore.
+One macOS AArch64 run took 19.90 seconds wall time for the extracted-archive
+probe with finished artifacts. In a separate warm Wrapper profile,
+generating the scripts and compressing the tar took 0.66 seconds of task time
+with the shaded JAR up to date.
+
+Run just the archive probe with the JRE selected in `JAVA_HOME` and the Python
+environment from the complete qualification prerequisites. The macOS AArch64
+verification used the Temurin 21.0.13.1+2 JRE, which includes `keytool` and has
+no `javac`. The probe uses `keytool` only for TLS fixture preparation.
+Installed ScHelm uses the JRE's `java`.
+
+```bash
+jre=/absolute/path/to/jdk-21.0.13.1+2-jre/Contents/Home
+"$jre/bin/java" -version
+test ! -e "$jre/bin/javac"
+
+JAVA_HOME="$jre" "$SCHELM_TARGETS_PYTHON" qualification/qualify-cli-distribution.py \
+    modules/cli/build/distributions/schelm-0.1.0-SNAPSHOT.tar.gz \
+    modules/cli/build/libs/schelm-cli.jar "$repository" /absolute/path/to/new-archive-results
+```
 
 ## Source license headers
 

@@ -38,6 +38,14 @@ that matches the actual selected publication bytes to the producing revision.
 Keep the binding with its inputs in trusted storage. These are integrity
 records without authenticated provenance.
 
+The CLI distribution uses the same shaded subject. In the complete
+qualification output, match the CLI distribution check's `containedJar.sha256`
+to the shaded subject's `artifact.sha256` in `binding.json`. The distribution
+check verifies the embedded JAR bytes against the producing build's
+`shadowJar` output and records the outer tarball digest alongside that JAR
+digest. Retain the distribution qualification record with the shaded subject
+when reviewing a finished archive.
+
 | Subject | Inventory scope |
 | --- | --- |
 | Shaded CLI | The standard Gradle BOM describes the resolved runtime closure. The opt-in task compares Shadow's actual selected inputs against that closure. The detached binding identifies the finished JAR. Upstream-shaded components, including previously inspected components inside Woodstox, remain outside routine recognition. Recheck that coverage when shading inputs change or before the first public release. |
