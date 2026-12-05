@@ -58,6 +58,23 @@ jobs:
           subjects=(modules/cli/build/security-inventory/*)
           test "${#subjects[@]}" = 1
           python3 ../qualification/security/public_pilot.py prepare "${subjects[0]}" "$RUNNER_TEMP/c2-input"
+      - name: Record CLI source availability
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'NOTICE'
+          ### Source for `c2-input-cli-6df66423`
+
+          This Actions artifact contains the ScHelm CLI at SHA-256 `c3ee0f228954c70893d326759e72305ca863da6043ec95acc0b3538e9ea0d439`.
+          It includes QOS.ch Logback Core and Classic 1.6.8, distributed under Eclipse Public License 2.0.
+          The corresponding source is available under EPL-2.0.
+
+          Download the [exact Logback source and build files](https://codeload.github.com/qos-ch/logback/tar.gz/2f625e4c587b6bd33aa3e97576c040cb03140c8d)
+          together with the [full EPL-2.0 agreement](https://raw.githubusercontent.com/schelm-io/schelm/6df664235c86f894048e280e30cb58bcd4778951/modules/cli/third-party/ch.qos.logback/EPL-2.0.txt).
+          The publisher also supplies the [Core source JAR](https://repo.maven.apache.org/maven2/ch/qos/logback/logback-core/1.6.8/logback-core-1.6.8-sources.jar)
+          and [Classic source JAR](https://repo.maven.apache.org/maven2/ch/qos/logback/logback-classic/1.6.8/logback-classic-1.6.8-sources.jar).
+          ScHelm's [Apache-2.0 source and assembly instructions](https://github.com/schelm-io/schelm/tree/6df664235c86f894048e280e30cb58bcd4778951)
+          are available at the producer revision. The executable preserves upstream notices and the Logback license texts under `META-INF/third-party/`.
+          NOTICE
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: input
         with:
