@@ -98,6 +98,8 @@ Run the offline regression tests independently with
 qualification runs them before the product builds. The tests use synthetic
 scanner input and require neither Trivy nor a network connection.
 
+The [manual public C2 pilot](public-reassessment.md) documents the separate hosted workflow.
+
 ## Operating proposal
 
 Run the command daily against the unchanged active subjects, refresh the

@@ -1,0 +1,13 @@
+{
+  "artifact": {
+    "file": "artifact.jar",
+    "name": "commons-text-1.9.jar",
+    "sha256": "0812f284ac5dd0d617461d9a2ab6ac6811137f25122dfffd4788a4871e732d00"
+  },
+  "companionSource": null,
+  "inventory": {
+    "sha256": "155475a83b1534857fae8a582c7656daaa6f3858da445ac5de5a9e27cc3676a8"
+  },
+  "kind": "thin",
+  "sourceRevision": "cb85bed468e99d34b88d0c81fe20eb3b1615660e"
+}
