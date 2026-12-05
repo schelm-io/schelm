@@ -70,15 +70,16 @@ class PublicPilotTest(unittest.TestCase):
         self.assertNotEqual(pilot.material(public), pilot.material(prior))
         self.assertNotEqual(pilot.material(public), pilot.material({"findings": []}))
 
-    def test_previous_complete_uses_only_trusted_complete_binding(self):
+    def test_previous_complete_uses_older_trusted_successful_binding(self):
         binding = {"sourceRevision": "candidate"}
         entries = [
+            {"id": 41, "name": pilot.COMPLETE_NAME, "expired": False, "workflow_run": {"id": 40}},
             {"id": 31, "name": pilot.COMPLETE_NAME, "expired": False, "workflow_run": {"id": 30}},
             {"id": 21, "name": pilot.COMPLETE_NAME, "expired": False, "workflow_run": {"id": 20}},
         ]
         run = {
             "event": "workflow_dispatch", "head_branch": "main", "path": pilot.WORKFLOW,
-            "head_repository": {"full_name": "schelm-io/schelm"}, "status": "completed",
+            "head_repository": {"full_name": "schelm-io/schelm"}, "status": "completed", "conclusion": "success",
         }
         report = {"mode": "product", "status": "matches-requiring-triage", "binding": binding}
 
@@ -88,9 +89,22 @@ class PublicPilotTest(unittest.TestCase):
             destination.mkdir()
             (destination / "report.json").write_text(json.dumps(report))
 
-        with patch.object(pilot, "github", side_effect=[{"artifacts": entries}, {**run, "event": "pull_request"}, run]):
+        responses = [{"artifacts": entries}, {**run, "event": "pull_request"}, {**run, "conclusion": "failure"}, run]
+        with patch.object(pilot, "github", side_effect=responses):
             with patch.object(pilot, "retrieve", side_effect=write_previous):
                 self.assertEqual(pilot.previous_complete(self.root, binding), (report, 20))
+
+    def test_failed_notifier_does_not_suppress_unchanged_findings(self):
+        binding = {"sourceRevision": "candidate"}
+        entries = [{"id": 21, "name": pilot.COMPLETE_NAME, "expired": False, "workflow_run": {"id": 20}}]
+        run = {
+            "event": "workflow_dispatch", "head_branch": "main", "path": pilot.WORKFLOW,
+            "head_repository": {"full_name": "schelm-io/schelm"}, "status": "completed", "conclusion": "failure",
+        }
+        with patch.object(pilot, "github", side_effect=[{"artifacts": entries}, run]):
+            with patch.object(pilot, "retrieve") as retrieve:
+                self.assertEqual(pilot.previous_complete(self.root, binding), (None, None))
+                retrieve.assert_not_called()
 
     def test_failure_does_not_replace_complete_report(self):
         for mode, failure in (("failure-control", "no-report-control"), ("product", "input-retrieval")):

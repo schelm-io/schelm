@@ -61,10 +61,12 @@ triage use [private vulnerability reporting](../../SECURITY.md).
 - Complete product reports use `c2-complete-product`. They are kept
   separately from incomplete attempts. C2 compares the current report with
   the newest retained matching binding among the five most recent artifacts
-  of that name with a trusted workflow origin. A first assessment with matches
-  or a material set change produces one notification. Feed timestamps and
-  ordering changes do not. If no comparable retained report is found, the
-  run uses an empty baseline.
+  of that name from trusted workflows that concluded successfully. A
+  complete report stays available as assessment evidence after a notifier
+  failure. It cannot suppress the next notification. A first assessment with
+  matches or a material set change produces one notification. Feed timestamps
+  and ordering changes do not. Without a comparable successful run, C2 uses
+  an empty baseline.
 - C1 incomplete results produce a structured `incomplete` report. Setup,
   retrieval or execution failure can produce `execution-failure`, or leave
   no usable report. The notifier also checks the assessment job result to

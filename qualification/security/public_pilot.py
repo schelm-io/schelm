@@ -124,7 +124,7 @@ def previous_complete(work, binding):
             continue
         run_id = artifact["workflow_run"]["id"]
         run = github(f"actions/runs/{run_id}")
-        if not trusted_run(run):
+        if not trusted_run(run) or run["conclusion"] != "success":
             continue
         destination = work / f"prior-{artifact['id']}"
         retrieve(artifact, destination, ("report.json", "inventory.cdx.json"))
