@@ -1,0 +1,164 @@
+name: C2 public reassessment
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Pilot operation
+        type: choice
+        required: true
+        options:
+          - product
+          - prepare
+          - advisory-control
+          - failure-control
+      artifact_id:
+        description: Exact prepared Actions artifact ID (product only)
+        type: string
+
+permissions: {}
+concurrency:
+  group: c2-public-reassessment
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'schelm-io/schelm' && github.ref == 'refs/heads/main' && inputs.mode == 'prepare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Require explicit redistribution clearance
+        env:
+          APPROVED_SOURCE: ${{ vars.SCHELM_C2_BINARY_UPLOAD_APPROVED_SOURCE }}
+        run: |
+          if [[ "$APPROVED_SOURCE" != 6df664235c86f894048e280e30cb58bcd4778951 ]]; then
+            echo "::error::Approval to retain the selected product JAR in public Actions is required"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 6df664235c86f894048e280e30cb58bcd4778951
+          persist-credentials: false
+          path: qualified
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare the qualified CLI input once
+        run: |
+          cd qualified
+          ./gradlew -p qualification/security/tooling prepareInventoryTooling
+          ./gradlew -I qualification/security/inventory.gradle \
+            -PsecurityCompanionRevision=5e82caf448dab9dd88653c64521691fb48894563 :schelm-cli:securityInventory
+          subjects=(modules/cli/build/security-inventory/*)
+          test "${#subjects[@]}" = 1
+          python3 ../qualification/security/public_pilot.py prepare "${subjects[0]}" "$RUNNER_TEMP/c2-input"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: input
+        with:
+          name: c2-input-cli-6df66423
+          path: |
+            ${{ runner.temp }}/c2-input/artifact.jar
+            ${{ runner.temp }}/c2-input/inventory.cdx.json
+            ${{ runner.temp }}/c2-input/binding.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Record input receipt
+        env:
+          ARTIFACT_ID: ${{ steps.input.outputs.artifact-id }}
+          ARCHIVE_SHA: ${{ steps.input.outputs.artifact-digest }}
+        run: printf 'Prepared artifact ID %s, Actions archive SHA-256 %s\n' "$ARTIFACT_ID" "$ARCHIVE_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  assess:
+    if: github.repository == 'schelm-io/schelm' && github.ref == 'refs/heads/main' && inputs.mode != 'prepare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      status: ${{ steps.assessment.outputs.status }}
+      notify: ${{ steps.assessment.outputs.notify }}
+      count: ${{ steps.assessment.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install checksum-pinned Trivy
+        if: inputs.mode != 'failure-control'
+        run: |
+          package="$RUNNER_TEMP/trivy.tar.gz"
+          curl --fail --silent --show-error --location --max-time 120 \
+            https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz -o "$package"
+          printf '%s  %s\n' bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf "$package" | sha256sum --check --status
+          mkdir "$RUNNER_TEMP/trivy"
+          tar -xzf "$package" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+      - name: Reassess retained bytes without building
+        id: assessment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: python3 qualification/security/public_pilot.py assess "$MODE" "$RUNNER_TEMP/c2-assessment" --artifact-id "$ARTIFACT_ID"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.assessment.outputs.status != ''
+        with:
+          name: ${{ inputs.mode == 'product' && (steps.assessment.outputs.status == 'no-advisory-matches' || steps.assessment.outputs.status == 'matches-requiring-triage') && 'c2-complete-product' || format('c2-report-{0}', inputs.mode) }}
+          path: |
+            ${{ runner.temp }}/c2-assessment/public/report.json
+            ${{ runner.temp }}/c2-assessment/public/inventory.cdx.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Fail incomplete or missing assessments
+        env:
+          OUTCOME: ${{ steps.assessment.outputs.status }}
+        run: |
+          case "$OUTCOME" in
+            no-advisory-matches|matches-requiring-triage) ;;
+            *) exit 1 ;;
+          esac
+
+  notify:
+    needs: assess
+    if: >-
+      always() && github.repository == 'schelm-io/schelm' && github.ref == 'refs/heads/main' &&
+      inputs.mode != 'prepare' && (needs.assess.outputs.notify == 'true' || needs.assess.result == 'failure' || needs.assess.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      issues: write
+    steps:
+      - name: Notify the pilot maintainer on issue 23
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          STATUS: ${{ needs.assess.outputs.status }}
+          RESULT: ${{ needs.assess.result }}
+          COUNT: ${{ needs.assess.outputs.count }}
+        run: |
+          case "$MODE" in
+            product) label="Qualified CLI" ;;
+            advisory-control) label="Public advisory control (third-party test fixture)" ;;
+            failure-control) label="No-report control (intentional test failure)" ;;
+            *) exit 1 ;;
+          esac
+          case "$STATUS:$RESULT" in
+            no-advisory-matches:success|matches-requiring-triage:success)
+              [[ "$COUNT" =~ ^[0-9]{1,6}$ ]]
+              detail="Public advisory findings changed ($COUNT occurrence(s) in scope). Advisory only." ;;
+            incomplete:*) detail="Assessment incomplete. A prior complete report still stands." ;;
+            *) detail="Assessment execution or retention failed. A usable report may be absent. A prior complete report still stands." ;;
+          esac
+          {
+            printf '@pauxus C2 — %s. %s\n\n[Workflow run](https://github.com/schelm-io/schelm/actions/runs/%s)\n' \
+              "$label" "$detail" "$GITHUB_RUN_ID"
+            if [[ "$MODE" != product ]]; then
+              printf '\nPlease acknowledge receipt of this pilot control here.\n'
+            fi
+          } | gh issue comment 23 --repo schelm-io/schelm --body-file -

@@ -1,0 +1,10 @@
+[
+  {
+    "purl": "pkg:maven/org.apache.commons/commons-text@1.9",
+    "aliases": [
+      "CVE-2022-42889"
+    ],
+    "severity": "UNKNOWN",
+    "source": "https://commons.apache.org/proper/commons-text/security.html"
+  }
+]
