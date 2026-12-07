@@ -11,7 +11,7 @@
 | `keycloak-operator-package` | Operator fixture Schema and private closure | Runtime 1 |
 
 The runtime provides API/shared Domain, Environment, Fact, Secret and resource-class
-bases, Groovy 5.1.3, KlumAST 4.3.0-m.1, validation and current CLI infrastructure,
+bases, Groovy 5.1.3, KlumAST 4.3.0-m.2, validation and current CLI infrastructure,
 including Kubernetes helpers, target-support and target-yaml. OrderEnvironment
 extends OpsEnvironment; Worker links directly to OpsEnvironment. Only the Operator
 defines Ops types. Keycloak uses shared runtime APIs without a concrete fixture-type
@@ -152,7 +152,7 @@ information where feasible, while retaining exact names and defining-JAR ownersh
 in `package.yaml` and qualifying the finished result. Consumer-side discovery
 remains unchanged.
 
-The exporter's reference check is limited to the generated KlumAST 4.3.0-m.1 subset.
+The exporter's reference check is limited to the generated KlumAST 4.3.0-m.2 subset.
 The published plugin's `JsonSchemaProjection` emits a root `$ref` and `$defs`,
 object/property and map-value schemas, array `items`, and constraint `allOf`/`anyOf` entries.
 Its references are same-document JSON Pointers to one `$defs` entry, with URI
@@ -207,10 +207,11 @@ Producer declarations use the same nested maps/lists and pass data through the
 small Java-callable `ProductDescriptor.fromStruct(Map, String)` contract.
 `PackageDescriptorWriter` bridges build tools in a Java-21 process: bounded data
 input, trusted FromStruct construction, ordinary KlumAST/Jackson structured
-output and deterministic YAML. Gradle supplies JSON as data to avoid loading Groovy 5 in Gradle's embedded
-Groovy. Emission uses fixed field order, ordinary plain Schema-owned keys,
-double-quoted String values with explicit escapes and LF; repeated fixed inputs
-preserve all semantic sequence orders and produce identical bytes. Before writing,
+output and deterministic YAML. Gradle supplies JSON as data so the build does
+not need to load Groovy 5 in Gradle's embedded Groovy. KlumYaml emits with the
+descriptor's 64 KiB UTF-8 limit and depth-12 limit. It preserves mapping and
+sequence order, quotes ambiguous String keys, emits lowercase Boolean literals
+and writes LF line endings. Repeated fixed inputs produce identical bytes. Before writing,
 the Writer reparses the emitted bytes through the same trusted contract and
 compares the complete typed projections with exact value/list-order equality.
 Parseable YAML alone is insufficient: any unsupported or value-changing emission
@@ -221,22 +222,20 @@ The common finished-product preflight still validates the assembled ZIP.
 
 ### Existing KlumAST/Jackson structured output
 
-The completed trusted Schema uses the existing published `klum-ast-jackson:4.3.0-m.1`
-module's [ordinary POJO output](https://github.com/klum-dsl/klum-ast/blob/db6b42ee247dc34bfdbc52aeb8487521aceaf6e9/docs/user/Jackson-Integration.md#export)
+The completed trusted Schema uses the existing published `klum-ast-jackson:4.3.0-m.2`
+module's [ordinary POJO output](https://github.com/klum-dsl/klum-ast/blob/de6b410361a05d2d6450e99d9d099bc516eed290/docs/user/Jackson-Integration.md#export)
 through `JsonMapper.convertValue`. A real Order
 probe confirmed exact field selection, nested objects and sequence order without
 Owner/Builder/synthetic state. Standard `NON_NULL` inclusion omits absent roles;
 root/type `@JsonPropertyOrder` and alphabetical fallback make member order stable.
 `@JsonProperty` on the two enum constants selects the same external tokens as
 `@Struct.Name` for FromStruct/JSON Schema. Struct naming does not configure Jackson
-implicitly. Jackson 2.19.2 remains the existing runtime baseline.
+implicitly. The Jackson adapter uses the Jackson 2.23 family.
 
-This replaces the handwritten field-by-field projection. The mapper receives only
-ScHelm's fixed completed descriptor Schema, never selected Package objects. No
-KlumAST extension, custom serializer, generic YAML module or import path is added.
-The bounded parser still calls ordinary FromStruct; Jackson is used only for
-structured output before the small fixed-key YAML emitter and exact semantic
-reparse check described above.
+The mapper receives only ScHelm's fixed completed descriptor Schema. The
+optional KlumAST YAML module emits its projected data tree. The existing
+SnakeYAML reader still calls ordinary FromStruct and owns descriptor admission
+and the post-emission semantic check.
 
 ### JSON Schema and authoritative runtime constraints
 

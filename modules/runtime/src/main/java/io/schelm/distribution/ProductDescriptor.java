@@ -3,19 +3,19 @@ package io.schelm.distribution;
 
 import io.schelm.api.PackageMetadata;
 import com.blackbuild.klum.ast.jackson.KlumAstModule;
+import com.blackbuild.klum.ast.yaml.KlumYaml;
+import com.blackbuild.klum.ast.yaml.KlumYamlLimits;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.schelm.distribution.schema.*;
-import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.events.*;
 import org.yaml.snakeyaml.nodes.*;
-import org.yaml.snakeyaml.representer.Representer;
 
 import java.io.*;
 import java.nio.ByteBuffer;
@@ -108,35 +108,15 @@ public record ProductDescriptor(PackageSchema schema) {
         }
     }
 
-    /** Fixed plain Schema keys and double-quoted String values; semantic sequence order is never sorted. */
+    private static final KlumYaml DESCRIPTOR_YAML = KlumYaml.builder()
+            .withLimits(KlumYamlLimits.builder()
+                    .withOutputBytes(ProductArchive.MAX_DESCRIPTOR_BYTES)
+                    .withDepth(MAX_DEPTH)
+                    .build())
+            .build();
+
     public byte[] yaml() {
-        DumperOptions options = new DumperOptions();
-        options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-        options.setDefaultScalarStyle(DumperOptions.ScalarStyle.DOUBLE_QUOTED);
-        options.setNonPrintableStyle(DumperOptions.NonPrintableStyle.ESCAPE);
-        options.setIndicatorIndent(2);
-        options.setIndentWithIndicator(true);
-        options.setPrettyFlow(true);
-        options.setSplitLines(false);
-        options.setLineBreak(DumperOptions.LineBreak.UNIX);
-        Representer representer = new Representer(options) {
-            @Override protected Node representMapping(Tag tag, Map<?, ?> mapping, DumperOptions.FlowStyle style) {
-                MappingNode node = (MappingNode) super.representMapping(tag, mapping, style);
-                // Keep fixed Schema keys plain; dynamic input names retain quoted String identity.
-                for (int index = 0; index < node.getValue().size(); index++) {
-                    NodeTuple tuple = node.getValue().get(index);
-                    ScalarNode key = (ScalarNode) tuple.getKeyNode();
-                    if (Set.of("format", "representation", "runtime", "kind", "id", "version", "jars", "roots", "inputs",
-                            "renderer", "targets", "provided", "scripts", "application", "environment", "environments",
-                            "overrides", "type", "jar", "schemas", "required", "operator", "directory", "entries",
-                            "helpers", "script", "bundle", "types").contains(key.getValue()))
-                        node.getValue().set(index, new NodeTuple(new ScalarNode(Tag.STR, key.getValue(),
-                                key.getStartMark(), key.getEndMark(), DumperOptions.ScalarStyle.PLAIN), tuple.getValueNode()));
-                }
-                return node;
-            }
-        };
-        return new Yaml(representer, options).dump(toStruct()).getBytes(StandardCharsets.UTF_8);
+        return DESCRIPTOR_YAML.emit(toStruct(), "package.yaml").getBytes(StandardCharsets.UTF_8);
     }
 
     /** Ordinary KlumAST/Jackson output of the fixed trusted Schema; no Package types are inspected. */

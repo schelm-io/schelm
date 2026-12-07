@@ -136,7 +136,7 @@ public final class ModelValidationDiagnostics implements AutoCloseable {
         Required required = declaration.getAnnotation(Required.class);
         var beanConstraints = Arrays.stream(declaration.getDeclaredAnnotations())
                 .filter(annotation -> annotation.annotationType().isAnnotationPresent(Constraint.class)).toList();
-        // Public 4.3.0-m.1 synthesizes this exact mirror for @Required and rejects authored pairs.
+        // Public 4.3.0-m.2 synthesizes this exact mirror for @Required and rejects authored pairs.
         // Other/nonmatching metadata must not be silently coalesced.
         boolean requiredMirror = required != null && validate != null
                 && validate.value() == Validate.GroovyTruth.class

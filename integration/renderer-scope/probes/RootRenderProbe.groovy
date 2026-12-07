@@ -103,7 +103,7 @@ assert application.name == 'binding-source'
 assert results.size() == 7
 new File(output, 'root-render-results.json').text = JsonOutput.prettyPrint(JsonOutput.toJson([
     java: System.getProperty('java.version'), groovy: GroovySystem.version,
-    klumAst: '4.3.0-m.1', baseType: 'groovy.lang.Script', cases: results,
+    klumAst: '4.3.0-m.2', baseType: 'groovy.lang.Script', cases: results,
     sourceUnchanged: true, publicationAfterSuccessfulScriptOnly: true
 ])) + '\n'
 println 'All seven regular-Script render-root checks passed.'

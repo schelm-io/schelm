@@ -3,19 +3,20 @@
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :dependencies --write-locks
 com.blackbuild.annodocimal:anno-docimal-annotations:1.0.1=compileClasspath,renderCompiler
-com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-m.1=compileClasspath,renderCompiler
-com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-m.1=compileClasspath,renderCompiler
-com.blackbuild.klum.ast:klum-ast-bom:4.3.0-m.1=compileClasspath,renderCompiler
-com.blackbuild.klum.ast:klum-ast-jackson:4.3.0-m.1=renderCompiler
-com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.1=compileClasspath,renderCompiler
+com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-m.2=compileClasspath,renderCompiler
+com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-m.2=compileClasspath,renderCompiler
+com.blackbuild.klum.ast:klum-ast-bom:4.3.0-m.2=compileClasspath,renderCompiler
+com.blackbuild.klum.ast:klum-ast-jackson:4.3.0-m.2=renderCompiler
+com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.2=compileClasspath,renderCompiler
+com.blackbuild.klum.ast:klum-ast-yaml:4.3.0-m.2=renderCompiler
 com.blackbuild.klum.cast:klum-cast-annotations:0.5.0=compileClasspath,renderCompiler
 com.blackbuild.klum.cast:klum-cast-compile:0.5.0=compileClasspath
 com.blackbuild.klum.cast:klum-cast-spi:0.5.0=compileClasspath
-com.fasterxml.jackson.core:jackson-annotations:2.22=renderCompiler
-com.fasterxml.jackson.core:jackson-core:2.22.4=renderCompiler
-com.fasterxml.jackson.core:jackson-databind:2.22.4=renderCompiler
-com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.4=renderCompiler
-com.fasterxml.jackson:jackson-bom:2.22.4=renderCompiler
+com.fasterxml.jackson.core:jackson-annotations:2.23=renderCompiler
+com.fasterxml.jackson.core:jackson-core:2.23.0=renderCompiler
+com.fasterxml.jackson.core:jackson-databind:2.23.0=renderCompiler
+com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.23.0=renderCompiler
+com.fasterxml.jackson:jackson-bom:2.23.0=renderCompiler
 com.fasterxml:classmate:1.5.1=renderCompiler
 commons-codec:commons-codec:1.19.0=renderCompiler
 commons-io:commons-io:2.20.0=renderCompiler
@@ -35,5 +36,6 @@ org.jboss.logging:jboss-logging:3.4.3.Final=renderCompiler
 org.jspecify:jspecify:1.0.0=compileClasspath,renderCompiler
 org.slf4j:slf4j-api:2.0.20=renderCompiler
 org.slf4j:slf4j-bom:2.0.20=renderCompiler
+org.snakeyaml:snakeyaml-engine:3.2=renderCompiler
 org.yaml:snakeyaml:2.5=renderCompiler
 empty=annotationProcessor,renderAnnotationProcessor,renderCompileClasspath,renderRuntimeClasspath,testAnnotationProcessor

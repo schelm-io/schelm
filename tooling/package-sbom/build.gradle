@@ -6,6 +6,7 @@ plugins {
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 dependencies {
     api project(':schelm-runtime')
+    implementation platform(libs.jackson.bom)
     implementation 'org.cyclonedx:cyclonedx-core-java:13.5.0'
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'

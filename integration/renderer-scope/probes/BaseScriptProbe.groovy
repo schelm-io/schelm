@@ -70,6 +70,6 @@ assert results.size() == 6
 assert input.name == 'binding-source' && other.name == 'delegate-source'
 new File(output, 'base-script-results.json').text = JsonOutput.prettyPrint(JsonOutput.toJson([
     java: System.getProperty('java.version'), groovy: GroovySystem.version,
-    klumAst: '4.3.0-m.1', cases: results, inputsUnchanged: true
+    klumAst: '4.3.0-m.2', cases: results, inputsUnchanged: true
 ])) + '\n'
 println 'All six BaseScript checks passed.'
