@@ -2,6 +2,8 @@
 package io.schelm.projection;
 
 import groovy.lang.Closure;
+import groovy.transform.stc.ClosureParams;
+import groovy.transform.stc.FirstParam;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -10,6 +12,11 @@ import java.util.Map;
 /** Runtime construction used by generated map value projections. */
 public final class ProjectionMaps {
     private ProjectionMaps() {}
+
+    public static <K, V, R> Map<K, R> mapValues(Map<? extends K, V> selected, String field, Class<K> keyType,
+            @ClosureParams(FirstParam.SecondGenericType.class) Closure<R> mapper) {
+        return project(selected, field, keyType, Object.class, mapper);
+    }
 
     public static <K, T> Map<K, T> project(Map<?, ?> selected, String field, Class<K> keyType,
                                            Class<?> donorType, Closure<T> factory) {
@@ -40,9 +47,10 @@ public final class ProjectionMaps {
             } catch (Exception failure) {
                 throw new IllegalArgumentException(field + ": child construction failed at entry " + index, failure);
             }
-            if (result.putIfAbsent(checkedKey, child) != null) {
+            if (result.containsKey(checkedKey)) {
                 throw new IllegalArgumentException(field + ": key collision at entry " + index);
             }
+            result.put(checkedKey, child);
         }
         return Collections.unmodifiableMap(result);
     }

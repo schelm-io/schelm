@@ -9,10 +9,10 @@ import io.schelm.projection.Projection
 class GuardedEachOperations {
     @Donor Inputs source
 
-    @Project(value = { source.topics }, each = { it.name = 'changed'; it.name }) List<String> assignment
-    @Project(value = { source.topics }, each = { int count = 0; ++count; it.name }) List<String> prefix
-    @Project(value = { source.topics }, each = { int count = 0; count++; it.name }) List<String> postfix
-    @Project(value = { source.topics }, each = { decorate(it.name) }) List<String> implicitReceiver
+    @Project(value = { source.topics }, values = true, each = { it.name = 'changed'; it.name }) List<String> assignment
+    @Project(value = { source.topics }, values = true, each = { int count = 0; ++count; it.name }) List<String> prefix
+    @Project(value = { source.topics }, values = true, each = { int count = 0; count++; it.name }) List<String> postfix
+    @Project(value = { source.topics }, values = true, each = { decorate(it.name) }) List<String> implicitReceiver
 
     private String decorate(String value) { value + '!' }
 }

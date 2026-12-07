@@ -8,6 +8,7 @@ import io.schelm.projection.Donor;
 import io.schelm.projection.Forward;
 import io.schelm.projection.HookSlot;
 import io.schelm.projection.Project;
+import io.schelm.projection.ProjectValues;
 import io.schelm.projection.Projection;
 import io.schelm.projection.ProjectionConstructor;
 import io.schelm.projection.ProjectionForwarding;
@@ -25,6 +26,7 @@ import org.codehaus.groovy.ast.Parameter;
 import org.codehaus.groovy.ast.VariableScope;
 import org.codehaus.groovy.ast.expr.ArrayExpression;
 import org.codehaus.groovy.ast.expr.BinaryExpression;
+import org.codehaus.groovy.ast.expr.ClassExpression;
 import org.codehaus.groovy.ast.expr.ClosureExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.Expression;
@@ -57,6 +59,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
+import static org.codehaus.groovy.ast.ClassHelper.dynamicType;
 import static org.codehaus.groovy.ast.ClassHelper.make;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.args;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.assignS;
@@ -97,6 +100,7 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
             AnnotationNode donor = annotation(field, Donor.class);
             AnnotationNode take = annotation(field, Take.class);
             AnnotationNode project = annotation(field, Project.class);
+            if (project == null) project = annotation(field, ProjectValues.class);
             AnnotationNode forward = annotation(field, Forward.class);
             if (forward != null) {
                 forwarders.put(field, forward);
@@ -138,15 +142,25 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
         selectors.forEach((field, selector) -> {
             Expression authored = selectorExpression(selector);
             if (authored == null) return;
-            boolean project = selector.getClassNode().equals(make(Project.class));
+            boolean project = !selector.getClassNode().equals(make(Take.class));
+            boolean values = selector.getClassNode().equals(make(ProjectValues.class))
+                    || selector.getMember("values") instanceof ConstantExpression flag && Boolean.TRUE.equals(flag.getValue());
             Expression mappingMember = selector.getMember("each");
-            boolean inlineList = project && mappingMember != null;
-            if (inlineList && (!field.getOriginType().equals(make(List.class)) || selector.getMember("with") != null
-                    || !(mappingMember instanceof ClosureExpression))) {
-                addError("Project each requires a list and a mapper closure, without with", mappingMember);
+            if ((values || mappingMember != null) && !field.getOriginType().equals(make(List.class))
+                    && !field.getOriginType().equals(make(Map.class))) {
+                addError("Value projection and each require a List<E> or Map<K,V> target",
+                        mappingMember == null ? selector : mappingMember);
                 return;
             }
-            Expression value = ComputedSelector.bind(source, authored, donors, inlineList);
+            if (mappingMember != null && !values) {
+                addError("Project each requires values = true", mappingMember);
+                return;
+            }
+            if (values && selector.getMember("with") != null) {
+                addError("Value projection cannot use child context with", selector.getMember("with"));
+                return;
+            }
+            Expression value = ComputedSelector.bind(source, authored, donors, values);
             if (value == null) return;
             field.getAnnotations().remove(selector);
             Expression selected = value;
@@ -155,14 +169,9 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
                 addError("Collection projection target must be List<E>, Set<E> or Map<K,V>", selected);
                 return;
             }
-            if (inlineList) {
-                var mapped = callX(selected, "collect", args(mappingMember));
-                mapped.setSourcePosition(mappingMember);
-                closureSelectors.add(selected);
-                closureSelectors.add(mappingMember);
-                lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, mapped, field.getOriginType()));
-                value = callX(classX(ProjectionLists.class), "snapshot", args(mapped));
-                value.setSourcePosition(selected);
+            if (values) {
+                value = lowerValues(source, field, selected, mappingMember, container, closureSelectors, lateChecks);
+                if (value == null) return;
             } else if (project) {
                 if (container != null) {
                     Expression context = null;
@@ -256,6 +265,42 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
             if (implementsInterfaceOrIsSubclassOf(type, make(container))) return container;
         }
         return null;
+    }
+
+    private Expression lowerValues(SourceUnit source, FieldNode field, Expression selected, Expression mappingMember,
+                                   Class<?> shape, List<Expression> closureSelectors, List<Runnable> lateChecks) {
+        boolean map = shape == Map.class;
+        ClassNode[] types = ProjectionTypeCheck.containerArguments(field.getOriginType(), map ? 2 : 1);
+        if (types == null) {
+            addError(ProjectionTypeCheck.containerShape(shape, "target"), selected);
+            return null;
+        }
+        Expression mapper = mappingMember;
+        if (mapper == null || mapper instanceof ClassExpression marker && marker.getType().equals(make(Project.Unset.class))) {
+            var element = new Parameter(dynamicType(), "$projectionValue");
+            mapper = new ClosureExpression(new Parameter[]{element}, returnS(varX(element)));
+            mapper.setSourcePosition(selected);
+        } else if (mapper instanceof ClosureExpression) {
+            closureSelectors.add(mapper);
+        } else {
+            addError("Project each requires a mapper closure", mapper);
+            return null;
+        }
+        closureSelectors.add(selected);
+        Expression mapped;
+        if (map) {
+            var label = constX(field.getOwner().getName() + "." + field.getName());
+            mapped = callX(classX(ProjectionMaps.class), "mapValues", args(selected, label, classX(types[0]), mapper));
+            lateChecks.add(() -> ProjectionTypeCheck.verifyMap(source, selected, types[0], make(Object.class)));
+        } else {
+            mapped = callX(selected, "collect", args(mapper));
+            lateChecks.add(() -> ProjectionTypeCheck.verifyElements(source, selected, List.class, make(Object.class)));
+        }
+        mapped.setSourcePosition(mapper);
+        lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, mapped, field.getOriginType()));
+        Expression result = map ? mapped : callX(classX(ProjectionLists.class), "snapshot", args(mapped));
+        result.setSourcePosition(mapped);
+        return result;
     }
 
     private Expression lowerContainer(SourceUnit source, FieldNode field, Expression selected, Expression context,
