@@ -270,6 +270,20 @@ reject OperationScope \
     'OperationScope.groovy: 13:.*through declared donors' \
     'OperationScope.groovy: 14:.*through declared donors'
 
+reject ProjectClosureScope \
+    'ProjectClosureScope.groovy: 15:.*through declared donors' \
+    'ProjectClosureScope.groovy: 16:.*through declared donors' \
+    'ProjectClosureScope.groovy: 17:.*through declared donors' \
+    'ProjectClosureScope.groovy: 18:.*through declared donors' \
+    'ProjectClosureScope.groovy: 19:.*through properties or methods' \
+    'ProjectClosureScope.groovy: 20:.*through properties or methods' \
+    'ProjectClosureScope.groovy: 21:.*through declared donors'
+reject ProjectClosureOperations \
+    'ProjectClosureOperations.groovy: 13:.*cannot assign or update' \
+    'ProjectClosureOperations.groovy: 14:.*cannot assign or update' \
+    'ProjectClosureOperations.groovy: 15:.*cannot assign or update' \
+    'ProjectClosureOperations.groovy: 16:.*requires an explicit receiver'
+
 missing_compiler="$results/missing-compiler.log"
 if run -p "$probe/consumer" compileWithoutCompiler >"$missing_compiler" 2>&1; then
     echo 'Expected projection authoring without the compiler to fail' >&2

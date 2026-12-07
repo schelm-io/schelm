@@ -7,7 +7,7 @@ import io.schelm.projection.Project
 import io.schelm.projection.Canvas
 
 @Canvas
-class GuardedEachOperations {
+class ProjectClosureOperations {
     @Donor Inputs source
 
     @From({ source.topics }) @Project({ it.name = 'changed'; it.name }) List<String> assignment

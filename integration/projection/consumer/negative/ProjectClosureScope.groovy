@@ -7,7 +7,7 @@ import io.schelm.projection.Canvas
 import io.schelm.projection.From
 
 @Canvas
-class GuardedEachScope {
+class ProjectClosureScope {
     @Donor Inputs source
     @From({ source.host }) String managed
     String ordinary = 'ordinary'
