@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.demo
 
-import io.schelm.supplier.SupplierKafkaProjection
+import io.schelm.renderexec.RenderExecutionException
+import io.schelm.renderscript.PackageScriptFailure
 import io.schelm.api.*
 import io.schelm.environment.OrderEnvironment
 import io.schelm.environment.OrderEnvironments
@@ -115,14 +116,19 @@ class OperationsInputSpec extends Specification {
         def application = ReferenceInputs.application('worker', selected)
 
         when:
-        SupplierKafkaProjection.resolve(io.schelm.worker.WorkerPackage.METADATA, selected, application)
+        ReferenceInputs.rendered('worker', application)
 
         then:
-        IllegalArgumentException failure = thrown()
-        failure.message.contains("Package 'order-worker'")
-        failure.message.contains("Environment 'test'")
-        failure.message.contains('unknown topicResourceNames: [typo]')
-        failure.message.contains('Available topics: [jobs]')
+        PackageScriptFailure failure = thrown()
+        def execution = failure.cause
+        execution instanceof RenderExecutionException
+        execution.phase() == RenderExecutionException.Phase.SHARED
+        execution.source().relativePath() == 'provide-kafka-topics.render.groovy'
+        String diagnostic = execution.cause.cause.message
+        diagnostic.contains("Package 'order-worker'")
+        diagnostic.contains("Environment 'test'")
+        diagnostic.contains('unknown topicResourceNames: [typo]')
+        diagnostic.contains('Available topics: [jobs]')
     }
 
     def 'unknown stages are rejected at Operations input selection'() {
