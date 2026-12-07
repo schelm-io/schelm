@@ -226,6 +226,27 @@ class KafkaTopicProjectionSpec extends Specification {
         failure.is(constructionFailure)
     }
 
+    def 'topic target snapshots config labels and annotations in source iteration order'() {
+        given:
+        Map<String, Object> config = ['retention.ms': 3000, 'cleanup.policy': 'delete']
+        Map<String, String> labels = [team: 'ops', app: 'client']
+        Map<String, String> annotations = [purpose: 'test', source: 'deployment']
+        def target = new StrimziKafkaTopic('orders', 'Orders', 'kafka', 2, 1, config, labels, annotations)
+
+        when:
+        config['retention.ms'] = 6000
+        labels.clear()
+        annotations['format'] = 'yaml'
+
+        then:
+        target.config == ['retention.ms': 3000, 'cleanup.policy': 'delete']
+        target.config.keySet().toList() == ['retention.ms', 'cleanup.policy']
+        target.labels == [team: 'ops', app: 'client']
+        target.resourceLabels.keySet().toList() == ['team', 'app', 'strimzi.io/cluster']
+        target.annotations == [purpose: 'test', source: 'deployment']
+        target.annotations.keySet().toList() == ['purpose', 'source']
+    }
+
     def 'normalization unions only exact resource type name pattern and host identities'() {
         given:
         def user = StrimziKafkaUserProjection.from('client', 'kafka', [
