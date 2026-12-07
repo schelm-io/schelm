@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -13,6 +14,6 @@ class NonListChild {
 @Canvas
 class ListSourceNotList {
     @Donor Resolved input
-    @Project({ input.topics }) List<NonListChild> topics
-    @Project({ input.topics }) Map<String, NonListChild> notMap
+    @From({ input.topics }) @Project List<NonListChild> topics
+    @From({ input.topics }) @Project Map<String, NonListChild> notMap
 }

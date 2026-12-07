@@ -3,15 +3,15 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 class OrphanRole {
-    @Take({ resolved.name }) String name
+    @From({ resolved.name }) String name
 }
 
 @Canvas
 class InvalidRole {
     @Donor Resolved resolved
-    @Donor @Take({ resolved }) static Resolved conflicting
-    @Take({ resolved.name }) static String name
+    @Donor @From({ resolved }) static Resolved conflicting
+    @From({ resolved.name }) static String name
 }

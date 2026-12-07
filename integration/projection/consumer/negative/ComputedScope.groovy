@@ -2,16 +2,16 @@
 package example
 
 import io.schelm.projection.Donor
-import io.schelm.projection.Take
+import io.schelm.projection.From
 import io.schelm.projection.Canvas
 
 @Canvas
 class ComputedScope {
     @Donor ComputedInputs app
-    @Take({ app.portText }) String label
-    @Take({ label.toUpperCase() }) String capturedOutput
-    @Take({ getLabel() }) String implicitReceiver
-    @Take({ app.configuredTopics.findAll { it.physicalName } }) List<ResolvedTopic> filtered
-    @Take({ app.portText = '0' }) String assignment
-    @Take({ app.@portText }) String backingField
+    @From({ app.portText }) String label
+    @From({ label.toUpperCase() }) String capturedOutput
+    @From({ getLabel() }) String implicitReceiver
+    @From({ app.configuredTopics.findAll { label } }) List<ResolvedTopic> filtered
+    @From({ app.portText = '0' }) String assignment
+    @From({ app.@portText }) String backingField
 }

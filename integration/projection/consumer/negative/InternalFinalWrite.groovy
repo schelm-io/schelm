@@ -5,13 +5,13 @@ import groovy.transform.TypeChecked
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @TypeChecked
 @Canvas
 class InternalFinalWrite {
     @Donor Resolved resolved
-    @Take({ resolved.name }) String name
+    @From({ resolved.name }) String name
 
     void rewrite(Resolved replacement) {
         this.resolved = replacement

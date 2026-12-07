@@ -4,19 +4,19 @@ package playground
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class GuardedEachScope {
     @Donor Inputs source
-    @Take({ source.host }) String managed
+    @From({ source.host }) String managed
     String ordinary = 'ordinary'
 
-    @Project(value = { source.topics }, values = true, each = { ordinary }) List<String> bareOrdinary
-    @Project(value = { source.topics }, values = true, each = { managed }) List<String> bareManaged
-    @Project(value = { source.topics }, values = true, each = { this.ordinary }) List<String> propertyOrdinary
-    @Project(value = { source.topics }, values = true, each = { this.managed }) List<String> propertyManaged
-    @Project(value = { source.topics }, values = true, each = { this.@ordinary }) List<String> attributeOrdinary
-    @Project(value = { source.topics }, values = true, each = { this.@managed }) List<String> attributeManaged
-    @Project(value = { source.topics.findAll { ordinary != '' } }, values = true, each = { it.name }) List<String> guardedFilter
+    @From({ source.topics }) @Project({ ordinary }) List<String> bareOrdinary
+    @From({ source.topics }) @Project({ managed }) List<String> bareManaged
+    @From({ source.topics }) @Project({ this.ordinary }) List<String> propertyOrdinary
+    @From({ source.topics }) @Project({ this.managed }) List<String> propertyManaged
+    @From({ source.topics }) @Project({ this.@ordinary }) List<String> attributeOrdinary
+    @From({ source.topics }) @Project({ this.@managed }) List<String> attributeManaged
+    @From({ source.topics.findAll { ordinary != '' } }) @Project({ it.name }) List<String> guardedFilter
 }

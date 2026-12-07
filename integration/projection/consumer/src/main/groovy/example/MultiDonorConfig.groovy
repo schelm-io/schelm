@@ -7,7 +7,7 @@ import childmodel.TopicDonor
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class MultiDonorConfig {
@@ -15,17 +15,17 @@ class MultiDonorConfig {
     @Donor ApplicationInput application
     @Donor KafkaEndpoint kafka
 
-    @Take({ application.name + '@' + environment.region + '/' + kafka.host }) String label
-    @Project({ [environment.audit, application.primary] }) TopicPair audit
-    @Project({ [application.primary, kafka, environment.audit] }) PublishedRoute route
-    @Project({ [environment.audit, kafka, application.primary] }) PublishedRoute reverseRoute
+    @From({ application.name + '@' + environment.region + '/' + kafka.host }) String label
+    @From({ [environment.audit, application.primary] }) @Project TopicPair audit
+    @From({ [application.primary, kafka, environment.audit] }) @Project PublishedRoute route
+    @From({ [environment.audit, kafka, application.primary] }) @Project PublishedRoute reverseRoute
 }
 
 @Canvas
 class TopicPair {
     @Donor TopicDonor sink
     @Donor TopicDonor source
-    @Take({ source.physicalName + '->' + sink.physicalName }) String address
+    @From({ source.physicalName + '->' + sink.physicalName }) String address
 }
 
 class ApplicationInput {

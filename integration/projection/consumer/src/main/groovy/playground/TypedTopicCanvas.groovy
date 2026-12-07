@@ -35,6 +35,8 @@ class TypedTopicCanvas {
     Map<String, String> entries
     @From({ source.indexed }) @Project({ Map<String, Topic> topics -> topics.keySet().toList() })
     List<String> wholeKeys
+    @From({ source.indexed }) @Project({ Map<String, Topic> topics -> topics })
+    Map<String, Topic> wholeAlias
 }
 
 class TypedTopicCanvasProbe {
@@ -47,7 +49,7 @@ class TypedTopicCanvasProbe {
             groups: [['alpha', 'beta'], ['gamma']], indexed: [(second): events, (first): audit])
         def view = new TypedTopicCanvas(source)
 
-        assert source.topicReads == 4 && source.mapReads == 5
+        assert source.topicReads == 4 && source.mapReads == 6
         assert view.inferredNames == ['events', 'audit', 'events']
         assert view.elementNames == view.inferredNames && view.wholeNames == view.inferredNames
         assert view.count == 3 && view.groupLabels == ['alpha/beta', 'gamma'] && view.totalNames == 3
@@ -55,6 +57,9 @@ class TypedTopicCanvasProbe {
         assert view.keyed == view.entries && view.entries == [second: 'second:events', first: 'first:audit']
         assert view.entries.keySet().first().is(second) && view.entries.keySet().last().is(first)
         assert view.wholeKeys == ['second', 'first']
+        assert view.wholeAlias.is(source.indexed)
+        view.wholeAlias['additional'] = audit
+        assert source.indexed['additional'].is(audit) && !view.entries.containsKey('additional')
         view.wholeNames.add('locally editable')
         assert view.wholeNames.last() == 'locally editable'
         try {

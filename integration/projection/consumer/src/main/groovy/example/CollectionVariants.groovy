@@ -5,43 +5,43 @@ import groovy.transform.EqualsAndHashCode
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class CollectionVariants {
     @Donor CollectionSources source
-    @Project({ source.plain }) Set<TopicConfig> plain
-    @Project({ source.sorted }) Set<TopicConfig> sorted
-    @Project({ source.navigable }) Set<TopicConfig> navigable
-    @Project({ source.modes }) Set<ModeConfig> modes
-    @Project({ source.sortedEntries }) Map<TopicKey, TopicConfig> sortedEntries
-    @Project({ source.navigableEntries }) Map<TopicKey, TopicConfig> navigableEntries
+    @From({ source.plain }) @Project Set<TopicConfig> plain
+    @From({ source.sorted }) @Project Set<TopicConfig> sorted
+    @From({ source.navigable }) @Project Set<TopicConfig> navigable
+    @From({ source.modes }) @Project Set<ModeConfig> modes
+    @From({ source.sortedEntries }) @Project Map<TopicKey, TopicConfig> sortedEntries
+    @From({ source.navigableEntries }) @Project Map<TopicKey, TopicConfig> navigableEntries
 
-    @Take({ source.plain }) Set<ResolvedTopic> borrowedPlain
-    @Take({ source.sorted }) SortedSet<ResolvedTopic> borrowedSorted
-    @Take({ source.navigable }) NavigableSet<ResolvedTopic> borrowedNavigable
-    @Take({ source.modes }) EnumSet<TestMode> borrowedModes
-    @Take({ source.sortedEntries }) SortedMap<TopicKey, ResolvedTopic> borrowedSortedEntries
-    @Take({ source.navigableEntries }) NavigableMap<TopicKey, ResolvedTopic> borrowedNavigableEntries
+    @From({ source.plain }) Set<ResolvedTopic> borrowedPlain
+    @From({ source.sorted }) SortedSet<ResolvedTopic> borrowedSorted
+    @From({ source.navigable }) NavigableSet<ResolvedTopic> borrowedNavigable
+    @From({ source.modes }) EnumSet<TestMode> borrowedModes
+    @From({ source.sortedEntries }) SortedMap<TopicKey, ResolvedTopic> borrowedSortedEntries
+    @From({ source.navigableEntries }) NavigableMap<TopicKey, ResolvedTopic> borrowedNavigableEntries
 }
 
 @Canvas
 @EqualsAndHashCode(includes = 'name')
 class EqualTopicConfig {
     @Donor ResolvedTopic topic
-    @Take({ topic.physicalName }) String name
+    @From({ topic.physicalName }) String name
 }
 
 @Canvas
 class EqualTopicSet {
     @Donor CollectionSources source
-    @Project({ source.plain }) Set<EqualTopicConfig> topics
+    @From({ source.plain }) @Project Set<EqualTopicConfig> topics
 }
 
 @Canvas
 class ModeConfig {
     @Donor TestMode mode
-    @Take({ mode.label }) String label
+    @From({ mode.label }) String label
 }
 
 enum TestMode {

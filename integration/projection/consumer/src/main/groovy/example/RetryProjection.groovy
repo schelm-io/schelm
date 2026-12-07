@@ -6,15 +6,15 @@ import io.schelm.projection.HookSlot
 import io.schelm.projection.Initialize
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 import java.time.Duration
 
 @Canvas
 class RetryProjection {
     @Donor RetryInput input
-    @Take({ Duration.ofSeconds(input.retryDelaySeconds) }) Duration configuredDelay
-    @Project({ input.endpoint }) EndpointSnapshot endpoint
+    @From({ Duration.ofSeconds(input.retryDelaySeconds) }) Duration configuredDelay
+    @From({ input.endpoint }) @Project EndpointSnapshot endpoint
     @HookSlot Duration initialDelay
     @HookSlot Duration maxDelay
     String localNote

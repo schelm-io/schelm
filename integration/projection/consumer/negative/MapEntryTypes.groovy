@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -24,7 +25,7 @@ class MapNameChild {
 @Canvas
 class MapEntryTypes {
     @Donor MapInputs input
-    @Project({ input.invalidKeys }) Map<String, MapTopicChild> keys
-    @Project({ input.databases }) Map<TopicKey, MapTopicChild> topics
-    @Project({ input.names }) Map<TopicKey, MapNameChild> names
+    @From({ input.invalidKeys }) @Project Map<String, MapTopicChild> keys
+    @From({ input.databases }) @Project Map<TopicKey, MapTopicChild> topics
+    @From({ input.names }) @Project Map<TopicKey, MapNameChild> names
 }

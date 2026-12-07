@@ -2,6 +2,7 @@
 package example
 
 import childmodel.PublishedTopic
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -9,5 +10,5 @@ import io.schelm.projection.Canvas
 @Canvas
 class BinaryWrongScalar {
     @Donor Resolved source
-    @Project({ source.database }) PublishedTopic child
+    @From({ source.database }) @Project PublishedTopic child
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -21,9 +22,9 @@ class MapSourceChild {
 @Canvas
 class MapSourceShapes<E> {
     @Donor GenericMaps<E> input
-    @Project({ input.raw }) Map<TopicKey, MapSourceChild> raw
-    @Project({ input.wildcardKey }) Map<TopicKey, MapSourceChild> wildcardKey
-    @Project({ input.unbound }) Map<TopicKey, MapSourceChild> unbound
-    @Project({ input.nested }) Map<TopicKey, MapSourceChild> nested
-    @Project({ input.concreteContainer }) Map<TopicKey, MapSourceChild> concreteContainer
+    @From({ input.raw }) @Project Map<TopicKey, MapSourceChild> raw
+    @From({ input.wildcardKey }) @Project Map<TopicKey, MapSourceChild> wildcardKey
+    @From({ input.unbound }) @Project Map<TopicKey, MapSourceChild> unbound
+    @From({ input.nested }) @Project Map<TopicKey, MapSourceChild> nested
+    @From({ input.concreteContainer }) @Project Map<TopicKey, MapSourceChild> concreteContainer
 }

@@ -10,9 +10,3 @@ class MissingDefaultMember {
     @Donor ClusterContext context
     String clusterName
 }
-
-@Canvas(from = { topic.route })
-class NonDonorDefault {
-    @Donor TopicSettings topic
-    String name
-}

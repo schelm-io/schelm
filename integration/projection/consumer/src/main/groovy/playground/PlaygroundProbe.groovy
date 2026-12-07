@@ -10,8 +10,9 @@ import example.LiveEndpoint
 import example.RetryInput
 import example.RetryProjection
 import example.WrappedDelivery
+import io.schelm.projection.From
 import io.schelm.projection.Donor
-import io.schelm.projection.Forward
+import io.schelm.projection.Wrap
 import io.schelm.projection.Canvas
 
 import java.time.Duration
@@ -20,8 +21,7 @@ class PlaygroundProbe {
     static void main(String[] args) {
         borrowAndCompute()
         mapAndFilter()
-        inlineProject()
-        CatalogProjectionProbe.verify()
+        verifyMapCollision()
         OperationViewsProbe.verify()
         DefaultCanvasProbe.verify()
         TypedTopicCanvasProbe.verify()
@@ -86,29 +86,17 @@ class PlaygroundProbe {
         assert owned.filtered.size() == 3
     }
 
-    private static void inlineProject() {
-        def first = new Topic(name: 'events', selected: true)
-        def last = new Topic(name: 'internal')
-        List<Topic> topics = [first, last, first]
-        def source = new Inputs(host: 'broker', topics: topics)
-        def view = new InlineProjection(source)
-        assert source.topicReads == 5
-        assert first.nameReads == 6 && last.nameReads == 2
-        assert view.borrowed.is(topics)
-        assert view.names == ['events', 'internal', 'events']
-        assert view.selectedNames == ['events', 'events']
-        assert view.qualifiedNames == ['events:broker', 'internal:broker', 'events:broker']
-        assert view.filtered[0].is(first) && view.filtered[1].is(first)
-        requireUnmodifiable(view.names)
-        requireUnmodifiable(view.filtered)
-        requireUnmodifiable(view.selectedNames)
-        requireUnmodifiable(view.qualifiedNames)
-        topics.clear()
-        assert view.borrowed.empty && view.names.size() == 3 && view.filtered.size() == 2
-        first.name = 'changed'
-        assert view.filtered[0].name == 'changed' && view.names[0] == 'events'
-        def empty = new InlineProjection(new Inputs())
-        assert empty.names.empty && empty.filtered.empty && empty.selectedNames.empty && empty.qualifiedNames.empty
+    private static void verifyMapCollision() {
+        Map<CatalogKey, TopicDonor> duplicate = new IdentityHashMap<>()
+        duplicate[new CatalogKey('equal')] = new TopicDonor()
+        duplicate[new CatalogKey('equal')] = new TopicDonor()
+        assert duplicate.size() == 2
+        try {
+            new MapCollisionView(new Catalog(byKey: duplicate))
+            assert false: 'expected equal-key collision even when mapped values are null'
+        } catch (IllegalArgumentException expected) {
+            assert expected.message.contains('key collision at entry 1')
+        }
     }
 
     private static void contextualRoutes() {
@@ -169,8 +157,8 @@ class PlaygroundProbe {
 @Canvas
 class LiveDelivery {
     @Donor DeliveryModel donor
-    @Forward(value = { donor }, members = ['label', 'renameLabel']) private DeliveryModel root
-    @Forward(value = { donor.route.endpoint }, members = ['host']) private LiveEndpoint endpoint
+    @From({ donor }) @Wrap(members = ['label', 'renameLabel']) private DeliveryModel root
+    @From({ donor.route.endpoint }) @Wrap(members = ['host']) private LiveEndpoint endpoint
 }
 
 class ManualDelivery {

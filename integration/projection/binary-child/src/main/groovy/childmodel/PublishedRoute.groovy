@@ -3,7 +3,7 @@ package childmodel
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class PublishedRoute {
@@ -11,7 +11,7 @@ class PublishedRoute {
     @Donor KafkaEndpoint kafka
     @Donor TopicDonor origin
 
-    @Take({ kafka.host + '/' + origin.physicalName + ':' + destination.physicalName }) String address
+    @From({ kafka.host + '/' + origin.physicalName + ':' + destination.physicalName }) String address
 }
 
 class KafkaEndpoint {

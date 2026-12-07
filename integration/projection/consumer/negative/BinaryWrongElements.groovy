@@ -2,6 +2,7 @@
 package example
 
 import childmodel.PublishedTopic
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -15,7 +16,7 @@ class IncompatibleBinaryInputs {
 @Canvas
 class BinaryWrongElements {
     @Donor IncompatibleBinaryInputs source
-    @Project({ source.databases }) List<PublishedTopic> list
-    @Project({ source.databaseSet }) Set<PublishedTopic> set
-    @Project({ source.databaseMap }) Map<String, PublishedTopic> map
+    @From({ source.databases }) @Project List<PublishedTopic> list
+    @From({ source.databaseSet }) @Project Set<PublishedTopic> set
+    @From({ source.databaseMap }) @Project Map<String, PublishedTopic> map
 }

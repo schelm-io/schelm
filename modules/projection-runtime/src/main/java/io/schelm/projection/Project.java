@@ -22,8 +22,6 @@ import java.lang.reflect.Modifier;
 public @interface Project {
     Class<?> value() default Unset.class;
     Class<?> with() default Closure.class;
-    boolean values() default false;
-    Class<?> each() default Unset.class;
 
     abstract class Unset extends Closure<Object> {
         private Unset() { super(null); }

@@ -3,10 +3,10 @@ package playground
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class MissingMapper {
     @Donor Inputs source
-    @Take({ WithOwnedMapping.map(source.topics, Topic::getNmae) }) List<String> names
+    @From({ WithOwnedMapping.map(source.topics, Topic::getNmae) }) List<String> names
 }

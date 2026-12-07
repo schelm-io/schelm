@@ -3,10 +3,10 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class ImplicitCoercion {
     @Donor Resolved resolved
-    @Take({ resolved.database }) String databaseText
+    @From({ resolved.database }) String databaseText
 }

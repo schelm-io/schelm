@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -20,8 +21,8 @@ class SourceShapeChild {
 @Canvas
 class ListSourceShapes<E> {
     @Donor GenericLists<E> input
-    @Project({ input.raw }) List<SourceShapeChild> raw
-    @Project({ input.wildcard }) List<SourceShapeChild> wildcard
-    @Project({ input.unbound }) List<SourceShapeChild> unbound
-    @Project({ input.nested }) List<SourceShapeChild> nested
+    @From({ input.raw }) @Project List<SourceShapeChild> raw
+    @From({ input.wildcard }) @Project List<SourceShapeChild> wildcard
+    @From({ input.unbound }) @Project List<SourceShapeChild> unbound
+    @From({ input.nested }) @Project List<SourceShapeChild> nested
 }

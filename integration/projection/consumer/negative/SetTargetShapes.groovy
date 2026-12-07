@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -13,11 +14,11 @@ class SetTargetChild {
 @Canvas
 class SetTargetShapes {
     @Donor CollectionSources input
-    @Project({ input.plain }) Set raw
-    @Project({ input.plain }) Set<? extends SetTargetChild> wildcard
-    @Project({ input.sorted }) SortedSet<SetTargetChild> sorted
-    @Project({ input.navigable }) NavigableSet<SetTargetChild> navigable
-    @Project({ input.modes }) EnumSet<TestMode> enumTarget
-    @Project({ input.plain }) Collection<SetTargetChild> broad
-    @Project({ input.plain }) Set<ResolvedTopic> ordinaryElement
+    @From({ input.plain }) @Project Set raw
+    @From({ input.plain }) @Project Set<? extends SetTargetChild> wildcard
+    @From({ input.sorted }) @Project SortedSet<SetTargetChild> sorted
+    @From({ input.navigable }) @Project NavigableSet<SetTargetChild> navigable
+    @From({ input.modes }) @Project EnumSet<TestMode> enumTarget
+    @From({ input.plain }) @Project Collection<SetTargetChild> broad
+    @From({ input.plain }) @Project Set<ResolvedTopic> ordinaryElement
 }

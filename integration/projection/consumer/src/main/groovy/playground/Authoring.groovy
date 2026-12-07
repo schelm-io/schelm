@@ -8,7 +8,7 @@ import groovy.transform.CompileStatic
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 import java.time.Duration
 import java.util.function.Function
@@ -44,9 +44,9 @@ class Topic {
 @Canvas
 class BorrowedSettings {
     @Donor Inputs source
-    @Take({ source.host }) String host
-    @Take({ source.options }) MutableOptions options
-    @Take({ source.topics }) List<Topic> topics
+    @From({ source.host }) String host
+    @From({ source.options }) MutableOptions options
+    @From({ source.topics }) List<Topic> topics
 }
 
 class ManualSettings {
@@ -66,13 +66,13 @@ class ManualSettings {
 @Canvas
 class InlineRetry {
     @Donor Inputs source
-    @Take({ Duration.ofSeconds(source.retrySeconds) }) Duration delay
+    @From({ Duration.ofSeconds(source.retrySeconds) }) Duration delay
 }
 
 @Canvas
 class RetryWithHelper {
     @Donor Inputs source
-    @Take({ RetryWithHelper.normalize(source.retrySeconds) }) Duration delay
+    @From({ RetryWithHelper.normalize(source.retrySeconds) }) Duration delay
 
     static Duration normalize(int seconds) {
         Duration.ofSeconds(seconds)
@@ -92,8 +92,8 @@ class ManualRetry {
 @Canvas
 class WithTypedHelpers {
     @Donor Inputs source
-    @Take({ WithTypedHelpers.namesOf(source.topics) }) List<String> names
-    @Take({ WithTypedHelpers.selectedFrom(source.topics) }) List<Topic> filtered
+    @From({ WithTypedHelpers.namesOf(source.topics) }) List<String> names
+    @From({ WithTypedHelpers.selectedFrom(source.topics) }) List<Topic> filtered
 
     @CompileStatic
     static List<String> namesOf(List<Topic> topics) {
@@ -109,8 +109,8 @@ class WithTypedHelpers {
 @Canvas
 class WithOwnedMapping {
     @Donor Inputs source
-    @Take({ WithOwnedMapping.map(source.topics, Topic::getName) }) List<String> names
-    @Take({ Collections.unmodifiableList(WithTypedHelpers.selectedFrom(source.topics)) }) List<Topic> filtered
+    @From({ WithOwnedMapping.map(source.topics, Topic::getName) }) List<String> names
+    @From({ Collections.unmodifiableList(WithTypedHelpers.selectedFrom(source.topics)) }) List<Topic> filtered
 
     @CompileStatic
     static <E, R> List<R> map(List<E> source, Function<E, R> convert) {
@@ -152,10 +152,10 @@ class ManualOwnedCollections {
 class ContextualRoutes {
     @Donor RouteInputs source
 
-    @Project(value = { source.topics }, with = { [source.endpoint, source.fallback] })
+    @From({ source.topics }) @Project(with = { [source.endpoint, source.fallback] })
     List<PublishedRoute> routes
 
-    @Project({ [source.primary, source.endpoint, source.fallback] })
+    @From({ [source.primary, source.endpoint, source.fallback] }) @Project
     PublishedRoute primary
 }
 

@@ -4,17 +4,17 @@ package example
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class TopicListConfig {
     @Donor TopicCatalog resolved
-    @Project({ resolved.topics }) List<TopicConfig> topics
-    @Take({ resolved.borrowedTopics }) List<ResolvedTopic> borrowedTopics
+    @From({ resolved.topics }) @Project List<TopicConfig> topics
+    @From({ resolved.borrowedTopics }) List<ResolvedTopic> borrowedTopics
 }
 
 @Canvas
 class TopicConfig {
     @Donor ResolvedTopic topic
-    @Take({ topic.physicalName }) String name
+    @From({ topic.physicalName }) String name
 }

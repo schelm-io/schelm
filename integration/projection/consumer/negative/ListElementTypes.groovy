@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -23,6 +24,6 @@ class ListNameChild {
 @Canvas
 class ListElementTypes {
     @Donor ListInputs input
-    @Project({ input.databases }) List<ListTopicChild> topics
-    @Project({ input.names }) List<ListNameChild> names
+    @From({ input.databases }) @Project List<ListTopicChild> topics
+    @From({ input.names }) @Project List<ListNameChild> names
 }

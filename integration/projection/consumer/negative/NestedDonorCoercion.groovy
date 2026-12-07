@@ -14,6 +14,6 @@ class StringRoute {
 @Canvas
 class NestedDonorCoercion {
     @Donor TopicDonor topic
-    @Project({ ["${topic.physicalName}", topic, "fixed"] }) StringRoute first
-    @Project({ ["fixed", topic, "${topic.physicalName}"] }) StringRoute last
+    @From({ ["${topic.physicalName}", topic, "fixed"] }) @Project StringRoute first
+    @From({ ["fixed", topic, "${topic.physicalName}"] }) @Project StringRoute last
 }

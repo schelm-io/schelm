@@ -4,12 +4,12 @@ package childmodel
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
 import io.schelm.projection.CanvasConstructor
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class PublishedTopic {
     @Donor @RetentionControl.ClassRetained @RetentionControl.RuntimeRetained TopicDonor topic
-    @Take({ topic.physicalName }) String name
+    @From({ topic.physicalName }) String name
 }
 
 class TopicDonor {

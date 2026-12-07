@@ -3,10 +3,10 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class MisspelledMember {
     @Donor Resolved resolved
-    @Take({ resolved.nmae }) String name
+    @From({ resolved.nmae }) String name
 }

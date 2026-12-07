@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -22,10 +23,10 @@ class SetSourceChild {
 @Canvas
 class SetSourceShapes<E> {
     @Donor GenericSets<E> input
-    @Project({ input.raw }) Set<SetSourceChild> raw
-    @Project({ input.wildcard }) Set<SetSourceChild> wildcard
-    @Project({ input.unbound }) Set<SetSourceChild> unbound
-    @Project({ input.concreteContainer }) Set<SetSourceChild> concreteContainer
-    @Project({ input.nested }) Set<SetSourceChild> nested
-    @Project({ input.erasedModes }) Set<SetSourceChild> erasedModes
+    @From({ input.raw }) @Project Set<SetSourceChild> raw
+    @From({ input.wildcard }) @Project Set<SetSourceChild> wildcard
+    @From({ input.unbound }) @Project Set<SetSourceChild> unbound
+    @From({ input.concreteContainer }) @Project Set<SetSourceChild> concreteContainer
+    @From({ input.nested }) @Project Set<SetSourceChild> nested
+    @From({ input.erasedModes }) @Project Set<SetSourceChild> erasedModes
 }

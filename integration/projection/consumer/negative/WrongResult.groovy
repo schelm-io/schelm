@@ -3,10 +3,10 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class WrongResult {
     @Donor Resolved resolved
-    @Take({ resolved.database }) Integer count
+    @From({ resolved.database }) Integer count
 }

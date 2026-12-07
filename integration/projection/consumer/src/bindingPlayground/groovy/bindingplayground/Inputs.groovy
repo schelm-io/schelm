@@ -6,7 +6,7 @@ import groovy.transform.CompileStatic
 import io.schelm.api.Application
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 import io.schelm.renderexec.RunKey
 import io.schelm.renderexec.RunValues
 
@@ -20,7 +20,7 @@ class SupplierView {
     @Donor PlaygroundModel model
     @Donor Endpoint primary
     @Donor Endpoint fallback
-    @Take({ model.version + '/' + primary.address() + '/' + fallback.address() }) String route
+    @From({ model.version + '/' + primary.address() + '/' + fallback.address() }) String route
 }
 
 record SupplierInputs(PlaygroundModel model, Endpoint primary, Endpoint fallback) {}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -26,9 +27,9 @@ class StrictTopicSetChild {
 @Canvas
 class SetElementTypes {
     @Donor IncompatibleCollectionInputs input
-    @Project({ input.names }) Set<StrictStringSetChild> names
-    @Project({ input.databases }) Set<StrictTopicSetChild> databases
-    @Project({ input.keys }) Map<String, StrictTopicSetChild> keys
-    @Project({ input.values }) Map<TopicKey, StrictTopicSetChild> values
-    @Project({ input.modes }) Set<StrictTopicSetChild> modes
+    @From({ input.names }) @Project Set<StrictStringSetChild> names
+    @From({ input.databases }) @Project Set<StrictTopicSetChild> databases
+    @From({ input.keys }) @Project Map<String, StrictTopicSetChild> keys
+    @From({ input.values }) @Project Map<TopicKey, StrictTopicSetChild> values
+    @From({ input.modes }) @Project Set<StrictTopicSetChild> modes
 }

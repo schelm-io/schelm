@@ -12,7 +12,7 @@ class CollectionDonorShape {
     @Donor KafkaEndpoint kafka
     @Donor TopicDonor origin
 
-    @Project(value = { routes.topics }, with = { [kafka] }) List<PublishedRoute> shortList
-    @Project(value = { routes.topics }, with = { [*routes.topics, origin] }) List<PublishedRoute> spread
-    @Project(value = { origin }, with = { [kafka, origin] }) PublishedRoute scalar
+    @From({ routes.topics }) @Project(with = { [kafka] }) List<PublishedRoute> shortList
+    @From({ routes.topics }) @Project(with = { [*routes.topics, origin] }) List<PublishedRoute> spread
+    @From({ origin }) @Project(with = { [kafka, origin] }) PublishedRoute scalar
 }

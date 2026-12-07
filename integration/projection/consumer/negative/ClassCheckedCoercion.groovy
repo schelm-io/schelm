@@ -4,11 +4,11 @@ package example
 import groovy.transform.TypeChecked
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @TypeChecked
 @Canvas
 class ClassCheckedCoercion {
     @Donor Resolved resolved
-    @Take({ resolved.database }) String databaseText
+    @From({ resolved.database }) String databaseText
 }

@@ -17,5 +17,5 @@ import java.lang.reflect.Modifier;
 @KlumCastValidated
 @ClassNeedsAnnotation(Canvas.class)
 @ForbiddenModifiers(Modifier.STATIC)
-@NotTogetherWith({Donor.class, Take.class, Project.class, Forward.class})
+@NotTogetherWith({Donor.class, Project.class, Wrap.class})
 public @interface HookSlot {}

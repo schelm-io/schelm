@@ -4,6 +4,7 @@ package example
 import childmodel.KafkaEndpoint
 import childmodel.PublishedRoute
 import childmodel.TopicDonor
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -14,13 +15,13 @@ class CollectionDonors {
     @Donor KafkaEndpoint kafka
     @Donor TopicDonor origin
 
-    @Project(value = { routes.topics }, with = { [routes.selectedEndpoint(kafka), origin] })
+    @From({ routes.topics }) @Project(with = { [routes.selectedEndpoint(kafka), origin] })
     List<PublishedRoute> list
 
-    @Project(value = { routes.topicSet }, with = { [kafka, origin] })
+    @From({ routes.topicSet }) @Project(with = { [kafka, origin] })
     Set<PublishedRoute> set
 
-    @Project(value = { routes.topicMap }, with = { [kafka, origin] })
+    @From({ routes.topicMap }) @Project(with = { [kafka, origin] })
     Map<String, PublishedRoute> map
 }
 

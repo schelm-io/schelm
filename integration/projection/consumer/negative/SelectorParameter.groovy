@@ -3,10 +3,10 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class SelectorParameter {
     @Donor Resolved resolved
-    @Take({ Resolved other -> other.name }) String name
+    @From({ Resolved other -> other.name }) String name
 }

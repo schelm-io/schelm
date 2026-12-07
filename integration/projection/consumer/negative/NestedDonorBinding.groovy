@@ -16,8 +16,8 @@ class IncompleteBinding {
     @Donor TopicDonor topic
     @Donor KafkaEndpoint kafka
     @Donor List<TopicDonor> topics
-    @Project({ topic }) TopicPair implicit
-    @Project({ [topic, kafka] }) PublishedRoute shortList
-    @Project({ topics }) List<PublishedRoute> collection
-    @Project({ [topic, *topics, topic] }) PublishedRoute spread
+    @From({ topic }) @Project TopicPair implicit
+    @From({ [topic, kafka] }) @Project PublishedRoute shortList
+    @From({ topics }) @Project List<PublishedRoute> collection
+    @From({ [topic, *topics, topic] }) @Project PublishedRoute spread
 }

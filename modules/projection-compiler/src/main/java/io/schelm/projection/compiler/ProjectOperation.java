@@ -67,13 +67,14 @@ final class ProjectOperation {
         ClassNode parameter = parameters[0].getOriginType();
         List<Mode> matches = new ArrayList<>();
         if (assignable(input, parameter)) matches.add(Mode.APPLY);
-        if (listInput) {
-            GenericsType[] arguments = arguments(input, list, 1);
-            if (arguments != null && assignable(arguments[0].getType(), parameter)) matches.add(Mode.LIST_ELEMENT);
-        }
-        if (mapInput) {
-            GenericsType[] arguments = arguments(input, map, 2);
-            if (arguments != null) {
+        if (listInput || mapInput) {
+            GenericsType[] arguments = listInput ? arguments(input, list, 1) : arguments(input, map, 2);
+            if (arguments == null) {
+                return reject(source, operation, "Typed Project requires concrete List or Map source arguments to select a mode");
+            }
+            if (listInput) {
+                if (assignable(arguments[0].getType(), parameter)) matches.add(Mode.LIST_ELEMENT);
+            } else {
                 if (assignable(arguments[1].getType(), parameter)) matches.add(Mode.MAP_VALUE);
                 var entry = makeClassSafeWithGenerics(make(Map.Entry.class), arguments);
                 if (assignable(entry, parameter)) matches.add(Mode.MAP_ENTRY);

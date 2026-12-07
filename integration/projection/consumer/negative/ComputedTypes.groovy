@@ -2,7 +2,7 @@
 package example
 
 import io.schelm.projection.Donor
-import io.schelm.projection.Take
+import io.schelm.projection.From
 import io.schelm.projection.Canvas
 
 import java.time.Duration
@@ -10,7 +10,7 @@ import java.time.Duration
 @Canvas
 class ComputedTypes {
     @Donor ComputedInputs app
-    @Take({ Duration.ofSeconds(app.retryDelaySeconds) }) String delay
-    @Take({ new BigInteger(app.portText) }) String port
-    @Take({ "${app.portText}:ready" }) String status
+    @From({ Duration.ofSeconds(app.retryDelaySeconds) }) String delay
+    @From({ new BigInteger(app.portText) }) String port
+    @From({ "${app.portText}:ready" }) String status
 }

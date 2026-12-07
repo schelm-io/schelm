@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package example
 
+import io.schelm.projection.From
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
@@ -13,11 +14,11 @@ class MapTargetChild {
 @Canvas
 class MapTargetShapes {
     @Donor TopicMapCatalog input
-    @Project({ input.topics }) Map raw
-    @Project({ input.topics }) Map<? extends TopicKey, MapTargetChild> wildcardKey
-    @Project({ input.topics }) Map<TopicKey, ? extends MapTargetChild> wildcardValue
-    @Project({ input.topics }) LinkedHashMap<TopicKey, MapTargetChild> concreteContainer
-    @Project({ input.topics }) Map<TopicKey, ResolvedTopic> ordinaryValue
-    @Project({ input.topics }) SortedMap<TopicKey, MapTargetChild> sorted
-    @Project({ input.topics }) NavigableMap<TopicKey, MapTargetChild> navigable
+    @From({ input.topics }) @Project Map raw
+    @From({ input.topics }) @Project Map<? extends TopicKey, MapTargetChild> wildcardKey
+    @From({ input.topics }) @Project Map<TopicKey, ? extends MapTargetChild> wildcardValue
+    @From({ input.topics }) @Project LinkedHashMap<TopicKey, MapTargetChild> concreteContainer
+    @From({ input.topics }) @Project Map<TopicKey, ResolvedTopic> ordinaryValue
+    @From({ input.topics }) @Project SortedMap<TopicKey, MapTargetChild> sorted
+    @From({ input.topics }) @Project NavigableMap<TopicKey, MapTargetChild> navigable
 }

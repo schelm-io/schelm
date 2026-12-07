@@ -39,3 +39,41 @@ parent build, including `--offline` when appropriate.
 ```sh
 bash integration/projection/verify.sh --published /absolute/maven-repository /absolute/new-results --offline
 ```
+
+## Canvas authoring
+
+`@Canvas` generates an ordinary typed JVM constructor from the declared
+`@Donor` fields. On each output, `@From` selects, navigates or filters.
+`@Project` transforms that result or constructs a marked child.
+`@Wrap` generates live delegated accessors along a donor property path.
+With `@From` alone, the output holds the exact result, including a borrowed
+object or container. These are authoring conventions for ordinary Groovy
+expressions. Selectors remain donor-scoped.
+
+`@Canvas(from = { donor })` opts into same-name selection for declared
+instance properties and explicit private `@Wrap` markers. The operand
+must name one declared donor. An explicit `@From` overrides it. Donors,
+hook-owned slots, static members and other implementation fields are
+outside the convention. Missing donor properties are compilation errors.
+Use `@Local` on an ordinary property to opt out. The property can be
+mutable, final or initialized under normal Groovy rules. `@Local` is
+redundant without a default donor and conflicts with a mapped, wrapped,
+donor or hook-owned role.
+
+With a collection source, implicit `it` is the List element or Map value.
+A typed parameter can designate an element, Map entry or whole container.
+Two typed parameters designate the original Map key and value. The
+compiler requires a unique match using the selected source's Groovy type.
+The earlier `wholeCollection` switch is gone. Map element operations keep
+the exact keys and encounter order. Element operations own unmodifiable
+List or Map membership. A whole-container operation returns its exact
+result, with its own type, identity and mutability. Contextual marked-child
+construction still uses `@Project(with = { [...] })` without an operation
+closure.
+
+A Canvas may use an ordinary superclass that permits the generated
+constructor. Canvas-to-Canvas inheritance is deferred. Its design needs
+inherited and additional donors, JVM constructor chaining, default donor
+inheritance and overrides, inherited projections and Wrap behavior,
+field ownership and overriding, hooks across class boundaries, and a
+separate binary superclass constructor-metadata check.

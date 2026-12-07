@@ -71,8 +71,8 @@ reject InternalFinalWrite 'InternalFinalWrite.groovy: 17:.*read-only property: r
 
 reject ImplicitCoercion 'ImplicitCoercion.groovy: 11:.*Projection selector type example.Database is not assignable to java.lang.String'
 reject ClassCheckedCoercion 'ClassCheckedCoercion.groovy: 13:.*Projection selector type example.Database is not assignable to java.lang.String'
-reject WrongChildDonor 'WrongChildDonor.groovy: 11:.*Cannot find matching constructor example.MessagingConfig\(example.Database\)'
-reject CoercedChildDonor 'CoercedChildDonor.groovy: 20:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String'
+reject WrongChildDonor 'WrongChildDonor.groovy: 12:.*Cannot find matching constructor example.MessagingConfig\(example.Database\)'
+reject CoercedChildDonor 'CoercedChildDonor.groovy: 21:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String'
 reject InvalidRole \
     'InvalidRole.groovy: 9:.*ClassNeedsAnnotationCheck.*only valid on classes annotated with Canvas' \
     'InvalidRole.groovy: 15:.*ModifiersCheck.*must not have modifiers static' \
@@ -81,44 +81,44 @@ reject InvalidRole \
 reject SelectorParameter 'SelectorParameter.groovy: 11:.*Expected a selector closure with one expression and no parameters'
 
 reject ListElementTypes \
-    'ListElementTypes.groovy: 26:.*example.Database is not assignable to example.ResolvedTopic.*column 16' \
-    'ListElementTypes.groovy: 27:.*groovy.lang.GString is not assignable to java.lang.String.*column 16'
+    'ListElementTypes.groovy: 27:.*example.Database is not assignable to example.ResolvedTopic.*column 13' \
+    'ListElementTypes.groovy: 28:.*groovy.lang.GString is not assignable to java.lang.String.*column 13'
 reject ListTargetShapes \
-    'ListTargetShapes.groovy: 16:.*target must be List<E> with a concrete element type' \
     'ListTargetShapes.groovy: 17:.*target must be List<E> with a concrete element type' \
     'ListTargetShapes.groovy: 18:.*target must be List<E> with a concrete element type' \
-    'ListTargetShapes.groovy: 19:.*element requires a single public @CanvasConstructor with donor parameters'
+    'ListTargetShapes.groovy: 19:.*target must be List<E> with a concrete element type' \
+    'ListTargetShapes.groovy: 20:.*element requires a single public @CanvasConstructor with donor parameters'
 reject ListSourceShapes \
-    'ListSourceShapes.groovy: 23:.*source must be List<E> with a concrete element type' \
     'ListSourceShapes.groovy: 24:.*source must be List<E> with a concrete element type' \
     'ListSourceShapes.groovy: 25:.*source must be List<E> with a concrete element type' \
-    'ListSourceShapes.groovy: 26:.*source must be List<E> with a concrete element type'
+    'ListSourceShapes.groovy: 26:.*source must be List<E> with a concrete element type' \
+    'ListSourceShapes.groovy: 27:.*source must be List<E> with a concrete element type'
 reject ListSourceNotList \
-    'ListSourceNotList.groovy: 16:.*Cannot find matching method.*ProjectionLists#project' \
-    'ListSourceNotList.groovy: 17:.*Cannot find matching method.*ProjectionMaps#project'
+    'ListSourceNotList.groovy: 17:.*Cannot find matching method.*ProjectionLists#project' \
+    'ListSourceNotList.groovy: 18:.*Cannot find matching method.*ProjectionMaps#project'
 
 reject MapEntryTypes \
-    'MapEntryTypes.groovy: 27:.*Map projection key type groovy.lang.GString is not assignable to java.lang.String.*column 16' \
-    'MapEntryTypes.groovy: 28:.*Map projection value type example.Database is not assignable to example.ResolvedTopic.*column 16' \
-    'MapEntryTypes.groovy: 29:.*Map projection value type groovy.lang.GString is not assignable to java.lang.String.*column 16'
+    'MapEntryTypes.groovy: 28:.*Map projection key type groovy.lang.GString is not assignable to java.lang.String.*column 13' \
+    'MapEntryTypes.groovy: 29:.*Map projection value type example.Database is not assignable to example.ResolvedTopic.*column 13' \
+    'MapEntryTypes.groovy: 30:.*Map projection value type groovy.lang.GString is not assignable to java.lang.String.*column 13'
 reject MapTargetShapes \
-    'MapTargetShapes.groovy: 16:.*target must be Map<K,V> with concrete key and value types' \
     'MapTargetShapes.groovy: 17:.*target must be Map<K,V> with concrete key and value types' \
     'MapTargetShapes.groovy: 18:.*target must be Map<K,V> with concrete key and value types' \
     'MapTargetShapes.groovy: 19:.*target must be Map<K,V> with concrete key and value types' \
-    'MapTargetShapes.groovy: 20:.*element requires a single public @CanvasConstructor with donor parameters' \
-    'MapTargetShapes.groovy: 21:.*target must be Map<K,V> with concrete key and value types' \
-    'MapTargetShapes.groovy: 22:.*target must be Map<K,V> with concrete key and value types'
+    'MapTargetShapes.groovy: 20:.*target must be Map<K,V> with concrete key and value types' \
+    'MapTargetShapes.groovy: 21:.*element requires a single public @CanvasConstructor with donor parameters' \
+    'MapTargetShapes.groovy: 22:.*target must be Map<K,V> with concrete key and value types' \
+    'MapTargetShapes.groovy: 23:.*target must be Map<K,V> with concrete key and value types'
 reject MapSourceShapes \
-    'MapSourceShapes.groovy: 24:.*source must be Map<K,V> with concrete key and value types' \
     'MapSourceShapes.groovy: 25:.*source must be Map<K,V> with concrete key and value types' \
     'MapSourceShapes.groovy: 26:.*source must be Map<K,V> with concrete key and value types' \
     'MapSourceShapes.groovy: 27:.*source must be Map<K,V> with concrete key and value types' \
-    'MapSourceShapes.groovy: 28:.*source must be Map<K,V> with concrete key and value types'
+    'MapSourceShapes.groovy: 28:.*source must be Map<K,V> with concrete key and value types' \
+    'MapSourceShapes.groovy: 29:.*source must be Map<K,V> with concrete key and value types'
 
-reject ForwardPaths 'ForwardPaths.groovy: 11:.*No such property: endpoit for class: example.DeliveryRoute'
+reject ForwardPaths 'ForwardPaths.groovy: 12:.*No such property: endpoit for class: example.DeliveryRoute'
 reject ForwardReceiverType \
-    'ForwardReceiverType.groovy: 15:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 24'
+    'ForwardReceiverType.groovy: 16:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 13'
 reject ForwardCollisions \
     'ForwardCollisions.groovy: 12:.*Forwarded member conflicts with label' \
     'ForwardCollisions.groovy: 19:.*Forwarded member conflicts with getHost' \
@@ -131,40 +131,40 @@ reject ForwardApi \
     'ForwardApi.groovy: 10:.*Cannot find matching method example.WrappedDelivery#describe\(example.Database\)'
 
 reject SetElementTypes \
-    'SetElementTypes.groovy: 29:.*Set projection element type groovy.lang.GString is not assignable to java.lang.String.*column 16' \
-    'SetElementTypes.groovy: 30:.*Set projection element type example.Database is not assignable to example.ResolvedTopic.*column 16' \
-    'SetElementTypes.groovy: 31:.*Map projection key type groovy.lang.GString is not assignable to java.lang.String.*column 16' \
-    'SetElementTypes.groovy: 32:.*Map projection value type example.Database is not assignable to example.ResolvedTopic.*column 16' \
-    'SetElementTypes.groovy: 33:.*Set projection element type example.TestMode is not assignable to example.ResolvedTopic.*column 16'
+    'SetElementTypes.groovy: 30:.*Set projection element type groovy.lang.GString is not assignable to java.lang.String.*column 13' \
+    'SetElementTypes.groovy: 31:.*Set projection element type example.Database is not assignable to example.ResolvedTopic.*column 13' \
+    'SetElementTypes.groovy: 32:.*Map projection key type groovy.lang.GString is not assignable to java.lang.String.*column 13' \
+    'SetElementTypes.groovy: 33:.*Map projection value type example.Database is not assignable to example.ResolvedTopic.*column 13' \
+    'SetElementTypes.groovy: 34:.*Set projection element type example.TestMode is not assignable to example.ResolvedTopic.*column 13'
 reject SetTargetShapes \
-    'SetTargetShapes.groovy: 16:.*target must be Set<E> with a concrete element type' \
     'SetTargetShapes.groovy: 17:.*target must be Set<E> with a concrete element type' \
     'SetTargetShapes.groovy: 18:.*target must be Set<E> with a concrete element type' \
     'SetTargetShapes.groovy: 19:.*target must be Set<E> with a concrete element type' \
     'SetTargetShapes.groovy: 20:.*target must be Set<E> with a concrete element type' \
-    'SetTargetShapes.groovy: 21:.*Collection projection target must be List<E>, Set<E> or Map<K,V>' \
-    'SetTargetShapes.groovy: 22:.*element requires a single public @CanvasConstructor with donor parameters'
+    'SetTargetShapes.groovy: 21:.*target must be Set<E> with a concrete element type' \
+    'SetTargetShapes.groovy: 22:.*Collection projection target must be List<E>, Set<E> or Map<K,V>' \
+    'SetTargetShapes.groovy: 23:.*element requires a single public @CanvasConstructor with donor parameters'
 reject SetSourceShapes \
-    'SetSourceShapes.groovy: 25:.*source must be Set<E> with a concrete element type' \
     'SetSourceShapes.groovy: 26:.*source must be Set<E> with a concrete element type' \
     'SetSourceShapes.groovy: 27:.*source must be Set<E> with a concrete element type' \
     'SetSourceShapes.groovy: 28:.*source must be Set<E> with a concrete element type' \
     'SetSourceShapes.groovy: 29:.*source must be Set<E> with a concrete element type' \
-    'SetSourceShapes.groovy: 30:.*source must be Set<E> with a concrete element type'
+    'SetSourceShapes.groovy: 30:.*source must be Set<E> with a concrete element type' \
+    'SetSourceShapes.groovy: 31:.*source must be Set<E> with a concrete element type'
 
 reject BinaryMissingMarker \
-    'BinaryMissingMarker.groovy: 14:.*Child projection requires a single public @CanvasConstructor' \
-    'BinaryMissingMarker.groovy: 15:.*List projection element requires a single public @CanvasConstructor' \
-    'BinaryMissingMarker.groovy: 16:.*Set projection element requires a single public @CanvasConstructor' \
-    'BinaryMissingMarker.groovy: 17:.*Map projection element requires a single public @CanvasConstructor' \
-    'BinaryMissingMarker.groovy: 18:.*Child projection requires a single public @CanvasConstructor' \
-    'BinaryMissingMarker.groovy: 19:.*Child projection requires a single public @CanvasConstructor'
+    'BinaryMissingMarker.groovy: 15:.*Child projection requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 16:.*List projection element requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 17:.*Set projection element requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 18:.*Map projection element requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 19:.*Child projection requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 20:.*Child projection requires a single public @CanvasConstructor'
 reject BinaryWrongScalar \
-    'BinaryWrongScalar.groovy: 12:.*Cannot find matching constructor childmodel.PublishedTopic\(example.Database\)'
+    'BinaryWrongScalar.groovy: 13:.*Cannot find matching constructor childmodel.PublishedTopic\(example.Database\)'
 reject BinaryWrongElements \
-    'BinaryWrongElements.groovy: 18:.*List projection element type example.Database is not assignable to childmodel.TopicDonor.*column 16' \
-    'BinaryWrongElements.groovy: 19:.*Set projection element type example.Database is not assignable to childmodel.TopicDonor.*column 16' \
-    'BinaryWrongElements.groovy: 20:.*Map projection value type example.Database is not assignable to childmodel.TopicDonor.*column 16'
+    'BinaryWrongElements.groovy: 19:.*List projection element type example.Database is not assignable to childmodel.TopicDonor.*column 13' \
+    'BinaryWrongElements.groovy: 20:.*Set projection element type example.Database is not assignable to childmodel.TopicDonor.*column 13' \
+    'BinaryWrongElements.groovy: 21:.*Map projection value type example.Database is not assignable to childmodel.TopicDonor.*column 13'
 
 reject ComputedTypes \
     'ComputedTypes.groovy: 13:.*Projection selector type java.time.Duration is not assignable to java.lang.String.*column 13' \
@@ -174,7 +174,7 @@ reject ComputedMember 'ComputedMember.groovy: 11:.*Cannot find matching method e
 reject ComputedScope \
     'ComputedScope.groovy: 12:.*Selector variable must name a declared donor: label' \
     'ComputedScope.groovy: 13:.*Selector method call requires an explicit receiver' \
-    'ComputedScope.groovy: 14:.*Nested closures are outside the computed selector spike' \
+    'ComputedScope.groovy: 14:.*Selector closure must read projection inputs through declared donors' \
     'ComputedScope.groovy: 15:.*Selector expression cannot assign or update a value directly' \
     'ComputedScope.groovy: 16:.*Selector must access donor values through properties or methods'
 
@@ -209,8 +209,8 @@ reject NestedDonorBinding \
 reject NestedDonorTypes \
     'NestedDonorTypes.groovy: 13:.*Cannot find matching constructor childmodel.PublishedRoute\(childmodel.KafkaEndpoint, childmodel.TopicDonor, childmodel.TopicDonor\)'
 reject NestedDonorCoercion \
-    'NestedDonorCoercion.groovy: 17:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 17' \
-    'NestedDonorCoercion.groovy: 18:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 33'
+    'NestedDonorCoercion.groovy: 17:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 14' \
+    'NestedDonorCoercion.groovy: 18:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 30'
 
 reject DonorMetadataTarget 'DonorMetadataTarget.groovy: 17:.*Annotation @example.FieldOnly is not allowed on element PARAMETER'
 reject DonorMetadataRetention 'DonorMetadataRetention.groovy: 17:.*Copied donor parameter metadata requires RUNTIME retention'
@@ -220,24 +220,55 @@ reject CollectionDonorShape \
     'CollectionDonorShape.groovy: 16:.*requires an explicit list of 2 shared donor arguments' \
     'CollectionDonorShape.groovy: 17:.*only supported for collection projection'
 reject CollectionDonorTypes \
-    'CollectionDonorTypes.groovy: 22:.*TopicDonor is not assignable to childmodel.KafkaEndpoint.*column 51' \
-    'CollectionDonorTypes.groovy: 22:.*KafkaEndpoint is not assignable to childmodel.TopicDonor.*column 59' \
-    'CollectionDonorTypes.groovy: 23:.*GString is not assignable to java.lang.String.*column 51' \
+    'CollectionDonorTypes.groovy: 22:.*TopicDonor is not assignable to childmodel.KafkaEndpoint.*column 49' \
+    'CollectionDonorTypes.groovy: 22:.*KafkaEndpoint is not assignable to childmodel.TopicDonor.*column 57' \
+    'CollectionDonorTypes.groovy: 23:.*GString is not assignable to java.lang.String.*column 49' \
     'CollectionDonorTypes.groovy: 24:.*List projection element type example.Database is not assignable to childmodel.TopicDonor'
 
-reject PlaygroundInlineMapping \
-    'PlaygroundInlineMapping.groovy: 12:.*Nested closures.*column 35' \
-    'PlaygroundInlineMapping.groovy: 13:.*Nested closures.*column 38' \
-    'PlaygroundInlineMapping.groovy: 14:.*Nested closures.*column 35'
 reject PlaygroundWrongMapping \
     'PlaygroundWrongMapping.groovy: 11:.*Cannot assign java.util.List<java.lang.String> to: java.util.List<java.lang.Integer>' \
     'PlaygroundWrongMapping.groovy: 12:.*Cannot assign java.util.List<java.lang.String> to: java.util.List<java.lang.Integer>'
 reject PlaygroundProjectHelper \
-    'PlaygroundProjectHelper.groovy: 11:.*List projection element requires a single public @CanvasConstructor'
+    'PlaygroundProjectHelper.groovy: 12:.*List projection element requires a single public @CanvasConstructor'
 reject PlaygroundScalarCoercion \
     'PlaygroundScalarCoercion.groovy: 11:.*java.lang.Integer is not assignable to java.lang.String.*column 13'
 reject PlaygroundMissingMapper \
     'PlaygroundMissingMapper.groovy: 11:.*Cannot find matching method playground.Topic#getNmae'
+
+reject DefaultCanvasMisuse 'DefaultCanvasMisuse.groovy: 11:.*No such property: clusterName for class: playground.TopicSettings'
+reject DefaultDonorMisuse 'DefaultDonorMisuse.groovy: 7:.*Canvas from requires a declared donor reference'
+reject LocalCanvasMisuse \
+    'LocalCanvasMisuse.groovy: 10:.*NotTogetherWithCheck' \
+    'LocalCanvasMisuse.groovy: 11:.*NotTogetherWithCheck' \
+    'LocalCanvasMisuse.groovy: 12:.*NotTogetherWithCheck' \
+    'LocalCanvasMisuse.groovy: 13:.*NotTogetherWithCheck' \
+    'LocalCanvasMisuse.groovy: 14:.*NotTogetherWithCheck'
+reject CanvasInheritance 'CanvasInheritance.groovy: 7:.*Canvas inheritance is not supported'
+reject TypedOperationMisuse \
+    'TypedOperationMisuse.groovy: 9:.*Ambiguous Project parameter' \
+    'TypedOperationMisuse.groovy: 10:.*Ambiguous Project parameter' \
+    'TypedOperationMisuse.groovy: 11:.*requires one parameter' \
+    'TypedOperationMisuse.groovy: 12:.*require the typed Map key and value' \
+    'TypedOperationMisuse.groovy: 13:.*require the typed Map key and value' \
+    'TypedOperationMisuse.groovy: 14:.*does not match the selected value'
+reject UnknownOperationInput \
+    'UnknownOperationInput.groovy: 14:.*requires concrete List or Map source arguments' \
+    'UnknownOperationInput.groovy: 15:.*requires concrete List or Map source arguments'
+reject TypedOperationResult 'TypedOperationResult.groovy: 9:.*java.lang.Integer is not assignable to java.lang.String'
+reject TypedElementResult 'TypedElementResult.groovy: 9:.*GString in place of a String'
+reject OperationSelectionMisuse \
+    'OperationSelectionMisuse.groovy: 14:.*requires an operation closure or inferred child construction' \
+    'OperationSelectionMisuse.groovy: 15:.*Use a typed parameter for a whole collection operation' \
+    'OperationSelectionMisuse.groovy: 16:.*Wrap requires a From selector'
+reject OperationInputMisuse \
+    'OperationInputMisuse.groovy: 12:.*element mode requires a List result' \
+    'OperationInputMisuse.groovy: 13:.*does not match the selected value'
+reject OperationTyping \
+    'OperationTyping.groovy: 12:.*No such property: nmae' \
+    'OperationTyping.groovy: 13:.*Cannot assign java.util.Map<playground.CatalogKey, java.lang.String>'
+reject OperationScope \
+    'OperationScope.groovy: 13:.*through declared donors' \
+    'OperationScope.groovy: 14:.*through declared donors'
 
 missing_compiler="$results/missing-compiler.log"
 if run -p "$probe/consumer" compileWithoutCompiler >"$missing_compiler" 2>&1; then

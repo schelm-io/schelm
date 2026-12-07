@@ -4,23 +4,23 @@ package example
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 import java.time.Duration
 
 @Canvas
 class ComputedConfig {
     @Donor ComputedInputs app
-    @Take({ Duration.ofSeconds(app.retryDelaySeconds) }) Duration retryDelay
-    @Take({ Integer.parseInt(app.portText) }) int port
-    @Take({ new BigInteger(app.portText) }) BigInteger portNumber
-    @Take({ app.retryDelaySeconds * 2L }) long retryBudget
-    @Take({ app.portText.isBlank() }) boolean missingPort
-    @Take({ 0 }) int offset
-    @Take({ app.renderLabel() }) String label
-    @Take({ "${app.portText}:ready".toString() }) String status
-    @Take({ app.defensiveTopics() }) List<ResolvedTopic> targets
-    @Project({ app.endpointForRender() }) EndpointSnapshot endpoint
+    @From({ Duration.ofSeconds(app.retryDelaySeconds) }) Duration retryDelay
+    @From({ Integer.parseInt(app.portText) }) int port
+    @From({ new BigInteger(app.portText) }) BigInteger portNumber
+    @From({ app.retryDelaySeconds * 2L }) long retryBudget
+    @From({ app.portText.isBlank() }) boolean missingPort
+    @From({ 0 }) int offset
+    @From({ app.renderLabel() }) String label
+    @From({ "${app.portText}:ready".toString() }) String status
+    @From({ app.defensiveTopics() }) List<ResolvedTopic> targets
+    @From({ app.endpointForRender() }) @Project EndpointSnapshot endpoint
 }
 
 class ComputedInputs {

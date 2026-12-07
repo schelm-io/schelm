@@ -19,7 +19,7 @@ class CollectionDonorTypes {
     @Donor TopicDonor origin
     @Donor List<Database> databases
 
-    @Project(value = { routes.topics }, with = { [origin, kafka] }) List<PublishedRoute> reversed
-    @Project(value = { routes.topics }, with = { ["${origin.physicalName}"] }) List<NamedTopic> coercion
-    @Project(value = { databases }, with = { [kafka, origin] }) List<PublishedRoute> wrongElement
+    @From({ routes.topics }) @Project(with = { [origin, kafka] }) List<PublishedRoute> reversed
+    @From({ routes.topics }) @Project(with = { ["${origin.physicalName}"] }) List<NamedTopic> coercion
+    @From({ databases }) @Project(with = { [kafka, origin] }) List<PublishedRoute> wrongElement
 }

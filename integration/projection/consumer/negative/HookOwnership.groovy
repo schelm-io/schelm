@@ -12,7 +12,7 @@ class MissingHook {
 @Canvas
 class InvalidWrites {
     @Donor RetryInput input
-    @Take({ input.retryDelaySeconds }) long selected
+    @From({ input.retryDelaySeconds }) long selected
     @HookSlot long untouched
     @HookSlot long delay
     @HookSlot long later

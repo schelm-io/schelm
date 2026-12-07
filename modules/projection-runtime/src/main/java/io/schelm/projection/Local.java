@@ -15,6 +15,5 @@ import java.lang.annotation.Target;
 @Target(ElementType.FIELD)
 @KlumCastValidated
 @ClassNeedsAnnotation(Canvas.class)
-@NotTogetherWith({Donor.class, From.class, Project.class, Wrap.class, HookSlot.class,
-        Take.class, Forward.class, ProjectValues.class})
+@NotTogetherWith({Donor.class, From.class, Project.class, Wrap.class, HookSlot.class})
 public @interface Local {}

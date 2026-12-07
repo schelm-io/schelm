@@ -4,11 +4,11 @@ package example
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class TopicMapConfig {
     @Donor TopicMapCatalog resolved
-    @Project({ resolved.topics }) Map<TopicKey, TopicConfig> topics
-    @Take({ resolved.borrowedTopics }) Map<TopicKey, ResolvedTopic> borrowedTopics
+    @From({ resolved.topics }) @Project Map<TopicKey, TopicConfig> topics
+    @From({ resolved.borrowedTopics }) Map<TopicKey, ResolvedTopic> borrowedTopics
 }

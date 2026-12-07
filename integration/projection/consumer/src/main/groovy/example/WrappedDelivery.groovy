@@ -2,32 +2,32 @@
 package example
 
 import io.schelm.projection.Donor
-import io.schelm.projection.Forward
+import io.schelm.projection.Wrap
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
-import io.schelm.projection.Take
+import io.schelm.projection.From
 
 @Canvas
 class WrappedDelivery {
     @Donor DeliveryModel donor
-    @Forward(value = { donor }, members = ['label', 'renameLabel']) private DeliveryModel root
-    @Forward(value = { donor.route.endpoint }, members = ['host', 'describe']) private LiveEndpoint endpoint
-    @Take({ donor.label }) String capturedLabel
-    @Take({ donor.route.endpoint }) LiveEndpoint borrowedEndpoint
-    @Project({ donor.route.endpoint }) EndpointSnapshot snapshot
+    @From({ donor }) @Wrap(members = ['label', 'renameLabel']) private DeliveryModel root
+    @From({ donor.route.endpoint }) @Wrap(members = ['host', 'describe']) private LiveEndpoint endpoint
+    @From({ donor.label }) String capturedLabel
+    @From({ donor.route.endpoint }) LiveEndpoint borrowedEndpoint
+    @From({ donor.route.endpoint }) @Project EndpointSnapshot snapshot
     String localNote
 }
 
 @Canvas
 class EndpointSnapshot {
     @Donor LiveEndpoint endpoint
-    @Take({ endpoint.host }) String host
+    @From({ endpoint.host }) String host
 }
 
 @Canvas
 class RootDeliveryView {
     @Donor DeliveryModel donor
-    @Forward(value = { donor }, members = ['label']) private DeliveryModel root
+    @From({ donor }) @Wrap(members = ['label']) private DeliveryModel root
 }
 
 class DeliveryModel {

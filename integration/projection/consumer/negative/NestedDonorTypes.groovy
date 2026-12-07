@@ -10,5 +10,5 @@ import io.schelm.projection.*
 class NestedDonorTypes {
     @Donor TopicDonor topic
     @Donor KafkaEndpoint kafka
-    @Project({ [kafka, topic, topic] }) PublishedRoute swapped
+    @From({ [kafka, topic, topic] }) @Project PublishedRoute swapped
 }
