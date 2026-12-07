@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+plugins {
+    id 'groovy'
+    id 'maven-publish'
+}
+
+group = 'io.schelm'
+version = '0.1.0-SNAPSHOT'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+dependencies {
+    implementation libs.groovy.core
+    implementation "io.schelm:schelm-projection-runtime:$version"
+    compileOnly "io.schelm:schelm-projection-compiler:$version"
+}
+
+tasks.named('jar', Jar) {
+    from(rootProject.file('../../../LICENSE')) { into 'META-INF' }
+}
+
+publishing {
+    publications {
+        child(MavenPublication) { from components.java }
+    }
+}
+
+tasks.register('printCompilePath') {
+    doLast {
+        println "compile: ${tasks.compileGroovy.classpath.asPath}"
+        println "transform: ${tasks.compileGroovy.astTransformationClasspath.asPath}"
+    }
+}

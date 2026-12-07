@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+def engine = new File(settingsDir, '../../..')
+apply from: new File(engine, 'gradle/dependency-locking.gradle')
+
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven { url = uri(providers.systemProperty('maven.repo.local').get()) }
+            }
+            filter { includeGroup 'io.schelm' }
+        }
+        mavenCentral()
+    }
+    versionCatalogs {
+        libs { from(files(new File(engine, 'gradle/libs.versions.toml'))) }
+    }
+}

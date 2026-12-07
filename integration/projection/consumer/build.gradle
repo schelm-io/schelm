@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+plugins {
+    id 'groovy'
+}
+
+version = '0.1.0-SNAPSHOT'
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    withSourcesJar()
+}
+
+sourceSets.main.groovy.srcDir 'third-party/klum-wrap'
+def projectionCompiler = file('../../../modules/projection-compiler')
+ext.klumWrapAttribution = new File(projectionCompiler, 'third-party/klum-wrap')
+apply from: new File(projectionCompiler, 'klum-wrap-notices.gradle')
+
+tasks.withType(Jar).configureEach {
+    from(rootProject.file('../../../LICENSE')) { into 'META-INF' }
+}
+
+dependencies {
+    implementation libs.groovy.core
+    implementation "io.schelm:schelm-projection-runtime:$version"
+    implementation "io.schelm:projection-test-child:$version"
+    compileOnly "io.schelm:schelm-projection-compiler:$version"
+}
+
+def consumerJar = tasks.named('jar', Jar)
+
+tasks.register('verifyProjection', JavaExec) {
+    classpath = files(consumerJar) + configurations.runtimeClasspath
+    mainClass = 'example.ProjectionProbe'
+}
+
+tasks.register('printClasspaths') {
+    doLast {
+        [compile: tasks.compileGroovy.classpath,
+         transform: tasks.compileGroovy.astTransformationClasspath,
+         groovy: tasks.compileGroovy.groovyClasspath,
+         runtime: files(consumerJar).asPath + File.pathSeparator + configurations.runtimeClasspath.asPath].each { name, classpath ->
+            println "${name}: ${classpath instanceof FileCollection ? classpath.asPath : classpath}"
+        }
+    }
+}
+
+tasks.register('compileNegative', GroovyCompile) {
+    dependsOn tasks.compileGroovy
+    source layout.projectDirectory.file("negative/${providers.gradleProperty('negativeCase').get()}.groovy")
+    classpath = sourceSets.main.output + configurations.compileClasspath
+    groovyClasspath = tasks.compileGroovy.groovyClasspath
+    javaLauncher = tasks.compileGroovy.javaLauncher
+    destinationDirectory = layout.buildDirectory.dir('classes/negative')
+}
+
+tasks.register('compileWithoutCompiler', GroovyCompile) {
+    dependsOn tasks.compileGroovy
+    source 'src/main/groovy/example/AppConfig.groovy'
+    classpath = sourceSets.main.output + configurations.runtimeClasspath
+    groovyClasspath = tasks.compileGroovy.groovyClasspath
+    javaLauncher = tasks.compileGroovy.javaLauncher
+    destinationDirectory = layout.buildDirectory.dir('classes/without-compiler')
+}
