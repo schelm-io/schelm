@@ -76,3 +76,10 @@ check_archive(artifact(compiler, "-sources.jar"), "io/schelm/projection/compiler
 check_archive(artifact(child, ".jar"), "childmodel/PublishedTopic.class")
 check_archive(consumer / f"projection-test-consumer-{version}.jar", "example/WrapRegression.class", wrap=True)
 check_archive(consumer / f"projection-test-consumer-{version}-sources.jar", "example/WrapRegression.groovy", wrap=True)
+
+runtime_jar = artifact(runtime, ".jar")
+with ZipFile(runtime_jar) as jar:
+    for annotation in ("Role", "Role$Type", "Contribute"):
+        assert f"io/schelm/projection/{annotation}.class" in jar.namelist(), annotation
+    for annotation in ("Local", "HookSlot", "Initialize"):
+        assert f"io/schelm/projection/{annotation}.class" not in jar.namelist(), annotation

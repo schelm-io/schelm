@@ -6,11 +6,11 @@ import io.schelm.projection.*
 import java.time.Duration
 
 @Canvas
-class HookType {
+class ContributionType {
     @Donor RetryInput input
-    @HookSlot String delay
+    @Role(Role.Type.CONTRIBUTED) String delay
 
-    @Initialize
+    @Contribute
     private void init() {
         Duration computed = Duration.ofSeconds(input.retryDelaySeconds)
         delay = computed

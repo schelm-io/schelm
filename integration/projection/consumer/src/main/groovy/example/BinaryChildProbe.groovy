@@ -53,6 +53,14 @@ class BinaryChildProbe {
             assert arguments[-1].is(PublishedTopic)
         }
 
+        assert parent.single.label == 'first:child'
+        assert Modifier.isFinal(PublishedTopic.getDeclaredField('label').modifiers)
+        assert !PublishedTopic.methods*.name.contains('setLabel')
+        assert !PublishedTopic.declaredMethods*.name.contains('contributeLabel')
+        assert parent.single.note == 'binary'
+        parent.single.note = 'edited'
+        assert parent.single.note == 'edited'
+
         def donorConstructor = PublishedTopic.getConstructor(TopicDonor)
         assert PublishedTopic.declaredConstructors.size() == 1
         assert Modifier.isPublic(donorConstructor.modifiers)
@@ -82,6 +90,9 @@ class BinaryChildProbe {
             assert binary.getDeclaredField('topic').annotations*.classNode*.name.toSet() ==
                     [RetentionControl.ClassRetained.name, RetentionControl.RuntimeRetained.name].toSet()
             assert !binary.getDeclaredField('topic').annotations*.classNode*.name.contains(Donor.name)
+            ['name', 'label', 'note'].each { name ->
+                assert binary.getDeclaredField(name).annotations.empty
+            }
             def constructor = binary.declaredConstructors.getFirst()
             assert constructor.annotations*.classNode*.name.contains(CanvasConstructor.name)
             assert constructor.parameters*.type*.name == [TopicDonor.name]

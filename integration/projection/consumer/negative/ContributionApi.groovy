@@ -5,10 +5,10 @@ import groovy.transform.TypeChecked
 import java.time.Duration
 
 @TypeChecked
-class HookApi {
+class ContributionApi {
     static void change(RetryProjection value) {
         value.initialDelay = Duration.ZERO
         value.maxDelay = Duration.ZERO
-        value.initializeRetry()
+        value.contributeRetry()
     }
 }

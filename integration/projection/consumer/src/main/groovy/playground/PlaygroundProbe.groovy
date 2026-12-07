@@ -24,9 +24,10 @@ class PlaygroundProbe {
         verifyMapCollision()
         OperationViewsProbe.verify()
         DefaultCanvasProbe.verify()
+        RetryRoleCanvasProbe.verify()
         TypedTopicCanvasProbe.verify()
         contextualRoutes()
-        forwardAndInitialize()
+        forwardAndContribute()
         println 'Projection Playground authoring comparisons passed.'
     }
 
@@ -121,7 +122,7 @@ class PlaygroundProbe {
         assert swapped.destination.is(fallback) && swapped.origin.is(item)
     }
 
-    private static void forwardAndInitialize() {
+    private static void forwardAndContribute() {
         def oldEndpoint = new LiveEndpoint(host: 'original')
         def model = new DeliveryModel(label: 'original', route: new DeliveryRoute(endpoint: oldEndpoint))
         def wrapped = new WrappedDelivery(model)

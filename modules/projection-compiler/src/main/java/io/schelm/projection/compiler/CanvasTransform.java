@@ -6,8 +6,7 @@ import groovy.transform.TypeChecked;
 import io.schelm.projection.CopyToDonorParameter;
 import io.schelm.projection.Donor;
 import io.schelm.projection.From;
-import io.schelm.projection.HookSlot;
-import io.schelm.projection.Local;
+import io.schelm.projection.Role;
 import io.schelm.projection.Project;
 import io.schelm.projection.Canvas;
 import io.schelm.projection.ProjectionApply;
@@ -113,7 +112,7 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
         Map<String, Parameter> donors = new LinkedHashMap<>();
         Map<FieldNode, AnnotationNode> selectors = new LinkedHashMap<>();
         Map<FieldNode, AnnotationNode> forwarders = new LinkedHashMap<>();
-        Set<FieldNode> hookSlots = new LinkedHashSet<>();
+        Set<FieldNode> contributionSlots = new LinkedHashSet<>();
         Set<FieldNode> initialized = new LinkedHashSet<>();
         BlockStatement body = new BlockStatement();
         for (FieldNode field : owner.getFields()) {
@@ -121,10 +120,20 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
             AnnotationNode from = annotation(field, From.class);
             AnnotationNode project = annotation(field, Project.class);
             AnnotationNode wrap = annotation(field, Wrap.class);
-            boolean hookSlot = annotation(field, HookSlot.class) != null;
-            boolean local = annotation(field, Local.class) != null;
-            if (local) continue;
-            if (defaultDonor != null && from == null && donor == null && !hookSlot
+            AnnotationNode role = annotation(field, Role.class);
+            Role.Type type = fieldRole(role);
+            if (type == null) continue;
+            boolean contributed = type == Role.Type.CONTRIBUTED;
+            if (type != Role.Type.DERIVED && (from != null || project != null || wrap != null)) {
+                addError(type + " cannot be combined with From, Project or Wrap", role);
+                continue;
+            }
+            if (type == Role.Type.UNMANAGED) continue;
+            if (role != null && Modifier.isStatic(field.getModifiers())) {
+                addError(type + " requires an instance field", role);
+                continue;
+            }
+            if (defaultDonor != null && from == null && donor == null && !contributed
                     && field.getOwner().equals(owner) && !Modifier.isStatic(field.getModifiers())
                     && (owner.getProperty(field.getName()) != null || wrap != null)) {
                 from = implicitSelector(defaultDonor, field);
@@ -134,11 +143,12 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
                 forwarders.put(field, wrap);
                 continue;
             }
-            if (project != null && from == null) {
-                addError("Project requires a From selector or Canvas default donor", project);
+            if (!contributed && donor == null && from == null && (project != null || role != null)) {
+                addError(project != null ? "Project requires a From selector or Canvas default donor"
+                        : "DERIVED requires a From selector or Canvas default donor", project != null ? project : role);
                 continue;
             }
-            if (donor == null && from == null && !hookSlot) continue;
+            if (donor == null && from == null && !contributed) continue;
             if (field.isDynamicTyped() || field.hasInitialExpression()) {
                 addError("A projection slot needs an explicit type and no initializer.", field);
                 continue;
@@ -156,8 +166,8 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
                 donors.put(field.getName(), parameter);
                 body.addStatement(assignS(fieldX(field), varX(parameter)));
                 initialized.add(field);
-            } else if (hookSlot) {
-                hookSlots.add(field);
+            } else if (contributed) {
+                contributionSlots.add(field);
             } else {
                 selectors.put(field, from);
             }
@@ -179,7 +189,7 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
             var assignment = addAssignment(field, value, body, initialized);
             if (Boolean.TRUE.equals(value.getNodeMetaData(Project.class))) assignments.add(assignment);
         });
-        ConstructionHook.append(source, owner, body, hookSlots, initialized, assignments);
+        ConstructionContribution.append(source, owner, body, contributionSlots, initialized, assignments);
         var constructor = owner.addConstructor(
                 Modifier.PUBLIC, donors.values().toArray(Parameter[]::new), ClassNode.EMPTY_ARRAY, body);
         constructor.addAnnotation(new AnnotationNode(make(CanvasConstructor.class)));
@@ -202,6 +212,17 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
                 lateChecks.forEach(Runnable::run);
             }
         }, CompilePhase.INSTRUCTION_SELECTION.getPhaseNumber());
+    }
+
+    private Role.Type fieldRole(AnnotationNode role) {
+        if (role == null || role.getMember("value") == null) return Role.Type.DERIVED;
+        if (role.getMember("value") instanceof PropertyExpression property && property.getPropertyAsString() != null) {
+            for (Role.Type type : Role.Type.values()) {
+                if (type.name().equals(property.getPropertyAsString())) return type;
+            }
+        }
+        addError("Role requires a Role.Type constant", role);
+        return null;
     }
 
     private AnnotationNode implicitSelector(String donor, FieldNode field) {

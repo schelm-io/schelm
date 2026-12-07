@@ -6,19 +6,19 @@ import io.schelm.projection.*
 @Canvas
 class MissingHook {
     @Donor RetryInput input
-    @HookSlot long delay
+    @Role(Role.Type.CONTRIBUTED) long delay
 }
 
 @Canvas
 class InvalidWrites {
     @Donor RetryInput input
     @From({ input.retryDelaySeconds }) long selected
-    @HookSlot long untouched
-    @HookSlot long delay
-    @HookSlot long later
+    @Role(Role.Type.CONTRIBUTED) long untouched
+    @Role(Role.Type.CONTRIBUTED) long delay
+    @Role(Role.Type.CONTRIBUTED) long later
     long ordinary = 1
 
-    @Initialize
+    @Contribute
     private void init() {
         delay = later
         later = 1
@@ -36,14 +36,14 @@ class InvalidWrites {
 @Canvas
 class BadHookSignature {
     @Donor RetryInput input
-    @HookSlot long delay
-    @Initialize void init() { delay = 1 }
+    @Role(Role.Type.CONTRIBUTED) long delay
+    @Contribute void init() { delay = 1 }
 }
 
 @Canvas
 class DuplicateHooks {
     @Donor RetryInput input
-    @HookSlot long delay
-    @Initialize private void first() { delay = 1 }
-    @Initialize private void second() { delay = 2 }
+    @Role(Role.Type.CONTRIBUTED) long delay
+    @Contribute private void first() { delay = 1 }
+    @Contribute private void second() { delay = 2 }
 }

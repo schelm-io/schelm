@@ -13,4 +13,4 @@ import java.lang.annotation.Target;
 @Target(ElementType.METHOD)
 @KlumCastValidated
 @ClassNeedsAnnotation(Canvas.class)
-public @interface Initialize {}
+public @interface Contribute {}

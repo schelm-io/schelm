@@ -6,8 +6,8 @@ import io.schelm.projection.*
 @Canvas
 class CompetingHookRole {
     @Donor RetryInput input
-    @HookSlot @From({ input.retryDelaySeconds }) long delay
+    @Role(Role.Type.CONTRIBUTED) @From({ input.retryDelaySeconds }) long delay
 
-    @Initialize
+    @Contribute
     private void init() { delay = 1 }
 }

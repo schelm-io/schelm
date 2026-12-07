@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.projection.compiler;
 
-import io.schelm.projection.Initialize;
+import io.schelm.projection.Contribute;
 import org.codehaus.groovy.ast.ASTNode;
 import org.codehaus.groovy.ast.ClassNode;
 import org.codehaus.groovy.ast.FieldNode;
@@ -26,7 +26,7 @@ import static org.codehaus.groovy.ast.ClassHelper.make;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.fieldX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.varX;
 
-final class ConstructionHook {
+final class ConstructionContribution {
     private final SourceUnit source;
     private final ClassNode owner;
     private final BlockStatement constructor;
@@ -35,7 +35,7 @@ final class ConstructionHook {
     private final List<BinaryExpression> assignments;
     private final Map<String, VariableExpression> locals = new HashMap<>();
 
-    private ConstructionHook(SourceUnit source, ClassNode owner, BlockStatement constructor,
+    private ConstructionContribution(SourceUnit source, ClassNode owner, BlockStatement constructor,
                              Set<FieldNode> slots, Set<FieldNode> initialized, List<BinaryExpression> assignments) {
         this.source = source;
         this.owner = owner;
@@ -47,26 +47,26 @@ final class ConstructionHook {
 
     static void append(SourceUnit source, ClassNode owner, BlockStatement constructor,
                        Set<FieldNode> slots, Set<FieldNode> initialized, List<BinaryExpression> assignments) {
-        var hooks = owner.getMethods().stream()
+        var contributions = owner.getMethods().stream()
                 .filter(method -> method.getDeclaringClass().equals(owner)
-                        && !method.getAnnotations(make(Initialize.class)).isEmpty()).toList();
-        if (hooks.isEmpty() && slots.isEmpty()) return;
-        var lowering = new ConstructionHook(source, owner, constructor, slots, initialized, assignments);
-        if (hooks.size() != 1) {
-            lowering.error("Construction hook slots require exactly one @Initialize method", owner);
+                        && !method.getAnnotations(make(Contribute.class)).isEmpty()).toList();
+        if (contributions.isEmpty() && slots.isEmpty()) return;
+        var lowering = new ConstructionContribution(source, owner, constructor, slots, initialized, assignments);
+        if (contributions.size() != 1) {
+            lowering.error("CONTRIBUTED fields require exactly one @Contribute method", owner);
             return;
         }
-        lowering.lower(hooks.getFirst());
+        lowering.lower(contributions.getFirst());
     }
 
-    private void lower(MethodNode hook) {
-        if (!hook.isPrivate() || hook.isStatic() || !hook.isVoidMethod() || hook.getParameters().length != 0
-                || !(hook.getCode() instanceof BlockStatement block)) {
-            error("@Initialize must be a private instance void method without parameters", hook);
+    private void lower(MethodNode contribution) {
+        if (!contribution.isPrivate() || contribution.isStatic() || !contribution.isVoidMethod() || contribution.getParameters().length != 0
+                || !(contribution.getCode() instanceof BlockStatement block)) {
+            error("@Contribute must be a private instance void method without parameters", contribution);
             return;
         }
         if (slots.isEmpty()) {
-            error("@Initialize requires at least one @HookSlot field", hook);
+            error("@Contribute requires at least one CONTRIBUTED field", contribution);
             return;
         }
         for (var statement : block.getStatements()) {
@@ -80,19 +80,19 @@ final class ConstructionHook {
                     assignSlot(name, operation);
                 }
             } else {
-                error("Construction hook requires straight-line typed local declarations or direct @HookSlot assignments", statement);
+                error("Contribution requires straight-line typed local declarations or direct CONTRIBUTED assignments", statement);
             }
         }
         slots.stream().filter(field -> !initialized.contains(field)).forEach(field ->
-                error("Construction hook did not initialize @HookSlot " + field.getName(), field));
-        owner.removeMethod(hook);
+                error("Contribution did not initialize CONTRIBUTED field " + field.getName(), field));
+        owner.removeMethod(contribution);
     }
 
     private void declareLocal(VariableExpression name, BinaryExpression operation) {
         String localName = name.getName();
         if (name.isDynamicTyped() || operation.getRightExpression() instanceof EmptyExpression
                 || owner.getField(localName) != null || locals.containsKey(localName)) {
-            error("Construction hook local must be typed, initialized and have a distinct name", name);
+            error("Contribution local must be typed, initialized and have a distinct name", name);
             return;
         }
         Expression value = bind(operation.getRightExpression());
@@ -110,11 +110,11 @@ final class ConstructionHook {
     private void assignSlot(VariableExpression name, BinaryExpression operation) {
         FieldNode field = owner.getDeclaredField(name.getName());
         if (!slots.contains(field)) {
-            error("Construction hook may assign only @HookSlot fields: " + name.getName(), name);
+            error("Contribution may assign only CONTRIBUTED fields: " + name.getName(), name);
             return;
         }
         if (initialized.contains(field)) {
-            error("Construction hook initializes @HookSlot " + name.getName() + " more than once", name);
+            error("Contribution initializes CONTRIBUTED field " + name.getName() + " more than once", name);
             return;
         }
         Expression value = bind(operation.getRightExpression());
@@ -140,9 +140,9 @@ final class ConstructionHook {
             FieldNode field = owner.getDeclaredField(name);
             if (initialized.contains(field)) return fieldX(field);
             if (slots.contains(field)) {
-                error("Construction hook reads @HookSlot " + name + " before initialization", variable);
+                error("Contribution reads CONTRIBUTED field " + name + " before initialization", variable);
             } else {
-                error("Construction hook may read only initialized managed fields or typed locals: " + name, variable);
+                error("Contribution may read only initialized managed fields or typed locals: " + name, variable);
             }
             return null;
         });

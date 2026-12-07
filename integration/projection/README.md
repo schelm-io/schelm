@@ -53,12 +53,19 @@ expressions. Selectors remain donor-scoped.
 `@Canvas(from = { donor })` opts into same-name selection for declared
 instance properties and explicit private `@Wrap` markers. The operand
 must name one declared donor. An explicit `@From` overrides it. Donors,
-hook-owned slots, static members and other implementation fields are
+contributed slots, static members and other implementation fields are
 outside the convention. Missing donor properties are compilation errors.
-Use `@Local` on an ordinary property to opt out. The property can be
-mutable, final or initialized under normal Groovy rules. `@Local` is
-redundant without a default donor and conflicts with a mapped, wrapped,
-donor or hook-owned role.
+`@Role` defaults to `DERIVED` for explicitly annotated fields. An explicitly
+derived field needs a source, while an unannotated property without a
+default or explicit mapping keeps ordinary Groovy semantics.
+
+`@Role(UNMANAGED)` leaves the field under ordinary Groovy authoring, even
+with a default donor. The field can be mutable, final or initialized.
+`@Role(CONTRIBUTED)` reserves a final field for the private, constructor-only
+`@Contribute` method. That method assigns each contributed field once after
+the derived fields and may read initialized slots or typed local values.
+Neither role combines with `@From`, `@Project` or `@Wrap`, and donor
+declarations have their own role outside this annotation.
 
 With a collection source, implicit `it` is the List element or Map value.
 A typed parameter can designate an element, Map entry or whole container.

@@ -4,12 +4,21 @@ package childmodel
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
 import io.schelm.projection.CanvasConstructor
+import io.schelm.projection.Contribute
 import io.schelm.projection.From
+import io.schelm.projection.Role
 
 @Canvas
 class PublishedTopic {
     @Donor @RetentionControl.ClassRetained @RetentionControl.RuntimeRetained TopicDonor topic
-    @From({ topic.physicalName }) String name
+    @Role @From({ topic.physicalName }) String name
+    @Role(Role.Type.CONTRIBUTED) String label
+    @Role(Role.Type.UNMANAGED) String note = 'binary'
+
+    @Contribute
+    private void contributeLabel() {
+        label = name + ':child'
+    }
 }
 
 class TopicDonor {

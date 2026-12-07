@@ -178,23 +178,23 @@ reject ComputedScope \
     'ComputedScope.groovy: 15:.*Selector expression cannot assign or update a value directly' \
     'ComputedScope.groovy: 16:.*Selector must access donor values through properties or methods'
 
-reject HookOwnership \
-    'HookOwnership.groovy: 6:.*require exactly one @Initialize method' \
-    'HookOwnership.groovy: 16:.*did not initialize @HookSlot untouched' \
-    'HookOwnership.groovy: 23:.*reads @HookSlot later before initialization.*column 17' \
-    'HookOwnership.groovy: 26:.*initializes @HookSlot delay more than once' \
-    'HookOwnership.groovy: 27:.*may assign only @HookSlot fields: selected' \
-    'HookOwnership.groovy: 28:.*may assign only @HookSlot fields: ordinary' \
-    'HookOwnership.groovy: 29:.*may assign only @HookSlot fields: input' \
-    'HookOwnership.groovy: 30:.*requires straight-line typed local declarations or direct @HookSlot assignments' \
-    'HookOwnership.groovy: 40:.*@Initialize must be a private instance void method without parameters' \
-    'HookOwnership.groovy: 43:.*require exactly one @Initialize method'
-reject HookType 'HookType.groovy: 16:.*Projection selector type java.time.Duration is not assignable to java.lang.String.*column 17'
-reject HookApi \
-    'HookApi.groovy: 10:.*read-only property: initialDelay' \
-    'HookApi.groovy: 11:.*read-only property: maxDelay' \
-    'HookApi.groovy: 12:.*Cannot find matching method example.RetryProjection#initializeRetry'
-reject HookRole 'HookRole.groovy: 9:.*NotTogetherWithCheck.*Not allowed to use'
+reject ContributionOwnership \
+    'ContributionOwnership.groovy: 6:.*require exactly one @Contribute method' \
+    'ContributionOwnership.groovy: 16:.*did not initialize CONTRIBUTED field untouched' \
+    'ContributionOwnership.groovy: 23:.*reads CONTRIBUTED field later before initialization.*column 17' \
+    'ContributionOwnership.groovy: 26:.*initializes CONTRIBUTED field delay more than once' \
+    'ContributionOwnership.groovy: 27:.*may assign only CONTRIBUTED fields: selected' \
+    'ContributionOwnership.groovy: 28:.*may assign only CONTRIBUTED fields: ordinary' \
+    'ContributionOwnership.groovy: 29:.*may assign only CONTRIBUTED fields: input' \
+    'ContributionOwnership.groovy: 30:.*requires straight-line typed local declarations or direct CONTRIBUTED assignments' \
+    'ContributionOwnership.groovy: 40:.*@Contribute must be a private instance void method without parameters' \
+    'ContributionOwnership.groovy: 43:.*require exactly one @Contribute method'
+reject ContributionType 'ContributionType.groovy: 16:.*Projection selector type java.time.Duration is not assignable to java.lang.String.*column 17'
+reject ContributionApi \
+    'ContributionApi.groovy: 10:.*read-only property: initialDelay' \
+    'ContributionApi.groovy: 11:.*read-only property: maxDelay' \
+    'ContributionApi.groovy: 12:.*Cannot find matching method example.RetryProjection#contributeRetry'
+reject ContributionRole 'ContributionRole.groovy: 9:.*CONTRIBUTED cannot be combined with From, Project or Wrap'
 
 reject DonorConstructorCalls \
     'DonorConstructorCalls.groovy: 10:.*Cannot find matching constructor example.MultiDonorConfig\(example.EnvironmentInput, example.ApplicationInput\)' \
@@ -237,12 +237,19 @@ reject PlaygroundMissingMapper \
 
 reject DefaultCanvasMisuse 'DefaultCanvasMisuse.groovy: 11:.*No such property: clusterName for class: playground.TopicSettings'
 reject DefaultDonorMisuse 'DefaultDonorMisuse.groovy: 7:.*Canvas from requires a declared donor reference'
-reject LocalCanvasMisuse \
-    'LocalCanvasMisuse.groovy: 10:.*NotTogetherWithCheck' \
-    'LocalCanvasMisuse.groovy: 11:.*NotTogetherWithCheck' \
-    'LocalCanvasMisuse.groovy: 12:.*NotTogetherWithCheck' \
-    'LocalCanvasMisuse.groovy: 13:.*NotTogetherWithCheck' \
-    'LocalCanvasMisuse.groovy: 14:.*NotTogetherWithCheck'
+reject FieldRoleMisuse \
+    'FieldRoleMisuse.groovy: 11:.*UNMANAGED cannot be combined with From, Project or Wrap' \
+    'FieldRoleMisuse.groovy: 12:.*UNMANAGED cannot be combined with From, Project or Wrap' \
+    'FieldRoleMisuse.groovy: 13:.*UNMANAGED cannot be combined with From, Project or Wrap' \
+    'FieldRoleMisuse.groovy: 14:.*CONTRIBUTED cannot be combined with From, Project or Wrap' \
+    'FieldRoleMisuse.groovy: 15:.*CONTRIBUTED cannot be combined with From, Project or Wrap' \
+    'FieldRoleMisuse.groovy: 16:.*CONTRIBUTED requires an instance field' \
+    'FieldRoleMisuse.groovy: 22:.*DERIVED requires a From selector or Canvas default donor' \
+    'FieldRoleMisuse.groovy: 23:.*DERIVED requires a From selector or Canvas default donor'
+reject DonorRoleMisuse \
+    'DonorRoleMisuse.groovy: 9:.*NotTogetherWithCheck' \
+    'DonorRoleMisuse.groovy: 10:.*NotTogetherWithCheck' \
+    'DonorRoleMisuse.groovy: 11:.*NotTogetherWithCheck'
 reject CanvasInheritance 'CanvasInheritance.groovy: 7:.*Canvas inheritance is not supported'
 reject TypedOperationMisuse \
     'TypedOperationMisuse.groovy: 9:.*Ambiguous Project parameter' \

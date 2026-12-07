@@ -17,8 +17,8 @@ class RetryProbe {
         assert result.input.is(donor) && donor.calls == 1 && donor.seenHost == 'broker'
         assert result.configuredDelay == Duration.ofSeconds(3)
         assert result.initialDelay == result.configuredDelay && result.maxDelay == Duration.ofSeconds(6)
-        assert !RetryProjection.declaredMethods*.name.contains('initializeRetry')
-        assert !result.metaClass.respondsTo(result, 'initializeRetry')
+        assert !RetryProjection.declaredMethods*.name.contains('contributeRetry')
+        assert !result.metaClass.respondsTo(result, 'contributeRetry')
         result.localNote = 'editable'
         donor.retryDelaySeconds = 20
         donor.endpoint.host = 'another'

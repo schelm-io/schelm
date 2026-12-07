@@ -2,8 +2,8 @@
 package example
 
 import io.schelm.projection.Donor
-import io.schelm.projection.HookSlot
-import io.schelm.projection.Initialize
+import io.schelm.projection.Role
+import io.schelm.projection.Contribute
 import io.schelm.projection.Project
 import io.schelm.projection.Canvas
 import io.schelm.projection.From
@@ -15,12 +15,12 @@ class RetryProjection {
     @Donor RetryInput input
     @From({ Duration.ofSeconds(input.retryDelaySeconds) }) Duration configuredDelay
     @From({ input.endpoint }) @Project EndpointSnapshot endpoint
-    @HookSlot Duration initialDelay
-    @HookSlot Duration maxDelay
+    @Role(Role.Type.CONTRIBUTED) Duration initialDelay
+    @Role(Role.Type.CONTRIBUTED) Duration maxDelay
     String localNote
 
-    @Initialize
-    private void initializeRetry() {
+    @Contribute
+    private void contributeRetry() {
         RetryWindow window = input.retryWindow(configuredDelay, endpoint.host)
         initialDelay = window.initial()
         maxDelay = window.maximum(initialDelay)
