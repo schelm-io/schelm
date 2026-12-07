@@ -84,7 +84,9 @@ class ExecutableJarSpec extends Specification {
             .split('// Additional standalone fixture resources;')[0]
             .replace('String workloadName = model.name', "String workloadName = configName + '-workload'")
             .replace("String runtimeConfigName = workloadName + '-runtime'", 'String runtimeConfigName = configName')
-        File checkout = localOrderInputs { it + '\n' + workload }
+        File checkout = localOrderInputs('3-kafka-user.render.groovy') { script ->
+            script + '\nString configName = io.schelm.renderer.ConfigMapProjection.runtimeName(metadata.id)\n' + workload
+        }
         when:
         def result = runJar(checkout, 'test')
         then:
@@ -394,8 +396,8 @@ class ExecutableJarSpec extends Specification {
 
     def 'explicit local Script edits participate in ConfigMap construction and diagnostics stay on stderr'() {
         given:
-        File checkout = localOrderInputs { script ->
-            "println 'script-diagnostic'\n" + script.replace('SupplierRender.render(this, OrderViews.from(metadata, environment, model))', "def view = OrderViews.from(metadata, environment, model)\nview.configEntries = view.configEntries + ['SCRIPT_MARKER':'local']\nSupplierRender.render(this, view)")
+        File checkout = localOrderInputs('10-order.render.groovy') { script ->
+            "println 'script-diagnostic'\n" + script.replace('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))', "def view = OrderViews.from(metadata, names, model)\nview.configEntries = view.configEntries + ['SCRIPT_MARKER':'local']\nSupplierRender.renderConfig(this, view)")
         }
 
         when:
@@ -415,10 +417,10 @@ class ExecutableJarSpec extends Specification {
                        'notes.txt': 'First line\nSecond line\n', keep: 'trailing\n\n',
                        indented: '  nested\n    value\n', crlf: 'first\r\nsecond\r\n',
                        escaped: 'first\\nsecond']
-        File checkout = localOrderInputs { script ->
-            script.replace('SupplierRender.render(this, OrderViews.from(metadata, environment, model))',
-                'def view = OrderViews.from(metadata, environment, model)\nview.configEntries = view.configEntries + ' +
-                    entries.inspect() + '\nSupplierRender.render(this, view)')
+        File checkout = localOrderInputs('10-order.render.groovy') { script ->
+            script.replace('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))',
+                'def view = OrderViews.from(metadata, names, model)\nview.configEntries = view.configEntries + ' +
+                    entries.inspect() + '\nSupplierRender.renderConfig(this, view)')
         }
 
         when:
@@ -442,7 +444,7 @@ class ExecutableJarSpec extends Specification {
         documents(before)*.kind == ['ConfigMap', 'KafkaTopic', 'KafkaTopic', 'KafkaTopic', 'KafkaUser']
 
         when:
-        File script = new File(checkout, 'inputs').listFiles().find { it.name.endsWith('.render.groovy') }
+        File script = new File(checkout, 'inputs/10-order.render.groovy')
         script.setText(script.getText('UTF-8').replace('level: INFO', 'level: DEBUG'), 'UTF-8')
         def changed = runJar(checkout, 'test', ['--output', 'rendered'])
         String after = published.getText('UTF-8')
@@ -492,7 +494,9 @@ class ExecutableJarSpec extends Specification {
         given:
         File published = previousPublication(fixture('order'), 'prod')
         def previous = published.bytes
-        File checkout = localOrderInputs { it + suffix }
+        File checkout = localOrderInputs('3-kafka-user.render.groovy') { script ->
+            'import io.schelm.targets.pinned.ConfigMap\n' + script + suffix
+        }
 
         when:
         def stdoutResult = runJar(checkout, 'test')
@@ -526,7 +530,7 @@ class ExecutableJarSpec extends Specification {
 
     def 'missing declared #path fails before output without temporary input copies'() {
         given:
-        File checkout = localOrderInputs { it }
+        File checkout = localOrderInputs()
         assert new File(checkout, "inputs/$path").delete()
 
         when:
@@ -605,15 +609,22 @@ class ExecutableJarSpec extends Specification {
         result.stderr.contains('MISSING_NAMESPACE')
     }
 
-    private File localOrderInputs(Closure<String> edit) {
+    private File localOrderInputs(String entry, Closure<String> edit) {
+        File checkout = localOrderInputs()
+        File script = new File(checkout, 'inputs/' + entry)
+        assert script.isFile()
+        script.setText(edit(script.getText('UTF-8')), 'UTF-8')
+        checkout
+    }
+
+    private File localOrderInputs() {
         File checkout = resolvedOrderCheckout { it + '  inputs: inputs\n' }
         File inputs = new File(checkout, 'inputs')
         inputs.mkdirs()
         new ZipFile(new File(fixture('order'), 'packages/order-package-0.1.0-SNAPSHOT.zip')).withCloseable { archive ->
             def descriptor = archive.getInputStream(archive.getEntry('package.yaml')).withCloseable { io.schelm.distribution.ProductDescriptor.read(it.bytes, 'local input fixture') }
             (descriptor.scriptEntries() + descriptor.scriptHelpers()).each { path ->
-                String source = archive.getInputStream(archive.getEntry('render/' + path)).withCloseable { it.getText('UTF-8') }
-                new File(inputs, path).text = path.endsWith('.render.groovy') ? edit('import io.schelm.targets.pinned.ConfigMap\nString configName = io.schelm.renderer.ConfigMapProjection.runtimeName(metadata.id)\n' + source) : source
+                new File(inputs, path).bytes = archive.getInputStream(archive.getEntry('render/' + path)).withCloseable { it.bytes }
             }
         }
         checkout

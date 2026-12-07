@@ -581,9 +581,9 @@ class HttpPackageJourneySpec extends Specification {
         assert resolution.exit == 0 : resolution.stderr
         File root = remoteProduct('order-package')
         rewriteProduct(root, [:], [
-            'render/10-order.render.groovy': { text -> text.replace('SupplierRender.render(this, OrderViews.from(metadata, environment, model))', "def view = OrderViews.from(metadata, environment, model)\nview.configEntries = view.configEntries + ['OUTER_SCRIPT':'selected']\nSupplierRender.render(this, view)") },
-            'render/OrderViews.groovy': { text -> text.replace('configEntries: OrderConfigEntriesProjection.from(application, kafka.names)',
-                "configEntries: (OrderConfigEntriesProjection.from(application, kafka.names) + ['OUTER_HELPER':'selected'])") }
+            'render/10-order.render.groovy': { text -> text.replace('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))', "def view = OrderViews.from(metadata, names, model)\nview.configEntries = view.configEntries + ['OUTER_SCRIPT':'selected']\nSupplierRender.renderConfig(this, view)") },
+            'render/OrderViews.groovy': { text -> text.replace('configEntries: OrderConfigEntriesProjection.from(application, names)',
+                "configEntries: (OrderConfigEntriesProjection.from(application, names) + ['OUTER_HELPER':'selected'])") }
         ])
         repin(root, 'application')
         new File(checkout, '.schelm').deleteDir()

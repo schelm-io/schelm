@@ -9,6 +9,8 @@ import io.schelm.ops.OpsEnvironment
 import io.schelm.order.OrderApplication
 import io.schelm.order.OrderApplicationAssembler
 import io.schelm.order.OrderPackage
+import io.schelm.renderexec.RenderExecutionException
+import io.schelm.renderscript.PackageScriptFailure
 import groovy.yaml.YamlSlurper
 import spock.lang.Specification
 
@@ -103,12 +105,15 @@ class OrderEvolutionSpec extends Specification {
         documents(application)
 
         then:
-        IllegalArgumentException error = thrown()
-        error.cause instanceof io.schelm.renderexec.RenderExecutionException
-        error.cause.phase() == io.schelm.renderexec.RenderExecutionException.Phase.SCRIPT
-        error.cause.cause.message.contains("No explicit Kafka topic name for application 'order-service', topic 'cancellationTopic'")
-        error.cause.cause.message.contains("Environment '$stage'")
-        error.cause.cause.message.contains('Configured topics: orderTopic, resultTopic')
+        PackageScriptFailure failure = thrown()
+        def execution = failure.cause
+        execution instanceof RenderExecutionException
+        execution.phase() == RenderExecutionException.Phase.SHARED
+        execution.source().relativePath() == 'prepare-kafka-inputs.render.groovy'
+        String diagnostic = execution.cause.cause.message
+        diagnostic.contains("No explicit Kafka topic name for application 'order-service', topic 'cancellationTopic'")
+        diagnostic.contains("Environment '$stage'")
+        diagnostic.contains('Configured topics: orderTopic, resultTopic')
 
         where:
         location | stage

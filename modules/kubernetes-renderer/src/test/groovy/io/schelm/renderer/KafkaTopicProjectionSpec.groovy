@@ -18,7 +18,7 @@ class KafkaTopicProjectionSpec extends Specification {
         }
 
         expect:
-        StrimziKafkaTopicProjection.from(kafka, [first: 'Sources.', second: 'Control'], context()).empty
+        topics(kafka, [first: 'Sources.', second: 'Control'], context()).empty
         tuples(StrimziKafkaUserProjection.from(kafka, [first: 'Sources.', second: 'Control'], context())) == [
             ['topic', 'Sources.', 'prefix', 'Read', '*'],
             ['topic', 'Sources.', 'prefix', 'Describe', '*'],
@@ -63,7 +63,7 @@ class KafkaTopicProjectionSpec extends Specification {
         }
 
         when:
-        StrimziKafkaTopicProjection.from(kafka, [first: 'Orders'], context())
+        topics(kafka, [first: 'Orders'], context())
 
         then:
         IllegalArgumentException error = thrown()
@@ -100,7 +100,7 @@ class KafkaTopicProjectionSpec extends Specification {
         def names = resolved(kafka)
 
         expect:
-        StrimziKafkaTopicProjection.from(kafka, names, context())*.topicName == ['Shared']
+        topics(kafka, names, context())*.topicName == ['Shared']
         tuples(StrimziKafkaUserProjection.from(kafka, names, context())) == [
             ['topic', 'Shared', 'literal', 'Read', '*'],
             ['topic', 'Shared', 'literal', 'Write', '*'],
@@ -151,7 +151,7 @@ class KafkaTopicProjectionSpec extends Specification {
         }
 
         expect:
-        StrimziKafkaTopicProjection.from(kafka, resolved(kafka), context()).size() == 1
+        topics(kafka, resolved(kafka), context()).size() == 1
         StrimziKafkaUserProjection.from(kafka, resolved(kafka), context()).acls*.patternType == ['literal', 'prefix', 'literal']
 
         where:
@@ -171,9 +171,9 @@ class KafkaTopicProjectionSpec extends Specification {
         def alias = AliasedKafka.Create.With { facts aliasFacts; original topic; alias topic }
 
         expect:
-        StrimziKafkaTopicProjection.from(kafka, resolved(kafka), context()).empty
-        StrimziKafkaTopicProjection.from(alias, [original: 'Shared', alias: 'Shared'], context()).size() == 1
-        StrimziKafkaTopicProjection.from(alias, [original: 'Shared', alias: 'Shared'],
+        topics(kafka, resolved(kafka), context()).empty
+        topics(alias, [original: 'Shared', alias: 'Shared'], context()).size() == 1
+        topics(alias, [original: 'Shared', alias: 'Shared'],
             new KafkaRenderContext('client', 'test', [original: 'one', alias: 'one']))*.resourceName == ['one']
         StrimziKafkaUserProjection.from(alias, [original: 'Shared', alias: 'Shared'], context()).acls.size() == 1
 
@@ -190,7 +190,7 @@ class KafkaTopicProjectionSpec extends Specification {
         def overrides = new KafkaRenderContext('client', 'test', [original: 'one', alias: other])
 
         when:
-        StrimziKafkaTopicProjection.from(kafka, names, overrides)
+        topics(kafka, names, overrides)
 
         then:
         IllegalArgumentException error = thrown()
@@ -200,6 +200,30 @@ class KafkaTopicProjectionSpec extends Specification {
         other     | message
         'two'     | 'different Kubernetes resources'
         'INVALID' | "explicit Kubernetes resource name for 'alias'"
+    }
+
+    def 'constructs the first admitted row before validating a later resource name'() {
+        given:
+        def selected = platform(1)
+        def kafka = ProjectionKafka.Create.With {
+            facts selected
+            first { partitions 2; access KafkaTopicAccess.WRITE }
+            second { partitions 3; access KafkaTopicAccess.WRITE }
+        }
+        def overrides = new KafkaRenderContext('client', 'test', [second: 'INVALID'])
+        def constructionFailure = new IllegalArgumentException('first topic construction failed')
+
+        when:
+        KafkaTopicAdmission.map(kafka, [first: 'Orders', second: 'Returns'], overrides) {
+            String resource, String physical, KafkaTopic topic, KafkaFacts facts, KafkaRenderContext input ->
+                assert resource == 'orders' && physical == 'Orders'
+                assert topic.is(kafka.first) && facts.is(selected) && input.is(overrides)
+                throw constructionFailure
+        }
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.is(constructionFailure)
     }
 
     def 'normalization unions only exact resource type name pattern and host identities'() {
@@ -217,6 +241,16 @@ class KafkaTopicProjectionSpec extends Specification {
             ['topic', 'Same', 'prefix', '*', ['Read']],
             ['topic', 'Same', 'literal', 'host.example', ['Read']],
             ['group', 'Same', 'literal', '*', ['Read']]]
+    }
+
+    private static List<Map<String, String>> topics(Kafka kafka, Map<String, String> names, KafkaRenderContext context) {
+        KafkaTopicAdmission.map(kafka, names, context) {
+            String resourceName, String topicName, KafkaTopic topic, KafkaFacts facts, KafkaRenderContext input ->
+                assert kafka.topics.values().any { it.is(topic) }
+                assert facts.is(kafka.facts)
+                assert input.is(context)
+                [resourceName: resourceName, topicName: topicName]
+        }
     }
 
     private static KafkaFacts namedPlatform(Integer count, String strategy) {

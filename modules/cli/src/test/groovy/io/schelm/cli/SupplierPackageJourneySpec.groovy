@@ -92,10 +92,13 @@ class SupplierPackageJourneySpec extends Specification {
                 assert !descriptor.renderer.containsKey('jar')
                 assert !descriptor.targets.containsKey('scopes')
                 String prep = application == 'sync-service' ? 'main.render.groovy' : 'prepare-neutral.render.groovy'
-                def consumers = ['10-neutral.render.groovy', '2-kafka.render.groovy', '20-options.render.groovy']
-                assert descriptor.scripts.entries == [prep] + consumers
+                def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy',
+                                        'prepare-kafka-user.render.groovy']
+                def consumers = ['10-neutral.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy',
+                                 '20-options.render.groovy']
+                assert descriptor.scripts.entries == kafkaPreparation + prep + consumers
                 assert !product.getEntry('render/' + (application == 'sync-service' ? 'prepare-neutral.render.groovy' : 'main.render.groovy'))
-                selected[application] = (consumers + descriptor.scripts.helpers).collectEntries { name ->
+                selected[application] = (kafkaPreparation + consumers + descriptor.scripts.helpers).collectEntries { name ->
                     [(name): product.getInputStream(product.getEntry('render/' + name)).getText('UTF-8')]
                 }
                 def projectionOwners = []
@@ -151,38 +154,77 @@ class SupplierPackageJourneySpec extends Specification {
         groovy.out == yaml.out
     }
 
-    def 'Adhoc Supplier projections explicitly disable Kafka or fail for unresolved enabled requirements'() {
+    def 'selected Topic provider #provider exercises the exact Supplier interface contract'() {
         given:
         Path checkout = resolvedSyncCheckout()
+        Path inputs = copyRenderInputs(checkout)
+        Path entry = inputs.resolve('provide-kafka-topics.render.groovy')
+        def source = getClass().getResource('/supplier-projection/handwritten-topics.render.groovy').getText('UTF-8')
+        String replacement = switch (provider) {
+            case 'handwritten' -> source
+            case 'empty' -> source.replace('new LocalTopics(rows)', 'new LocalTopics([])')
+            case 'wrong Class' -> source.replace('KafkaTopics.TOPICS',
+                "new RunKey('standard-supplier/kafka-topics', LocalTopics)")
+            default -> ''
+        }
+        Files.writeString(entry, replacement)
+
+        when:
+        def result = invoke(checkout, 'render', ['--environment', 'test', '--stacktrace'])
+
+        then:
+        result.status == status
+        if (status == 0) {
+            assert documents(result.out)*.kind == kinds
+            if (provider == 'handwritten') {
+                assert result.out == getClass().getResource('/supplier-output/sync-service.yaml').getText('UTF-8')
+            }
+        } else {
+            assert result.out.empty
+            assert result.err.contains('phase=DECLARATION')
+            assert result.err.contains(diagnostic)
+        }
+
+        where:
+        provider      | status | kinds                                  | diagnostic
+        'handwritten' | 0      | ['ConfigMap', 'KafkaTopic', 'KafkaUser'] | null
+        'empty'       | 0      | ['ConfigMap', 'KafkaUser']               | null
+        'wrong Class' | 9      | []                                       | 'different Class identity'
+        'missing'     | 9      | []                                       | 'Missing declared provider'
+    }
+
+    def 'User preparation fails before duplicate application configuration'() {
+        given:
+        Path checkout = resolvedSyncCheckout()
+        Path application = checkout.resolve('models/application.yaml')
+        Map config = new YamlSlurper().parse(application.toFile()) as Map
+        config.config.PLATFORM_ZONE = 'duplicate'
+        Files.writeString(application, yaml(config))
+        Path environment = checkout.resolve('models/environment.yaml')
+        Map platform = new YamlSlurper().parse(environment.toFile()) as Map
+        platform.environments.test.kafkaDeployments = ['sync-service': [userName: 'INVALID']]
+        Files.writeString(environment, yaml(platform))
+
+        when:
+        def result = invoke(checkout, 'render', ['--environment', 'test', '--stacktrace'])
+
+        then:
+        result.status == 9
+        result.out.empty
+        result.err.contains('phase=SHARED; source role=render inputs; entry=2')
+        result.err.contains('explicit Kafka user name must be a valid Kubernetes resource name')
+        !result.err.contains('Duplicate neutral configuration setting')
+    }
+
+    private Path copyRenderInputs(Path checkout) {
         Path inputs = Files.createDirectory(checkout.resolve('inputs'))
         new ZipFile(checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip').toFile()).withCloseable { archive ->
             archive.entries().toList().findAll { !it.directory && it.name.startsWith('render/') }.each { entry ->
                 Files.write(inputs.resolve(entry.name.substring('render/'.length())), archive.getInputStream(entry).bytes)
             }
         }
-        // The override deliberately selects the combined Adhoc recipe.
-        Files.writeString(inputs.resolve('main.render.groovy'), '')
-        Files.writeString(inputs.resolve('2-kafka.render.groovy'), '')
-        Files.writeString(inputs.resolve('10-neutral.render.groovy'),
-            "import supplier.render.SupplierRender\nSupplierRender.render(this, [configMapName:'adhoc', configEntries:[:], $flag])\n")
         Files.writeString(checkout.resolve('schelm.yaml'), Files.readString(checkout.resolve('schelm.yaml')) + '  inputs: inputs\n')
-
-        when:
-        def result = invoke(checkout, 'render', ['--environment', 'test'])
-
-        then:
-        result.status == status
-        if (status == 0) assert documents(result.out)*.kind == ['ConfigMap']
-        else {
-            assert result.out.empty
-            assert result.err.contains('phase=SCRIPT')
-        }
-
-        where:
-        flag | status
-        'kafkaEnabled:false' | 0
-        'kafkaEnabled:true' | 9
-        '' | 9
+        inputs
     }
 
     def 'a caught late shared-value error preserves the previous packaged CLI output'() {
@@ -191,12 +233,7 @@ class SupplierPackageJourneySpec extends Specification {
         Path output = seedSyncOutput(checkout)
         Path bundle = output.resolve('application.yaml')
         byte[] previous = Files.readAllBytes(bundle)
-        Path inputs = Files.createDirectory(checkout.resolve('inputs'))
-        new ZipFile(checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip').toFile()).withCloseable { archive ->
-            archive.entries().toList().findAll { !it.directory && it.name.startsWith('render/') }.each { entry ->
-                Files.write(inputs.resolve(entry.name.substring('render/'.length())), archive.getInputStream(entry).bytes)
-            }
-        }
+        Path inputs = copyRenderInputs(checkout)
         Path late = inputs.resolve('20-options.render.groovy')
         Files.writeString(late, Files.readString(late) + '''
 try {
@@ -205,7 +242,6 @@ try {
     // An authored catch cannot accept the contributions already produced by previous entries.
 }
 ''')
-        Files.writeString(checkout.resolve('schelm.yaml'), Files.readString(checkout.resolve('schelm.yaml')) + '  inputs: inputs\n')
 
         when:
         def result = invoke(checkout, 'render', ['--environment', 'test', '--output', output.toString()])
@@ -213,7 +249,7 @@ try {
         then:
         result.status == 9
         result.out.empty
-        result.err.contains('phase=SHARED; source role=render inputs; entry=3')
+        result.err.contains('phase=SHARED; source role=render inputs; entry=7')
         Files.readAllBytes(bundle) == previous
         output.toFile().list().toList() == ['application.yaml']
     }
@@ -288,7 +324,7 @@ try {
             assert documents(Files.readString(output.resolve('application.yaml')))*.kind == kinds
         } else {
             assert result.err.contains('phase=SCRIPT')
-            assert result.err.contains('entry=3')
+            assert result.err.contains('entry=7')
             assert Files.readAllBytes(output.resolve('application.yaml')) == previous
         }
 

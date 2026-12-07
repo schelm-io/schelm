@@ -10,7 +10,11 @@ import java.nio.file.Path
 
 /** Supplier-owned selections, metadata and policy; shared support owns only mechanics. */
 final class RenderFixture {
-    static final List<String> ENTRIES = ['prepare-neutral.render.groovy', '10-neutral.render.groovy', '2-kafka.render.groovy', '20-options.render.groovy'].asImmutable()
+    static final List<String> KAFKA_PREPARATION = ['prepare-kafka-inputs.render.groovy',
+        'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy'].asImmutable()
+    static final List<String> KAFKA_RESOURCES = ['2-kafka.render.groovy', '3-kafka-user.render.groovy'].asImmutable()
+    static final List<String> ENTRIES = (KAFKA_PREPARATION + ['prepare-neutral.render.groovy',
+        '10-neutral.render.groovy'] + KAFKA_RESOURCES + '20-options.render.groovy').asImmutable()
     static final ScriptRenderTest RENDERER = new ScriptRenderTest(RenderFixture.classLoader,
         Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap, KafkaTopic, KafkaUser])
 

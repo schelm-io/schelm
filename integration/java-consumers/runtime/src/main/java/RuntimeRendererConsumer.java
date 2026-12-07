@@ -57,7 +57,8 @@ public class RuntimeRendererConsumer {
                     System.properties.put('schelm.test.loader', environment.class.classLoader)
                     System.properties.put('schelm.test.application', model)
                     System.properties.put('schelm.test.environment', environment)
-                    def beforeRendering = groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, environment, model))
+                    def preparedNames = this.shared.require(io.schelm.supplier.KafkaRenderInputs.INPUTS).names
+                    def beforeRendering = groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, preparedNames, model))
                     """;
             List<File> artifacts = new ArrayList<>(applicationProduct.jars());
             artifacts.addAll(operatorProduct.jars());
@@ -138,7 +139,7 @@ public class RuntimeRendererConsumer {
                 String unchanged = """
                         assert model.is(System.properties.get('schelm.test.application'))
                         assert environment.is(System.properties.get('schelm.test.environment'))
-                        assert groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, environment, model)) == beforeRendering
+                        assert groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, preparedNames, model)) == beforeRendering
                         """;
                 Files.writeString(entry, probe + script + unchanged + suffix);
                 boolean failed = false;

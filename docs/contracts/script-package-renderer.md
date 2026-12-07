@@ -61,16 +61,17 @@ provide the same completed Environment construction seam to both renderer forms.
 ## Supplier recipe and qualified examples
 
 `libraries/reference-supplier` is an independently published Schema,
-projection and text library. Its compiled SupplierKafkaProjection resolves shared
-semantic requirements against Facts. Applications retain their configuration-entry
-mapping. SupplierRender accepts ordinary projection values, including the existing
-compiled Order config projection and Adhoc values; no projection base class or
-hidden shared Script namespace is required.
+projection and text library. Its SupplierKafkaProjection resolves shared names
+against Facts, constructs Topic views for admitted rows, and prepares KafkaUser
+before resource emission. The Topic RenderScript claims the exact
+`KafkaTopics.TOPICS` interface key and invokes the maintained target Builder.
+Applications select the original Supplier provider or a local implementation of
+that interface.
 
-Order and Worker each invoke SupplierRender once. Their concrete Package renderer
-and Journey classes are removed. Producers copy the explicitly selected helper
-from the finished Supplier JAR into the authoritative outer render plan, preserving
-the original Supplier JAR. The two neutral Application products `sync-service` and
+Order and Worker each own their configuration-entry mapping and select the
+Supplier Kafka preparation and resource entries. Producers copy explicitly
+selected text from the finished Supplier JAR into the authoritative outer
+render plan, preserving the original Supplier JAR. The two neutral Application products `sync-service` and
 `api-service` select the same Supplier entry/helper/optional-output Scripts. They
 do not enumerate low-level resource renderers. Both declare the Supplier-owned
 complete Environment definition and use different `deadLetter` names solely from
@@ -79,7 +80,6 @@ Environment data. api-service also exercises `manifests/resources.yml`.
 Disabled optional output contributes nothing. Enabled optional output without its
 required value fails in the later Supplier Script after earlier contributions,
 without replacing the previously published result. Enabled Kafka requirements
-must resolve normally; failed Facts, naming or projections never become a false
-applicability result. The initial Order test/prod golden files capture the complete
+must resolve normally. Failed Facts, naming and projections remain errors. The initial Order test/prod golden files capture the complete
 pre-Built-in CLI output, including ownership formatting. The current executable
 must reproduce their exact bytes, in addition to schema/value qualification.

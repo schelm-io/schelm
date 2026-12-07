@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-import io.schelm.supplier.SupplierKafkaProjection
 import io.schelm.renderer.ConfigMapProjection
+import io.schelm.renderexec.RunKey
+import io.schelm.supplier.KafkaRenderInputs
+import io.schelm.supplier.SupplierKafkaProjection
 import supplier.render.SupplierRender
 
-Map kafka = SupplierKafkaProjection.resolve(metadata, environment, model)
-SupplierRender.render(this, [kafkaEnabled: true, configMapName: ConfigMapProjection.runtimeName(metadata.id),
-    configEntries: kafka.names, topics: kafka.topics, user: kafka.user])
+@Override
+Set<RunKey<?>> requires() { [KafkaRenderInputs.INPUTS, SupplierKafkaProjection.USER] as Set }
+
+def kafka = this.shared.require(KafkaRenderInputs.INPUTS)
+SupplierRender.renderConfig(this, [configMapName: ConfigMapProjection.runtimeName(metadata.id),
+    configEntries: kafka.names])

@@ -25,6 +25,7 @@ version = '0.1.0-SNAPSHOT'
 dependencies {
     api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
     compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
+    compileOnly 'io.schelm:schelm-projection-compiler:0.1.0-SNAPSHOT'
     implementation 'io.schelm:schelm-target-yaml:0.1.0-SNAPSHOT'
     implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
     // Public fixture signatures expose the Supplier projection's resolved value types.
@@ -40,7 +41,8 @@ tasks.named('jar') {
     from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
 }
 
-def neutralEntries = ['prepare-neutral.render.groovy', '10-neutral.render.groovy', '2-kafka.render.groovy', '20-options.render.groovy']
+def neutralEntries = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy'] +
+    ['prepare-neutral.render.groovy', '10-neutral.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy', '20-options.render.groovy']
 schelmRender {
     entries = neutralEntries
     helpers = ['SupplierRender.groovy']

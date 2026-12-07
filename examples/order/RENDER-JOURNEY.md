@@ -23,17 +23,22 @@ assembles authoritative text in the outer archive:
 
 ```text
 package.yaml
+render/prepare-kafka-inputs.render.groovy
+render/provide-kafka-topics.render.groovy
+render/prepare-kafka-user.render.groovy
 render/10-order.render.groovy
+render/2-kafka.render.groovy
+render/3-kafka-user.render.groovy
 render/OrderViews.groovy
 render/SupplierRender.groovy
 ```
 
 The outer descriptor selects `renderer: {script: {}}`, exact target types with
-target-owned scope annotations and those explicit entry/helper paths. The Application Script
-calls SupplierRender once. Supplier-owned text owns ConfigMap/Topic/User calls
-and their order; compiled SupplierKafkaProjection resolves shared Facts. OrderViews
-keeps application-specific config-entry mapping. Worker uses the same Supplier
-helper. Keycloak remains a real class renderer. See
+target-owned scope annotations and those explicit entry/helper paths. The
+Supplier resolves names, prepares admitted Topic views, and prepares KafkaUser.
+Order's entry uses those resolved names for its ConfigMap. Separate Supplier
+entries then emit Topic and User. Worker selects the same Kafka preparation and
+resource entries. Keycloak remains a class renderer. See
 [the Script contract](../../docs/contracts/script-package-renderer.md).
 
 The runtime loads shared Environments, applies typed overrides with normal

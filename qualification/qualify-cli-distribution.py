@@ -85,6 +85,10 @@ def prepare_checkout(checkout, repository):
             "OrderViews.groovy": ROOT / "examples/order/order-package/src/main/render/OrderViews.groovy",
             "SupplierRender.groovy": ROOT / "libraries/reference-supplier/src/main/render/SupplierRender.groovy",
         }
+        supplier_render = ROOT / "libraries/reference-supplier/src/main/render"
+        for name in application_descriptor["scripts"]["entries"]:
+            if name not in bundled_sources:
+                bundled_sources[name] = supplier_render / name
         for name, source in bundled_sources.items():
             assert application.read(f"render/{name}") == source.read_bytes(), name
         schema_name, = application_root["schemas"]

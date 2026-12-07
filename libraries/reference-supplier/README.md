@@ -10,19 +10,22 @@ under `META-INF/schelm/supplier/`. Applications select text with `fromSupplier`;
 validation classes stay under `build/` and do not enter the published library. `sync-service` and `api-service` are separate finished
 Application ZIPs using that library, not an additional runtime Package role.
 
-The final Application Package descriptor declares the execution sequence. This
-recipe requires preparation, `10-neutral.render.groovy` for the ConfigMap,
-`2-kafka.render.groovy` for topics and the user, and the optional
-`20-options.render.groovy` entry. Paths and numeric prefixes are advisory.
-`api-service` uses the Supplier's preparation entry. `sync-service` selects
-its local `main.render.groovy` before the same Supplier consumers. Both complete
-the Application and Supplier settings before hashing the sorted configuration
-tree and registering the shared `NeutralRenderValues` snapshot. Both preparation
-entries declare the same key with `provides()`. The unchanged configuration and
-Kafka consumers declare that key with `requires()`. The selected preparation
-entry must precede them. The optional
-entry contributes zero output when disabled and needs its value when enabled.
-Order and Worker continue to use the combined helper with their own projections.
+The Application Package explicitly selects and orders preparation and resource
+entries. The Supplier resolves names once, prepares ordered Topic views, then
+prepares KafkaUser. Both neutral Applications select `10-neutral.render.groovy`
+for ConfigMap, `2-kafka.render.groovy` for KafkaTopic, `3-kafka-user.render.groovy`
+for KafkaUser and an optional `20-options.render.groovy`. Their independently
+selected configuration preparation shares `NeutralRenderValues.CONFIG` and
+hashes the sorted configuration before rendering. Order and Worker use the
+same Kafka entries and own their ConfigMap inputs.
+
+An Application can select a local provider in place of
+`provide-kafka-topics.render.groovy`. The provider declares and registers
+`KafkaTopics.TOPICS`, whose exact Class is the Supplier's `KafkaTopics` interface.
+The reusable Topic entry accepts its ordered `KafkaTopicView` values and calls
+the maintained target Builder. A present empty batch emits no Topic. Selecting
+the Topic entry without a provider fails during declaration. The optional
+neutral entry contributes no output when disabled.
 
 The [shared-value contract](../../modules/runtime/RENDER-EXECUTION.md#values-shared-by-selected-entries)
 explains eager, lazy and entry-produced values. The author tests also exercise

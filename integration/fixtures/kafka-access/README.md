@@ -11,12 +11,9 @@ targets and a declared typed `SourceEnvironments` definition. The platform loads
 that complete Environment YAML; there is no renderer-owned adaptation or overrides
 file. The fixture has no custom renderer class or resource coordinator.
 
-One small Application Script uses the standard Supplier's `SupplierKafkaProjection`
-and `SupplierRender`. The producer copies the exact explicitly selected helper
-from the finished unchanged standard Supplier JAR into its authoritative render
-plan. The CLI loads the product with the independently assembled Operator product.
-The ordinary Package verifier checks role ownership, original JAR/text bytes,
-SBOM membership and repeat assembly.
+The Application selects the Supplier's Kafka preparation and resource
+entries and contributes its own ConfigMap using the Supplier's resolved logical
+names. The Topic and User entries use the maintained Strimzi Builders.
 
 The neutral input declares a managed DLT, external exact read reference, external
 read-prefix and managed read-write control Topic. Default management is MANAGED,
