@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+tasks.withType(Jar).configureEach {
+    from(new File(klumWrapAttribution, 'LICENSE')) {
+        into 'META-INF'
+        rename { 'LICENSE-KLUM-WRAP' }
+    }
+    from(new File(klumWrapAttribution, 'PROVENANCE.md')) {
+        into 'META-INF'
+        rename { 'KLUM-WRAP-PROVENANCE.md' }
+    }
+}

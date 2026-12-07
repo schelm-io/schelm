@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: Apache-2.0
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    withSourcesJar()
+}
+
+dependencies {
+    api libs.groovy.core
+    compileOnly libs.klum.cast.annotations
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) { from components.java }
+    }
+}
