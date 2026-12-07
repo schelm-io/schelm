@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+pluginManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'io.schelm.package'; includeGroup 'io.schelm.supplier' } }
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm'; includeGroup 'io.schelm.fixtures'; includeGroup 'example.schelm' } }
+        mavenCentral()
+    }
+}
+apply from: new File(providers.gradleProperty('engineRoot').get(), 'gradle/dependency-locking.gradle')
+
+rootProject.name = "projection-${settingsDir.name}"

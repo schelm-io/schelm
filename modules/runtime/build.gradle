@@ -19,6 +19,7 @@ dependencies { spock libs.spock.core }
 
 dependencies {
     api project(':schelm-api')
+    api project(':schelm-projection-runtime')
     // The host-provided closure supplies the library API, never a provider/bridge.
     implementation platform(libs.slf4j.bom)
     implementation libs.slf4j.api

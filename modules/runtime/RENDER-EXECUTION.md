@@ -133,6 +133,42 @@ original references. Each author decides which contents are read-only and whethe
 to share deliberate mutations. Shared values can include authored configuration
 text published by an earlier entry. Final artifacts are formed after execution.
 
+## Canvas projections in RenderScripts
+
+Build a Canvas class with `schelm-projection-compiler` on its producer compile
+classpath. Mark each `@Donor` with one ScHelm input annotation from
+`io.schelm.renderscript`. `@FromBinding('model')` reads the completed Model from
+that variable and checks assignability to the donor type. `@Requires('facts/replica')`
+selects a named shared value of the exact donor class. Bare `@Requires` selects
+`RunKey.forType(DonorClass)`. Canvas `from` shorthand selects a source for derived
+fields independently of the ScHelm keys.
+
+```groovy
+@Canvas
+class SupplierView {
+    @Donor @FromBinding('model') Application application
+    @Donor @Requires Endpoint primary
+    @Donor @Requires('facts/fallback') Endpoint fallback
+    @From({ application.version + '/' + primary.address + '/' + fallback.address }) String route
+}
+```
+
+In a selected entry, list the exact class before calling the factory:
+
+```groovy
+@Override protected Set<Class<?>> projectionTypes() { [SupplierView] as Set }
+
+SupplierView view = project(SupplierView)
+```
+
+ScHelm checks Binding inputs and adds the declared shared requirements during
+normal pre-body planning. It reads opt-in metadata from the public generated
+`@CanvasConstructor` in donor order. When `project` runs, that same plan reads
+current Binding and shared values and passes the original references to the
+constructor. To publish for later entries, separately declare the key in
+`provides()` and register the result with `this.shared.value(VIEW, project(SupplierView))`.
+The Supplier and producing entry can share a typed `RunKey` constant.
+
 ## Factory and backend adapters
 
 `TargetCatalog.Registration<T>` requires an exact `Class<T>`, a

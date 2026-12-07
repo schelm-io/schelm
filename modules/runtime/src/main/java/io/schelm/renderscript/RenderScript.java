@@ -8,24 +8,58 @@ import io.schelm.renderexec.RunKey;
 import io.schelm.renderexec.RunValues;
 import groovy.lang.Closure;
 import groovy.lang.Script;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** Ordinary Script: only explicit roots contribute; generated factories control Builder delegation. */
 public abstract class RenderScript extends Script {
     private record Active(TargetCatalog targets, ExecutionContext context) {}
     private volatile Active active;
+    private Map<Class<?>, ProjectionInputs> projectionInputs = Map.of();
     // The guard retains only the detached context shell after execution.
     private volatile Runnable guard;
 
     public Set<RunKey<?>> provides() { return Set.of(); }
     public Set<RunKey<?>> requires() { return Set.of(); }
 
+    /** Lists the projection classes this entry may construct through {@link #project(Class)}. */
+    protected Set<Class<?>> projectionTypes() { return Set.of(); }
+
+    final Set<RunKey<?>> declaredRequirements() {
+        var explicit = requires();
+        var selected = Objects.requireNonNull(projectionTypes(), "projectionTypes");
+        if (selected.isEmpty() || explicit == null) return explicit;
+        var requires = new LinkedHashSet<>(explicit);
+        var inputs = new HashMap<Class<?>, ProjectionInputs>();
+        for (var type : selected) {
+            var plan = new ProjectionInputs(type);
+            plan.declare(getBinding(), requires);
+            inputs.put(type, plan);
+        }
+        projectionInputs = Map.copyOf(inputs);
+        return requires;
+    }
+
+    /** Constructs a declared Canvas projection for the current entry. */
+    public final <T> T project(Class<T> type) throws Throwable {
+        var shared = getShared();
+        var plan = projectionInputs.get(Objects.requireNonNull(type, "type"));
+        if (plan == null) throw new IllegalArgumentException("Projection " + type.getName() + " was not declared by this entry");
+        return type.cast(plan.construct(getBinding(), shared));
+    }
+
     final void initialize(TargetCatalog targets, ExecutionContext context) {
         guard = context::shared;
         active = new Active(targets, context);
     }
 
-    final void detach() { active = null; }
+    final void detach() {
+        active = null;
+        projectionInputs = Map.of();
+    }
 
     /** Access scoped to the current body execution. */
     public final RunValues getShared() {

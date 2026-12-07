@@ -19,6 +19,7 @@ commons-codec:commons-codec:1.19.0=renderCompiler
 commons-io:commons-io:2.20.0=renderCompiler
 io.schelm:schelm-api:0.1.0-SNAPSHOT=renderCompiler
 io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT=renderCompiler
+io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=renderCompiler
 io.schelm:schelm-runtime:0.1.0-SNAPSHOT=renderCompiler
 io.schelm:schelm-target-support:0.1.0-SNAPSHOT=renderCompiler
 jakarta.validation:jakarta.validation-api:3.0.2=renderCompiler

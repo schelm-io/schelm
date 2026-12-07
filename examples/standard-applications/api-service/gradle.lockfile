@@ -25,6 +25,7 @@ io.schelm:schelm-api:0.1.0-SNAPSHOT=bundled,packageSbomTooling,providedOperator,
 io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT=bundled,providedRuntime
 io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT=bundled,targetsOwner
 io.schelm:schelm-package-sbom:0.1.0-SNAPSHOT=packageSbomTooling
+io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=bundled,packageSbomTooling,providedRuntime,renderCompiler
 io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT=bundled,providedOperator
 io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT=applicationOwner,bundled,environmentOwner,environmentsOwner,supplierScripts
 io.schelm:schelm-runtime:0.1.0-SNAPSHOT=bundled,packageSbomTooling,providedRuntime,renderCompiler

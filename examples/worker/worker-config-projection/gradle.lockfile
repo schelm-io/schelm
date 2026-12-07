@@ -20,6 +20,7 @@ commons-io:commons-io:2.20.0=runtimeClasspath,testRuntimeClasspath
 io.leangen.geantyref:geantyref:1.3.16=spock,testRuntimeClasspath
 io.schelm:schelm-api:0.1.0-SNAPSHOT=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-runtime:0.1.0-SNAPSHOT=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
