@@ -17,27 +17,27 @@ public final class ProjectionMaps {
 
     public static <K, V, R> Map<K, R> mapValues(Map<? extends K, V> selected, String field, Class<K> keyType,
             @ClosureParams(FirstParam.SecondGenericType.class) Closure<R> mapper) {
-        return transform(selected, field, keyType, (key, value) -> mapper.call(value));
+        return transform(selected, field, keyType, false, (key, value) -> mapper.call(value));
     }
 
     public static <K, V, R> Map<K, R> mapKeyValue(Map<? extends K, V> selected, String field, Class<K> keyType,
                                                  Closure<R> mapper) {
-        return transform(selected, field, keyType, (key, value) -> mapper.call(key, value));
+        return transform(selected, field, keyType, false, (key, value) -> mapper.call(key, value));
     }
 
     public static <K, V, R> Map<K, R> mapEntries(Map<? extends K, V> selected, String field, Class<K> keyType,
                                                 Closure<R> mapper) {
-        return transform(selected, field, keyType,
+        return transform(selected, field, keyType, false,
                 (key, value) -> mapper.call(new AbstractMap.SimpleImmutableEntry<>(key, value)));
     }
 
     public static <K, T> Map<K, T> project(Map<?, ?> selected, String field, Class<K> keyType,
                                            Class<?> donorType, Closure<T> factory) {
-        return transform(selected, field, keyType, (key, value) -> factory.call(donorType.cast(value)));
+        return transform(selected, field, keyType, true, (key, value) -> factory.call(donorType.cast(value)));
     }
 
     private static <K, T> Map<K, T> transform(Map<?, ?> selected, String field, Class<K> keyType,
-                                              BiFunction<K, Object, T> factory) {
+                                              boolean constructingChild, BiFunction<K, Object, T> factory) {
         if (selected == null) {
             throw new IllegalArgumentException(field + ": selected map is null");
         }
@@ -59,16 +59,20 @@ public final class ProjectionMaps {
             } catch (ClassCastException failure) {
                 throw new IllegalArgumentException(field + ": key type mismatch at entry " + index, failure);
             }
-            T child;
-            try {
-                child = factory.apply(checkedKey, donor);
-            } catch (Exception failure) {
-                throw new IllegalArgumentException(field + ": child construction failed at entry " + index, failure);
+            T value;
+            if (constructingChild) {
+                try {
+                    value = factory.apply(checkedKey, donor);
+                } catch (Exception failure) {
+                    throw new IllegalArgumentException(field + ": child construction failed at entry " + index, failure);
+                }
+            } else {
+                value = factory.apply(checkedKey, donor);
             }
             if (result.containsKey(checkedKey)) {
                 throw new IllegalArgumentException(field + ": key collision at entry " + index);
             }
-            result.put(checkedKey, child);
+            result.put(checkedKey, value);
         }
         return Collections.unmodifiableMap(result);
     }

@@ -25,6 +25,7 @@ class PlaygroundProbe {
         OperationViewsProbe.verify()
         DefaultCanvasProbe.verify()
         RetryRoleCanvasProbe.verify()
+        MapperFailureProbe.verify()
         TypedTopicCanvasProbe.verify()
         contextualRoutes()
         forwardAndContribute()
