@@ -14,9 +14,10 @@ run() {
 }
 
 run -p "$engine" :schelm-projection-runtime:publishToMavenLocal \
-    :schelm-projection-compiler:publishToMavenLocal 2>&1 | tee "$results/publish.log"
+    :schelm-projection-compiler:publishToMavenLocal :schelm-api:publishToMavenLocal \
+    :schelm-runtime:publishToMavenLocal 2>&1 | tee "$results/publish.log"
 run -p "$probe/binary-child" clean publishToMavenLocal printCompilePath 2>&1 | tee "$results/child-publish.log"
-run -p "$probe/consumer" clean sourcesJar verifyProjection verifyPlayground printClasspaths 2>&1 | tee "$results/consumer.log"
+run -p "$probe/consumer" clean sourcesJar verifyProjection verifyPlayground verifyBindingPlayground printClasspaths 2>&1 | tee "$results/consumer.log"
 python3 "$probe/check-artifacts.py" "$results" | tee "$results/artifacts.log"
 
 

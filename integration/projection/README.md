@@ -24,3 +24,9 @@ publication check to run this comparison on its own.
 ./gradlew --offline -p integration/projection/consumer \
     -Dmaven.repo.local=/absolute/results/maven verifyPlayground
 ```
+
+The separate `verifyBindingPlayground` source set uses the finished Engine API
+and Runtime alongside the generic projection artifacts. It compares two
+Supplier entries with a real KlumAST-created Model, the ScHelm declaration
+catalog, and a downstream Application entry. The generic consumer JVM retains
+its projection-only dependency graph.

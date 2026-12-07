@@ -65,3 +65,21 @@ tasks.register('verifyPlayground', JavaExec) {
     classpath = files(consumerJar) + configurations.runtimeClasspath
     mainClass = 'playground.PlaygroundProbe'
 }
+
+sourceSets {
+    bindingPlayground
+}
+
+dependencies {
+    bindingPlaygroundImplementation libs.groovy.core
+    bindingPlaygroundImplementation "io.schelm:schelm-projection-runtime:$version"
+    bindingPlaygroundImplementation "io.schelm:schelm-runtime:$version"
+    bindingPlaygroundCompileOnly libs.klum.compiler
+    bindingPlaygroundCompileOnly "io.schelm:schelm-projection-compiler:$version"
+}
+
+tasks.register('verifyBindingPlayground', JavaExec) {
+    classpath = sourceSets.bindingPlayground.runtimeClasspath
+    mainClass = 'bindingplayground.BindingProbe'
+    args layout.projectDirectory.dir('src/bindingPlayground/resources').asFile.absolutePath
+}
