@@ -20,6 +20,7 @@ class PlaygroundProbe {
     static void main(String[] args) {
         borrowAndCompute()
         mapAndFilter()
+        inlineProject()
         contextualRoutes()
         forwardAndInitialize()
         println 'Projection Playground authoring comparisons passed.'
@@ -79,6 +80,29 @@ class PlaygroundProbe {
         requireUnmodifiable(manualOwned.filtered)
         selected.filtered.clear()
         assert owned.filtered.size() == 3
+    }
+
+    private static void inlineProject() {
+        def first = new Topic(name: 'events', selected: true)
+        def last = new Topic(name: 'internal')
+        List<Topic> topics = [first, last, first]
+        def source = new Inputs(topics: topics)
+        def view = new InlineProjection(source)
+        assert source.topicReads == 4
+        assert first.nameReads == 4 && last.nameReads == 1
+        assert view.borrowed.is(topics)
+        assert view.names == ['events', 'internal', 'events']
+        assert view.selectedNames == ['events', 'events']
+        assert view.filtered[0].is(first) && view.filtered[1].is(first)
+        requireUnmodifiable(view.names)
+        requireUnmodifiable(view.filtered)
+        requireUnmodifiable(view.selectedNames)
+        topics.clear()
+        assert view.borrowed.empty && view.names.size() == 3 && view.filtered.size() == 2
+        first.name = 'changed'
+        assert view.filtered[0].name == 'changed' && view.names[0] == 'events'
+        def empty = new InlineProjection(new Inputs())
+        assert empty.names.empty && empty.filtered.empty && empty.selectedNames.empty
     }
 
     private static void contextualRoutes() {

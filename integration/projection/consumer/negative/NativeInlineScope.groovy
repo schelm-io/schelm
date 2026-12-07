@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+package playground
+
+import io.schelm.projection.Donor
+import io.schelm.projection.Project
+import io.schelm.projection.Projection
+
+@Projection
+class NativeInlineScope {
+    @Donor Inputs source
+    String ordinary = 'outside donor scope'
+    @Project({ source.topics.collect { ordinary } }) List<String> values
+}
