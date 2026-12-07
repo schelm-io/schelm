@@ -13,7 +13,8 @@ final class SupplierKafkaProjection {
         Kafka kafka = domains.values().first()
         Map<String, String> names = kafka.resolveTopicNames(environment, metadata.id)
         KafkaRenderContext context = KafkaRenderContext.from(metadata.id, environment)
-        [names: names, topics: StrimziKafkaTopicProjection.from(kafka, names, context),
-         user: StrimziKafkaUserProjection.from(kafka, names, context)]
+        List<StrimziKafkaTopic> topics = StrimziKafkaTopicProjection.from(kafka, names, context,
+            ManagedKafkaTopic.&create)
+        [names: names, topics: topics, user: StrimziKafkaUserProjection.from(kafka, names, context)]
     }
 }

@@ -13,6 +13,9 @@ import io.schelm.testing.YamlDocuments
 import spock.lang.*
 
 import java.nio.file.*
+import java.security.MessageDigest
+
+import static java.nio.charset.StandardCharsets.UTF_8
 
 class SharedNeutralRenderSpec extends Specification {
     private static final List<String> SELECTED = [
@@ -70,6 +73,8 @@ class SharedNeutralRenderSpec extends Specification {
         snapshot.artifacts().first().origins()*.entryPosition() == [1, 3, 4, 5, 5]
         snapshot.artifacts()*.content() == baseline.artifacts()*.content()
         repeat.artifacts()*.content() == snapshot.artifacts()*.content()
+        MessageDigest.getInstance('SHA-256').digest(snapshot.artifacts().first().content().getBytes(UTF_8))
+            .encodeHex().toString() == '4c488995fc47c524c736aeb8f63ff8ebeb49b828209608f984507e682a0d73f5'
         docs*.kind == ['ConfigMap', 'Deployment', 'Service', 'KafkaTopic', 'KafkaUser']
         snapshot.transformations()*.processorId().unique() == ['operations', 'schelm']
         probe.resolutions == 2
@@ -96,6 +101,7 @@ class SharedNeutralRenderSpec extends Specification {
         deployment.spec.template.spec.volumes[0].configMap.name == config.metadata.name
         deployment.spec.template.spec.containers*.image == ['example/replacement:1']
         hash(docs) == probe.snapshots.first().configHash
+        hash(docs) == '52ccae190c504f23dc3ddb5a72a66e5d40bc37d79ae781020743fc784ce5cd33'
         service.spec.selector == deployment.spec.selector.matchLabels
         topic.spec.topicName == config.data.DEAD_LETTER_TOPIC
         user.spec.authorization.acls[0].resource.name == topic.spec.topicName

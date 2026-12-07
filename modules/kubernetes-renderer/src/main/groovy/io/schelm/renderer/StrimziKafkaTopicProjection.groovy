@@ -13,6 +13,13 @@ import groovy.transform.CompileStatic
 final class StrimziKafkaTopicProjection {
     private StrimziKafkaTopicProjection() {}
 
+    /** Constructs a target from one admitted row, with its original Model references. */
+    @FunctionalInterface
+    interface ManagedTopicFactory {
+        StrimziKafkaTopic create(String resourceName, String topicName, KafkaTopic topic, KafkaFacts facts,
+                                 KafkaRenderContext context)
+    }
+
     static StrimziKafkaTopic from(
         String resourceName,
         String topicName,
@@ -42,7 +49,8 @@ final class StrimziKafkaTopicProjection {
     static List<StrimziKafkaTopic> from(
         Kafka kafka,
         Map<String, String> topicNames,
-        KafkaRenderContext context
+        KafkaRenderContext context,
+        ManagedTopicFactory factory
     ) {
         if (kafka == null) {
             throw new IllegalArgumentException('kafka must not be null')
@@ -111,16 +119,7 @@ final class StrimziKafkaTopicProjection {
                         'provide explicit topicResourceNames overrides'
                 )
             }
-            result.add(new StrimziKafkaTopic(
-                resourceName,
-                topicName,
-                facts.clusterName,
-                topic.partitions,
-                facts.topicReplicas,
-                [:],
-                context.labels,
-                context.annotations
-            ))
+            result.add(factory.create(resourceName, topicName, topic, facts, context))
         }
         Collections.unmodifiableList(result)
     }

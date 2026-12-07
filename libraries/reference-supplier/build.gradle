@@ -25,6 +25,7 @@ version = '0.1.0-SNAPSHOT'
 dependencies {
     api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
     compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
+    compileOnly 'io.schelm:schelm-projection-compiler:0.1.0-SNAPSHOT'
     implementation 'io.schelm:schelm-target-yaml:0.1.0-SNAPSHOT'
     implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
     // Public fixture signatures expose the Supplier projection's resolved value types.
