@@ -193,6 +193,38 @@ class SupplierPackageJourneySpec extends Specification {
         'missing'     | 9      | []                                       | 'Missing declared provider'
     }
 
+    def 'a checkout replaces only the Topic renderer while using the finished Supplier provider'() {
+        given:
+        Path checkout = resolvedSyncCheckout()
+        Path inputs = copyRenderInputs(checkout)
+        String provider = 'provide-kafka-topics.render.groovy'
+        String supplierJar = 'schelm-reference-supplier-0.1.0-SNAPSHOT.jar'
+        Path product = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
+        new ZipFile(product.toFile()).withCloseable { archive ->
+            def member = archive.getEntry("lib/$supplierJar")
+            new JarInputStream(archive.getInputStream(member)).withCloseable { supplier ->
+                String source = "META-INF/schelm/supplier/$provider"
+                def entry = supplier.nextJarEntry
+                while (entry != null && entry.name != source) {
+                    entry = supplier.nextJarEntry
+                }
+                assert entry != null
+                assert supplier.readAllBytes() == Files.readAllBytes(inputs.resolve(provider))
+            }
+        }
+        def replacement = getClass().getResource('/supplier-projection/local-topics.render.groovy')
+        Files.writeString(inputs.resolve('2-kafka.render.groovy'), replacement.getText('UTF-8'))
+        def expected = documents(getClass().getResource('/supplier-output/sync-service.yaml').getText('UTF-8'))
+        expected.find { it.kind == 'KafkaTopic' }.metadata.annotations['example.io/topic-renderer'] = 'checkout'
+
+        when:
+        def result = invoke(checkout, 'render', ['--environment', 'test'])
+
+        then:
+        assert result.status == 0 : result.err
+        documents(result.out) == expected
+    }
+
     def 'User preparation fails before duplicate application configuration'() {
         given:
         Path checkout = resolvedSyncCheckout()
