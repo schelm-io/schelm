@@ -60,3 +60,8 @@ tasks.register('compileWithoutCompiler', GroovyCompile) {
     javaLauncher = tasks.compileGroovy.javaLauncher
     destinationDirectory = layout.buildDirectory.dir('classes/without-compiler')
 }
+
+tasks.register('verifyPlayground', JavaExec) {
+    classpath = files(consumerJar) + configurations.runtimeClasspath
+    mainClass = 'playground.PlaygroundProbe'
+}

@@ -14,3 +14,13 @@ runs the consumer JAR in a fresh JVM with the runtime artifacts. The runner
 checks dependency metadata, archive contents, KlumWrap notices and expected
 compiler diagnostics at their original source positions. It leaves logs and
 the isolated Maven repository in the results directory.
+
+The Playground sources compare provisional authoring forms with handwritten
+code. They live in the consumer fixture and are exercised by
+`verifyPlayground`. Use the same isolated repository as the finished
+publication check to run this comparison on its own.
+
+```sh
+./gradlew --offline -p integration/projection/consumer \
+    -Dmaven.repo.local=/absolute/results/maven verifyPlayground
+```

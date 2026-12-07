@@ -16,7 +16,7 @@ run() {
 run -p "$engine" :schelm-projection-runtime:publishToMavenLocal \
     :schelm-projection-compiler:publishToMavenLocal 2>&1 | tee "$results/publish.log"
 run -p "$probe/binary-child" clean publishToMavenLocal printCompilePath 2>&1 | tee "$results/child-publish.log"
-run -p "$probe/consumer" clean sourcesJar verifyProjection printClasspaths 2>&1 | tee "$results/consumer.log"
+run -p "$probe/consumer" clean sourcesJar verifyProjection verifyPlayground printClasspaths 2>&1 | tee "$results/consumer.log"
 python3 "$probe/check-artifacts.py" "$results" | tee "$results/artifacts.log"
 
 
@@ -206,6 +206,20 @@ reject CollectionDonorTypes \
     'CollectionDonorTypes.groovy: 22:.*KafkaEndpoint is not assignable to childmodel.TopicDonor.*column 59' \
     'CollectionDonorTypes.groovy: 23:.*GString is not assignable to java.lang.String.*column 51' \
     'CollectionDonorTypes.groovy: 24:.*List projection element type example.Database is not assignable to childmodel.TopicDonor'
+
+reject PlaygroundInlineMapping \
+    'PlaygroundInlineMapping.groovy: 12:.*Nested closures.*column 35' \
+    'PlaygroundInlineMapping.groovy: 13:.*Nested closures.*column 38' \
+    'PlaygroundInlineMapping.groovy: 14:.*Nested closures.*column 35'
+reject PlaygroundWrongMapping \
+    'PlaygroundWrongMapping.groovy: 11:.*Cannot assign java.util.List<java.lang.String> to: java.util.List<java.lang.Integer>' \
+    'PlaygroundWrongMapping.groovy: 12:.*Cannot assign java.util.List<java.lang.String> to: java.util.List<java.lang.Integer>'
+reject PlaygroundProjectHelper \
+    'PlaygroundProjectHelper.groovy: 11:.*List projection element requires a single public @ProjectionConstructor'
+reject PlaygroundScalarCoercion \
+    'PlaygroundScalarCoercion.groovy: 11:.*java.lang.Integer is not assignable to java.lang.String.*column 13'
+reject PlaygroundMissingMapper \
+    'PlaygroundMissingMapper.groovy: 11:.*Cannot find matching method playground.Topic#getNmae'
 
 missing_compiler="$results/missing-compiler.log"
 if run -p "$probe/consumer" compileWithoutCompiler >"$missing_compiler" 2>&1; then
