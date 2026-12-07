@@ -7,8 +7,8 @@ import io.schelm.renderexec.RunKey;
 import io.schelm.renderexec.RunValues;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -28,12 +28,13 @@ final class ProjectionInputs {
     private final List<Input> inputs;
 
     ProjectionInputs(Class<?> type) {
-        var marked = Arrays.stream(type.getConstructors())
-                .filter(candidate -> candidate.isAnnotationPresent(CanvasConstructor.class)).toList();
-        if (marked.size() != 1 || marked.getFirst().getParameterCount() == 0) {
-            throw new IllegalArgumentException(type.getName() + " requires one public @CanvasConstructor with donors");
+        var declared = type.getDeclaredConstructors();
+        if (declared.length != 1 || !Modifier.isPublic(declared[0].getModifiers())
+                || declared[0].getParameterCount() == 0 || !declared[0].isAnnotationPresent(CanvasConstructor.class)) {
+            throw new IllegalArgumentException(type.getName()
+                    + " requires one public @CanvasConstructor with donors and no other declared constructors");
         }
-        constructor = marked.getFirst();
+        constructor = declared[0];
         var ordered = new ArrayList<Input>();
         for (var parameter : constructor.getParameters()) {
             var binding = parameter.getAnnotation(FromBinding.class);

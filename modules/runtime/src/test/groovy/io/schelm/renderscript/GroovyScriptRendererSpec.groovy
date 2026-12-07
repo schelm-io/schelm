@@ -89,6 +89,36 @@ class GroovyScriptRendererSpec extends Specification {
         Trace.events.size() == 8
     }
 
+    def 'projection declarations reject a marked public constructor accompanied by a private constructor'() {
+        given:
+        script('invalid-projection', """
+            import io.schelm.projection.CanvasConstructor
+            import io.schelm.renderscript.FromBinding
+
+            class OverloadedView {
+                @CanvasConstructor
+                OverloadedView(@FromBinding('model') String donor) {}
+
+                private OverloadedView() {}
+            }
+
+            @Override
+            protected Set<Class<?>> projectionTypes() { [OverloadedView] as Set }
+
+            project(OverloadedView)
+            Trace.events << 'body executed'
+        """)
+
+        when:
+        run(plan().prepare(), [model: 'original'])
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == DECLARATION
+        failure.cause.message.contains('OverloadedView requires one public @CanvasConstructor with donors')
+        Trace.events.empty
+    }
+
     def 'ordinary caller Maps pass directly by identity and remain unchanged'() {
         given:
         script('map', """
