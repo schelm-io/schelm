@@ -32,27 +32,40 @@ def digest(contents):
     return hashlib.sha256(contents).hexdigest()
 
 
-def inspect_supplier(directory):
+def dependencies(publication):
     ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
-    stem = SUPPLIER.removesuffix('.jar')
-    pom = ET.parse(directory / f'{stem}.pom')
-    dependencies = {
+    pom = ET.parse(f'{publication}.pom')
+    maven = {
         tuple(entry.findtext(f'm:{part}', namespaces=ns) for part in ('groupId', 'artifactId', 'version', 'scope'))
         for entry in pom.findall('m:dependencies/m:dependency', ns)
     }
+    metadata = json.loads(Path(f'{publication}.module').read_text())
+    gradle = {
+        variant['name']: {(item['group'], item['module'], item.get('version', {}).get('requires'))
+                          for item in variant.get('dependencies', [])}
+        for variant in metadata['variants'] if variant['name'] in ('apiElements', 'runtimeElements')
+    }
+    return maven, gradle
+
+
+def inspect_publications(repository, supplier):
     projection = ('io.schelm', 'schelm-projection-runtime', ENGINE_VERSION)
     groovy = ('org.apache.groovy', 'groovy', '5.1.3')
-    assert dependencies == {(*projection, 'compile'), (*groovy, 'runtime')}, dependencies
-    metadata = json.loads((directory / f'{stem}.module').read_text())
-    variants = {entry['name']: entry for entry in metadata['variants']}
-    for variant, expected in [('apiElements', {projection}), ('runtimeElements', {projection, groovy})]:
-        actual = {(item['group'], item['module'], item['version']['requires'])
-                  for item in variants[variant]['dependencies']}
-        assert expected == actual, (variant, actual)
+    supplier_maven, supplier_gradle = dependencies(supplier / SUPPLIER.removesuffix('.jar'))
+    assert supplier_maven == {(*projection, 'compile'), (*groovy, 'runtime')}, supplier_maven
+    assert supplier_gradle == {'apiElements': {projection}, 'runtimeElements': {projection, groovy}}, supplier_gradle
+
+    runtime = repository / 'io/schelm/schelm-runtime' / ENGINE_VERSION / f'schelm-runtime-{ENGINE_VERSION}'
+    runtime_maven, runtime_gradle = dependencies(runtime)
+    assert (*projection, 'compile') in runtime_maven
+    assert all(projection in runtime_gradle[variant] for variant in ('apiElements', 'runtimeElements'))
+    assert all(module != 'schelm-projection-compiler' for _, module, _, _ in runtime_maven)
+    assert all(module != 'schelm-projection-compiler' for variant in runtime_gradle.values() for _, module, _ in variant)
 
 
 def check_archive(jar, validation):
-    assert not any(name.startswith(COMPILER) or name in validation for name in jar.namelist()), jar.filename
+    assert not any(name.startswith(COMPILER) or Path(name).name in validation
+                   for name in jar.namelist()), jar.filename
 
 
 def inspect_package(product, supplier_jar, target_jar, application, validation):
@@ -153,11 +166,11 @@ def main():
     app_zip = fixtures / 'projection-application-package' / FIXTURE_VERSION / APPLICATION
     ops_zip = repository / 'example/schelm/example-operator-package/3.2.0' / OPERATOR
     target_jar = repository / 'io/schelm/schelm-manifests-kubernetes-strimzi' / ENGINE_VERSION / TARGET
-    inspect_supplier(supplier_publication)
+    inspect_publications(repository, supplier_publication)
     validation = set()
     for build in [supplier, application]:
         classes = build / 'build/schelm/validation-classes'
-        compiled = {path.relative_to(classes).as_posix() for path in classes.rglob('*.class')}
+        compiled = {path.name for path in classes.rglob('*.class')}
         assert compiled, classes
         validation.update(compiled)
     with ZipFile(cli) as archive:
@@ -213,6 +226,7 @@ def main():
     scenario('promised-only', [FACTS, control('no-publication')], 'Promised value was not registered', 'SHARED')
     scenario('local-no-registration', [FACTS, control('local'), control('raw-read')], 'Value is unregistered', 'SHARED')
     assert scenario('local', [FACTS, control('local')]) == positive
+    assert scenario('raw-default-alias', [control('raw-default-provider'), PROJECT, OUTPUT]) == positive
 
     artifacts = [cli, ops_zip, target_jar, supplier_jar, app_zip]
     for module in ('schelm-runtime', 'schelm-projection-runtime', 'schelm-projection-compiler'):

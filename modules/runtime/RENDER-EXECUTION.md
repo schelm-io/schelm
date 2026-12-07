@@ -133,7 +133,7 @@ original references. Each author decides which contents are read-only and whethe
 to share deliberate mutations. Shared values can include authored configuration
 text published by an earlier entry. Final artifacts are formed after execution.
 
-## Canvas projections in RenderScripts
+## Experimental Canvas projections in RenderScripts
 
 Build a Canvas class with `schelm-projection-compiler` on its producer compile
 classpath. Mark each `@Donor` with one ScHelm input annotation from
@@ -141,7 +141,10 @@ classpath. Mark each `@Donor` with one ScHelm input annotation from
 that variable and checks assignability to the donor type. `@Requires('facts/replica')`
 selects a named shared value of the exact donor class. Bare `@Requires` selects
 `RunKey.forType(DonorClass)`. Canvas `from` shorthand selects a source for derived
-fields independently of the ScHelm keys.
+fields independently of the ScHelm keys. The experimental type-key convention
+uses the same qualified name and exact class as an explicitly authored `RunKey`
+with those values. Existing planner and catalog collision rules also apply to
+those names.
 
 ```groovy
 @Canvas

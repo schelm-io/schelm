@@ -31,8 +31,9 @@ assert view.message.is(this.shared.require(RunKey.forType(Message)))
 assert view.borrowed.is(view.message)
 assert view.alternate.is(this.shared.require(new RunKey<Message>('fixture/alternate', Message)))
 assert !view.message.is(view.alternate)
+assert view.label == 'alternate'
 assert !this.class.classLoader.getResource('io/schelm/projection/compiler/CanvasTransform.class')
-assert !this.class.classLoader.getResource('20-project.render.class')
+assert !this.class.classLoader.getResource('20_project_render.class')
 assert RunKey.forType(Map.Entry).name() == 'type-bin/6a6176612e7574696c2e4d617024456e747279'
 
 def constructor = RenderView.getConstructor(Message, Application, Message)

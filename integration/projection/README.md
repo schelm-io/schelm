@@ -103,4 +103,4 @@ ZIP against that finished publication. It runs the executable CLI against the
 original ZIPs and checkout Models. Its controls cover declaration ordering and
 key identity, missing and ambiguous donor inputs, and explicit publication
 versus local construction. It records the actual archives, lockfiles, runtime
-metadata and CLI output. See the [RenderScript binding contract](../../modules/runtime/RENDER-EXECUTION.md#canvas-projections-in-renderscripts).
+metadata and CLI output. See the [RenderScript binding contract](../../modules/runtime/RENDER-EXECUTION.md#experimental-canvas-projections-in-renderscripts).
