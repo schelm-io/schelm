@@ -141,10 +141,11 @@ classpath. Mark each `@Donor` with one ScHelm input annotation from
 that variable and checks assignability to the donor type. `@Requires('facts/replica')`
 selects a named shared value of the exact donor class. Bare `@Requires` selects
 `RunKey.forType(DonorClass)`. Canvas `from` shorthand selects a source for derived
-fields independently of the ScHelm keys. The experimental type-key convention
-uses the same qualified name and exact class as an explicitly authored `RunKey`
-with those values. Existing planner and catalog collision rules also apply to
-those names.
+fields independently of the ScHelm keys. The experimental default-key
+convention forms `type/<binary-name>` when that name is valid. Other names
+use `type-bin/<UTF-8 hex of the binary name>`, such as for nested types.
+A raw key with the same qualified name and exact class addresses the same slot.
+The existing planner and catalog rules apply to both spellings.
 
 ```groovy
 @Canvas
