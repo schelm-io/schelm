@@ -4,9 +4,9 @@ applicationPackage:
   version: 0.1.0
   location: packages/projection-application-package-0.1.0.zip
 operatorPackage:
-  id: example-ops
-  version: 3.2.0
-  location: packages/example-operator-package-3.2.0.zip
+  id: reference-ops
+  version: 0.1.0-SNAPSHOT
+  location: packages/ops-package-0.1.0-SNAPSHOT.zip
 models:
   application: models/application.yaml
   environments: models/environments.groovy

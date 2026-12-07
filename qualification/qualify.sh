@@ -67,6 +67,12 @@ bash qualification/artifact-boundaries.sh "$evidence/maven-local" "$evidence/pro
     "-Dschelm.junit.directories=$evidence/junit-directories.txt" \
     2>&1 | tee "$evidence/boundaries.log"
 
+(
+    TIMEFORMAT='Projection binding elapsed: %3R seconds'
+    time "$SCHELM_TARGETS_PYTHON" integration/projection/binding/verify.py \
+        "$evidence/maven-local" "$evidence/projection-binding"
+) 2>&1 | tee "$evidence/projection-binding.log"
+
 "$SCHELM_TARGETS_PYTHON" qualification/validate-raw-data.py \
     2>&1 | tee "$evidence/raw-data-schema.log"
 

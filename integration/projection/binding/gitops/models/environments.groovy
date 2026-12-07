@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import example.ops.Platform
+import io.schelm.ops.OpsEnvironment
 import groovy.transform.BaseScript
 
 @BaseScript DelegatingScript modelScript
 
 environments {
-    environment(Platform, 'test') { region 'central' }
+    environment(OpsEnvironment, 'test') {}
 }

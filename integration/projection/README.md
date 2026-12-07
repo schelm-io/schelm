@@ -91,12 +91,16 @@ Use Java 21 and a new isolated Maven repository. Publish the Engine with the
 Wrapper and assemble `:schelm-cli:shadowJar`. Into that same repository, publish
 `:schelm-manifests-kubernetes-strimzi:publishToMavenLocal` from the exact
 manifests checkout and `publishToMavenLocal` from
-[`integration/external-producers/operator`](../external-producers/operator).
+[`examples/reference-operator`](../../examples/reference-operator).
 Use `-Dmaven.repo.local=/absolute/maven-repository` on every Wrapper command.
 
 ```sh
 python3 integration/projection/binding/verify.py /absolute/maven-repository /absolute/new-results
 ```
+
+The normal qualification runner calls this check with its finished CLI,
+reference Operator ZIP and isolated publications. For a standalone replay
+with a fully populated Gradle cache, pass `--offline`.
 
 This check builds the Supplier JAR, then independently builds the Application
 ZIP against that finished publication. It runs the executable CLI against the
