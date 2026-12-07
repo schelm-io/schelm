@@ -8,6 +8,6 @@ import io.schelm.projection.Projection
 @Projection
 class NativeInlineType {
     @Donor Inputs source
-    @Project({ source.topics.collect { it.nmae } }) List<String> misspelled
-    @Project({ source.topics.collect { it.name } }) List<Integer> incorrect
+    @Project(value = { source.topics }, each = { it.nmae }) List<String> misspelled
+    @Project(value = { source.topics }, each = { it.name }) List<Integer> incorrect
 }

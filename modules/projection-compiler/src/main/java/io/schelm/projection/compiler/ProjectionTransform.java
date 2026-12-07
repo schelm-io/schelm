@@ -29,7 +29,6 @@ import org.codehaus.groovy.ast.expr.ClosureExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.Expression;
 import org.codehaus.groovy.ast.expr.ListExpression;
-import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.SpreadExpression;
 import org.codehaus.groovy.ast.expr.VariableExpression;
@@ -140,10 +139,13 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
             Expression authored = selectorExpression(selector);
             if (authored == null) return;
             boolean project = selector.getClassNode().equals(make(Project.class));
-            boolean inlineList = project && field.getOriginType().equals(make(List.class))
-                    && selector.getMember("with") == null
-                    && authored instanceof MethodCallExpression call
-                    && List.of("collect", "findAll").contains(call.getMethodAsString());
+            Expression mappingMember = selector.getMember("each");
+            boolean inlineList = project && mappingMember != null;
+            if (inlineList && (!field.getOriginType().equals(make(List.class)) || selector.getMember("with") != null
+                    || !(mappingMember instanceof ClosureExpression))) {
+                addError("Project each requires a list and a mapper closure, without with", mappingMember);
+                return;
+            }
             Expression value = ComputedSelector.bind(source, authored, donors, inlineList);
             if (value == null) return;
             field.getAnnotations().remove(selector);
@@ -154,9 +156,11 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
                 return;
             }
             if (inlineList) {
-                inlineLists.add(selected);
-                lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, selected, field.getOriginType()));
-                value = callX(classX(ProjectionLists.class), "snapshot", args(selected));
+                var mapped = callX(selected, "collect", args(mappingMember));
+                mapped.setSourcePosition(mappingMember);
+                inlineLists.add(mapped);
+                lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, mapped, field.getOriginType()));
+                value = callX(classX(ProjectionLists.class), "snapshot", args(mapped));
                 value.setSourcePosition(selected);
             } else if (project) {
                 if (container != null) {

@@ -9,5 +9,5 @@ import io.schelm.projection.Projection
 class NativeInlineScope {
     @Donor Inputs source
     String ordinary = 'outside donor scope'
-    @Project({ source.topics.collect { ordinary } }) List<String> values
+    @Project(value = { source.topics }, each = { ordinary }) List<String> values
 }

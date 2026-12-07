@@ -10,7 +10,7 @@ import io.schelm.projection.Take
 class InlineProjection {
     @Donor Inputs source
     @Take({ source.topics }) List<Topic> borrowed
-    @Project({ source.topics.collect { it.name } }) List<String> names
-    @Project({ source.topics.findAll { it.selected } }) List<Topic> filtered
-    @Project({ source.topics.findAll { it.selected }.collect { it.name } }) List<String> selectedNames
+    @Project(value = { source.topics }, each = { it.name }) List<String> names
+    @Project(value = { source.topics.findAll { it.selected } }, each = { it }) List<Topic> filtered
+    @Project(value = { source.topics.findAll { it.selected } }, each = { it.name }) List<String> selectedNames
 }
