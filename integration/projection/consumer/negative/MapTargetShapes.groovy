@@ -3,14 +3,14 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class MapTargetChild {
     @Donor ResolvedTopic topic
 }
 
-@Projection
+@Canvas
 class MapTargetShapes {
     @Donor TopicMapCatalog input
     @Project({ input.topics }) Map raw

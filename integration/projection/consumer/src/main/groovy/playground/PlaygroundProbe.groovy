@@ -12,7 +12,7 @@ import example.RetryProjection
 import example.WrappedDelivery
 import io.schelm.projection.Donor
 import io.schelm.projection.Forward
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 import java.time.Duration
 
@@ -23,6 +23,7 @@ class PlaygroundProbe {
         inlineProject()
         CatalogProjectionProbe.verify()
         OperationViewsProbe.verify()
+        DefaultCanvasProbe.verify()
         contextualRoutes()
         forwardAndInitialize()
         println 'Projection Playground authoring comparisons passed.'
@@ -164,7 +165,7 @@ class PlaygroundProbe {
     }
 }
 
-@Projection
+@Canvas
 class LiveDelivery {
     @Donor DeliveryModel donor
     @Forward(value = { donor }, members = ['label', 'renameLabel']) private DeliveryModel root

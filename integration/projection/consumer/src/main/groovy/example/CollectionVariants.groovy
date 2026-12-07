@@ -4,10 +4,10 @@ package example
 import groovy.transform.EqualsAndHashCode
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
-@Projection
+@Canvas
 class CollectionVariants {
     @Donor CollectionSources source
     @Project({ source.plain }) Set<TopicConfig> plain
@@ -25,20 +25,20 @@ class CollectionVariants {
     @Take({ source.navigableEntries }) NavigableMap<TopicKey, ResolvedTopic> borrowedNavigableEntries
 }
 
-@Projection
+@Canvas
 @EqualsAndHashCode(includes = 'name')
 class EqualTopicConfig {
     @Donor ResolvedTopic topic
     @Take({ topic.physicalName }) String name
 }
 
-@Projection
+@Canvas
 class EqualTopicSet {
     @Donor CollectionSources source
     @Project({ source.plain }) Set<EqualTopicConfig> topics
 }
 
-@Projection
+@Canvas
 class ModeConfig {
     @Donor TestMode mode
     @Take({ mode.label }) String label

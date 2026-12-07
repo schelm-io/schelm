@@ -6,7 +6,7 @@ import childmodel.PublishedRoute
 import childmodel.TopicDonor
 import io.schelm.projection.*
 
-@Projection
+@Canvas
 class NestedDonorTypes {
     @Donor TopicDonor topic
     @Donor KafkaEndpoint kafka

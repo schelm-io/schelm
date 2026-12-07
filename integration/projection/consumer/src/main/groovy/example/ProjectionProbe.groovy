@@ -45,7 +45,7 @@ class ProjectionProbe {
         assert source.database.host == 'borrowed'
 
         assert ProjectionProbe.classLoader.getResource('io/schelm/projection/Donor.class')
-        assert !ProjectionProbe.classLoader.getResource('io/schelm/projection/compiler/ProjectionTransform.class')
+        assert !ProjectionProbe.classLoader.getResource('io/schelm/projection/compiler/CanvasTransform.class')
         assert !ProjectionProbe.classLoader.getResource('com/blackbuild/klum/cast/KlumCastValidated.class')
         verifyAccessors(TopicListConfig, TopicCatalog, [resolved: TopicCatalog, topics: List, borrowedTopics: List])
         verifyAccessors(TopicConfig, ResolvedTopic, [topic: ResolvedTopic, name: String])

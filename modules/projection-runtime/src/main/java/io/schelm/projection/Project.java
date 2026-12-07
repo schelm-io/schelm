@@ -16,7 +16,7 @@ import java.lang.reflect.Modifier;
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.FIELD)
 @KlumCastValidated
-@ClassNeedsAnnotation(Projection.class)
+@ClassNeedsAnnotation(Canvas.class)
 @ForbiddenModifiers(Modifier.STATIC)
 @NotTogetherWith(Donor.class)
 public @interface Project {

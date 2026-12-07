@@ -3,7 +3,7 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 class IncompatibleCollectionInputs {
     SortedSet<GString> names
@@ -13,17 +13,17 @@ class IncompatibleCollectionInputs {
     EnumSet<TestMode> modes
 }
 
-@Projection
+@Canvas
 class StrictStringSetChild {
     @Donor String name
 }
 
-@Projection
+@Canvas
 class StrictTopicSetChild {
     @Donor ResolvedTopic topic
 }
 
-@Projection
+@Canvas
 class SetElementTypes {
     @Donor IncompatibleCollectionInputs input
     @Project({ input.names }) Set<StrictStringSetChild> names

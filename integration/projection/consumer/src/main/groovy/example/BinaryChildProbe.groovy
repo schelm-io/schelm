@@ -6,7 +6,7 @@ import childmodel.RetentionControl
 import childmodel.TopicDonor
 import childmodel.UnmarkedTopic
 import io.schelm.projection.Donor
-import io.schelm.projection.ProjectionConstructor
+import io.schelm.projection.CanvasConstructor
 import org.codehaus.groovy.ast.ClassHelper
 import org.codehaus.groovy.ast.decompiled.DecompiledClassNode
 import org.codehaus.groovy.control.CompilationUnit
@@ -83,7 +83,7 @@ class BinaryChildProbe {
                     [RetentionControl.ClassRetained.name, RetentionControl.RuntimeRetained.name].toSet()
             assert !binary.getDeclaredField('topic').annotations*.classNode*.name.contains(Donor.name)
             def constructor = binary.declaredConstructors.getFirst()
-            assert constructor.annotations*.classNode*.name.contains(ProjectionConstructor.name)
+            assert constructor.annotations*.classNode*.name.contains(CanvasConstructor.name)
             assert constructor.parameters*.type*.name == [TopicDonor.name]
             def control = view.getDeclaredField('retention').type.redirect().declaredConstructors.getFirst()
             assert control.annotations*.classNode*.name.containsAll(
@@ -91,8 +91,8 @@ class BinaryChildProbe {
 
             def reflected = ClassHelper.make(PublishedTopic)
             assert reflected.getDeclaredField('topic').annotations*.classNode*.name == [RetentionControl.RuntimeRetained.name]
-            assert reflected.declaredConstructors.getFirst().annotations*.classNode*.name.contains(ProjectionConstructor.name)
-            assert donorConstructor.isAnnotationPresent(ProjectionConstructor)
+            assert reflected.declaredConstructors.getFirst().annotations*.classNode*.name.contains(CanvasConstructor.name)
+            assert donorConstructor.isAnnotationPresent(CanvasConstructor)
         } finally {
             loader.close()
         }

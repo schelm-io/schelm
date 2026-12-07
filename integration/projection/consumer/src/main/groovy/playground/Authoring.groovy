@@ -7,7 +7,7 @@ import childmodel.TopicDonor
 import groovy.transform.CompileStatic
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
 import java.time.Duration
@@ -41,7 +41,7 @@ class Topic {
     }
 }
 
-@Projection
+@Canvas
 class BorrowedSettings {
     @Donor Inputs source
     @Take({ source.host }) String host
@@ -63,13 +63,13 @@ class ManualSettings {
     }
 }
 
-@Projection
+@Canvas
 class InlineRetry {
     @Donor Inputs source
     @Take({ Duration.ofSeconds(source.retrySeconds) }) Duration delay
 }
 
-@Projection
+@Canvas
 class RetryWithHelper {
     @Donor Inputs source
     @Take({ RetryWithHelper.normalize(source.retrySeconds) }) Duration delay
@@ -89,7 +89,7 @@ class ManualRetry {
     }
 }
 
-@Projection
+@Canvas
 class WithTypedHelpers {
     @Donor Inputs source
     @Take({ WithTypedHelpers.namesOf(source.topics) }) List<String> names
@@ -106,7 +106,7 @@ class WithTypedHelpers {
     }
 }
 
-@Projection
+@Canvas
 class WithOwnedMapping {
     @Donor Inputs source
     @Take({ WithOwnedMapping.map(source.topics, Topic::getName) }) List<String> names
@@ -148,7 +148,7 @@ class ManualOwnedCollections {
     }
 }
 
-@Projection
+@Canvas
 class ContextualRoutes {
     @Donor RouteInputs source
 

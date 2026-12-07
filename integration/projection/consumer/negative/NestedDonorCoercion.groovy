@@ -4,14 +4,14 @@ package example
 import childmodel.TopicDonor
 import io.schelm.projection.*
 
-@Projection
+@Canvas
 class StringRoute {
     @Donor String left
     @Donor TopicDonor topic
     @Donor String right
 }
 
-@Projection
+@Canvas
 class NestedDonorCoercion {
     @Donor TopicDonor topic
     @Project({ ["${topic.physicalName}", topic, "fixed"] }) StringRoute first

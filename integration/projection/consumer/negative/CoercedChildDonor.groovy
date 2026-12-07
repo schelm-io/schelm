@@ -3,18 +3,18 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 class ChildInput {
     GString name
 }
 
-@Projection
+@Canvas
 class StringChild {
     @Donor String name
 }
 
-@Projection
+@Canvas
 class CoercedChildDonor {
     @Donor ChildInput input
     @Project({ input.name }) StringChild child

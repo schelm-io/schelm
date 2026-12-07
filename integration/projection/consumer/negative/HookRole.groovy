@@ -3,7 +3,7 @@ package example
 
 import io.schelm.projection.*
 
-@Projection
+@Canvas
 class CompetingHookRole {
     @Donor RetryInput input
     @HookSlot @Take({ input.retryDelaySeconds }) long delay

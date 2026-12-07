@@ -3,14 +3,14 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class SetTargetChild {
     @Donor ResolvedTopic topic
 }
 
-@Projection
+@Canvas
 class SetTargetShapes {
     @Donor CollectionSources input
     @Project({ input.plain }) Set raw

@@ -9,10 +9,10 @@ import example.LiveEndpoint
 import io.schelm.projection.Donor
 import io.schelm.projection.From
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Wrap
 
-@Projection
+@Canvas
 class OperationCatalog {
     @Donor Catalog source
     @From({ source.endpoint.host }) String broker
@@ -33,7 +33,7 @@ class OperationCatalog {
     @From({ source.topics }) @Project(value = { it.size() }, wholeCollection = true) int topicCount
 }
 
-@Projection
+@Canvas
 class LiveOperationView {
     @Donor DeliveryModel source
     @From({ source.route.endpoint }) LiveEndpoint captured

@@ -3,14 +3,14 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class NonListChild {
     @Donor ResolvedTopic topic
 }
 
-@Projection
+@Canvas
 class ListSourceNotList {
     @Donor Resolved input
     @Project({ input.topics }) List<NonListChild> topics

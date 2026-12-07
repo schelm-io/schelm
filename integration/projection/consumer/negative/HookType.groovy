@@ -5,7 +5,7 @@ import io.schelm.projection.*
 
 import java.time.Duration
 
-@Projection
+@Canvas
 class HookType {
     @Donor RetryInput input
     @HookSlot String delay

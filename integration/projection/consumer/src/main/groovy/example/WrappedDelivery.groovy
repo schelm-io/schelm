@@ -4,10 +4,10 @@ package example
 import io.schelm.projection.Donor
 import io.schelm.projection.Forward
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
-@Projection
+@Canvas
 class WrappedDelivery {
     @Donor DeliveryModel donor
     @Forward(value = { donor }, members = ['label', 'renameLabel']) private DeliveryModel root
@@ -18,13 +18,13 @@ class WrappedDelivery {
     String localNote
 }
 
-@Projection
+@Canvas
 class EndpointSnapshot {
     @Donor LiveEndpoint endpoint
     @Take({ endpoint.host }) String host
 }
 
-@Projection
+@Canvas
 class RootDeliveryView {
     @Donor DeliveryModel donor
     @Forward(value = { donor }, members = ['label']) private DeliveryModel root

@@ -3,13 +3,13 @@ package example
 
 import io.schelm.projection.*
 
-@Projection
+@Canvas
 class MissingHook {
     @Donor RetryInput input
     @HookSlot long delay
 }
 
-@Projection
+@Canvas
 class InvalidWrites {
     @Donor RetryInput input
     @Take({ input.retryDelaySeconds }) long selected
@@ -33,14 +33,14 @@ class InvalidWrites {
     }
 }
 
-@Projection
+@Canvas
 class BadHookSignature {
     @Donor RetryInput input
     @HookSlot long delay
     @Initialize void init() { delay = 1 }
 }
 
-@Projection
+@Canvas
 class DuplicateHooks {
     @Donor RetryInput input
     @HookSlot long delay

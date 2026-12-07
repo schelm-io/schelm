@@ -4,7 +4,7 @@ package example
 import childmodel.PublishedTopic
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 class IncompatibleBinaryInputs {
     List<Database> databases
@@ -12,7 +12,7 @@ class IncompatibleBinaryInputs {
     Map<String, Database> databaseMap
 }
 
-@Projection
+@Canvas
 class BinaryWrongElements {
     @Donor IncompatibleBinaryInputs source
     @Project({ source.databases }) List<PublishedTopic> list

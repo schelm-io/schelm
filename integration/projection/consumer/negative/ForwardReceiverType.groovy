@@ -3,13 +3,13 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Forward
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 class ForwardReceiverInput {
     GString name
 }
 
-@Projection
+@Canvas
 class ForwardReceiverType {
     @Donor ForwardReceiverInput donor
     @Forward(value = { donor.name }, members = ['length']) private String name

@@ -3,7 +3,7 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 class MapInputs {
     Map<GString, ResolvedTopic> invalidKeys
@@ -11,17 +11,17 @@ class MapInputs {
     Map<TopicKey, GString> names
 }
 
-@Projection
+@Canvas
 class MapTopicChild {
     @Donor ResolvedTopic topic
 }
 
-@Projection
+@Canvas
 class MapNameChild {
     @Donor String name
 }
 
-@Projection
+@Canvas
 class MapEntryTypes {
     @Donor MapInputs input
     @Project({ input.invalidKeys }) Map<String, MapTopicChild> keys

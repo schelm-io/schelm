@@ -5,7 +5,7 @@ import childmodel.KafkaEndpoint
 import childmodel.PublishedRoute
 import childmodel.TopicDonor
 import groovy.transform.TypeChecked
-import io.schelm.projection.ProjectionConstructor
+import io.schelm.projection.CanvasConstructor
 
 import java.lang.reflect.Modifier
 
@@ -39,7 +39,7 @@ class MultiDonorProbe {
         def parent = MultiDonorConfig.getConstructor(EnvironmentInput, ApplicationInput, KafkaEndpoint)
         def child = PublishedRoute.getConstructor(TopicDonor, KafkaEndpoint, TopicDonor)
         assert MultiDonorConfig.declaredConstructors.length == 1 && PublishedRoute.declaredConstructors.length == 1
-        assert parent.isAnnotationPresent(ProjectionConstructor) && child.isAnnotationPresent(ProjectionConstructor)
+        assert parent.isAnnotationPresent(CanvasConstructor) && child.isAnnotationPresent(CanvasConstructor)
         ['application', 'environment', 'kafka'].each { name ->
             def field = MultiDonorConfig.getDeclaredField(name)
             assert Modifier.isPrivate(field.modifiers) && Modifier.isFinal(field.modifiers)

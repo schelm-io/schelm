@@ -2,10 +2,10 @@
 package childmodel
 
 import io.schelm.projection.Donor
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
-@Projection
+@Canvas
 class PublishedRoute {
     @Donor TopicDonor destination
     @Donor KafkaEndpoint kafka

@@ -12,5 +12,5 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.METHOD)
 @KlumCastValidated
-@ClassNeedsAnnotation(Projection.class)
+@ClassNeedsAnnotation(Canvas.class)
 public @interface Initialize {}

@@ -3,9 +3,9 @@ package playground
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class ProjectHelper {
     @Donor Inputs source
     @Project({ WithTypedHelpers.namesOf(source.topics) }) List<String> names

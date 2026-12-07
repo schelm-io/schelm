@@ -6,9 +6,9 @@ import childmodel.PublishedRoute
 import childmodel.TopicDonor
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class CollectionDonors {
     @Donor RouteInputs routes
     @Donor KafkaEndpoint kafka

@@ -8,11 +8,12 @@ import io.schelm.projection.Donor;
 import io.schelm.projection.Forward;
 import io.schelm.projection.From;
 import io.schelm.projection.HookSlot;
+import io.schelm.projection.Local;
 import io.schelm.projection.Project;
 import io.schelm.projection.ProjectValues;
-import io.schelm.projection.Projection;
+import io.schelm.projection.Canvas;
 import io.schelm.projection.ProjectionApply;
-import io.schelm.projection.ProjectionConstructor;
+import io.schelm.projection.CanvasConstructor;
 import io.schelm.projection.ProjectionForwarding;
 import io.schelm.projection.ProjectionLists;
 import io.schelm.projection.ProjectionMaps;
@@ -71,12 +72,13 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.classX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.constX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.ctorX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.fieldX;
+import static org.codehaus.groovy.ast.tools.GeneralUtils.propX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.returnS;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.varX;
 import static org.codehaus.groovy.transform.stc.StaticTypeCheckingSupport.implementsInterfaceOrIsSubclassOf;
 
 @GroovyASTTransformation(phase = CompilePhase.CANONICALIZATION)
-public final class ProjectionTransform extends AbstractASTTransformation implements CompilationUnitAware {
+public final class CanvasTransform extends AbstractASTTransformation implements CompilationUnitAware {
     private CompilationUnit compilationUnit;
 
     @Override
@@ -88,6 +90,25 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
     public void visit(ASTNode[] nodes, SourceUnit source) {
         init(nodes, source);
         ClassNode owner = (ClassNode) nodes[1];
+        ClassNode parent = owner.getSuperClass();
+        if (!parent.getAnnotations(make(Canvas.class)).isEmpty()
+                || parent.getDeclaredConstructors().stream().anyMatch(ctor -> annotation(ctor, CanvasConstructor.class) != null)) {
+            addError("Canvas inheritance is not supported", owner);
+            return;
+        }
+        var canvas = (AnnotationNode) nodes[0];
+        String defaultDonor = null;
+        if (canvas.getMember("from") != null) {
+            Expression selection = selectorExpression(canvas, "from");
+            if (selection == null) return;
+            if (!(selection instanceof VariableExpression variable)
+                    || owner.getDeclaredField(variable.getName()) == null
+                    || annotation(owner.getDeclaredField(variable.getName()), Donor.class) == null) {
+                addError("Canvas from requires a declared donor reference", selection);
+                return;
+            }
+            defaultDonor = variable.getName();
+        }
         if (!owner.getDeclaredConstructors().isEmpty()) {
             addError("The projection spike supplies the constructor.", owner);
             return;
@@ -107,11 +128,20 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
             if (project == null) project = annotation(field, ProjectValues.class);
             AnnotationNode forward = annotation(field, Forward.class);
             if (forward == null) forward = annotation(field, Wrap.class);
+            boolean hookSlot = annotation(field, HookSlot.class) != null;
+            boolean local = annotation(field, Local.class) != null;
+            if (local) continue;
+            if (defaultDonor != null && from == null && donor == null && take == null && !hookSlot
+                    && field.getOwner().equals(owner) && !Modifier.isStatic(field.getModifiers())
+                    && (owner.getProperty(field.getName()) != null || annotation(field, Wrap.class) != null)
+                    && annotation(field, Forward.class) == null && annotation(field, ProjectValues.class) == null) {
+                from = implicitSelector(defaultDonor, field);
+                field.addAnnotation(from);
+            }
             if (forward != null) {
                 forwarders.put(field, forward);
                 continue;
             }
-            boolean hookSlot = annotation(field, HookSlot.class) != null;
             if (donor == null && take == null && from == null && project == null && !hookSlot) continue;
             if (field.isDynamicTyped() || field.hasInitialExpression()) {
                 addError("A projection slot needs an explicit type and no initializer.", field);
@@ -201,7 +231,7 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
         ConstructionHook.append(source, owner, body, hookSlots, initialized, assignments);
         var constructor = owner.addConstructor(
                 Modifier.PUBLIC, donors.values().toArray(Parameter[]::new), ClassNode.EMPTY_ARRAY, body);
-        constructor.addAnnotation(new AnnotationNode(make(ProjectionConstructor.class)));
+        constructor.addAnnotation(new AnnotationNode(make(CanvasConstructor.class)));
 
         if (!closureSelectors.isEmpty()) {
             var scopes = new VariableScopeVisitor(source);
@@ -221,6 +251,20 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
                 lateChecks.forEach(Runnable::run);
             }
         }, CompilePhase.INSTRUCTION_SELECTION.getPhaseNumber());
+    }
+
+    private AnnotationNode implicitSelector(String donor, FieldNode field) {
+        var property = propX(varX(donor), field.getName());
+        property.setSourcePosition(field);
+        property.getProperty().setSourcePosition(field);
+        var body = new BlockStatement();
+        body.addStatement(new ExpressionStatement(property));
+        var closure = new ClosureExpression(Parameter.EMPTY_ARRAY, body);
+        closure.setSourcePosition(field);
+        var selector = new AnnotationNode(make(From.class));
+        selector.setSourcePosition(field);
+        selector.setMember("value", closure);
+        return selector;
     }
 
     private BinaryExpression addAssignment(FieldNode field, Expression value, BlockStatement body, Set<FieldNode> initialized) {
@@ -475,8 +519,8 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
             return List.of();
         }
         if (child.redirect().isPrimaryClassNode()) {
-            if (annotation(child, Projection.class) == null) {
-                addError(role + " must be a concrete @Projection class", selected);
+            if (annotation(child, Canvas.class) == null) {
+                addError(role + " must be a concrete @Canvas class", selected);
                 return List.of();
             }
             // The producer transform may not have generated the constructor yet.
@@ -491,8 +535,8 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
         var constructors = child.getDeclaredConstructors();
         if (constructors.size() != 1 || !constructors.getFirst().isPublic()
                 || constructors.getFirst().getParameters().length == 0
-                || annotation(constructors.getFirst(), ProjectionConstructor.class) == null) {
-            addError(role + " requires a single public @ProjectionConstructor with donor parameters", selected);
+                || annotation(constructors.getFirst(), CanvasConstructor.class) == null) {
+            addError(role + " requires a single public @CanvasConstructor with donor parameters", selected);
             return List.of();
         }
         return Arrays.stream(constructors.getFirst().getParameters()).map(Parameter::getOriginType).toList();

@@ -6,13 +6,13 @@ import childmodel.PublishedRoute
 import childmodel.TopicDonor
 import io.schelm.projection.*
 
-@Projection
+@Canvas
 class NamedTopic {
     @Donor TopicDonor topic
     @Donor String label
 }
 
-@Projection
+@Canvas
 class CollectionDonorTypes {
     @Donor RouteInputs routes
     @Donor KafkaEndpoint kafka

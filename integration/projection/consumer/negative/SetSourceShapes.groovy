@@ -3,7 +3,7 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 class GenericSets<E> {
     Set raw
@@ -14,12 +14,12 @@ class GenericSets<E> {
     EnumSet erasedModes
 }
 
-@Projection
+@Canvas
 class SetSourceChild {
     @Donor ResolvedTopic topic
 }
 
-@Projection
+@Canvas
 class SetSourceShapes<E> {
     @Donor GenericSets<E> input
     @Project({ input.raw }) Set<SetSourceChild> raw

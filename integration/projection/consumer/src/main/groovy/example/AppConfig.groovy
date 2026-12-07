@@ -3,10 +3,10 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
-@Projection
+@Canvas
 class AppConfig {
     @Donor Resolved resolved
     @Take({ resolved.name }) String name
@@ -19,14 +19,14 @@ class AppConfig {
     }
 }
 
-@Projection
+@Canvas
 class MessagingConfig {
     @Donor private Topics topics
     @Take({ topics.prefix }) String prefix
 }
 
 // Focused explicit-final control for the same transform.
-@Projection
+@Canvas
 class ExplicitFinalConfig {
     @Donor final Resolved resolved
     @Take({ resolved.name }) final String name

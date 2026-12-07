@@ -9,4 +9,4 @@ import java.lang.annotation.Target;
 /** Identifies the designated donor constructor of a compiled projection. */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.CONSTRUCTOR)
-public @interface ProjectionConstructor {}
+public @interface CanvasConstructor {}

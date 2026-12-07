@@ -5,7 +5,7 @@ import com.blackbuild.klum.ast.DSL
 import groovy.transform.CompileStatic
 import io.schelm.api.Application
 import io.schelm.projection.Donor
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 import io.schelm.renderexec.RunKey
 import io.schelm.renderexec.RunValues
@@ -15,7 +15,7 @@ class PlaygroundModel extends Application {}
 
 record Endpoint(String address) {}
 
-@Projection
+@Canvas
 class SupplierView {
     @Donor PlaygroundModel model
     @Donor Endpoint primary

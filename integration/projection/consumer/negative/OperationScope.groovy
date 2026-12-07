@@ -4,9 +4,9 @@ package playground
 import io.schelm.projection.Donor
 import io.schelm.projection.From
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class OperationScope {
     @Donor Catalog source
     String ordinary = 'outside'

@@ -3,9 +3,9 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Take
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class ComputedMember {
     @Donor ComputedInputs app
     @Take({ app.renderLable() }) String label

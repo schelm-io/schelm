@@ -18,7 +18,7 @@ import java.util.Map;
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.FIELD)
 @KlumCastValidated
-@ClassNeedsAnnotation(Projection.class)
+@ClassNeedsAnnotation(Canvas.class)
 @ForbiddenModifiers(Modifier.STATIC)
 @NeedsType({List.class, Map.class})
 @NotTogetherWith({Donor.class, Take.class, Project.class, Forward.class, HookSlot.class})

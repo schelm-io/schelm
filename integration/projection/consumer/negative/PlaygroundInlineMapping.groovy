@@ -3,10 +3,10 @@ package playground
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
-@Projection
+@Canvas
 class InlineMapping {
     @Donor Inputs source
     @Take({ source.topics.collect { it.name } }) List<String> capturedNames

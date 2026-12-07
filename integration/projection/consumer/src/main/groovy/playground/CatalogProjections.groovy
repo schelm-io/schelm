@@ -8,7 +8,7 @@ import childmodel.TopicDonor
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
 import io.schelm.projection.ProjectValues
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
 record CatalogKey(String logicalName) {}
@@ -33,7 +33,7 @@ class Catalog {
     }
 }
 
-@Projection
+@Canvas
 class MemberCatalog {
     @Donor Catalog source
     @Take({ source.topics }) List<Topic> borrowed
@@ -46,7 +46,7 @@ class MemberCatalog {
     @Project(value = { source.byKey }, values = true, each = { it.physicalName }) Map<CatalogKey, String> namesByKey
 }
 
-@Projection
+@Canvas
 class AnnotatedCatalog {
     @Donor Catalog source
     @Take({ source.topics }) List<Topic> borrowed
@@ -59,7 +59,7 @@ class AnnotatedCatalog {
     @ProjectValues(value = { source.byKey }, each = { it.physicalName }) Map<CatalogKey, String> namesByKey
 }
 
-@Projection
+@Canvas
 class MapCollisionView {
     @Donor Catalog source
     @ProjectValues(value = { source.byKey }, each = { it.physicalName }) Map<CatalogKey, String> names

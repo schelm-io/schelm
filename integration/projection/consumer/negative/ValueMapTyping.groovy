@@ -3,9 +3,9 @@ package playground
 
 import io.schelm.projection.Donor
 import io.schelm.projection.ProjectValues
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class ValueMapTyping {
     @Donor Catalog source
     @ProjectValues(value = { source.byKey }, each = { it.phsyicalName }) Map<CatalogKey, String> badMember

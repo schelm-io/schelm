@@ -5,9 +5,9 @@ import childmodel.PublishedTopic
 import childmodel.TopicDonor
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class BinaryParent {
     @Donor PublishedInputs source
     @Project({ source.topic }) PublishedTopic single

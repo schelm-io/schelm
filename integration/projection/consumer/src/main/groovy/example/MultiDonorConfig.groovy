@@ -6,10 +6,10 @@ import childmodel.PublishedRoute
 import childmodel.TopicDonor
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
-@Projection
+@Canvas
 class MultiDonorConfig {
     @Donor EnvironmentInput environment
     @Donor ApplicationInput application
@@ -21,7 +21,7 @@ class MultiDonorConfig {
     @Project({ [environment.audit, kafka, application.primary] }) PublishedRoute reverseRoute
 }
 
-@Projection
+@Canvas
 class TopicPair {
     @Donor TopicDonor sink
     @Donor TopicDonor source

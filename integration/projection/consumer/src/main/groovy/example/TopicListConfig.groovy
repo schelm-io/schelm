@@ -3,17 +3,17 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
-@Projection
+@Canvas
 class TopicListConfig {
     @Donor TopicCatalog resolved
     @Project({ resolved.topics }) List<TopicConfig> topics
     @Take({ resolved.borrowedTopics }) List<ResolvedTopic> borrowedTopics
 }
 
-@Projection
+@Canvas
 class TopicConfig {
     @Donor ResolvedTopic topic
     @Take({ topic.physicalName }) String name

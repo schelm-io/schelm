@@ -6,12 +6,12 @@ import childmodel.PublishedRoute
 import childmodel.TopicDonor
 import io.schelm.projection.*
 
-@Projection
+@Canvas
 class NoDonor {
     String ordinary
 }
 
-@Projection
+@Canvas
 class IncompleteBinding {
     @Donor TopicDonor topic
     @Donor KafkaEndpoint kafka

@@ -3,9 +3,9 @@ package playground
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class NativeInlineType {
     @Donor Inputs source
     @Project(value = { source.topics }, values = true, each = { it.nmae }) List<String> misspelled

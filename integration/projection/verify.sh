@@ -74,7 +74,7 @@ reject ClassCheckedCoercion 'ClassCheckedCoercion.groovy: 13:.*Projection select
 reject WrongChildDonor 'WrongChildDonor.groovy: 11:.*Cannot find matching constructor example.MessagingConfig\(example.Database\)'
 reject CoercedChildDonor 'CoercedChildDonor.groovy: 20:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String'
 reject InvalidRole \
-    'InvalidRole.groovy: 9:.*ClassNeedsAnnotationCheck.*only valid on classes annotated with Projection' \
+    'InvalidRole.groovy: 9:.*ClassNeedsAnnotationCheck.*only valid on classes annotated with Canvas' \
     'InvalidRole.groovy: 15:.*ModifiersCheck.*must not have modifiers static' \
     'InvalidRole.groovy: 15:.*NotTogetherWithCheck.*Not allowed to use' \
     'InvalidRole.groovy: 16:.*ModifiersCheck.*must not have modifiers static'
@@ -87,7 +87,7 @@ reject ListTargetShapes \
     'ListTargetShapes.groovy: 16:.*target must be List<E> with a concrete element type' \
     'ListTargetShapes.groovy: 17:.*target must be List<E> with a concrete element type' \
     'ListTargetShapes.groovy: 18:.*target must be List<E> with a concrete element type' \
-    'ListTargetShapes.groovy: 19:.*element requires a single public @ProjectionConstructor with donor parameters'
+    'ListTargetShapes.groovy: 19:.*element requires a single public @CanvasConstructor with donor parameters'
 reject ListSourceShapes \
     'ListSourceShapes.groovy: 23:.*source must be List<E> with a concrete element type' \
     'ListSourceShapes.groovy: 24:.*source must be List<E> with a concrete element type' \
@@ -106,7 +106,7 @@ reject MapTargetShapes \
     'MapTargetShapes.groovy: 17:.*target must be Map<K,V> with concrete key and value types' \
     'MapTargetShapes.groovy: 18:.*target must be Map<K,V> with concrete key and value types' \
     'MapTargetShapes.groovy: 19:.*target must be Map<K,V> with concrete key and value types' \
-    'MapTargetShapes.groovy: 20:.*element requires a single public @ProjectionConstructor with donor parameters' \
+    'MapTargetShapes.groovy: 20:.*element requires a single public @CanvasConstructor with donor parameters' \
     'MapTargetShapes.groovy: 21:.*target must be Map<K,V> with concrete key and value types' \
     'MapTargetShapes.groovy: 22:.*target must be Map<K,V> with concrete key and value types'
 reject MapSourceShapes \
@@ -143,7 +143,7 @@ reject SetTargetShapes \
     'SetTargetShapes.groovy: 19:.*target must be Set<E> with a concrete element type' \
     'SetTargetShapes.groovy: 20:.*target must be Set<E> with a concrete element type' \
     'SetTargetShapes.groovy: 21:.*Collection projection target must be List<E>, Set<E> or Map<K,V>' \
-    'SetTargetShapes.groovy: 22:.*element requires a single public @ProjectionConstructor with donor parameters'
+    'SetTargetShapes.groovy: 22:.*element requires a single public @CanvasConstructor with donor parameters'
 reject SetSourceShapes \
     'SetSourceShapes.groovy: 25:.*source must be Set<E> with a concrete element type' \
     'SetSourceShapes.groovy: 26:.*source must be Set<E> with a concrete element type' \
@@ -153,12 +153,12 @@ reject SetSourceShapes \
     'SetSourceShapes.groovy: 30:.*source must be Set<E> with a concrete element type'
 
 reject BinaryMissingMarker \
-    'BinaryMissingMarker.groovy: 14:.*Child projection requires a single public @ProjectionConstructor' \
-    'BinaryMissingMarker.groovy: 15:.*List projection element requires a single public @ProjectionConstructor' \
-    'BinaryMissingMarker.groovy: 16:.*Set projection element requires a single public @ProjectionConstructor' \
-    'BinaryMissingMarker.groovy: 17:.*Map projection element requires a single public @ProjectionConstructor' \
-    'BinaryMissingMarker.groovy: 18:.*Child projection requires a single public @ProjectionConstructor' \
-    'BinaryMissingMarker.groovy: 19:.*Child projection requires a single public @ProjectionConstructor'
+    'BinaryMissingMarker.groovy: 14:.*Child projection requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 15:.*List projection element requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 16:.*Set projection element requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 17:.*Map projection element requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 18:.*Child projection requires a single public @CanvasConstructor' \
+    'BinaryMissingMarker.groovy: 19:.*Child projection requires a single public @CanvasConstructor'
 reject BinaryWrongScalar \
     'BinaryWrongScalar.groovy: 12:.*Cannot find matching constructor childmodel.PublishedTopic\(example.Database\)'
 reject BinaryWrongElements \
@@ -233,7 +233,7 @@ reject PlaygroundWrongMapping \
     'PlaygroundWrongMapping.groovy: 11:.*Cannot assign java.util.List<java.lang.String> to: java.util.List<java.lang.Integer>' \
     'PlaygroundWrongMapping.groovy: 12:.*Cannot assign java.util.List<java.lang.String> to: java.util.List<java.lang.Integer>'
 reject PlaygroundProjectHelper \
-    'PlaygroundProjectHelper.groovy: 11:.*List projection element requires a single public @ProjectionConstructor'
+    'PlaygroundProjectHelper.groovy: 11:.*List projection element requires a single public @CanvasConstructor'
 reject PlaygroundScalarCoercion \
     'PlaygroundScalarCoercion.groovy: 11:.*java.lang.Integer is not assignable to java.lang.String.*column 13'
 reject PlaygroundMissingMapper \
@@ -244,5 +244,5 @@ if run -p "$probe/consumer" compileWithoutCompiler >"$missing_compiler" 2>&1; th
     echo 'Expected projection authoring without the compiler to fail' >&2
     exit 1
 fi
-grep -E 'Could not find class for Transformation Processor .*io.schelm.projection.compiler.ProjectionTransform' "$missing_compiler" \
+grep -E 'Could not find class for Transformation Processor .*io.schelm.projection.compiler.CanvasTransform' "$missing_compiler" \
     || { cat "$missing_compiler" >&2; exit 1; }

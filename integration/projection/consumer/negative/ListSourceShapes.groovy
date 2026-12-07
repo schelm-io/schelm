@@ -3,7 +3,7 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 class GenericLists<E> {
     List raw
@@ -12,12 +12,12 @@ class GenericLists<E> {
     List<List<ResolvedTopic>> nested
 }
 
-@Projection
+@Canvas
 class SourceShapeChild {
     @Donor ResolvedTopic topic
 }
 
-@Projection
+@Canvas
 class ListSourceShapes<E> {
     @Donor GenericLists<E> input
     @Project({ input.raw }) List<SourceShapeChild> raw

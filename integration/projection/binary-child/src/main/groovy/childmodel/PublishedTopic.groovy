@@ -2,11 +2,11 @@
 package childmodel
 
 import io.schelm.projection.Donor
-import io.schelm.projection.Projection
-import io.schelm.projection.ProjectionConstructor
+import io.schelm.projection.Canvas
+import io.schelm.projection.CanvasConstructor
 import io.schelm.projection.Take
 
-@Projection
+@Canvas
 class PublishedTopic {
     @Donor @RetentionControl.ClassRetained @RetentionControl.RuntimeRetained TopicDonor topic
     @Take({ topic.physicalName }) String name
@@ -24,13 +24,13 @@ class UnmarkedTopic {
 }
 
 class AmbiguousTopic {
-    @ProjectionConstructor
+    @CanvasConstructor
     AmbiguousTopic(TopicDonor topic) {}
 
     AmbiguousTopic(String name) {}
 }
 
 class PrivateTopic {
-    @ProjectionConstructor
+    @CanvasConstructor
     private PrivateTopic(TopicDonor topic) {}
 }

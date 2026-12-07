@@ -3,11 +3,11 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Take
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 import java.time.Duration
 
-@Projection
+@Canvas
 class ComputedTypes {
     @Donor ComputedInputs app
     @Take({ Duration.ofSeconds(app.retryDelaySeconds) }) String delay

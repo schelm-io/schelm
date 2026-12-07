@@ -5,12 +5,12 @@ import io.schelm.projection.Donor
 import io.schelm.projection.HookSlot
 import io.schelm.projection.Initialize
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 import io.schelm.projection.Take
 
 import java.time.Duration
 
-@Projection
+@Canvas
 class RetryProjection {
     @Donor RetryInput input
     @Take({ Duration.ofSeconds(input.retryDelaySeconds) }) Duration configuredDelay

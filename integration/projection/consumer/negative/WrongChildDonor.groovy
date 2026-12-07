@@ -3,9 +3,9 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class WrongChildDonor {
     @Donor Resolved resolved
     @Project({ resolved.database }) MessagingConfig messaging

@@ -3,7 +3,7 @@ package example
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
 class GenericMaps<E> {
     Map raw
@@ -13,12 +13,12 @@ class GenericMaps<E> {
     LinkedHashMap<TopicKey, ResolvedTopic> concreteContainer
 }
 
-@Projection
+@Canvas
 class MapSourceChild {
     @Donor ResolvedTopic topic
 }
 
-@Projection
+@Canvas
 class MapSourceShapes<E> {
     @Donor GenericMaps<E> input
     @Project({ input.raw }) Map<TopicKey, MapSourceChild> raw

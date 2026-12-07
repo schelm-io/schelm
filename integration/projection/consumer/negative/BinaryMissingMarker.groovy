@@ -6,9 +6,9 @@ import childmodel.PrivateTopic
 import childmodel.UnmarkedTopic
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class BinaryMissingMarker {
     @Donor PublishedInputs source
     @Project({ source.topic }) UnmarkedTopic single

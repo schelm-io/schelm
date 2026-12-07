@@ -3,9 +3,9 @@ package playground
 
 import io.schelm.projection.Donor
 import io.schelm.projection.Project
-import io.schelm.projection.Projection
+import io.schelm.projection.Canvas
 
-@Projection
+@Canvas
 class ValueProjectionMisuse {
     @Donor Inputs source
     @Project(value = { source.host }, each = { it }) String scalar
