@@ -29,11 +29,13 @@ import org.codehaus.groovy.ast.expr.ClosureExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.Expression;
 import org.codehaus.groovy.ast.expr.ListExpression;
+import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.SpreadExpression;
 import org.codehaus.groovy.ast.expr.VariableExpression;
 import org.codehaus.groovy.ast.stmt.BlockStatement;
 import org.codehaus.groovy.ast.stmt.ExpressionStatement;
+import org.codehaus.groovy.classgen.VariableScopeVisitor;
 import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilePhase;
 import org.codehaus.groovy.control.SourceUnit;
@@ -133,20 +135,30 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
 
         List<BinaryExpression> assignments = new ArrayList<>();
         List<Runnable> lateChecks = new ArrayList<>();
+        var inlineLists = new ArrayList<Expression>();
         selectors.forEach((field, selector) -> {
             Expression authored = selectorExpression(selector);
             if (authored == null) return;
-            Expression value = ComputedSelector.bind(source, authored, donors);
+            boolean project = selector.getClassNode().equals(make(Project.class));
+            boolean inlineList = project && field.getOriginType().equals(make(List.class))
+                    && selector.getMember("with") == null
+                    && authored instanceof MethodCallExpression call
+                    && List.of("collect", "findAll").contains(call.getMethodAsString());
+            Expression value = ComputedSelector.bind(source, authored, donors, inlineList);
             if (value == null) return;
             field.getAnnotations().remove(selector);
             Expression selected = value;
-            boolean project = selector.getClassNode().equals(make(Project.class));
             Class<?> container = project ? containerKind(field.getType()) : null;
             if (project && container == null && implementsInterfaceOrIsSubclassOf(field.getType(), make(Collection.class))) {
                 addError("Collection projection target must be List<E>, Set<E> or Map<K,V>", selected);
                 return;
             }
-            if (project) {
+            if (inlineList) {
+                inlineLists.add(selected);
+                lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, selected, field.getOriginType()));
+                value = callX(classX(ProjectionLists.class), "snapshot", args(selected));
+                value.setSourcePosition(selected);
+            } else if (project) {
                 if (container != null) {
                     Expression context = null;
                     if (selector.getMember("with") != null) {
@@ -180,6 +192,11 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
                 Modifier.PUBLIC, donors.values().toArray(Parameter[]::new), ClassNode.EMPTY_ARRAY, body);
         constructor.addAnnotation(new AnnotationNode(make(ProjectionConstructor.class)));
 
+        if (!inlineLists.isEmpty()) {
+            var scopes = new VariableScopeVisitor(source);
+            scopes.prepareVisit(owner);
+            scopes.visitConstructor(constructor);
+        }
         // Register checking for this generated constructor at instruction selection.
         typeCheck(owner, constructor);
         forwarders.forEach((field, selector) -> lowerForward(

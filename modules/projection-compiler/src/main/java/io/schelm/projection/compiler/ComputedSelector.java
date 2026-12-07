@@ -24,6 +24,7 @@ final class ComputedSelector extends ClassCodeExpressionTransformer {
     private final SourceUnit source;
     private final Function<VariableExpression, Expression> resolve;
     private boolean invalid;
+    private boolean allowClosures;
 
     private ComputedSelector(SourceUnit source, Function<VariableExpression, Expression> resolve) {
         this.source = source;
@@ -31,13 +32,20 @@ final class ComputedSelector extends ClassCodeExpressionTransformer {
     }
 
     static Expression bind(SourceUnit source, Expression expression, Map<String, Parameter> donors) {
-        return bind(source, expression, variable -> {
+        return bind(source, expression, donors, false);
+    }
+
+    static Expression bind(SourceUnit source, Expression expression, Map<String, Parameter> donors, boolean allowClosures) {
+        var binder = new ComputedSelector(source, variable -> {
             Parameter donor = donors.get(variable.getName());
             if (donor != null) return varX(donor);
             source.addErrorAndContinue(new SyntaxException(
                     "Selector variable must name a declared donor: " + variable.getName(), variable));
             return null;
         });
+        binder.allowClosures = allowClosures;
+        Expression bound = binder.transform(expression);
+        return binder.invalid ? null : bound;
     }
 
     static Expression bind(SourceUnit source, Expression expression, Function<VariableExpression, Expression> resolve) {
@@ -66,6 +74,7 @@ final class ComputedSelector extends ClassCodeExpressionTransformer {
             return reject("Selector must access donor values through properties or methods", expression);
         }
         if (expression instanceof ClosureExpression) {
+            if (allowClosures) return expression;
             return reject("Nested closures are outside the computed selector spike", expression);
         }
         if (expression instanceof MethodCallExpression method && method.isImplicitThis()) {

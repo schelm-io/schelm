@@ -11,6 +11,10 @@ import java.util.List;
 public final class ProjectionLists {
     private ProjectionLists() {}
 
+    public static <T> List<T> snapshot(List<T> selected) {
+        return Collections.unmodifiableList(new ArrayList<>(selected));
+    }
+
     public static <T> List<T> project(List<?> selected, String field, Class<?> donorType, Closure<T> factory) {
         if (selected == null) {
             throw new IllegalArgumentException(field + ": selected list is null");
