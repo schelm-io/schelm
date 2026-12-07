@@ -33,16 +33,23 @@ class DeclaredInputJourneySpec extends Specification {
         String supplierHelper = descriptor.scripts.helpers.find { it == 'SupplierRender.groovy' }
         assert supplierHelper != null
         byte[] supplierText = entries['render/' + supplierHelper]
-        entries.keySet().removeIf { it.startsWith('render/') }
-        descriptor.scripts.entries = ['10-catalog.render.groovy']
+        def kafkaEntries = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy',
+                            'prepare-kafka-user.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy']
+        entries.keySet().removeIf { it.startsWith('render/') && it.substring(7) != supplierHelper && !(it.substring(7) in kafkaEntries) }
+        descriptor.scripts.entries = kafkaEntries.take(3) + '10-catalog.render.groovy' + kafkaEntries.drop(3)
         descriptor.scripts.helpers = [supplierHelper]
         entries['render/' + supplierHelper] = supplierText
-        entries['render/10-catalog.render.groovy'] = '''import io.schelm.supplier.SupplierKafkaProjection
+        entries['render/10-catalog.render.groovy'] = '''import io.schelm.renderexec.RunKey
+import io.schelm.supplier.KafkaRenderInputs
+import io.schelm.supplier.SupplierKafkaProjection
 import io.schelm.renderer.ConfigMapProjection
 import supplier.render.SupplierRender
-Map kafka = SupplierKafkaProjection.resolve(metadata, environment, model)
-SupplierRender.render(this, [kafkaEnabled:true, configMapName:ConfigMapProjection.runtimeName(metadata.id),
-    configEntries:kafka.names, topics:kafka.topics, user:kafka.user])
+
+@Override
+Set<RunKey<?>> requires() { [KafkaRenderInputs.INPUTS, SupplierKafkaProjection.USER] as Set }
+
+def kafka = this.shared.require(KafkaRenderInputs.INPUTS)
+SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName(metadata.id), configEntries:kafka.names])
 '''.getBytes('UTF-8')
         entries['package.yaml'] = yaml(descriptor).getBytes('UTF-8')
         writeArchive(prepared.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip'), entries)

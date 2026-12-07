@@ -12,6 +12,6 @@ def selectedEnvironment = environment
 def selectedApplication = model
 String setting = applicationSetting
 this.shared.lazy(NeutralRenderValues.CONFIG) { active ->
-    observer.prepare(selectedMetadata, selectedEnvironment, selectedApplication, setting)
+    observer.prepareLazy(selectedMetadata, selectedEnvironment, selectedApplication, setting)
 }
 this.shared.value(SharedTargets.EXCHANGE, [])

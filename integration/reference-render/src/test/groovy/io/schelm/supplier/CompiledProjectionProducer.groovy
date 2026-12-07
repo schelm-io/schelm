@@ -13,12 +13,12 @@ import io.schelm.supplier.SupplierRenderInput
 @CompileStatic
 final class CompiledProjectionProducer {
     static SupplierRenderInput from(PackageMetadata metadata, Environment environment, OrderApplication application) {
-        Map kafka = SupplierKafkaProjection.resolve(metadata, environment, application)
+        KafkaRenderInputs kafka = SupplierKafkaProjection.resolve(metadata, environment, application)
         String configName = ConfigMapProjection.runtimeName(metadata.id)
-        Map<String, String> names = (Map<String, String>) kafka.get('names')
+        List<KafkaTopicView> resolvedTopics = SupplierKafkaProjection.topics(kafka).rows
+        StrimziKafkaUser resolvedUser = SupplierKafkaProjection.user(kafka)
+        Map<String, String> names = kafka.names
         Map<String, String> entries = OrderConfigEntriesProjection.from(application, names)
-        List<StrimziKafkaTopic> resolvedTopics = (List<StrimziKafkaTopic>) kafka.get('topics')
-        StrimziKafkaUser resolvedUser = (StrimziKafkaUser) kafka.get('user')
         SupplierRenderInput.Create.With {
             configMapName configName
             configEntries = entries

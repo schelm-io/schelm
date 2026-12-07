@@ -83,14 +83,15 @@ their names match.
 
 An ordinary selected entry can contribute zero output. The
 [neutral Supplier recipe](../../libraries/reference-supplier/README.md) prepares
-a completed snapshot for separate configuration and Kafka consumers. The
+a completed configuration snapshot after Kafka preparation. The
 provider and consumer below are separate Script sources.
 
 ```groovy
 // Selected provider
+@Override Set<RunKey<?>> requires() { [KafkaRenderInputs.INPUTS, SupplierKafkaProjection.USER] as Set }
 @Override Set<RunKey<?>> provides() { [CONFIG] as Set }
 this.shared.eager(CONFIG) { active ->
-    NeutralRenderValues.prepare(metadata, environment, model)
+    NeutralRenderValues.complete(metadata, environment, active.require(KafkaRenderInputs.INPUTS).names, model.config)
 }
 
 // Consumer

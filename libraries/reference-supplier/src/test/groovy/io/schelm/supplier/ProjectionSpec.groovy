@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.supplier
 
+import com.blackbuild.klum.ast.DSL
+import com.blackbuild.klum.ast.Field
+import com.blackbuild.klum.ast.FieldType
+import io.schelm.api.GenericTopic
+import io.schelm.api.Kafka
+import io.schelm.api.KafkaFacts
+import io.schelm.api.KafkaTopic
+import io.schelm.api.KafkaTopicAccess
 import io.schelm.api.PackageMetadata
 import io.schelm.renderer.KafkaRenderContext
-import io.schelm.renderer.StrimziKafkaTopic
+import io.schelm.renderer.KafkaTopicAdmission
 import spock.lang.Specification
 
 class ProjectionSpec extends Specification {
@@ -14,15 +22,17 @@ class ProjectionSpec extends Specification {
         def domain = application.messaging
         def topic = domain.deadLetter
         when:
-        Map projected = SupplierKafkaProjection.resolve(new PackageMetadata('neutral', [:]), selected, application)
+        def projected = SupplierKafkaProjection.resolve(new PackageMetadata('neutral', [:]), selected, application)
+        def topics = SupplierKafkaProjection.topics(projected).rows
+        def user = SupplierKafkaProjection.user(projected)
         then:
         projected.names == [deadLetter: 'events.DLT']
-        projected.topics*.topicName == ['events.DLT']
-        projected.topics*.resourceName == ['events.dlt']
-        projected.topics*.partitions == [1]
-        projected.user.resourceName == 'neutral-test-kafka'
-        projected.user.authenticationType == 'scram-sha-512'
-        projected.user.acls.collect { [it.resourceType, it.resourceName, it.patternType, it.operations, it.host] } ==
+        topics*.topicName == ['events.DLT']
+        topics*.resourceName == ['events.dlt']
+        topics*.partitions == [1]
+        user.resourceName == 'neutral-test-kafka'
+        user.authenticationType == 'scram-sha-512'
+        user.acls.collect { [it.resourceType, it.resourceName, it.patternType, it.operations, it.host] } ==
             [['topic', 'events.DLT', 'literal', ['Write', 'Describe'], '*']]
         application.environment.is(selected)
         application.messaging.is(domain)
@@ -32,43 +42,79 @@ class ProjectionSpec extends Specification {
         selected.messaging.clusterName == 'neutral'
     }
 
-    def 'the generated constructor takes the original donors and the target owns metadata snapshots'() {
+    def 'the generated view retains exact donors and the batch snapshots its membership'() {
         given:
         def selected = AuthorModels.environment()
         def topic = AuthorModels.application(selected).messaging.deadLetter
         def facts = selected.messaging
-        def context = new KafkaRenderContext('neutral', 'test', [:], null, null, null, null,
-            ['strimzi.io/cluster': 'override', team: 'ops'], [source: 'deployment'])
+        def context = new KafkaRenderContext('neutral', 'test')
+        def names = new ResolvedKafkaTopicNames('events.dlt', 'events.DLT')
+        def view = new ManagedKafkaTopic(topic, facts, context, names)
+        def rows = [view]
+        def batch = new KafkaTopicBatch(rows)
 
         when:
-        def values = new ManagedKafkaTopic(topic, facts, context)
-        def target = ManagedKafkaTopic.create('events.dlt', 'events.DLT', topic, facts, context)
+        rows.clear()
 
         then:
-        values.topic.is(topic) && values.facts.is(facts) && values.context.is(context)
-        values.labels.is(context.labels) && values.annotations.is(context.annotations)
-        target.class.is(StrimziKafkaTopic)
-        target.labels == context.labels && !target.labels.is(context.labels)
-        target.annotations == context.annotations && !target.annotations.is(context.annotations)
-        target.resourceLabels == ['strimzi.io/cluster': 'neutral', team: 'ops']
-        target.resourceLabels.keySet().toList() == ['strimzi.io/cluster', 'team']
-        target.replicas == 1
-        target.config.isEmpty()
+        view.topic.is(topic) && view.facts.is(facts) && view.context.is(context) && view.names.is(names)
+        view.labels.is(context.labels) && view.annotations.is(context.annotations)
+        batch.rows[0].is(view)
 
         when:
-        target.labels['team'] = 'another'
+        batch.rows.clear()
+
+        then:
+        thrown(UnsupportedOperationException)
+    }
+
+    def 'metadata snapshots retain order and required cluster precedence'() {
+        given:
+        Map<String, String> labels = [team: 'common', 'strimzi.io/cluster': 'common']
+        Map<String, String> annotations = [source: 'common', lifecycle: 'keep']
+        Map<String, String> specificLabels = [team: 'specific', 'strimzi.io/cluster': 'specific', app: 'client']
+        Map<String, String> specificAnnotations = [source: 'specific', owner: 'operator']
+        def snapshot = new KafkaResourceMetadata(labels, annotations, 'required', specificLabels, specificAnnotations)
+
+        when:
+        [labels, annotations, specificLabels, specificAnnotations].each { it.clear() }
+
+        then:
+        snapshot.labels == [team: 'specific', 'strimzi.io/cluster': 'required', app: 'client']
+        snapshot.labels.keySet().toList() == ['team', 'strimzi.io/cluster', 'app']
+        snapshot.annotations == [source: 'specific', lifecycle: 'keep', owner: 'operator']
+        snapshot.annotations.keySet().toList() == ['source', 'lifecycle', 'owner']
+
+        when:
+        snapshot.labels.clear()
         then:
         thrown(UnsupportedOperationException)
 
         when:
-        target.annotations['source'] = 'another'
+        snapshot.annotations.clear()
         then:
         thrown(UnsupportedOperationException)
+    }
+
+    def 'an invalid first view fails before a later alias is checked'() {
+        given:
+        def selectedFacts = AuthorModels.environment().messaging
+        def topic = GenericTopic.Create.With { partitions 2; access KafkaTopicAccess.WRITE }
+        def domain = SupplierAliasedKafka.Create.With { facts selectedFacts; original topic; alias topic }
+        def context = new KafkaRenderContext('neutral', 'test', [original: 'first', alias: 'INVALID'])
 
         when:
-        target.config['cleanup.policy'] = 'compact'
+        KafkaTopicAdmission.map(domain, [original: 'Shared', alias: 'Shared'], context) {
+            String resource, String physical, KafkaTopic original, KafkaFacts supplied, KafkaRenderContext selected ->
+                assert resource == 'first' && original.is(topic) && supplied.is(selectedFacts) && selected.is(context)
+                def view = new ManagedKafkaTopic(original, supplied, selected, new ResolvedKafkaTopicNames('', physical))
+                view.validateRenderInputs()
+                view
+        }
+
         then:
-        thrown(UnsupportedOperationException)
+        def failure = thrown(IllegalArgumentException)
+        failure.message == 'resourceName must not be blank'
     }
 
     def 'a different same-valued Environment cannot replace the selected identity'() {
@@ -78,4 +124,10 @@ class ProjectionSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failure.message == 'Application must use the selected Environment'
     }
+}
+
+@DSL
+class SupplierAliasedKafka extends Kafka {
+    @Field(FieldType.LINK) GenericTopic original
+    @Field(FieldType.LINK) GenericTopic alias
 }

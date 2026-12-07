@@ -4,7 +4,6 @@ package io.schelm.supplier
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.Validate
-import io.schelm.renderer.StrimziKafkaTopic
 import io.schelm.renderer.StrimziKafkaUser
 
 /** Test-only candidate: derived input for this Supplier's ConfigMap/Strimzi renderer, never an Operations Model. */
@@ -23,7 +22,7 @@ class SupplierRenderInput {
     Boolean kafkaEnabled
 
     /** Borrowed immutable resolved values, not owned Klum children. Empty is valid when enabled. */
-    List<StrimziKafkaTopic> topics = null
+    List<KafkaTopicView> topics = null
     StrimziKafkaUser user
 
     @Validate void renderingContract() {

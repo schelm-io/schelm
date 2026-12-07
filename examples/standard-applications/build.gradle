@@ -13,14 +13,16 @@ subprojects {
     java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 }
 
-def neutralEntries = ['prepare-neutral.render.groovy', '10-neutral.render.groovy', '2-kafka.render.groovy', '20-options.render.groovy']
+def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
+def neutralEntries = ['10-neutral.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy', '20-options.render.groovy']
 
 // Both neutral consumers deliberately package the reusable Supplier graph.
 subprojects {
     apply plugin: 'io.schelm.package'
     def productArtifactId = project.name + '-package'
-    def importedEntries = project.name == 'sync-service' ? neutralEntries.tail() : neutralEntries
-    def selectedEntries = project.name == 'sync-service' ? ['main.render.groovy'] + importedEntries : importedEntries
+    def supplierPreparation = project.name == 'sync-service' ? [] : ['prepare-neutral.render.groovy']
+    def importedEntries = kafkaPreparation + supplierPreparation + neutralEntries
+    def selectedEntries = kafkaPreparation + (project.name == 'sync-service' ? ['main.render.groovy'] : supplierPreparation) + neutralEntries
     def productDescriptor = [
         kind: 'application', id: project.name,
         roots: [application: [type: 'io.schelm.supplier.NeutralApplication'],

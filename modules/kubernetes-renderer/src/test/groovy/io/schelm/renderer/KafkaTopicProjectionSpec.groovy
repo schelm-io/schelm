@@ -214,7 +214,7 @@ class KafkaTopicProjectionSpec extends Specification {
         def constructionFailure = new IllegalArgumentException('first topic construction failed')
 
         when:
-        StrimziKafkaTopicProjection.from(kafka, [first: 'Orders', second: 'Returns'], overrides) {
+        KafkaTopicAdmission.map(kafka, [first: 'Orders', second: 'Returns'], overrides) {
             String resource, String physical, KafkaTopic topic, KafkaFacts facts, KafkaRenderContext input ->
                 assert resource == 'orders' && physical == 'Orders'
                 assert topic.is(kafka.first) && facts.is(selected) && input.is(overrides)
@@ -224,27 +224,6 @@ class KafkaTopicProjectionSpec extends Specification {
         then:
         def failure = thrown(IllegalArgumentException)
         failure.is(constructionFailure)
-    }
-
-    def 'topic target snapshots config labels and annotations in source iteration order'() {
-        given:
-        Map<String, Object> config = ['retention.ms': 3000, 'cleanup.policy': 'delete']
-        Map<String, String> labels = [team: 'ops', app: 'client']
-        Map<String, String> annotations = [purpose: 'test', source: 'deployment']
-        def target = new StrimziKafkaTopic('orders', 'Orders', 'kafka', 2, 1, config, labels, annotations)
-
-        when:
-        config['retention.ms'] = 6000
-        labels.clear()
-        annotations['format'] = 'yaml'
-
-        then:
-        target.config == ['retention.ms': 3000, 'cleanup.policy': 'delete']
-        target.config.keySet().toList() == ['retention.ms', 'cleanup.policy']
-        target.labels == [team: 'ops', app: 'client']
-        target.resourceLabels.keySet().toList() == ['team', 'app', 'strimzi.io/cluster']
-        target.annotations == [purpose: 'test', source: 'deployment']
-        target.annotations.keySet().toList() == ['purpose', 'source']
     }
 
     def 'normalization unions only exact resource type name pattern and host identities'() {
@@ -264,14 +243,13 @@ class KafkaTopicProjectionSpec extends Specification {
             ['group', 'Same', 'literal', '*', ['Read']]]
     }
 
-    private static List<StrimziKafkaTopic> topics(Kafka kafka, Map<String, String> names, KafkaRenderContext context) {
-        StrimziKafkaTopicProjection.from(kafka, names, context) {
+    private static List<Map<String, String>> topics(Kafka kafka, Map<String, String> names, KafkaRenderContext context) {
+        KafkaTopicAdmission.map(kafka, names, context) {
             String resourceName, String topicName, KafkaTopic topic, KafkaFacts facts, KafkaRenderContext input ->
                 assert kafka.topics.values().any { it.is(topic) }
                 assert facts.is(kafka.facts)
                 assert input.is(context)
-                new StrimziKafkaTopic(resourceName, topicName, facts.clusterName, topic.partitions, facts.topicReplicas,
-                    [:], input.labels, input.annotations)
+                [resourceName: resourceName, topicName: topicName]
         }
     }
 

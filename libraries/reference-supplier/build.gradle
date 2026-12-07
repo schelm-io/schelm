@@ -41,7 +41,8 @@ tasks.named('jar') {
     from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
 }
 
-def neutralEntries = ['prepare-neutral.render.groovy', '10-neutral.render.groovy', '2-kafka.render.groovy', '20-options.render.groovy']
+def neutralEntries = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy'] +
+    ['prepare-neutral.render.groovy', '10-neutral.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy', '20-options.render.groovy']
 schelmRender {
     entries = neutralEntries
     helpers = ['SupplierRender.groovy']

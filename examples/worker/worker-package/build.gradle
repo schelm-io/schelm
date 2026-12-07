@@ -5,6 +5,8 @@ plugins {
 }
 
 def productArtifactId = 'worker-package'
+def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
+def kafkaResources = ['2-kafka.render.groovy', '3-kafka-user.render.groovy']
 def productDescriptor = [
     kind: 'application', id: 'order-worker',
     roots: [application: [type: 'io.schelm.worker.WorkerApplication'],
@@ -13,11 +15,13 @@ def productDescriptor = [
     renderer: [script: [:]],
     targets: [types: ['io.schelm.targets.pinned.ConfigMap',
                      'io.schelm.targets.pinned.KafkaTopic', 'io.schelm.targets.pinned.KafkaUser']],
-    scripts: [directory: 'render', entries: ['10-worker.render.groovy'], helpers: ['SupplierRender.groovy']],
+    scripts: [directory: 'render', entries: kafkaPreparation + ['10-worker.render.groovy'] + kafkaResources, helpers: ['SupplierRender.groovy']],
     provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
 ]
 configurations { supplierScripts { transitive = false; canBeConsumed = false } }
-schelmRender { fromSupplier(configurations.supplierScripts, 'SupplierRender.groovy') }
+schelmRender {
+    fromSupplier(configurations.supplierScripts, (kafkaPreparation + kafkaResources + 'SupplierRender.groovy') as String[])
+}
 schelmPackage {
     licenseFile = rootProject.file('../../LICENSE')
     artifactId = productArtifactId

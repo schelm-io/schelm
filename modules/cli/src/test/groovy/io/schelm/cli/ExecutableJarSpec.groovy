@@ -395,7 +395,7 @@ class ExecutableJarSpec extends Specification {
     def 'explicit local Script edits participate in ConfigMap construction and diagnostics stay on stderr'() {
         given:
         File checkout = localOrderInputs { script ->
-            "println 'script-diagnostic'\n" + script.replace('SupplierRender.render(this, OrderViews.from(metadata, environment, model))', "def view = OrderViews.from(metadata, environment, model)\nview.configEntries = view.configEntries + ['SCRIPT_MARKER':'local']\nSupplierRender.render(this, view)")
+            "println 'script-diagnostic'\n" + script.replace('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))', "def view = OrderViews.from(metadata, names, model)\nview.configEntries = view.configEntries + ['SCRIPT_MARKER':'local']\nSupplierRender.renderConfig(this, view)")
         }
 
         when:
@@ -416,9 +416,9 @@ class ExecutableJarSpec extends Specification {
                        indented: '  nested\n    value\n', crlf: 'first\r\nsecond\r\n',
                        escaped: 'first\\nsecond']
         File checkout = localOrderInputs { script ->
-            script.replace('SupplierRender.render(this, OrderViews.from(metadata, environment, model))',
-                'def view = OrderViews.from(metadata, environment, model)\nview.configEntries = view.configEntries + ' +
-                    entries.inspect() + '\nSupplierRender.render(this, view)')
+            script.replace('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))',
+                'def view = OrderViews.from(metadata, names, model)\nview.configEntries = view.configEntries + ' +
+                    entries.inspect() + '\nSupplierRender.renderConfig(this, view)')
         }
 
         when:

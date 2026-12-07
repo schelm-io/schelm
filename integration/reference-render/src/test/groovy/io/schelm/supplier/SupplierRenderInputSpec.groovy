@@ -3,7 +3,6 @@ package io.schelm.supplier
 
 import com.blackbuild.klum.ast.*
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
-import io.schelm.renderer.StrimziKafkaTopic
 import io.schelm.renderer.StrimziKafkaUser
 import spock.lang.Specification
 
@@ -66,8 +65,9 @@ class SupplierRenderInputSpec extends Specification {
     def 'owned containers freeze and resolved values retain identity'() {
         given:
         Map<String, String> entries = [value: 'original']
-        def topic = new StrimziKafkaTopic('topic', 'physical', 'cluster', 1)
-        List<StrimziKafkaTopic> resolved = [topic]
+        def topic = [getResourceName: { 'topic' }, getTopicName: { 'physical' }, getClusterName: { 'cluster' },
+            getPartitions: { 1 }, getReplicas: { 1 }, getLabels: { [:] }, getAnnotations: { [:] }] as KafkaTopicView
+        List<KafkaTopicView> resolved = [topic]
         def resolvedUser = user()
         def input = SupplierRenderInput.Create.With {
             configMapName 'runtime'

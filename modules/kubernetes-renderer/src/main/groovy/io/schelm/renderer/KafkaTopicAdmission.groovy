@@ -8,49 +8,27 @@ import io.schelm.api.KafkaTopicManagement
 import io.schelm.api.KafkaTopicPattern
 import groovy.transform.CompileStatic
 
-/** Platform entry point after ScHelm has resolved topic and resource names. */
+/** Admits managed Topic rows after ScHelm has resolved physical names. */
 @CompileStatic
-final class StrimziKafkaTopicProjection {
-    private StrimziKafkaTopicProjection() {}
+final class KafkaTopicAdmission {
+    private KafkaTopicAdmission() {}
 
-    /** Constructs a target from one admitted row, with its original Model references. */
+    /** Receives each admitted row with its original Model references. */
     @FunctionalInterface
-    interface ManagedTopicFactory {
-        StrimziKafkaTopic create(String resourceName, String topicName, KafkaTopic topic, KafkaFacts facts,
-                                 KafkaRenderContext context)
-    }
-
-    static StrimziKafkaTopic from(
-        String resourceName,
-        String topicName,
-        String clusterName,
-        int partitions,
-        Integer replicas = null,
-        Map<String, Object> config = [:],
-        Map<String, String> labels = [:],
-        Map<String, String> annotations = [:]
-    ) {
-        new StrimziKafkaTopic(
-            resourceName,
-            topicName,
-            clusterName,
-            partitions,
-            replicas,
-            config,
-            labels,
-            annotations
-        )
+    interface ManagedTopicFactory<T> {
+        T create(String resourceName, String topicName, KafkaTopic topic, KafkaFacts facts,
+                 KafkaRenderContext context)
     }
 
     /**
      * Projects managed literal topics of one completed, Facts-bound Kafka Domain.
      * Physical names have already been resolved through the Domain strategy.
      */
-    static List<StrimziKafkaTopic> from(
+    static <T> List<T> map(
         Kafka kafka,
         Map<String, String> topicNames,
         KafkaRenderContext context,
-        ManagedTopicFactory factory
+        ManagedTopicFactory<T> factory
     ) {
         if (kafka == null) {
             throw new IllegalArgumentException('kafka must not be null')
@@ -73,7 +51,7 @@ final class StrimziKafkaTopicProjection {
             )
         }
 
-        List<StrimziKafkaTopic> result = []
+        List<T> result = []
         Set<String> resourceNames = []
         Map<String, String> resourceByTopic = [:]
         for (Map.Entry<String, KafkaTopic> entry : kafka.topics.entrySet()) {

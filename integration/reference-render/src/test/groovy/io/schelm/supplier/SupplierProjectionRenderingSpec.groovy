@@ -37,9 +37,8 @@ class SupplierProjectionRenderingSpec extends Specification {
         when:
         def snapshot = render(application, producer == 'compiled' ? '''
 import io.schelm.supplier.CompiledProjectionProducer
-import supplier.render.SupplierRender
-SupplierRender.render(this, CompiledProjectionProducer.from(metadata, environment, model))
-''' : adhoc('kafkaEnabled true; topics = kafka.topics; user kafka.user'))
+def input = CompiledProjectionProducer.from(metadata, environment, model)
+''' : adhoc('kafkaEnabled true; topics = SupplierKafkaProjection.topics(kafka).rows; user SupplierKafkaProjection.user(kafka)'))
         publisher.publish(snapshot, [])
 
         then:
@@ -78,7 +77,7 @@ SupplierRender.render(this, CompiledProjectionProducer.from(metadata, environmen
         def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
         def application = ReferenceInputs.application('order', selected)
         when:
-        def snapshot = render(application, adhoc(selection))
+        def snapshot = render(application, adhoc(selection), selection != 'kafkaEnabled false')
         def documents = snapshot.artifacts().first().content().split('(?m)^---$').findAll { !it.isBlank() }
             .collect { new YamlSlurper().parseText(it) }
         then:
@@ -88,7 +87,7 @@ SupplierRender.render(this, CompiledProjectionProducer.from(metadata, environmen
         where:
         selection                                             | kinds
         'kafkaEnabled false'                                  | ['ConfigMap']
-        'kafkaEnabled true; topics = []; user kafka.user'       | ['ConfigMap', 'KafkaUser']
+        'kafkaEnabled true; topics = []; user SupplierKafkaProjection.user(kafka)'       | ['ConfigMap', 'KafkaUser']
     }
 
     def 'invalid enabled or undecided projection fails before publishing #selection'() {
@@ -99,7 +98,7 @@ SupplierRender.render(this, CompiledProjectionProducer.from(metadata, environmen
         Files.writeString(destination.resolve('previous.yaml'), 'previous complete output')
         def publisher = new ArtifactPublisher(destination)
         when:
-        def snapshot = render(application, adhoc(selection))
+        def snapshot = render(application, adhoc(selection), selection != 'kafkaEnabled false')
         publisher.publish(snapshot, [])
         then:
         Exception failure = thrown()
@@ -115,24 +114,42 @@ SupplierRender.render(this, CompiledProjectionProducer.from(metadata, environmen
         'kafkaEnabled null'                                             | 'explicitly enable or disable'
         'kafkaEnabled true'                                             | 'resolved topics and user'
         'kafkaEnabled true; topics = []; user null'                      | 'resolved topics and user'
-        'kafkaEnabled true; topics = null; user kafka.user'              | 'resolved topics and user'
+        'kafkaEnabled true; topics = null; user SupplierKafkaProjection.user(kafka)'              | 'resolved topics and user'
         'kafkaEnabled "invalid"'                                        | 'kafkaEnabled'
-        'kafkaEnabled true; topics = ["invalid"]; user kafka.user'        | 'StrimziKafkaTopic'
+        'kafkaEnabled true; topics = ["invalid"]; user SupplierKafkaProjection.user(kafka)'        | 'KafkaTopicView'
     }
 
-    private def render(def application, String entry) {
+    private def render(def application, String entry, boolean kafka = true) {
         def loader = getClass().classLoader
         Path targets = Path.of(System.getProperty('schelm.targets'))
         Path scripts = Files.createTempDirectory(temporary, 'scripts')
-        Files.writeString(scripts.resolve('projection.render.groovy'), entry)
-        // The unchanged authoritative Supplier helper, copied from the assembled current product.
-        Path supplier = Path.of(System.getProperty('schelm.renderSources'), 'order/render/SupplierRender.groovy')
-        Files.copy(supplier, scripts.resolve('SupplierRender.groovy'))
+        Files.writeString(scripts.resolve('projection.render.groovy'), '''
+import io.schelm.renderexec.RunKey
+import io.schelm.supplier.KafkaTopicBatch
+import io.schelm.supplier.KafkaTopics
+import io.schelm.supplier.SupplierKafkaProjection
+import supplier.render.SupplierRender
+
+@Override
+Set<RunKey<?>> provides() { ''' + (kafka ? '[KafkaTopics.TOPICS, SupplierKafkaProjection.USER]' : '[]') + ''' as Set }
+''' + entry + '''
+if (input.kafkaEnabled) {
+    this.shared.value(KafkaTopics.TOPICS, new KafkaTopicBatch(input.topics))
+    this.shared.value(SupplierKafkaProjection.USER, input.user)
+}
+SupplierRender.renderConfig(this, input)
+''')
+        Path supplier = Path.of(System.getProperty('schelm.renderSources'), 'order/render')
+        def entries = ['projection.render.groovy']
+        if (kafka) entries += ['2-kafka.render.groovy', '3-kafka-user.render.groovy']
+        (entries.tail() + 'SupplierRender.groovy').each { name ->
+            Files.copy(supplier.resolve(name), scripts.resolve(name))
+        }
         def descriptor = new ZipFile(System.getProperty('schelm.product.order')).withCloseable { zip ->
             ProductDescriptor.read(zip.getInputStream(zip.getEntry('package.yaml')).bytes, 'projection experiment')
         }
         def context = new PackageRenderContext(null, targets, scripts,
-            ['projection.render.groovy'], ['SupplierRender.groovy'], 'projection-experiment', null,
+            entries, ['SupplierRender.groovy'], 'projection-experiment', null,
             'order-workloads', loader)
         def output = new ScriptPackageRenderer(descriptor, targets, loader)
             .render(ReferenceInputs.metadata('order'), application.environment, application, context)
@@ -142,21 +159,18 @@ SupplierRender.render(this, CompiledProjectionProducer.from(metadata, environmen
 
     private static String adhoc(String selection) {
         '''
-import io.schelm.supplier.SupplierKafkaProjection
 import io.schelm.supplier.SupplierRenderInput
 import io.schelm.consumer.OrderConfigEntriesProjection
 import io.schelm.renderer.ConfigMapProjection
-import supplier.render.SupplierRender
-
 // Only this text changes. The Adhoc author implements no class and rebuilds no Application.
-Map kafka = SupplierKafkaProjection.resolve(metadata, environment, model)
+def kafka = SupplierKafkaProjection.resolve(metadata, environment, model)
 String configName = ConfigMapProjection.runtimeName(metadata.id)
 Map entries = OrderConfigEntriesProjection.from(model, kafka.names)
-SupplierRender.render(this, SupplierRenderInput.Create.With {
+def input = SupplierRenderInput.Create.With {
     configMapName configName
     configEntries = entries
     ''' + selection + '''
-})
+}
 '''
     }
 }

@@ -18,9 +18,9 @@ import java.security.MessageDigest
 import static java.nio.charset.StandardCharsets.UTF_8
 
 class SharedNeutralRenderSpec extends Specification {
-    private static final List<String> SELECTED = [
+    private static final List<String> SELECTED = RenderFixture.KAFKA_PREPARATION + [
         'main.render.groovy', '10-neutral.render.groovy', 'replacement-projection.render.groovy', 'workload.render.groovy',
-        'network.render.groovy', '2-kafka.render.groovy']
+        'network.render.groovy'] + RenderFixture.KAFKA_RESOURCES
     private static final List<String> HELPERS = ['SharedTargets.groovy', 'SupplierRender.groovy']
     private static final String BUNDLE = 'manifests/output.yaml'
 
@@ -31,14 +31,13 @@ class SharedNeutralRenderSpec extends Specification {
         renderer = new ScriptRenderTest(getClass().classLoader,
             Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap, Deployment, Service, KafkaTopic, KafkaUser])
         Path original = Path.of(System.getProperty('schelm.renderSources'))
-        ['10-neutral.render.groovy', '2-kafka.render.groovy', 'SupplierRender.groovy'].each {
+        (RenderFixture.KAFKA_PREPARATION + RenderFixture.KAFKA_RESOURCES +
+            ['10-neutral.render.groovy', 'SupplierRender.groovy']).each {
             Files.copy(original.resolve(it), sources.resolve(it))
         }
-        // Record reference identities in the original Supplier consumers without changing their render bodies.
-        ['10-neutral.render.groovy', '2-kafka.render.groovy'].each {
-            Files.writeString(sources.resolve(it), '\nprobe.observe(this.shared.require(NeutralRenderValues.CONFIG))\n',
-                StandardOpenOption.APPEND)
-        }
+        // Record the shared ConfigMap input without changing its render body.
+        Files.writeString(sources.resolve('10-neutral.render.groovy'),
+            '\nprobe.observe(this.shared.require(NeutralRenderValues.CONFIG))\n', StandardOpenOption.APPEND)
         (HELPERS.take(1) + [
             'main.render.groovy', 'workload.render.groovy', 'network.render.groovy', 'combined.render.groovy',
             'default-input.render.groovy', 'default-projection.render.groovy', 'replacement-projection.render.groovy',
@@ -58,8 +57,8 @@ class SharedNeutralRenderSpec extends Specification {
         def second = application(secondWest)
         def probe = new Probe()
         def split = prepare(SELECTED)
-        def combined = prepare(['combined.render.groovy'])
-        assert probe.resolutions == 0
+        def combined = prepare(RenderFixture.KAFKA_PREPARATION + 'combined.render.groovy' + RenderFixture.KAFKA_RESOURCES)
+        assert probe.preparations == 0
         assert probe.completions == 0
 
         when:
@@ -70,14 +69,14 @@ class SharedNeutralRenderSpec extends Specification {
 
         then:
         snapshot.artifacts()*.path() == [BUNDLE]
-        snapshot.artifacts().first().origins()*.entryPosition() == [1, 3, 4, 5, 5]
+        snapshot.artifacts().first().origins()*.entryPosition() == [4, 6, 7, 8, 9]
         snapshot.artifacts()*.content() == baseline.artifacts()*.content()
         repeat.artifacts()*.content() == snapshot.artifacts()*.content()
         MessageDigest.getInstance('SHA-256').digest(snapshot.artifacts().first().content().getBytes(UTF_8))
             .encodeHex().toString() == '4c488995fc47c524c736aeb8f63ff8ebeb49b828209608f984507e682a0d73f5'
         docs*.kind == ['ConfigMap', 'Deployment', 'Service', 'KafkaTopic', 'KafkaUser']
         snapshot.transformations()*.processorId().unique() == ['operations', 'schelm']
-        probe.resolutions == 2
+        probe.preparations == 2
         probe.completions == 2
         probe.defaultProjectionCalls == 0
         probe.selections[0].is(west)
@@ -85,10 +84,10 @@ class SharedNeutralRenderSpec extends Specification {
         !west.is(secondWest)
         first.messaging.facts.is(west.messaging)
         second.messaging.facts.is(secondWest.messaging)
-        probe.observations.take(5).every { it.is(probe.snapshots[0]) }
-        probe.observations.drop(5).every { it.is(probe.snapshots[1]) }
+        probe.observations.take(4).every { it.is(probe.snapshots[0]) }
+        probe.observations.drop(4).every { it.is(probe.snapshots[1]) }
         !probe.snapshots[0].is(probe.snapshots[1])
-        probe.observations.take(5).every {
+        probe.observations.take(4).every {
             it.configEntries.is(probe.snapshots[0].configEntries) && it.names.is(probe.snapshots[0].names)
         }
 
@@ -141,7 +140,7 @@ class SharedNeutralRenderSpec extends Specification {
         def duplicate = thrown(RenderExecutionException)
         duplicate.phase() == RenderExecutionException.Phase.DECLARATION
         duplicate.cause.message.contains('Duplicate declared provider')
-        duplicateProbe.resolutions == 0
+        duplicateProbe.preparations == 0
         duplicateProbe.defaultProjectionCalls == 0
 
         when:
@@ -203,14 +202,14 @@ class SharedNeutralRenderSpec extends Specification {
         def ready = prepare(entries)
         def early = prepare([entries[0], entries[2], entries[1]])
         def probe = new Probe()
-        assert probe.resolutions == 0
+        assert probe.preparations == 0
 
         when:
         def rendered = documents(run(ready, app, probe))
 
         then:
         rendered*.kind == ['ConfigMap', 'Deployment']
-        probe.resolutions == 1
+        probe.preparations == 1
         probe.completions == 1
         probe.observations.size() == 2
         probe.observations.every { it.is(probe.snapshots.first()) }
@@ -225,7 +224,7 @@ class SharedNeutralRenderSpec extends Specification {
         failure.phase() == RenderExecutionException.Phase.DECLARATION
         failure.cause.message.contains('must precede')
         failure.cause.producer().source().relativePath() == 'lazy-config.render.groovy'
-        earlyProbe.resolutions == 0
+        earlyProbe.preparations == 0
 
         when:
         def emptyProbe = new Probe()
@@ -235,7 +234,7 @@ class SharedNeutralRenderSpec extends Specification {
         then:
         def empty = thrown(IllegalArgumentException)
         empty.message.contains('no YAML contributions')
-        emptyProbe.resolutions == 0
+        emptyProbe.preparations == 0
     }
 
     private ScriptRenderTest.PreparedRender prepare(List<String> entries) {
@@ -271,7 +270,7 @@ class SharedNeutralRenderSpec extends Specification {
     private static String hash(List<Map> docs) { docs[1].spec.template.spec.containers[0].env.find { it.name == 'CONFIG_HASH' }.value }
 
     static final class Probe {
-        int resolutions
+        int preparations
         int completions
         int defaultProjectionCalls
         String producedText
@@ -279,14 +278,21 @@ class SharedNeutralRenderSpec extends Specification {
         final List<NeutralRenderValues> snapshots = []
         final List<NeutralRenderValues> observations = []
 
-        NeutralRenderValues prepare(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app, String setting) {
+        NeutralRenderValues prepare(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app,
+                                    String setting, KafkaRenderInputs inputs) {
             selections.add(environment)
-            resolutions++
-            Map resolved = SupplierKafkaProjection.resolve(metadata, environment, app)
-            NeutralRenderValues value = NeutralRenderValues.complete(metadata, environment, resolved, app.config + [APPLICATION: setting])
+            preparations++
+            NeutralRenderValues value = NeutralRenderValues.complete(metadata, environment, inputs.names, app.config + [APPLICATION: setting])
             completions++
             snapshots.add(value)
             value
+        }
+
+        NeutralRenderValues prepareLazy(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app, String setting) {
+            def inputs = SupplierKafkaProjection.resolve(metadata, environment, app)
+            SupplierKafkaProjection.topics(inputs)
+            SupplierKafkaProjection.user(inputs)
+            prepare(metadata, environment, app, setting, inputs)
         }
 
         void observe(NeutralRenderValues value) {
