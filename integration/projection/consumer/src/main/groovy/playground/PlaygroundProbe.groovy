@@ -86,23 +86,25 @@ class PlaygroundProbe {
         def first = new Topic(name: 'events', selected: true)
         def last = new Topic(name: 'internal')
         List<Topic> topics = [first, last, first]
-        def source = new Inputs(topics: topics)
+        def source = new Inputs(host: 'broker', topics: topics)
         def view = new InlineProjection(source)
-        assert source.topicReads == 4
-        assert first.nameReads == 4 && last.nameReads == 1
+        assert source.topicReads == 5
+        assert first.nameReads == 6 && last.nameReads == 2
         assert view.borrowed.is(topics)
         assert view.names == ['events', 'internal', 'events']
         assert view.selectedNames == ['events', 'events']
+        assert view.qualifiedNames == ['events:broker', 'internal:broker', 'events:broker']
         assert view.filtered[0].is(first) && view.filtered[1].is(first)
         requireUnmodifiable(view.names)
         requireUnmodifiable(view.filtered)
         requireUnmodifiable(view.selectedNames)
+        requireUnmodifiable(view.qualifiedNames)
         topics.clear()
         assert view.borrowed.empty && view.names.size() == 3 && view.filtered.size() == 2
         first.name = 'changed'
         assert view.filtered[0].name == 'changed' && view.names[0] == 'events'
         def empty = new InlineProjection(new Inputs())
-        assert empty.names.empty && empty.filtered.empty && empty.selectedNames.empty
+        assert empty.names.empty && empty.filtered.empty && empty.selectedNames.empty && empty.qualifiedNames.empty
     }
 
     private static void contextualRoutes() {

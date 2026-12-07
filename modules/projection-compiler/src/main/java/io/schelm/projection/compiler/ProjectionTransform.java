@@ -134,7 +134,7 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
 
         List<BinaryExpression> assignments = new ArrayList<>();
         List<Runnable> lateChecks = new ArrayList<>();
-        var inlineLists = new ArrayList<Expression>();
+        var closureSelectors = new ArrayList<Expression>();
         selectors.forEach((field, selector) -> {
             Expression authored = selectorExpression(selector);
             if (authored == null) return;
@@ -158,7 +158,8 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
             if (inlineList) {
                 var mapped = callX(selected, "collect", args(mappingMember));
                 mapped.setSourcePosition(mappingMember);
-                inlineLists.add(mapped);
+                closureSelectors.add(selected);
+                closureSelectors.add(mappingMember);
                 lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, mapped, field.getOriginType()));
                 value = callX(classX(ProjectionLists.class), "snapshot", args(mapped));
                 value.setSourcePosition(selected);
@@ -196,10 +197,12 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
                 Modifier.PUBLIC, donors.values().toArray(Parameter[]::new), ClassNode.EMPTY_ARRAY, body);
         constructor.addAnnotation(new AnnotationNode(make(ProjectionConstructor.class)));
 
-        if (!inlineLists.isEmpty()) {
+        if (!closureSelectors.isEmpty()) {
             var scopes = new VariableScopeVisitor(source);
             scopes.prepareVisit(owner);
             scopes.visitConstructor(constructor);
+            var guard = new ClosureSelectorGuard(source);
+            closureSelectors.forEach(expression -> expression.visit(guard));
         }
         // Register checking for this generated constructor at instruction selection.
         typeCheck(owner, constructor);

@@ -13,4 +13,9 @@ class InlineProjection {
     @Project(value = { source.topics }, each = { it.name }) List<String> names
     @Project(value = { source.topics.findAll { it.selected } }, each = { it }) List<Topic> filtered
     @Project(value = { source.topics.findAll { it.selected } }, each = { it.name }) List<String> selectedNames
+    @Project(value = { source.topics }, each = { Topic topic ->
+        String localName = topic.name
+        localName + ':' + source.host
+    })
+    List<String> qualifiedNames
 }
