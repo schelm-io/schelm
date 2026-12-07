@@ -21,7 +21,7 @@ ENGINE_VERSION = '0.1.0-SNAPSHOT'
 FACTS, PROJECT, OUTPUT = ('10-facts.render.groovy', '20-project.render.groovy', '30-output.render.groovy')
 SUPPLIER = f'projection-supplier-{FIXTURE_VERSION}.jar'
 APPLICATION = f'projection-application-package-{FIXTURE_VERSION}.zip'
-OPERATOR = 'example-operator-package-3.2.0.zip'
+OPERATOR = f'ops-package-{ENGINE_VERSION}.zip'
 TARGET = f'schelm-manifests-kubernetes-strimzi-{ENGINE_VERSION}.jar'
 VIEW = 'bindingfixture/supplier/RenderView.class'
 MARKER = 'io/schelm/projection/CanvasConstructor.class'
@@ -95,6 +95,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('repository', type=Path, help='isolated Engine, manifests and Operator Maven repository')
     parser.add_argument('evidence', type=Path, help='new directory for copied builds, logs and outputs')
+    parser.add_argument('--offline', action='store_true', help='use a Gradle cache with all fixture dependencies')
     args = parser.parse_args()
     repository = args.repository.resolve(strict=True)
     evidence = args.evidence.resolve()
@@ -120,8 +121,10 @@ def main():
             assert result.returncode != 0 and expected.encode() in (result.stdout + result.stderr), log
         return result
 
+    gradle_options = ['--offline'] if args.offline else []
+
     def gradle(label, project, *tasks, expected=None):
-        invoke(label, [ENGINE / 'gradlew', '-p', project, '--offline', '--console=plain',
+        invoke(label, [ENGINE / 'gradlew', '-p', project, '--console=plain', *gradle_options,
                        f'-Dmaven.repo.local={repository}', f'-PengineRoot={ENGINE}', *tasks], expected)
 
     def render(label, app_product, expected=None, phase='DECLARATION'):
@@ -164,7 +167,7 @@ def main():
     supplier_publication = fixtures / 'projection-supplier' / FIXTURE_VERSION
     supplier_jar = supplier_publication / SUPPLIER
     app_zip = fixtures / 'projection-application-package' / FIXTURE_VERSION / APPLICATION
-    ops_zip = repository / 'example/schelm/example-operator-package/3.2.0' / OPERATOR
+    ops_zip = repository / 'io/schelm/ops-package' / ENGINE_VERSION / OPERATOR
     target_jar = repository / 'io/schelm/schelm-manifests-kubernetes-strimzi' / ENGINE_VERSION / TARGET
     inspect_publications(repository, supplier_publication)
     validation = set()

@@ -25,9 +25,10 @@ bash qualification/qualify.sh /absolute/new-results /absolute/keycloak-upstream 
 The output directory must be new. The runner publishes the engine and all three
 Gradle plugin markers into an isolated Maven repository. It compiles, checks and
 publishes manifests against that repository, then builds the reference Supplier
-and fixtures and the independent Packages. The final stage exercises the real
-CLI and published consumers with those finished artifacts. The runner records
-source revisions, local artifact hashes, phase logs and JUnit results.
+and fixtures and the independent Packages. The remaining checks exercise the real CLI and
+published consumers with those finished artifacts, including the
+[Supplier/Application binding check](../../integration/projection/README.md#finished-supplier-and-application-binding-check).
+The runner records source revisions, local artifact hashes, phase logs and JUnit results.
 
 Use `--fresh-cache` only for an explicit public dependency resolution check. It
 also records source/dependency hashes and uses a new Gradle home. Standard checks
