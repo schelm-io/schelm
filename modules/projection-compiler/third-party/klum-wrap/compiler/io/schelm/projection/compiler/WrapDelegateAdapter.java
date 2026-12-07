@@ -26,6 +26,7 @@ package io.schelm.projection.compiler;
 
 import groovy.lang.Delegate;
 import io.schelm.projection.Forward;
+import io.schelm.projection.Wrap;
 import io.schelm.projection.ProjectionForwarding;
 import org.codehaus.groovy.ast.ASTNode;
 import org.codehaus.groovy.ast.AnnotationNode;
@@ -112,7 +113,8 @@ final class WrapDelegateAdapter {
 
     private static boolean hasLocalMember(ClassNode owner, String name) {
         if (!owner.getMethods(name).isEmpty()) return true;
-        return owner.getFields().stream().filter(field -> field.getAnnotations(make(Forward.class)).isEmpty())
+        return owner.getFields().stream().filter(field -> field.getAnnotations(make(Forward.class)).isEmpty()
+                        && field.getAnnotations(make(Wrap.class)).isEmpty())
                 .map(field -> field.getName()).anyMatch(field ->
                 field.equals(name) || accessor("get", field).equals(name) || accessor("is", field).equals(name)
                         || accessor("set", field).equals(name));

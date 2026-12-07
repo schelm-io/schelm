@@ -20,7 +20,8 @@ import java.lang.reflect.Modifier;
 @ForbiddenModifiers(Modifier.STATIC)
 @NotTogetherWith(Donor.class)
 public @interface Project {
-    Class<?> value();
+    Class<?> value() default Unset.class;
+    boolean wholeCollection() default false;
     Class<?> with() default Closure.class;
     boolean values() default false;
     Class<?> each() default Unset.class;

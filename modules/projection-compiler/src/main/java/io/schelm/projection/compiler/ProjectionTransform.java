@@ -6,16 +6,19 @@ import groovy.transform.TypeChecked;
 import io.schelm.projection.CopyToDonorParameter;
 import io.schelm.projection.Donor;
 import io.schelm.projection.Forward;
+import io.schelm.projection.From;
 import io.schelm.projection.HookSlot;
 import io.schelm.projection.Project;
 import io.schelm.projection.ProjectValues;
 import io.schelm.projection.Projection;
+import io.schelm.projection.ProjectionApply;
 import io.schelm.projection.ProjectionConstructor;
 import io.schelm.projection.ProjectionForwarding;
 import io.schelm.projection.ProjectionLists;
 import io.schelm.projection.ProjectionMaps;
 import io.schelm.projection.ProjectionSets;
 import io.schelm.projection.Take;
+import io.schelm.projection.Wrap;
 import org.codehaus.groovy.ast.ASTNode;
 import org.codehaus.groovy.ast.AnnotationNode;
 import org.codehaus.groovy.ast.AnnotatedNode;
@@ -99,15 +102,17 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
         for (FieldNode field : owner.getFields()) {
             AnnotationNode donor = annotation(field, Donor.class);
             AnnotationNode take = annotation(field, Take.class);
+            AnnotationNode from = annotation(field, From.class);
             AnnotationNode project = annotation(field, Project.class);
             if (project == null) project = annotation(field, ProjectValues.class);
             AnnotationNode forward = annotation(field, Forward.class);
+            if (forward == null) forward = annotation(field, Wrap.class);
             if (forward != null) {
                 forwarders.put(field, forward);
                 continue;
             }
             boolean hookSlot = annotation(field, HookSlot.class) != null;
-            if (donor == null && take == null && project == null && !hookSlot) continue;
+            if (donor == null && take == null && from == null && project == null && !hookSlot) continue;
             if (field.isDynamicTyped() || field.hasInitialExpression()) {
                 addError("A projection slot needs an explicit type and no initializer.", field);
                 continue;
@@ -128,7 +133,7 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
             } else if (hookSlot) {
                 hookSlots.add(field);
             } else {
-                selectors.put(field, take != null ? take : project);
+                selectors.put(field, from != null ? from : take != null ? take : project);
             }
         }
         if (donors.isEmpty()) {
@@ -142,7 +147,20 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
         selectors.forEach((field, selector) -> {
             Expression authored = selectorExpression(selector);
             if (authored == null) return;
+            if (selector.getClassNode().equals(make(From.class))) {
+                Expression value = lowerFrom(source, field, authored, donors, closureSelectors, lateChecks);
+                if (value != null) {
+                    field.getAnnotations().remove(selector);
+                    var assignment = addAssignment(field, value, body, initialized);
+                    if (Boolean.TRUE.equals(value.getNodeMetaData(Project.class))) assignments.add(assignment);
+                }
+                return;
+            }
             boolean project = !selector.getClassNode().equals(make(Take.class));
+            if (enabled(selector, "wholeCollection")) {
+                addError("Project wholeCollection requires a separate From selector", selector);
+                return;
+            }
             boolean values = selector.getClassNode().equals(make(ProjectValues.class))
                     || selector.getMember("values") instanceof ConstantExpression flag && Boolean.TRUE.equals(flag.getValue());
             Expression mappingMember = selector.getMember("each");
@@ -173,33 +191,12 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
                 value = lowerValues(source, field, selected, mappingMember, container, closureSelectors, lateChecks);
                 if (value == null) return;
             } else if (project) {
-                if (container != null) {
-                    Expression context = null;
-                    if (selector.getMember("with") != null) {
-                        Expression authoredContext = selectorExpression(selector, "with");
-                        if (authoredContext == null) return;
-                        context = ComputedSelector.bind(source, authoredContext, donors);
-                        if (context == null) return;
-                    }
-                    value = lowerContainer(source, field, selected, context, container, lateChecks);
-                } else {
-                    if (selector.getMember("with") != null) {
-                        addError("Project with is only supported for collection projection", selector.getMember("with"));
-                        return;
-                    }
-                    value = lowerChild(field.getOriginType(), selected);
-                }
+                value = lowerConstruction(source, field, selected, selector, container, donors, lateChecks);
                 if (value == null) return;
-                value.setSourcePosition(selected);
             }
 
-            var operation = new BinaryExpression(fieldX(field), Token.newSymbol(Types.ASSIGN, -1, -1), value);
-            operation.setSourcePosition(value);
-            if (container == null) assignments.add(operation);
-            var assignment = new ExpressionStatement(operation);
-            assignment.setSourcePosition(value);
-            body.addStatement(assignment);
-            initialized.add(field);
+            var assignment = addAssignment(field, value, body, initialized);
+            if (container == null) assignments.add(assignment);
         });
         ConstructionHook.append(source, owner, body, hookSlots, initialized, assignments);
         var constructor = owner.addConstructor(
@@ -226,6 +223,85 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
         }, CompilePhase.INSTRUCTION_SELECTION.getPhaseNumber());
     }
 
+    private BinaryExpression addAssignment(FieldNode field, Expression value, BlockStatement body, Set<FieldNode> initialized) {
+        var operation = new BinaryExpression(fieldX(field), Token.newSymbol(Types.ASSIGN, -1, -1), value);
+        operation.setSourcePosition(value);
+        var assignment = new ExpressionStatement(operation);
+        assignment.setSourcePosition(value);
+        body.addStatement(assignment);
+        initialized.add(field);
+        return operation;
+    }
+
+    private Expression lowerFrom(SourceUnit source, FieldNode field, Expression authored, Map<String, Parameter> donors,
+                                 List<Expression> closureSelectors, List<Runnable> lateChecks) {
+        Expression selected = ComputedSelector.bind(source, authored, donors, true);
+        if (selected == null) return null;
+        closureSelectors.add(selected);
+
+        AnnotationNode project = annotation(field, Project.class);
+        ClassNode target = field.getOriginType();
+        if (project == null) {
+            lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, selected, target));
+            return selected;
+        }
+        field.getAnnotations().remove(project);
+        if (project.getMember("values") != null || project.getMember("each") != null) {
+            addError("From and Project use the Project operation, without values or each", project);
+            return null;
+        }
+        Expression operation = project.getMember("value");
+        boolean whole = enabled(project, "wholeCollection");
+        Class<?> shape = containerKind(target);
+        if (operation == null || operation instanceof ClassExpression marker && marker.getType().equals(make(Project.Unset.class))) {
+            if (whole) {
+                addError("Project wholeCollection requires an explicit operation", project);
+                return null;
+            }
+            return lowerConstruction(source, field, selected, project, shape, donors, lateChecks);
+        }
+        if (!(operation instanceof ClosureExpression) || project.getMember("with") != null) {
+            addError("Project requires an operation closure or inferred child construction with context", project);
+            return null;
+        }
+        if (!whole && shape != null) {
+            if (!target.equals(make(List.class)) && !target.equals(make(Map.class))) {
+                addError("Project element operations require a List<E> or Map<K,V> target", project);
+                return null;
+            }
+            return lowerValues(source, field, selected, operation, shape, closureSelectors, lateChecks);
+        }
+        closureSelectors.add(operation);
+        Expression applied = callX(classX(ProjectionApply.class), "apply", args(selected, operation));
+        applied.setSourcePosition(operation);
+        lateChecks.add(() -> ProjectionTypeCheck.verifyOperationInput(source, selected, whole));
+        lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, applied, target));
+        return applied;
+    }
+
+    private boolean enabled(AnnotationNode annotation, String member) {
+        return annotation.getMember(member) instanceof ConstantExpression flag && Boolean.TRUE.equals(flag.getValue());
+    }
+
+    private Expression lowerConstruction(SourceUnit source, FieldNode field, Expression selected, AnnotationNode selector,
+                                         Class<?> shape, Map<String, Parameter> donors, List<Runnable> lateChecks) {
+        Expression context = null;
+        if (selector.getMember("with") != null) {
+            if (shape == null) {
+                addError("Project with is only supported for collection projection", selector.getMember("with"));
+                return null;
+            }
+            Expression authoredContext = selectorExpression(selector, "with");
+            if (authoredContext == null) return null;
+            context = ComputedSelector.bind(source, authoredContext, donors);
+            if (context == null) return null;
+        }
+        Expression value = shape == null ? lowerChild(field.getOriginType(), selected)
+                : lowerContainer(source, field, selected, context, shape, lateChecks);
+        if (value != null) value.setSourcePosition(selected);
+        return value;
+    }
+
     private void lowerForward(SourceUnit source, ClassNode owner, FieldNode marker, AnnotationNode selector,
                               Map<String, Parameter> donors, List<Runnable> lateChecks) {
         if (!Modifier.isPrivate(marker.getModifiers()) || owner.getProperty(marker.getName()) != null
@@ -234,7 +310,12 @@ public final class ProjectionTransform extends AbstractASTTransformation impleme
             addError("A forwarding declaration needs a private, typed reference field without an initializer", marker);
             return;
         }
-        Expression authored = selectorExpression(selector);
+        AnnotationNode selection = selector.getClassNode().equals(make(Wrap.class)) ? annotation(marker, From.class) : selector;
+        if (selection == null) {
+            addError("Wrap requires a From selector", selector);
+            return;
+        }
+        Expression authored = selectorExpression(selection);
         if (authored == null) return;
         Expression path = bindDonorPath(authored, name -> donors.containsKey(name)
                 ? fieldX(owner.getDeclaredField(name)) : null);

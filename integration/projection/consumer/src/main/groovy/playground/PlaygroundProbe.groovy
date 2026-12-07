@@ -22,6 +22,7 @@ class PlaygroundProbe {
         mapAndFilter()
         inlineProject()
         CatalogProjectionProbe.verify()
+        OperationViewsProbe.verify()
         contextualRoutes()
         forwardAndInitialize()
         println 'Projection Playground authoring comparisons passed.'
