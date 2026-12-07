@@ -4,8 +4,8 @@ buildscript {
 }
 
 plugins {
-    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
-    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.1'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.2'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.2'
     id 'io.schelm.author-testing' version '0.1.0-SNAPSHOT'
     id 'maven-publish'
     id 'io.schelm.supplier' version '0.1.0-SNAPSHOT'

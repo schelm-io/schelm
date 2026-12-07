@@ -2,7 +2,7 @@
 
 Use `testImplementation 'io.schelm:schelm-test-support:0.1.0-SNAPSHOT'`.
 This standalone Java 21/Groovy 5.1.3 build publishes a framework-light library;
-Spock is only its own test dependency. It consumes public KlumAST 4.3.0-m.1 via the
+Spock is only its own test dependency. It consumes public KlumAST 4.3.0-m.2 via the
 ordinary Schelm dependencies. Its Wrapper runs `check publishToMavenLocal`; use
 an assignment-owned Maven repository and publish API/runtime/target-yaml first.
 The authoritative qualification runner publishes this artifact before the

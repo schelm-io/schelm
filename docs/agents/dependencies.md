@@ -15,7 +15,7 @@ selected versions.
 | Scope | Policy |
 | --- | --- |
 | CLI picocli and Logback | Patch updates in the qualified 4.7 and 1.6 lines, starting at 4.7.7 and 1.6.8 |
-| CLI Jackson and SLF4J | Ordinary BOMs with bounded 2.22 and 2.0 ranges, starting at 2.22.4 and 2.0.20. The BOMs own module versions. |
+| CLI Jackson and SLF4J | Ordinary BOMs with bounded 2.23 and 2.0 ranges, starting at 2.23.0 and 2.0.20. The BOMs own module versions. |
 | CLI SnakeYAML | Transitive constraint for the 2.x line, starting at 2.5 |
 | Engine API, Runtime and Renderer publications | Ordinary BOM imports publish explicit provider floors. The API keeps a direct runtime Databind dependency for Maven mediation. The Jackson and SLF4J modules take their versions from those BOMs. |
 | KlumAST, Groovy and Spock | Deliberate coordinated changes. KlumAST convention and Schema requests, marker and implementation locks, BOM, compiler, Schema/runtime modules and qualification assertions must advance together. The Spock artifact and Groovy compiler are a qualified pair. |

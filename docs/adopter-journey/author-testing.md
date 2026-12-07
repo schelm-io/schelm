@@ -67,14 +67,14 @@ These fast tests have no cluster, Helm or fixed-duration acceptance requirement.
 ## Use the real compiler and test dependencies
 
 The [example build](../../libraries/reference-supplier/build.gradle)
-uses Java 21, Groovy 5.1.3, public KlumAST 4.3.0-m.1 and Spock 2.4-groovy-5.0.
+uses Java 21, Groovy 5.1.3, public KlumAST 4.3.0-m.2 and Spock 2.4-groovy-5.0.
 Its native Groovy convention and `com.blackbuild.klum-ast-schema` set up main
 Schema compilation. Author testing is a separate explicit opt-in:
 
 ```groovy
 plugins {
-    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
-    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.1'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.2'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.2'
     id 'io.schelm.supplier' version '0.1.0-SNAPSHOT'
     id 'io.schelm.author-testing' version '0.1.0-SNAPSHOT'
     id 'java-test-fixtures' // only when this library intentionally exports fixtures
@@ -101,7 +101,7 @@ or select an Environment. Set `dslSourceSets = []` for tests without DSL classes
 The optional support artifact supplies its safe YAML parser; it is absent by
 default. Target catalogs and semantic assertions remain authored test code.
 
-Native KlumAST 4.3.0-m.1 already configures main Schema compilation but not these
+Native KlumAST 4.3.0-m.2 already configures main Schema compilation but not these
 fixture compiler roles. Its Groovy convention derives an unpublished Spock
 `groovy-5.1` variant. The opt-in plugin uses the native `skipSpock()` mechanism
 and a fixed published `groovy-5.0` default; it adds no version selector.
@@ -132,7 +132,7 @@ group `io.schelm`. The [working settings](../../libraries/reference-supplier/set
 show the full filter. `-Dmaven.repo.local` selects the isolated repository.
 
 Without this Gradle convention, select the same dependencies explicitly: Groovy
-5.1.3, KlumAST runtime/annotations 4.3.0-m.1, `klum-ast:4.3.0-m.1` only on the compilation
+5.1.3, KlumAST runtime/annotations 4.3.0-m.2, `klum-ast:4.3.0-m.2` only on the compilation
 classpath for each DSL-bearing test/fixture source set, Spock
 `2.4-groovy-5.0`, and a matching JUnit Platform launcher on test runtime. Add
 `schelm-test-support:0.1.0-SNAPSHOT` only when its helpers are used, plus the
@@ -333,7 +333,7 @@ than assuming that the classifier alone brings the correct fixture graph.
 Keep all fixture dependencies outside `bundled`, main runtime, completed Package
 JARs and SBOM membership. The [focused published-fixture gate](../../qualification/qualify-author-testing.py)
 uses independent builds with actual Maven publications, no project substitution,
-and one Java 21/Groovy 5.1.3/KlumAST 4.3.0-m.1/Spock 2.4-groovy-5.0 lane. It covers
+and one Java 21/Groovy 5.1.3/KlumAST 4.3.0-m.2/Spock 2.4-groovy-5.0 lane. It covers
 source relocation, configuration-cache replay, original-source and published-resource
 invalidation, missing/conflicting fixture/compiler inputs, actual runtime graphs
 and finished Application/Operator products. It reuses prepared prerequisites;

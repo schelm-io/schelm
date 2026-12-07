@@ -43,11 +43,11 @@ public final class SchelmAuthorTestingPlugin implements Plugin<Project> {
             var implementation = project.getConfigurations().getByName(source.getImplementationConfigurationName());
             compileOnly.withDependencies(deps -> {
                 if (extension.getDslSourceSets().get().contains(source.getName()))
-                    addDefault(project, compileOnly, deps, "com.blackbuild.klum.ast:klum-ast:4.3.0-m.1");
+                    addDefault(project, compileOnly, deps, "com.blackbuild.klum.ast:klum-ast:4.3.0-m.2");
             });
             implementation.withDependencies(deps -> {
                 if (extension.getDslSourceSets().get().contains(source.getName())) {
-                    addDefault(project, implementation, deps, "com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.1");
+                    addDefault(project, implementation, deps, "com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.2");
                     addDefault(project, implementation, deps, selectedGroovy(project));
                 }
             });

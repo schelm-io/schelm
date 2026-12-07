@@ -95,12 +95,12 @@ def main():
     replay = gradle(consumer, 'external-cache-replay', 'test', 'authorGraphs')
     assert 'Configuration cache entry reused' in replay and ':test UP-TO-DATE' in replay
     runtime, tests, compiler, execution = (consumer / 'build/author-graphs.txt').read_text().splitlines()
-    for token in ['test-fixtures', 'schelm-test-support', 'spock', 'junit-platform-launcher', 'klum-ast-4.3.0-m.1']:
+    for token in ['test-fixtures', 'schelm-test-support', 'spock', 'junit-platform-launcher', 'klum-ast-4.3.0-m.2']:
         assert token not in runtime, (token, runtime)
     for token in ['schelm-reference-supplier-0.1.0-SNAPSHOT-test-fixtures.jar', 'example-operator-2.4.0-test-fixtures.jar',
                   'schelm-test-support', 'spock-core-2.4-groovy-5.0', 'junit-platform-launcher']:
         assert token in tests, (token, tests)
-    assert 'klum-ast-4.3.0-m.1.jar' in compiler and 'klum-ast-4.3.0-m.1.jar' not in tests
+    assert 'klum-ast-4.3.0-m.2.jar' in compiler and 'klum-ast-4.3.0-m.2.jar' not in tests
     assert 'groovy-5.1.3.jar' in tests and 'groovy-5.1' not in tests.replace('groovy-5.1.3.jar', '')
     assert 'validation-classes' not in execution and 'classes/groovy/render' not in execution and 'classes/java/render' not in execution
 
@@ -124,7 +124,7 @@ def main():
     consumer_build.write_text(original_build + "\napply plugin: 'io.schelm.package'\n")
     gradle(consumer, 'schema-tests-without-render-directory', 'test', 'authorGraphs', '-PfixtureDependencyMutation')
     consumer_build.write_text(original_build)
-    consumer_build.write_text(original_build + "\ndependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0'; testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.1' }\n")
+    consumer_build.write_text(original_build + "\ndependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0'; testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.2' }\n")
     gradle(consumer, 'explicit-qualified-author-overrides', 'test', 'authorGraphs')
     consumer_build.write_text(original_build)
     cases = [
@@ -148,7 +148,7 @@ def main():
             members = archive.namelist()
             bom = archive.read('metadata/sbom.cdx.json').decode('utf-8')
             assert not {'klum-ast', 'schelm-test-support', 'spock-core', 'junit-platform-launcher'} & {c['name'] for c in json.loads(bom)['components']}
-            for token in ['test-fixtures', 'schelm-test-support', 'spock', 'junit-platform-launcher', 'klum-ast-4.3.0-m.1']:
+            for token in ['test-fixtures', 'schelm-test-support', 'spock', 'junit-platform-launcher', 'klum-ast-4.3.0-m.2']:
                 assert token not in '\n'.join(members) and token not in bom, (product, token)
             for member in members:
                 if member.startswith('lib/') and member.endswith('.jar'):

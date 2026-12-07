@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution
 
+import com.blackbuild.klum.ast.yaml.KlumYamlException
 import groovy.json.JsonOutput
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -228,7 +229,9 @@ class ProductDescriptorSpec extends Specification {
 
         then:
         def failure = thrown(IllegalArgumentException)
-        failure.message.contains('YAML emission changes descriptor values or sequence order')
+        failure instanceof KlumYamlException
+        failure.operation == KlumYamlException.Operation.EMIT
+        failure.reason == KlumYamlException.Reason.ENCODING
         Files.readString(output) == 'previous descriptor'
     }
 

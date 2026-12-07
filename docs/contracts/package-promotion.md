@@ -130,8 +130,8 @@ producer operation. API, runtime, renderer and target modules do not depend on
 CLI execution, CycloneDX tooling or a new resolver. Ordinary rendering retains
 its existing complete-product verification and dependency boundaries.
 
-The selected CycloneDX tooling brings Jackson `2.22.4` into the CLI distribution
-(the same graph without promotion tooling selects `2.22.2`). This is the already used producer-tooling
-closure, with no new dependency resolver. Standalone runtime/API consumers retain
-their existing dependencies; the full qualification exercises both those consumers
-and the CLI's combined classpath.
+The CLI's runtime constraints align the Jackson 2.23 family across the KlumAST
+Jackson adapter, descriptor and rendering consumers, and the XML support
+introduced through CycloneDX. Standalone Runtime and API publications carry the
+ordinary Jackson BOM and use the same provider line. The paired qualification
+checks these publications through Maven and the CLI's combined classpath.

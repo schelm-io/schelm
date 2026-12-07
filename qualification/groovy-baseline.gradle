@@ -7,7 +7,7 @@ import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.tasks.compile.GroovyCompile
 
 def expectedGroovy = '5.1.3'
-def expectedKlum = '4.3.0-m.1'
+def expectedKlum = '4.3.0-m.2'
 def hash = { File file ->
     def digest = MessageDigest.getInstance('SHA-256')
     file.withInputStream { input ->

@@ -5,8 +5,8 @@ buildscript {
 
 plugins {
     id 'java-test-fixtures'
-    id 'com.blackbuild.convention.groovy' version '4.3.0-m.1'
-    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.1'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.2'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.2'
     id 'io.schelm.package' version '0.1.0-SNAPSHOT'
 }
 

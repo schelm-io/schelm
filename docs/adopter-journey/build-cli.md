@@ -6,7 +6,7 @@ with `export JAVA_HOME="$(/usr/libexec/java_home -v 21)"` and use that JDK's
 `bin/java`. Use the equivalent JDK selection for your platform.
 
 Use the engine root Gradle Wrapper. The current source
-baseline uses Groovy 5.1.3 and public KlumAST 4.3.0-m.1; check the
+baseline uses Groovy 5.1.3 and public KlumAST 4.3.0-m.2; check the
 [validation guide](../agents/validation.md) when updating the checkout.
 
 ## Build the executable
