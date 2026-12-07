@@ -9,10 +9,9 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 
-results = Path(sys.argv[1])
 probe = Path(__file__).resolve().parent
 engine = probe.parent.parent
-maven = results / "maven/io/schelm"
+maven = Path(sys.argv[1]) / "io/schelm"
 version = "0.1.0-SNAPSHOT"
 runtime = "schelm-projection-runtime"
 compiler = "schelm-projection-compiler"

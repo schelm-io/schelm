@@ -4,7 +4,8 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manifests="${SCHELM_MANIFESTS_DIR:?Select the pinned manifests checkout}"
 repository="${1:?Supply the isolated Maven repository}"
-shift
+projection_evidence="${2:?Supply a new absolute projection evidence directory}"
+shift 2
 engine() {
     "$root/gradlew" -p "$root" --console=plain "$@"
 }
@@ -16,6 +17,7 @@ build() {
 
 # Construct engine artifacts, the CLI and all three plugin markers before independent consumption.
 engine clean publishToMavenLocal :schelm-cli:shadowDistTar "$@"
+bash "$root/integration/projection/verify.sh" --published "$repository" "$projection_evidence" "$@"
 (
     TIMEFORMAT='Published Maven consumer elapsed: %3R seconds'
     time bash "$root/qualification/check-published-maven.sh" "$repository"

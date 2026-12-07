@@ -30,3 +30,12 @@ and Runtime alongside the generic projection artifacts. It compares two
 Supplier entries with a real KlumAST-created Model, the ScHelm declaration
 catalog, and a downstream Application entry. The generic consumer JVM retains
 its projection-only dependency graph.
+
+Normal qualification calls the consumer phase immediately after publishing the
+Engine. To replay only that phase, supply the existing isolated Maven
+repository and a new evidence directory. Pass the same Gradle flags as the
+parent build, including `--offline` when appropriate.
+
+```sh
+bash integration/projection/verify.sh --published /absolute/maven-repository /absolute/new-results --offline
+```

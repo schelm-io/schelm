@@ -5,21 +5,38 @@ set -euo pipefail
 probe=$(cd "$(dirname "$0")" && pwd)
 engine=$(cd "$probe/../.." && pwd)
 wrapper="$engine/gradlew"
-results=${1:?Pass a new absolute directory for private publications and evidence}
+published=false
+if [[ "${1:-}" = --published ]]; then
+    published=true
+    repository=${2:?Give the absolute Maven repository with the finished Engine publications}
+    [[ "$repository" = /* && -d "$repository" ]]
+    shift 2
+fi
+results=${1:?Pass a new absolute evidence directory}
+shift
 [[ "$results" = /* && ! -e "$results" ]]
 mkdir -p "$results"
 
+if [[ "$published" = false ]]; then
+    repository="$results/maven"
+    set -- --offline "$@"
+fi
+gradle_args=(--console=plain "$@")
+
 run() {
-    /usr/bin/time -p "$wrapper" --offline --console=plain "-Dmaven.repo.local=$results/maven" "$@"
+    /usr/bin/time -p "$wrapper" "${gradle_args[@]}" \
+        "-Dmaven.repo.local=$repository" "$@"
 }
 
-run -p "$engine" :schelm-projection-runtime:publishToMavenLocal \
-    :schelm-projection-compiler:publishToMavenLocal :schelm-api:publishToMavenLocal \
-    :schelm-runtime:publishToMavenLocal 2>&1 | tee "$results/publish.log"
+if [[ "$published" = false ]]; then
+    run -p "$engine" :schelm-projection-runtime:publishToMavenLocal \
+        :schelm-projection-compiler:publishToMavenLocal :schelm-api:publishToMavenLocal \
+        :schelm-runtime:publishToMavenLocal 2>&1 | tee "$results/publish.log"
+fi
 run -p "$probe/binary-child" clean publishToMavenLocal printCompilePath 2>&1 | tee "$results/child-publish.log"
-run -p "$probe/consumer" clean sourcesJar verifyProjection verifyPlayground verifyBindingPlayground printClasspaths 2>&1 | tee "$results/consumer.log"
-python3 "$probe/check-artifacts.py" "$results" | tee "$results/artifacts.log"
-
+run -p "$probe/consumer" clean sourcesJar verifyProjection verifyPlayground verifyBindingPlayground printClasspaths \
+    2>&1 | tee "$results/consumer.log"
+"${SCHELM_TARGETS_PYTHON:-python3}" "$probe/check-artifacts.py" "$repository" | tee "$results/artifacts.log"
 
 reject() {
     local fixture=$1
