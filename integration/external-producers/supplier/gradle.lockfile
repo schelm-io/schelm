@@ -26,6 +26,7 @@ commons-io:commons-io:2.20.0=renderCompiler,testRuntimeClasspath
 io.leangen.geantyref:geantyref:1.3.16=schelmAuthorSpock,testRuntimeClasspath
 io.schelm:schelm-api:0.1.0-SNAPSHOT=compileClasspath,renderCompiler,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT=renderCompiler
+io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=compileClasspath,renderCompiler,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-runtime:0.1.0-SNAPSHOT=compileClasspath,renderCompiler,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-target-support:0.1.0-SNAPSHOT=renderCompiler
 jakarta.validation:jakarta.validation-api:3.0.2=compileClasspath,renderCompiler,runtimeClasspath,testCompileClasspath,testRuntimeClasspath

@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.renderscript;
+
+import groovy.lang.Binding;
+import io.schelm.projection.CanvasConstructor;
+import io.schelm.renderexec.RunKey;
+import io.schelm.renderexec.RunValues;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** The ordered input contract of one projection explicitly selected by a RenderScript. */
+final class ProjectionInputs {
+    private record Input(Class<?> type, String variable, RunKey<?> key) {
+        Object fromBinding(Binding binding) {
+            Object value = binding.hasVariable(variable) ? binding.getVariable(variable) : null;
+            if (!type.isInstance(value)) {
+                throw new IllegalArgumentException("Expected Binding variable '" + variable + "' of type " + type.getName());
+            }
+            return value;
+        }
+    }
+
+    private final Constructor<?> constructor;
+    private final List<Input> inputs;
+
+    ProjectionInputs(Class<?> type) {
+        var declared = type.getDeclaredConstructors();
+        if (declared.length != 1 || !Modifier.isPublic(declared[0].getModifiers())
+                || declared[0].getParameterCount() == 0 || !declared[0].isAnnotationPresent(CanvasConstructor.class)) {
+            throw new IllegalArgumentException(type.getName()
+                    + " requires one public @CanvasConstructor with donors and no other declared constructors");
+        }
+        constructor = declared[0];
+        var ordered = new ArrayList<Input>();
+        for (var parameter : constructor.getParameters()) {
+            var binding = parameter.getAnnotation(FromBinding.class);
+            var requires = parameter.getAnnotation(Requires.class);
+            if ((binding == null) == (requires == null)) {
+                throw new IllegalArgumentException(type.getName() + " donor argument " + (ordered.size() + 1)
+                        + " requires exactly one @FromBinding or @Requires");
+            }
+            var donorType = parameter.getType();
+            if (binding != null) {
+                ordered.add(new Input(donorType, binding.value(), null));
+            } else {
+                var key = requires.value().isEmpty()
+                        ? RunKey.forType(donorType)
+                        : new RunKey<>(requires.value(), donorType);
+                ordered.add(new Input(donorType, null, key));
+            }
+        }
+        inputs = List.copyOf(ordered);
+    }
+
+    void declare(Binding binding, Set<RunKey<?>> requires) {
+        for (var input : inputs) {
+            if (input.key() == null) input.fromBinding(binding);
+            else requires.add(input.key());
+        }
+    }
+
+    Object construct(Binding binding, RunValues shared) throws Throwable {
+        var arguments = new Object[inputs.size()];
+        for (int i = 0; i < arguments.length; i++) {
+            var input = inputs.get(i);
+            arguments[i] = input.key() == null ? input.fromBinding(binding) : shared.require(input.key());
+        }
+        try {
+            return constructor.newInstance(arguments);
+        } catch (InvocationTargetException failure) {
+            throw failure.getCause();
+        }
+    }
+}

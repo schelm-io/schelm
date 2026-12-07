@@ -24,6 +24,7 @@ commons-io:commons-io:2.20.0=packageSbomTooling,providedRuntime,renderCompiler
 io.schelm:schelm-api:0.1.0-SNAPSHOT=bundled,packageSbomTooling,providedRuntime,renderCompiler
 io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT=providedRuntime
 io.schelm:schelm-package-sbom:0.1.0-SNAPSHOT=packageSbomTooling
+io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=packageSbomTooling,providedRuntime,renderCompiler
 io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT=bundled,environmentOwner
 io.schelm:schelm-runtime:0.1.0-SNAPSHOT=packageSbomTooling,providedRuntime,renderCompiler
 io.schelm:schelm-target-support:0.1.0-SNAPSHOT=providedRuntime

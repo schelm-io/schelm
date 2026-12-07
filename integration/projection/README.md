@@ -84,3 +84,23 @@ inherited and additional donors, JVM constructor chaining, default donor
 inheritance and overrides, inherited projections and Wrap behavior,
 field ownership and overriding, hooks across class boundaries, and a
 separate binary superclass constructor-metadata check.
+
+## Finished Supplier and Application binding check
+
+Use Java 21 and a new isolated Maven repository. Publish the Engine with the
+Wrapper and assemble `:schelm-cli:shadowJar`. Into that same repository, publish
+`:schelm-manifests-kubernetes-strimzi:publishToMavenLocal` from the exact
+manifests checkout and `publishToMavenLocal` from
+[`integration/external-producers/operator`](../external-producers/operator).
+Use `-Dmaven.repo.local=/absolute/maven-repository` on every Wrapper command.
+
+```sh
+python3 integration/projection/binding/verify.py /absolute/maven-repository /absolute/new-results
+```
+
+This check builds the Supplier JAR, then independently builds the Application
+ZIP against that finished publication. It runs the executable CLI against the
+original ZIPs and checkout Models. Its controls cover declaration ordering and
+key identity, missing and ambiguous donor inputs, and explicit publication
+versus local construction. It records the actual archives, lockfiles, runtime
+metadata and CLI output. See the [RenderScript binding contract](../../modules/runtime/RENDER-EXECUTION.md#experimental-canvas-projections-in-renderscripts).
