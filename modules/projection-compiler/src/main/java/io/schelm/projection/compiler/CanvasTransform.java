@@ -187,10 +187,6 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
                 return;
             }
             boolean project = !selector.getClassNode().equals(make(Take.class));
-            if (enabled(selector, "wholeCollection")) {
-                addError("Project wholeCollection requires a separate From selector", selector);
-                return;
-            }
             boolean values = selector.getClassNode().equals(make(ProjectValues.class))
                     || selector.getMember("values") instanceof ConstantExpression flag && Boolean.TRUE.equals(flag.getValue());
             Expression mappingMember = selector.getMember("each");
@@ -295,36 +291,45 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
             return null;
         }
         Expression operation = project.getMember("value");
-        boolean whole = enabled(project, "wholeCollection");
         Class<?> shape = containerKind(target);
         if (operation == null || operation instanceof ClassExpression marker && marker.getType().equals(make(Project.Unset.class))) {
-            if (whole) {
-                addError("Project wholeCollection requires an explicit operation", project);
-                return null;
-            }
             return lowerConstruction(source, field, selected, project, shape, donors, lateChecks);
         }
-        if (!(operation instanceof ClosureExpression) || project.getMember("with") != null) {
+        if (!(operation instanceof ClosureExpression mapper) || project.getMember("with") != null) {
             addError("Project requires an operation closure or inferred child construction with context", project);
             return null;
         }
-        if (!whole && shape != null) {
-            if (!target.equals(make(List.class)) && !target.equals(make(Map.class))) {
-                addError("Project element operations require a List<E> or Map<K,V> target", project);
+        var mode = ProjectOperation.resolve(source, compilationUnit, field.getOwner(), selected, donors.values().toArray(Parameter[]::new), mapper);
+        if (mode == null) return null;
+        closureSelectors.add(mapper);
+        Expression applied;
+        if (mode == ProjectOperation.Mode.APPLY) {
+            boolean typed = mapper.isParameterSpecified() && !mapper.getParameters()[0].isDynamicTyped();
+            applied = callX(classX(ProjectionApply.class), typed ? "applyTyped" : "apply", args(selected, mapper));
+        } else if (mode == ProjectOperation.Mode.LIST_ELEMENT && target.equals(make(List.class))) {
+            var mapped = callX(selected, "collect", args(mapper));
+            mapped.setSourcePosition(mapper);
+            applied = callX(classX(ProjectionLists.class), "snapshot", args(mapped));
+        } else if (mode != ProjectOperation.Mode.LIST_ELEMENT && target.equals(make(Map.class))) {
+            var types = target.getGenericsTypes();
+            if (types == null || types.length != 2 || types[0].isWildcard() || types[0].isPlaceholder()) {
+                addError("Project Map operations require a concrete target key type", project);
                 return null;
             }
-            return lowerValues(source, field, selected, operation, shape, closureSelectors, lateChecks);
+            var operationName = switch (mode) {
+                case MAP_KEY_VALUE -> "mapKeyValue";
+                case MAP_ENTRY -> "mapEntries";
+                default -> "mapValues";
+            };
+            var label = constX(field.getOwner().getName() + "." + field.getName());
+            applied = callX(classX(ProjectionMaps.class), operationName, args(selected, label, classX(types[0].getType()), mapper));
+        } else {
+            addError("Project element mode requires a List result for a List source or a Map result for a Map source", project);
+            return null;
         }
-        closureSelectors.add(operation);
-        Expression applied = callX(classX(ProjectionApply.class), "apply", args(selected, operation));
         applied.setSourcePosition(operation);
-        lateChecks.add(() -> ProjectionTypeCheck.verifyOperationInput(source, selected, whole));
         lateChecks.add(() -> ProjectionTypeCheck.requireAssignable(source, applied, target));
         return applied;
-    }
-
-    private boolean enabled(AnnotationNode annotation, String member) {
-        return annotation.getMember(member) instanceof ConstantExpression flag && Boolean.TRUE.equals(flag.getValue());
     }
 
     private Expression lowerConstruction(SourceUnit source, FieldNode field, Expression selected, AnnotationNode selector,

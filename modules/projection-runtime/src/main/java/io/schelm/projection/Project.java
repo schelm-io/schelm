@@ -21,7 +21,6 @@ import java.lang.reflect.Modifier;
 @NotTogetherWith(Donor.class)
 public @interface Project {
     Class<?> value() default Unset.class;
-    boolean wholeCollection() default false;
     Class<?> with() default Closure.class;
     boolean values() default false;
     Class<?> each() default Unset.class;

@@ -9,6 +9,6 @@ import io.schelm.projection.Canvas
 @Canvas
 class OperationInputMisuse {
     @Donor Catalog source
-    @From({ source.topics }) @Project({ it.size() }) int implicitWhole
-    @From({ source.endpoint.host }) @Project(value = { it.size() }, wholeCollection = true) int wholeScalar
+    @From({ source.topics }) @Project({ it.name }) int implicitWhole
+    @From({ source.endpoint.host }) @Project({ List<Topic> input -> input.size() }) int wrongScalarType
 }

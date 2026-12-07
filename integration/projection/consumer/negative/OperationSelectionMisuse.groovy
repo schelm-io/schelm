@@ -11,7 +11,7 @@ import io.schelm.projection.Wrap
 @Canvas
 class OperationSelectionMisuse {
     @Donor Catalog source
-    @From({ source.topics }) @Project(wholeCollection = true) List<Topic> missingOperation
+    @From({ source.topics }) @Project(value = { it.name }, with = { [] }) List<Topic> mixedContext
     @From({ source.topics.toSet() }) @Project({ it.name }) Set<String> setMapping
     @Wrap(members = ['host']) private LiveEndpoint wrapWithoutSource
 }

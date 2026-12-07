@@ -12,4 +12,8 @@ public final class ProjectionApply {
     public static <T, R> R apply(T value, @ClosureParams(FirstParam.class) Closure<R> operation) {
         return operation.call(value);
     }
+
+    public static <R> R applyTyped(Object value, Closure<R> operation) {
+        return operation.call(value);
+    }
 }

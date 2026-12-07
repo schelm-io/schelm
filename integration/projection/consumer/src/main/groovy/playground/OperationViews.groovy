@@ -30,7 +30,7 @@ class OperationCatalog {
     @Project(with = { [source.endpoint, source.fallback] })
     List<PublishedRoute> routes
     @From({ source.byKey }) @Project({ it.physicalName }) Map<CatalogKey, String> namesByKey
-    @From({ source.topics }) @Project(value = { it.size() }, wholeCollection = true) int topicCount
+    @From({ source.topics }) @Project({ List<Topic> topics -> topics.size() }) int topicCount
 }
 
 @Canvas

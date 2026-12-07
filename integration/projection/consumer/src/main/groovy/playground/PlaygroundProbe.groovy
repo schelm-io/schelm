@@ -24,6 +24,7 @@ class PlaygroundProbe {
         CatalogProjectionProbe.verify()
         OperationViewsProbe.verify()
         DefaultCanvasProbe.verify()
+        TypedTopicCanvasProbe.verify()
         contextualRoutes()
         forwardAndInitialize()
         println 'Projection Playground authoring comparisons passed.'

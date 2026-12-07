@@ -5,9 +5,11 @@ import groovy.lang.Closure;
 import groovy.transform.stc.ClosureParams;
 import groovy.transform.stc.FirstParam;
 
+import java.util.AbstractMap;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 /** Runtime construction used by generated map value projections. */
 public final class ProjectionMaps {
@@ -15,11 +17,27 @@ public final class ProjectionMaps {
 
     public static <K, V, R> Map<K, R> mapValues(Map<? extends K, V> selected, String field, Class<K> keyType,
             @ClosureParams(FirstParam.SecondGenericType.class) Closure<R> mapper) {
-        return project(selected, field, keyType, Object.class, mapper);
+        return transform(selected, field, keyType, (key, value) -> mapper.call(value));
+    }
+
+    public static <K, V, R> Map<K, R> mapKeyValue(Map<? extends K, V> selected, String field, Class<K> keyType,
+                                                 Closure<R> mapper) {
+        return transform(selected, field, keyType, (key, value) -> mapper.call(key, value));
+    }
+
+    public static <K, V, R> Map<K, R> mapEntries(Map<? extends K, V> selected, String field, Class<K> keyType,
+                                                Closure<R> mapper) {
+        return transform(selected, field, keyType,
+                (key, value) -> mapper.call(new AbstractMap.SimpleImmutableEntry<>(key, value)));
     }
 
     public static <K, T> Map<K, T> project(Map<?, ?> selected, String field, Class<K> keyType,
                                            Class<?> donorType, Closure<T> factory) {
+        return transform(selected, field, keyType, (key, value) -> factory.call(donorType.cast(value)));
+    }
+
+    private static <K, T> Map<K, T> transform(Map<?, ?> selected, String field, Class<K> keyType,
+                                              BiFunction<K, Object, T> factory) {
         if (selected == null) {
             throw new IllegalArgumentException(field + ": selected map is null");
         }
@@ -43,7 +61,7 @@ public final class ProjectionMaps {
             }
             T child;
             try {
-                child = factory.call(donorType.cast(donor));
+                child = factory.apply(checkedKey, donor);
             } catch (Exception failure) {
                 throw new IllegalArgumentException(field + ": child construction failed at entry " + index, failure);
             }

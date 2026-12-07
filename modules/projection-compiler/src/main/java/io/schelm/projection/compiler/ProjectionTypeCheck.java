@@ -16,7 +16,6 @@ import org.codehaus.groovy.ast.expr.VariableExpression;
 import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.syntax.SyntaxException;
 
-import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -55,18 +54,6 @@ final class ProjectionTypeCheck {
                 var slot = (FieldExpression) assignment.getLeftExpression();
                 requireAssignable(source, value, slot.getField().getOriginType());
             }
-        }
-    }
-
-    static void verifyOperationInput(SourceUnit source, Expression selected, boolean whole) {
-        ClassNode type = inferredType(selected);
-        if (type == null) return;
-        boolean collection = implementsInterfaceOrIsSubclassOf(type, make(Collection.class))
-                || implementsInterfaceOrIsSubclassOf(type, make(Map.class));
-        if (whole != collection) {
-            source.addErrorAndContinue(new SyntaxException(whole
-                    ? "Project wholeCollection requires a collection or Map source"
-                    : "Project on a collection or Map source with a scalar result requires wholeCollection = true", selected));
         }
     }
 
@@ -132,7 +119,7 @@ final class ProjectionTypeCheck {
                 && type.getGenericsTypes() == null && type.redirect().getGenericsTypes() == null;
     }
 
-    private static ClassNode inferredType(Expression value) {
+    static ClassNode inferredType(Expression value) {
         ClassNode inferred = value.getNodeMetaData(INFERRED_TYPE);
         if (inferred != null) return inferred;
         if (value instanceof VariableExpression variable) return variable.getOriginType();
