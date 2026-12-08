@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+// Limit this project to the root engine build's JVM production and test sources.
+sonar {
+    properties {
+        property 'sonar.sources', ''
+        property 'sonar.tests', ''
+    }
+}
+
+subprojects { module ->
+    module.plugins.withId('java') {
+        module.sonar {
+            properties {
+                def production = module.sourceSets.matching { it.name in ['main', 'descriptorSchema'] }
+                property 'sonar.sources', production.collectMany { sources ->
+                    sources.allJava.srcDirs + [module.file("src/${sources.name}/groovy")]
+                }.findAll { it.isDirectory() }.unique()
+                property 'sonar.tests', (module.sourceSets.test.allJava.srcDirs + [module.file('src/test/groovy')])
+                    .findAll { it.isDirectory() }
+                property 'sonar.java.binaries', production.collectMany { it.output.classesDirs.files }
+                    .findAll { it.isDirectory() }
+                property 'sonar.coverage.jacoco.xmlReportPaths', rootProject.layout.buildDirectory
+                    .file("reports/jacoco/engineCoverage/${module.name}.xml").get().asFile.absolutePath
+            }
+        }
+    }
+}

@@ -27,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
           path: engine
+          fetch-depth: 0
 
       - name: Require an exact manifests revision
         env:
@@ -75,7 +76,94 @@ jobs:
           echo "SCHELM_TARGETS_PYTHON=${{ runner.temp }}/schelm-target-validator/bin/python" >> "$GITHUB_ENV"
 
       - name: Qualify current published artifacts and Packages
+        env:
+          ORG_GRADLE_PROJECT_schelmCoverage: 'true'
         run: |
           bash qualification/qualify.sh \
             "${{ runner.temp }}/schelm-regression" \
             "${{ runner.temp }}/keycloak-upstream" "$GITHUB_WORKSPACE/manifests"
+
+      - name: Report coverage from the engine test workers
+        id: coverage
+        continue-on-error: true
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/schelm-regression"
+          /usr/bin/time -p ./gradlew --console=plain -PschelmCoverage=true \
+            "-Dmaven.repo.local=$evidence/maven-local" :engineCoverage
+          reports=(build/reports/jacoco/engineCoverage/schelm-*.xml)
+          test -s "${reports[0]}"
+          wc -c "${reports[@]}"
+          mkdir "$evidence/engine-coverage"
+          cp "${reports[@]}" "$evidence/engine-coverage/"
+
+      - name: Prepare the qualified tree for Sonar analysis
+        id: sonar-source
+        if: >-
+          steps.coverage.outcome == 'success' &&
+          vars.SONAR_ORGANIZATION != '' && vars.SONAR_PROJECT_KEY != '' &&
+          (github.ref == 'refs/heads/main' ||
+            (github.event_name == 'pull_request' &&
+             github.event.pull_request.base.ref == 'main' &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             github.actor != 'dependabot[bot]'))
+        continue-on-error: true
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          evidence="$RUNNER_TEMP/schelm-regression"
+          qualified=$(head -n 1 "$evidence/source-revisions.txt")
+          test "$(git rev-parse HEAD)" = "$qualified"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if [[ "$(git rev-parse refs/remotes/origin/main)" != "$PR_BASE" ]]; then
+              echo '::notice::Sonar skipped because the fetched PR target differs from the event target.'
+              exit 0
+            fi
+            if [[ "$(git rev-parse "$qualified^{tree}")" != "$(git rev-parse "$PR_HEAD^{tree}")" ]]; then
+              echo '::notice::Sonar skipped because the qualified merge tree differs from the PR head. Rebase and push to obtain PR coverage.'
+              exit 0
+            fi
+            git checkout --detach "$PR_HEAD"
+          fi
+          git diff --exit-code HEAD
+          analyzed=$(git rev-parse HEAD)
+          printf 'qualified=%s\nanalyzed=%s\npr_base=%s\n' "$qualified" "$analyzed" "$PR_BASE" \
+            | tee "$evidence/sonar-source-revisions.txt"
+          echo "revision=$analyzed" >> "$GITHUB_OUTPUT"
+
+      - name: Submit advisory SonarQube Cloud analysis
+        if: steps.sonar-source.outputs.revision != ''
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          ANALYZED_REVISION: ${{ steps.sonar-source.outputs.revision }}
+        run: |
+          if [[ -z "$SONAR_TOKEN" ]]; then
+            echo '::notice::Sonar skipped because SONAR_TOKEN is unavailable.'
+            exit 0
+          fi
+          evidence="$RUNNER_TEMP/schelm-regression"
+          /usr/bin/time -p ./gradlew --console=plain --no-daemon \
+            "-Dmaven.repo.local=$evidence/maven-local" \
+            -Dsonar.host.url=https://sonarcloud.io -Dsonar.qualitygate.wait=false \
+            "-Dsonar.organization=$SONAR_ORGANIZATION" \
+            "-Dsonar.projectKey=$SONAR_PROJECT_KEY" \
+            "-Dsonar.scm.revision=$ANALYZED_REVISION" \
+            "-Dsonar.scanner.metadataFilePath=$evidence/sonar-report-task.txt" sonar
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.coverage.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: engine-coverage
+          path: |
+            ${{ runner.temp }}/schelm-regression/engine-coverage/*.xml
+            ${{ runner.temp }}/schelm-regression/source-revisions.txt
+            ${{ runner.temp }}/schelm-regression/sonar-source-revisions.txt
+            ${{ runner.temp }}/schelm-regression/sonar-report-task.txt

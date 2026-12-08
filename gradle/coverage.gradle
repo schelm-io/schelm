@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
+apply plugin: 'jacoco'
+
+def coverageEnabled = providers.gradleProperty('schelmCoverage').map { it.toBoolean() }.orElse(false)
+def engineTests = []
+def executionFiles = files()
+def reportDirectory = layout.buildDirectory.dir('reports/jacoco/engineCoverage')
+def coverage = tasks.register('engineCoverage') {
+    group = 'verification'
+    description = 'Report coverage from the existing instrumented engine Test tasks.'
+}
+
+allprojects { project ->
+    project.plugins.withId('jacoco') {
+        project.jacoco.toolVersion = '0.8.16'
+    }
+}
+
+subprojects { module ->
+    module.plugins.withId('java') {
+        if (coverageEnabled.get()) {
+            module.pluginManager.apply('jacoco')
+            module.tasks.withType(Test).configureEach { test ->
+                test.extensions.getByType(JacocoTaskExtension).includes = ['io.schelm.*']
+            }
+        }
+
+        def report = module.tasks.register('engineCoverage', JacocoReport) {
+            def production = module.sourceSets.matching { it.name in ['main', 'descriptorSchema'] }
+            jacocoClasspath = rootProject.configurations.jacocoAnt
+            // Use existing outputs without scheduling Test or compilation tasks.
+            classDirectories.from(production.collectMany { it.output.classesDirs.files })
+            sourceDirectories.from(production.collectMany { it.allSource.srcDirs })
+            executionData.from(executionFiles)
+            mustRunAfter(engineTests)
+            reports {
+                xml.required = true
+                xml.outputLocation = reportDirectory.map { it.file("${module.name}.xml") }
+                html.required = false
+                csv.required = false
+            }
+        }
+        coverage.configure { dependsOn(report) }
+    }
+}
+
+gradle.projectsEvaluated {
+    if (coverageEnabled.get()) {
+        engineTests.addAll(subprojects.collectMany { it.tasks.withType(Test) })
+        executionFiles.from(engineTests.collect { it.extensions.getByType(JacocoTaskExtension).destinationFile })
+    }
+}
