@@ -2,6 +2,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      exploratory_cli_forks:
+        description: Run the exploratory Linux CLI test-worker benchmark
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths-ignore:
@@ -48,6 +53,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Prepare pinned offline Keycloak contracts
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.exploratory_cli_forks }}
         shell: bash
         run: |
           tools="${{ runner.temp }}/schelm-tools"
@@ -67,6 +73,7 @@ jobs:
           done < examples/keycloak/upstream.sha256
 
       - name: Prepare offline target-schema validator
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.exploratory_cli_forks }}
         shell: bash
         run: |
           python3 -m venv "${{ runner.temp }}/schelm-target-validator"
@@ -75,7 +82,14 @@ jobs:
           echo "SCHELM_TARGETS_PYTHON=${{ runner.temp }}/schelm-target-validator/bin/python" >> "$GITHUB_ENV"
 
       - name: Qualify current published artifacts and Packages
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.exploratory_cli_forks }}
         run: |
           bash qualification/qualify.sh \
             "${{ runner.temp }}/schelm-regression" \
             "${{ runner.temp }}/keycloak-upstream" "$GITHUB_WORKSPACE/manifests"
+
+      - name: Exploratory CLI test-worker benchmark
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.exploratory_cli_forks }}
+        env:
+          SCHELM_MANIFESTS_DIR: ${{ github.workspace }}/manifests
+        run: bash qualification/exploratory-cli-forks.sh "$RUNNER_TEMP/schelm-cli-forks"
