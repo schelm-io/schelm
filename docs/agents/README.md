@@ -4,3 +4,7 @@ Read the [repository instructions](../../AGENTS.md), [domain context](../../CONT
 and [validation guide](validation.md). See the [adopter journey](../adopter-journey/README.md)
 for independent producer builds and the [CLI contract](../../modules/cli/README.md)
 for resolve, render, schema export and exit status.
+
+Use the [feature stack workflow](feature-stacks.md) for explicitly authorized
+multi-slice features. It defines worker reviews, Driver coordination and Hive
+landing.
