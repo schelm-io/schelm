@@ -23,7 +23,8 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
     private final ProductDescriptor descriptor;
     private final Path owner;
     private final ClassLoader loader;
-    private final TargetCatalog targets;
+    private final List<TargetCatalog.Registration<?>> registrations;
+    private final TargetYamlBackend backend = new TargetYamlBackend();
     private final Map<KubernetesDuplicateCheck.GroupKind, KubernetesDuplicateCheck.Scope> scopes;
 
     public ScriptPackageRenderer(ProductDescriptor descriptor, Path owner, ClassLoader loader) {
@@ -31,7 +32,6 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
         this.owner = Objects.requireNonNull(owner, "declared targets artifact");
         this.loader = Objects.requireNonNull(loader);
         if (!descriptor.scriptRenderer()) throw new IllegalArgumentException("Script renderer was not selected");
-        var backend = new TargetYamlBackend();
         List<TargetCatalog.Registration<?>> registrations = new ArrayList<>();
         var declaredScopes = new LinkedHashMap<KubernetesDuplicateCheck.GroupKind, KubernetesDuplicateCheck.Scope>();
         for (String name : descriptor.targetTypes()) {
@@ -58,7 +58,8 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
                 throw new IllegalArgumentException("Cannot register declared Script target: " + name, failure);
             }
         }
-        targets = new TargetCatalog(registrations);
+        new TargetCatalog(registrations); // validates duplicate registrations early
+        this.registrations = List.copyOf(registrations);
         scopes = Map.copyOf(declaredScopes);
     }
     private static <T> TargetCatalog.Registration<T> registration(Class<T> type, KlumFactory.Unkeyed<?> factory,
@@ -77,12 +78,23 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
         } catch (ReflectiveOperationException | java.io.IOException failure) {
             throw new IllegalArgumentException("Cannot verify selected Script renderer identities", failure);
         }
+        // Scopes of resources written as trees are declared by their Scripts; they join the target-owned ones.
+        var effective = new LinkedHashMap<>(scopes);
+        var targets = new TargetCatalog(registrations, (tree, scope, state) -> {
+            var kind = io.schelm.targets.TreeBuilder.kindOf(tree);
+            var key = new KubernetesDuplicateCheck.GroupKind(kind.group(), kind.kind());
+            var declared = KubernetesDuplicateCheck.Scope.valueOf(scope.name());
+            var previous = effective.putIfAbsent(key, declared);
+            if (previous != null && previous != declared)
+                throw new IllegalArgumentException("Conflicting resource scopes for " + kind + ": " + previous + " and " + declared);
+            return backend.renderTree(tree);
+        });
         var ledger = PackageScripts.execute(context, targets, Map.of("metadata", metadata, "environment", environment, "model", application));
         if (ledger.contributions().isEmpty()) throw new IllegalArgumentException("Selected Package Scripts produced no YAML contributions");
         var positions = IntStream.range(0, ledger.contributions().size()).boxed().toList();
         return new RenderOutput(ledger,
                 List.of(ArtifactFinalizer.Assignment.bundle(descriptor.scriptBundle(), positions, new YamlBundle())),
                 List.of(new ArtifactChecks.Request<>(new KubernetesDuplicateCheck(),
-                        new KubernetesDuplicateCheck.Inputs(scopes, context.defaultNamespace()))));
+                        new KubernetesDuplicateCheck.Inputs(effective, context.defaultNamespace()))));
     }
 }

@@ -31,7 +31,7 @@ run() {
 if [[ "$published" = false ]]; then
     run -p "$engine" :schelm-projection-runtime:publishToMavenLocal \
         :schelm-projection-compiler:publishToMavenLocal :schelm-api:publishToMavenLocal \
-        :schelm-runtime:publishToMavenLocal 2>&1 | tee "$results/publish.log"
+        :schelm-target-support:publishToMavenLocal :schelm-runtime:publishToMavenLocal 2>&1 | tee "$results/publish.log"
 fi
 run -p "$probe/binary-child" clean publishToMavenLocal printCompilePath 2>&1 | tee "$results/child-publish.log"
 run -p "$probe/consumer" clean sourcesJar verifyProjection verifyPlayground verifyBindingPlayground printClasspaths \

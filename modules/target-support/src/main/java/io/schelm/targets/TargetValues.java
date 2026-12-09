@@ -78,6 +78,7 @@ public final class TargetValues {
     public static Object freeze(Object input, String path, Set<Object> visiting) {
         if (input instanceof JsonTree tree) return tree.value;
 
+        if (input instanceof groovy.lang.GString text) return text.toString();
         if (input == null || input instanceof String || input instanceof Boolean) return input;
         if (input instanceof Number) {
             if ((input instanceof Double value && !Double.isFinite(value))
@@ -96,8 +97,11 @@ public final class TargetValues {
             if (input instanceof Map<?, ?> map) {
                 Map<String, Object> result = new LinkedHashMap<>();
                 for (var entry : map.entrySet()) {
-                    if (!(entry.getKey() instanceof String key))
+                    Object rawKey = entry.getKey() instanceof groovy.lang.GString text ? text.toString() : entry.getKey();
+                    if (!(rawKey instanceof String key))
                         throw new IllegalArgumentException(path + ": non-String Map key");
+                    if (result.containsKey(key))
+                        throw new IllegalArgumentException(pointer(path, key) + ": duplicate Map key after String conversion");
                     result.put(key, freeze(entry.getValue(), pointer(path, key), visiting));
                 }
                 return Collections.unmodifiableMap(result);

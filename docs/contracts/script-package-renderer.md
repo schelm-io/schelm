@@ -39,6 +39,27 @@ check still reports VIOLATION versus UNCHECKABLE, including missing identity,
 namespace or unknown scope introduced by postprocessing. Operations supplies
 `defaultNamespace` explicitly.
 
+## Resources written as trees
+
+A Script may render a resource that has no target class by stating its scope at
+the call: `render(Scope.NAMESPACED) { put 'apiVersion', 'external-secrets.io/v1'; ... }`,
+with `Scope` from `io.schelm.targets.TargetResource`. The body is a `TreeBuilder`
+(`target-support`): `put`/`nest` take literal keys, `putPath`/`nestPath` expand
+dotted paths, `putNull`/`putNullPath` write a deliberate null, and a null value
+is omitted. Repeated `nest` blocks may add distinct children to one branch; a
+Map passed to `put` is a complete value. Supplied values are validated and
+copied before anything is created; GStrings become Strings, and a Map with a String
+and a GString key of the same text is rejected with the path.
+
+The tree uses the same YAML emitter, ledger, ownership postprocessing, bundle and
+duplicate check as typed targets. The declared scope is never inferred from a
+missing namespace. It joins the target-owned scopes for this invocation; the
+same Group/Kind with a different scope, from a target or from another call,
+fails. `apiVersion`, `kind` and `metadata.name` remain the identity the final
+check reads, validated by `TreeBuilder.kindOf` for Script runs and test support
+alike. The tree gives no schema checking of the output. A Package still declares
+its targets; a Package whose selected Scripts only write trees renders as usual.
+
 ## Output and execution
 
 The first contract forms one YAML bundle from **all** ledger contributions in

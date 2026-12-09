@@ -43,8 +43,19 @@ final class ScriptRenderTest {
             declaredScopes[gk] = scope
             new TargetCatalog.Registration(type, { body -> factory.With(body) }, backend.&render)
         }
-        targets = new TargetCatalog(registrations)
         scopes = Map.copyOf(declaredScopes)
+        // Tree-written resources declare their scope when rendered; the declarations join the target-owned ones.
+        targets = new TargetCatalog(registrations, { Map tree, TargetResource.Scope scope, Object state ->
+            def kind = io.schelm.targets.TreeBuilder.kindOf(tree)
+            def gk = new KubernetesDuplicateCheck.GroupKind(kind.group(), kind.kind())
+            def declared = KubernetesDuplicateCheck.Scope.valueOf(scope.name())
+            // The per-invocation map PreparedRender.render passes to the executor.
+            def current = (Map) state
+            def previous = scopes.containsKey(gk) ? scopes[gk] : current.putIfAbsent(gk, declared)
+            if (previous != null && previous != declared)
+                throw new IllegalArgumentException("Conflicting resource scopes for $kind")
+            backend.renderTree(tree)
+        } as TargetCatalog.Trees)
     }
 
     /** Capture original selected bytes/helpers now. Reuse is explicitly owned by this caller. */
@@ -68,13 +79,14 @@ final class ScriptRenderTest {
         /** Fresh production Scripts/Bindings each invocation; required checks cannot be omitted. */
         ArtifactSnapshot render(Map<String, ?> bindings, String bundle, String defaultNamespace,
                                 List<ContributionProcessor.Step> operations, List<ContributionProcessor.Step> schelm) {
-            def ledger = new RenderExecutor().execute(plan, bindings)
+            def declared = new java.util.concurrent.ConcurrentHashMap()
+            def ledger = new RenderExecutor().execute(plan, bindings, declared)
             if (ledger.contributions().isEmpty())
                 throw new IllegalArgumentException('Selected Scripts produced no YAML contributions')
             def output = new RenderOutput(ledger,
                 [ArtifactFinalizer.Assignment.bundle(bundle, (0..<ledger.contributions().size()).toList(), new YamlBundle())],
                 [new ArtifactChecks.Request(new KubernetesDuplicateCheck(),
-                    new KubernetesDuplicateCheck.Inputs(scopes, defaultNamespace))])
+                    new KubernetesDuplicateCheck.Inputs(scopes + declared, defaultNamespace))])
             RenderPipeline.finish(output, operations, schelm)
         }
     }

@@ -8,9 +8,13 @@ import io.schelm.targets.pinned.ConfigMap
 import io.schelm.testing.ScriptRenderTest
 import io.schelm.testing.YamlDocuments
 import spock.lang.Specification
+import spock.lang.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 
 class RenderSupportSpec extends Specification {
+    @TempDir Path sources
+
     def 'Supplier catalog rejects a wrong defining artifact'() {
         when:
         new ScriptRenderTest(getClass().classLoader,
@@ -56,5 +60,64 @@ class RenderSupportSpec extends Specification {
         failure.method == 'render'
         failure.type == ScriptRenderTest
     }
+    def 'a tree-written resource states its scope and joins the duplicate check'() {
+        given:
+        Files.writeString(sources.resolve('10-secret.render.groovy'), """
+            import io.schelm.targets.TargetResource.Scope
+            2.times {
+                render(Scope.NAMESPACED) {
+                    put 'apiVersion', 'external-secrets.io/v1'
+                    put 'kind', 'ExternalSecret'
+                    nest('metadata') { put 'name', 'sample'; put 'namespace', 'sample-namespace' }
+                }
+            }
+        """)
+        def renderer = new ScriptRenderTest(getClass().classLoader,
+            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+        def prepared = renderer.prepare(new InputRoot('tree', sources), ['10-secret.render.groovy'], [])
+        def application = AuthorModels.application()
 
+        when:
+        prepared.render([metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application],
+            'application.yaml', 'fixture', [], [])
+
+        then:
+        def failure = thrown(Exception)
+        failure.toString().contains('DUPLICATE_RESOURCE') || failure.message?.contains('DUPLICATE_RESOURCE')
+    }
+
+    def 'scope declarations belong to one invocation of a reused prepared render'() {
+        given:
+        Files.writeString(sources.resolve('10-secret.render.groovy'), """
+            import io.schelm.targets.TargetResource.Scope
+            declaredScopes.eachWithIndex { scopeName, index ->
+                render(Scope.valueOf(scopeName)) {
+                    put 'apiVersion', 'external-secrets.io/v1'
+                    put 'kind', 'ExternalSecret'
+                    nest('metadata') { put 'name', "sample-\$index" }
+                }
+            }
+        """)
+        def renderer = new ScriptRenderTest(getClass().classLoader,
+            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+        def prepared = renderer.prepare(new InputRoot('tree', sources), ['10-secret.render.groovy'], [])
+        def application = AuthorModels.application()
+        def bindings = { List scopeNames ->
+            [metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application,
+             declaredScopes: scopeNames]
+        }
+
+        when: 'the first invocation declares two scopes for one kind'
+        prepared.render(bindings(['NAMESPACED', 'CLUSTER']), 'application.yaml', 'fixture', [], [])
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.cause.message.contains('Conflicting resource scopes for external-secrets.io/ExternalSecret')
+
+        when: 'the same handle renders again with its own single declaration'
+        def snapshot = prepared.render(bindings(['CLUSTER']), 'application.yaml', 'fixture', [], [])
+
+        then:
+        YamlDocuments.documents(YamlDocuments.artifact(snapshot, 'application.yaml'))*.kind == ['ExternalSecret']
+    }
 }

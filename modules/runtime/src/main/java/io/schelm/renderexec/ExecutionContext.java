@@ -17,11 +17,21 @@ public final class ExecutionContext {
     private final ExecutionFailure failure;
     private int roots;
 
+    private Object invocationState;
+
     ExecutionContext(PreparedPlan.Entry entry, Map<String, Object> bindings, RunValues shared, ExecutionFailure failure) {
+        this(entry, bindings, shared, failure, null);
+    }
+
+    ExecutionContext(PreparedPlan.Entry entry, Map<String, Object> bindings, RunValues shared, ExecutionFailure failure,
+                     Object invocationState) {
         this.active = new Active(entry, bindings, new TreeMap<>());
         this.shared = shared;
         this.failure = failure;
+        this.invocationState = invocationState;
     }
+    /** Host-owned state of the whole render invocation, shared by all its entries; null when the host supplied none. */
+    public Object invocationState() { requireOpen(); return invocationState; }
     public PreparedPlan.Entry entry() { requireOpen(); return active.entry(); }
     public RunValues shared() { requireOpen(); return shared; }
     public int entryPosition() { return shared.origin().position(); }
@@ -58,6 +68,7 @@ public final class ExecutionContext {
     void close() {
         shared.close();
         active = null;
+        invocationState = null;
     }
     private void requireOpen() { shared.requireActive(); }
 }
