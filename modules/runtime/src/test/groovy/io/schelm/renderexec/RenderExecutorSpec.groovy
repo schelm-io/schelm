@@ -37,6 +37,46 @@ class RenderExecutorSpec extends Specification {
         thrown(IllegalStateException)
     }
 
+    def 'closing an entry releases its invocation state while later entries still share it'() {
+        given:
+        Files.writeString(directory.resolve('b.fixture'), 'second')
+        def state = [value: 'original']
+        def stateField = ExecutionContext.getDeclaredField('invocationState')
+        stateField.setAccessible(true)
+        ExecutionContext first
+        ExecutionContext second
+        def prepared = prepare({ input, preparation ->
+            { bindings ->
+                { ExecutionContext context ->
+                    assert context.invocationState().is(state)
+                    if (input.source().relativePath() == 'a.fixture') {
+                        first = context
+                        context.invocationState().value = 'updated'
+                    } else {
+                        second = context
+                        assert stateField.get(first) == null
+                        assert context.invocationState().value == 'updated'
+                    }
+                } as EntryExecution
+            } as PreparedExecution
+        } as FileRenderer)
+
+        when:
+        new RenderExecutor().execute(prepared, [:], state)
+
+        then:
+        stateField.get(second) == null
+        state == [value: 'updated']
+
+        when:
+        first.invocationState()
+
+        then:
+        def err = thrown(IllegalStateException)
+        err.cause instanceof SharedValueException
+        err.cause.message.contains('Entry access is closed')
+    }
+
     def 'generic contributions follow allocated root order when completion order differs'() {
         given:
         def prepared = prepare({ input, preparation ->

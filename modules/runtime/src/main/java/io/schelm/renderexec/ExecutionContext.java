@@ -17,7 +17,7 @@ public final class ExecutionContext {
     private final ExecutionFailure failure;
     private int roots;
 
-    private final Object invocationState;
+    private Object invocationState;
 
     ExecutionContext(PreparedPlan.Entry entry, Map<String, Object> bindings, RunValues shared, ExecutionFailure failure) {
         this(entry, bindings, shared, failure, null);
@@ -68,6 +68,7 @@ public final class ExecutionContext {
     void close() {
         shared.close();
         active = null;
+        invocationState = null;
     }
     private void requireOpen() { shared.requireActive(); }
 }
