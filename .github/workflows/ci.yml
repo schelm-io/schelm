@@ -93,7 +93,8 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/schelm-regression"
           /usr/bin/time -p ./gradlew --console=plain -PschelmCoverage=true \
-            "-Dmaven.repo.local=$evidence/maven-local" :engineCoverage
+            "-Dmaven.repo.local=$evidence/maven-local" \
+            "-PschelmPluginCoverageData=$evidence/gradle-plugin" :engineCoverage
           reports=(build/reports/jacoco/engineCoverage/schelm-*.xml)
           test -s "${reports[0]}"
           wc -c "${reports[@]}"
@@ -155,7 +156,7 @@ jobs:
           ANALYZED_REVISION: ${{ steps.sonar-source.outputs.revision }}
         run: |
           evidence="$RUNNER_TEMP/schelm-regression"
-          /usr/bin/time -p ./gradlew --console=plain --no-daemon \
+          /usr/bin/time -p ./gradlew --console=plain --no-daemon --info \
             "-Dmaven.repo.local=$evidence/maven-local" \
             -Dsonar.host.url=https://sonarcloud.io -Dsonar.qualitygate.wait=false \
             "-Dsonar.organization=$SONAR_ORGANIZATION" \

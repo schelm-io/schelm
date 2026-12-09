@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import time
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -175,7 +176,7 @@ def custom_supplier_prefix_controls(gradle, checkout, repository, results):
         assert 'META-INF/schelm/supplier/SupplierPrefix.groovy' not in z.namelist()
     # This assignment follows the existing fromSupplier call in the actual Application build.
     app_build.write_text(original_app + "\nschelmRender.supplierResourcePath = 'custom/render'\n")
-    gradle('application', 'custom-prefix-real-application-consumption', 'verifyPackageAssembly')
+    gradle('application', 'custom-prefix-real-application-consumption', 'verifyPackageAssembly', coverage=True)
     product = checkout / 'application/build/distributions/example-application-package-1.2.0.zip'
     with ZipFile(product) as z:
         assert z.read('render/SupplierPrefix.groovy') == original_text
@@ -258,16 +259,31 @@ def main():
         print('External Gradle gate: ' + name + (' rejected as expected' if expected else ' passed'), flush=True)
         return process.stdout
 
-    def gradle(build, name, *tasks, expected=None, cache=True, offline=True):
+    coverage_agent = os.environ.get('SCHELM_PLUGIN_COVERAGE_AGENT')
+
+    def gradle(build, name, *tasks, expected=None, cache=True, offline=True, coverage=False):
         directory = checkout / build
-        return run(name, [directory / 'gradlew', '-p', directory, *tasks, *(('--offline',) if offline else ()), '--console=plain', '--max-workers=2',
-                          '-Dmaven.repo.local=' + str(repository), *(('--configuration-cache',) if cache else ())], directory, expected)
+        command = [directory / 'gradlew', '-p', directory, *tasks, *(('--offline',) if offline else ()), '--console=plain',
+                   '--max-workers=2', '-Dmaven.repo.local=' + str(repository), *(('--configuration-cache',) if cache else ())]
+        if not (coverage and coverage_agent):
+            return run(name, command, directory, expected)
+
+        # A single-use build JVM flushes its own execution data on exit.
+        destination = output / f'plugin-coverage-{build}.exec'
+        java_agent = f'-javaagent:{coverage_agent}=destfile={destination},append=false,sessionid={build},includes=io.schelm.gradle.*'
+        default_jvm_args = '-Xmx512m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError'
+        command += ['--no-daemon', f'-Dorg.gradle.jvmargs={default_jvm_args} "{java_agent}"']
+        started = time.monotonic()
+        result = run(name, command, directory, expected)
+        assert destination.is_file() and destination.stat().st_size, f'Missing JaCoCo execution data: {destination}'
+        print(f'Published {build} coverage: {time.monotonic() - started:.2f} s, {destination.stat().st_size} bytes', flush=True)
+        return result
 
     # The explicit public Schema plugin marker need not have been cached by
     # repository builds that apply it from the convention plugin's classpath.
     # Resolve pinned public plugins/dependencies normally in this real producer;
     # the subsequent identical Package/cache-reuse checks remain offline.
-    gradle('supplier', 'supplier-publication', 'check', 'publishToMavenLocal', cache=False, offline=False)
+    gradle('supplier', 'supplier-publication', 'check', 'publishToMavenLocal', cache=False, offline=False, coverage=True)
     render_behavior_controls(gradle, checkout, results)
     # Render-source controls reuse the same compiled/published baseline, not a full build per negative.
     supplier = checkout / 'supplier'

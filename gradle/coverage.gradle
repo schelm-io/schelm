@@ -8,6 +8,12 @@ def coverageEnabled = providers.gradleProperty('schelmCoverage').map { it.toBool
 def engineTests = []
 def executionFiles = files()
 def reportDirectory = layout.buildDirectory.dir('reports/jacoco/engineCoverage')
+def pluginCoverageData = providers.gradleProperty('schelmPluginCoverageData')
+
+tasks.register('preparePluginCoverageAgent', Sync) {
+    from({ zipTree(configurations.jacocoAgent.singleFile) }) { include 'jacocoagent.jar' }
+    into(layout.buildDirectory.dir('jacoco/plugin-agent'))
+}
 def coverage = tasks.register('engineCoverage') {
     group = 'verification'
     description = 'Report coverage from the existing instrumented engine Test tasks.'
@@ -35,6 +41,12 @@ subprojects { module ->
             classDirectories.from(production.collectMany { it.output.classesDirs.files })
             sourceDirectories.from(production.collectMany { it.allSource.srcDirs })
             executionData.from(executionFiles)
+            if (module.name == 'schelm-gradle-plugin' && pluginCoverageData.isPresent()) {
+                executionData.from(fileTree(pluginCoverageData.get()) { include 'plugin-coverage-*.exec' })
+                def repository = rootProject.file(providers.systemProperty('maven.repo.local').get())
+                classDirectories.setFrom(new File(repository,
+                    "io/schelm/schelm-gradle-plugin/${module.version}/schelm-gradle-plugin-${module.version}.jar"))
+            }
             mustRunAfter(engineTests)
             reports {
                 xml.required = true

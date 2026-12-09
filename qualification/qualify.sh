@@ -96,6 +96,12 @@ cli="$root/modules/cli/build/libs/schelm-cli.jar"
     2>&1 | tee "$evidence/cli-groovy.txt"
 
 # The producer builds live outside this checkout and load only published markers/artifacts.
+plugin_coverage_agent=
+if [[ "${ORG_GRADLE_PROJECT_schelmCoverage:-}" == true ]]; then
+    ./gradlew --console=plain :preparePluginCoverageAgent 2>&1 | tee "$evidence/plugin-coverage-agent.log"
+    plugin_coverage_agent="$root/build/jacoco/plugin-agent/jacocoagent.jar"
+fi
+SCHELM_PLUGIN_COVERAGE_AGENT="$plugin_coverage_agent" \
 "$SCHELM_TARGETS_PYTHON" qualification/qualify-gradle-plugin.py \
     "$evidence/maven-local" "$cli" "$evidence/gradle-plugin" \
     2>&1 | tee "$evidence/gradle-plugin.log"

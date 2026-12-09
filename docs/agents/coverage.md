@@ -17,7 +17,14 @@ report and scanner time.
 | API, Runtime, and the handwritten Runtime descriptor Schemas | Root test-worker execution, including Java and Groovy classes loaded by those tests. The published Java consumer, the bounded-heap child JVM and the Maven consumer run separately. |
 | CLI, Kubernetes Renderer, Target Support and Target YAML | Root test-worker execution, including calls across module boundaries. Separate CLI processes, the extracted distribution and standalone target consumers run without this agent. |
 | Projection Compiler and Runtime | Both modules' compiled production classes are in the report. Coverage comes from any execution in root test workers. Standalone compiler and projection consumers use separately published artifacts and run outside those workers. |
-| Gradle plugins, Package SBOM, Test Support, and Reference Platform Schema | Included production classes. External Gradle producer, author-testing and Package runs remain outside the agent. |
+| Gradle plugins, Package SBOM, Test Support, and Reference Platform Schema | Existing root workers plus the published Supplier and Application Gradle builds described below. |
+
+The Supplier publication and Application custom-Supplier consumption gates
+also run in two single-use Gradle JVMs with JaCoCo limited to the Engine
+plugin package. They resolve real published plugin markers. The report
+combines their execution files with the existing root worker data and matches
+them to the same published plugin JAR. Other standalone Gradle probes and
+their child JVMs continue to contribute functional qualification evidence.
 
 The scanner analyzes the root build's production Java and Groovy source sets
 and indexes ordinary tests as tests. Compiled AST-generated types and methods
