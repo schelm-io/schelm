@@ -17,7 +17,10 @@ public final class TargetCatalog {
     public interface Backend<T> { List<ContributionContent> render(T target) throws Exception; }
     /** Serializes a built tree and records its declared scope; the host owns both, so Scripts never see a backend. */
     @FunctionalInterface
-    public interface Trees { List<ContributionContent> render(Map<String, Object> tree, TargetResource.Scope scope) throws Exception; }
+    public interface Trees {
+        /** {@code invocationState} is what the host passed to the executor for this render, possibly null. */
+        List<ContributionContent> render(Map<String, Object> tree, TargetResource.Scope scope, Object invocationState) throws Exception;
+    }
     public record Registration<T>(Class<T> type, Factory<T> factory, Backend<T> backend) {
         public Registration {
             Objects.requireNonNull(type, "type");

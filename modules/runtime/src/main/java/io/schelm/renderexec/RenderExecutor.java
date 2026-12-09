@@ -18,6 +18,11 @@ public final class RenderExecutor {
     private record Declarations(List<RunKey<?>> provides, List<RunKey<?>> requires) {}
 
     public ContributionLedger execute(PreparedPlan plan, Map<String, ?> bindings) {
+        return execute(plan, bindings, null);
+    }
+
+    /** {@code invocationState} is handed to every entry's context and never reaches Script bindings. */
+    public ContributionLedger execute(PreparedPlan plan, Map<String, ?> bindings, Object invocationState) {
         Objects.requireNonNull(plan, "plan");
         var entries = plan.entries();
         for (int i = 0; i < entries.size(); i++) {
@@ -42,7 +47,7 @@ public final class RenderExecutor {
                 // Once the body has run, the executor no longer owns its executable instance.
                 var invocation = invocations.set(i, null);
                 var context = new ExecutionContext(invocation.entry(), invocation.bindings(),
-                    catalog.open(invocation.origin()), failure);
+                    catalog.open(invocation.origin()), failure, invocationState);
                 try {
                     invocation.execution().execute(context);
                     catalog.verifyProvided(context.shared(), declarations.get(i).provides());

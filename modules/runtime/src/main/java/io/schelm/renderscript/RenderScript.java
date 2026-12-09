@@ -124,7 +124,7 @@ public abstract class RenderScript extends Script {
         }
         String name = "tree:" + tree.get("apiVersion") + "/" + tree.get("kind");
         try {
-            context.contribute(root, name, current.targets().requireTrees().render(tree, scope));
+            context.contribute(root, name, current.targets().requireTrees().render(tree, scope, context.invocationState()));
         } catch (RenderExecutionException failure) {
             throw failure;
         } catch (Exception | LinkageError | AssertionError failure) {

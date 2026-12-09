@@ -80,7 +80,7 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
         }
         // Scopes of resources written as trees are declared by their Scripts; they join the target-owned ones.
         var effective = new LinkedHashMap<>(scopes);
-        var targets = new TargetCatalog(registrations, (tree, scope) -> {
+        var targets = new TargetCatalog(registrations, (tree, scope, state) -> {
             var kind = io.schelm.targets.TreeBuilder.kindOf(tree);
             var key = new KubernetesDuplicateCheck.GroupKind(kind.group(), kind.kind());
             var declared = KubernetesDuplicateCheck.Scope.valueOf(scope.name());
