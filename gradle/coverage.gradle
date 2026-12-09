@@ -7,6 +7,7 @@ apply plugin: 'jacoco'
 def coverageEnabled = providers.gradleProperty('schelmCoverage').map { it.toBoolean() }.orElse(false)
 def engineTests = []
 def executionFiles = files()
+def expectedReports = files()
 def reportDirectory = layout.buildDirectory.dir('reports/jacoco/engineCoverage')
 def pluginCoverageData = providers.gradleProperty('schelmPluginCoverageData')
 
@@ -17,6 +18,12 @@ tasks.register('preparePluginCoverageAgent', Sync) {
 def coverage = tasks.register('engineCoverage') {
     group = 'verification'
     description = 'Report coverage from the existing instrumented engine Test tasks.'
+    doLast {
+        def missing = expectedReports.findAll { !it.isFile() || it.length() == 0 }
+        if (missing) {
+            throw new GradleException("Missing or empty JaCoCo reports: ${missing*.name.join(', ')}")
+        }
+    }
 }
 
 allprojects { project ->
@@ -34,6 +41,8 @@ subprojects { module ->
             }
         }
 
+        def xmlReport = reportDirectory.map { it.file("${module.name}.xml") }
+        expectedReports.from(xmlReport)
         def report = module.tasks.register('engineCoverage', JacocoReport) {
             def production = module.sourceSets.matching { it.name in ['main', 'descriptorSchema'] }
             jacocoClasspath = rootProject.configurations.jacocoAnt
@@ -50,7 +59,7 @@ subprojects { module ->
             mustRunAfter(engineTests)
             reports {
                 xml.required = true
-                xml.outputLocation = reportDirectory.map { it.file("${module.name}.xml") }
+                xml.outputLocation = xmlReport
                 html.required = false
                 csv.required = false
             }

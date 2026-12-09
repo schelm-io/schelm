@@ -42,13 +42,11 @@ relying on a combined dashboard figure. The XML artifact remains the reference
 for coverage collected by JaCoCo. Static findings, line and branch coverage,
 and passing qualification each measure different properties.
 
-Manifests coverage is a separate follow-up. Its maintained Groovy Schemas and
-Java metadata recorder belong to the manifests repository. That build checks
-the original definitions and uses a separate Java consumer with the finished
-target JAR. A future manifests analysis can use its own project and should
-measure the library tests and separately account for the metadata recorder
-and published consumers. The optional generator, its bootstrap output and
-the pinned upstream definitions have distinct roles from maintained Schemas.
+Manifests owns its coverage in its own SonarQube Cloud project. The
+companion implementation exercises the maintained Groovy library through
+its tests and the finished-JAR consumer, and instruments its handwritten
+Java metadata process during qualification.
+[Manifests coverage rollout](https://github.com/schelm-io/schelm-manifests/pull/8)
 
 ## SonarQube Cloud setup
 
@@ -60,8 +58,11 @@ bound repository, so grant repository write access only to trusted
 collaborators.
 [SonarQube Cloud secretless setup](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/github-actions-for-sonarcloud/secretless-github#gradle)
 
-The qualification job uses `contents: read` and `id-token: write`. After
-qualification and revision checks, the authentication action discovers the
+The CI entry point gives `id-token: write` to the qualification job for
+main and eligible same-repository PRs. Fork PRs and Dependabot runs use the
+same reusable qualification with `contents: read` and without OIDC
+permission. For public fork PRs, GitHub also withholds OIDC.
+After qualification and revision checks, the authentication action discovers the
 project and organization keys and exchanges GitHub's OIDC token for a
 short-lived SonarQube Cloud token. Only the scanner step receives that
 SonarQube Cloud token. The GitHub App handles PR decoration.
