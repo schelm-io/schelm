@@ -131,6 +131,8 @@ public final class ModelValidationDiagnostics implements AutoCloseable {
                 : advice(declaration) + "; declaration only; finding origin unavailable");
     }
 
+    // Match the declaration name independently of the annotation class identity in a Package loader.
+    @SuppressWarnings("java:S1872")
     private static String advice(AnnotatedElement declaration) {
         Validate validate = declaration.getAnnotation(Validate.class);
         Required required = declaration.getAnnotation(Required.class);

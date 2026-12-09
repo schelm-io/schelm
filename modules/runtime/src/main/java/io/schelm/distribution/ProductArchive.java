@@ -128,6 +128,8 @@ public final class ProductArchive {
     }
 
     /** Single outer expansion: write fresh members or compare existing bytes directly, retaining JAR hashes in memory. */
+    // prepare passes only members checked by members(), including ProductPaths and link rejection.
+    @SuppressWarnings("javasecurity:S6096")
     private static Contents read(ZipFile zip, List<ZipArchiveEntry> members, Path output, boolean reuse, Set<String> preparedPaths) throws IOException {
         Map<String, String> hashes = new HashMap<>(); Set<String> directories = new HashSet<>();
         byte[] descriptor = null; long total = 0;

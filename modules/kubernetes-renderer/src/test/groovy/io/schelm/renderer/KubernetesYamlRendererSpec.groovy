@@ -32,6 +32,8 @@ class KubernetesYamlRendererSpec extends Specification {
         }
     }
 
+    // The GString key is the input that exercises normalization to a String key.
+    @SuppressWarnings("groovydre:S8320")
     def 'class renderer treats GString values and keys as text and expands shared subtrees'() {
         given:
         String suffix = 'sample'

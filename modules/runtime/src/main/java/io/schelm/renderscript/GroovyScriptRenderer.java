@@ -33,6 +33,8 @@ public final class GroovyScriptRenderer implements FileRenderer {
         this.dependencies = List.copyOf(dependencies);
     }
 
+    // The prepared Script owns the per-entry loader so it can resolve captured helper classes at execution time.
+    @SuppressWarnings("java:S2095")
     @Override
     public PreparedExecution prepare(InputSnapshot entry, PreparationContext context) throws Exception {
         List<InputSnapshot> helpers = dependencies.stream().map(context::capture).toList();

@@ -30,6 +30,18 @@ class PackageScriptInputsSpec extends Specification {
         Files.readString(scripts.resolve('10-main.render.groovy')) == 'seen.add(View.value())'
     }
 
+    def 'declared paths admit nested folders and file name suffixes'() {
+        given:
+        Path root = Files.createDirectory(temporary.resolve('render'))
+        String name = 'group-1/nested_2/10.workload.render.groovy'
+        Path source = root.resolve(name)
+        Files.createDirectories(source.parent)
+        Files.writeString(source, '')
+
+        expect:
+        PackageScriptInputs.open(context(root, [name], [])).entries() == [name]
+    }
+
     def 'missing authoritative text fails even when the renderer JAR contains a hidden fallback'() {
         given:
         Path scripts = Files.createDirectory(temporary.resolve('render'))

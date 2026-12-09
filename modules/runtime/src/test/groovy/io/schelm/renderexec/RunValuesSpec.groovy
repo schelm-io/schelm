@@ -25,6 +25,17 @@ class RunValuesSpec extends Specification {
         }).prepare()
     }
 
+    def 'qualified run keys accept many segments without changing the name'() {
+        given:
+        String name = 'scope/' + (['part_1.2-3'] * 256).join('/')
+        def key = new RunKey<>(name, String)
+
+        expect:
+        RunKey.problem(key) == null
+        key.name() == name
+        RunKey.problem(new RunKey<>(name + '/', String)) == 'Expected a qualified key name'
+    }
+
     private static RunKey<String> stringKey(String name = 'test/text') { new RunKey<>(name, String) }
 
     def 'a reused prepared plan constructs values per run and observes earlier registration and mutation by identity'() {
