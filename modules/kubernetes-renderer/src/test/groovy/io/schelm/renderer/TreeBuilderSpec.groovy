@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderer
 
+import io.schelm.targets.TreeBuilder
 import org.yaml.snakeyaml.Yaml
 import spock.lang.Specification
 
-class YamlTreeSpec extends Specification {
+class TreeBuilderSpec extends Specification {
     def 'an ordinary key is literal and a path key expands, in write order'() {
         when:
-        Map tree = YamlTree.build {
+        Map tree = TreeBuilder.build {
             put 'argocd.argoproj.io/sync-wave', '-1'
             putPath 'spec.refresh.interval', '1h'
             nest('labels') { put 'app.kubernetes.io/name', 'sample' }
@@ -22,7 +23,7 @@ class YamlTreeSpec extends Specification {
 
     def 'null omits, putNull writes a null, and false, zero and empty values are kept'() {
         when:
-        Map tree = YamlTree.build {
+        Map tree = TreeBuilder.build {
             put 'omitted', null
             putPath 'also.omitted', null
             putNull 'literal.null'
@@ -44,20 +45,20 @@ class YamlTreeSpec extends Specification {
 
     def 'a second write names the path, and a literal key and a path key stay distinct'() {
         when:
-        YamlTree.build { nest('metadata') { put 'a', 1; put 'a', 2 } }
+        TreeBuilder.build { nest('metadata') { put 'a', 1; put 'a', 2 } }
 
         then:
         IllegalStateException twice = thrown()
         twice.message == "Key 'metadata.a' is written twice"
 
         when:
-        Map tree = YamlTree.build { put 'x.y', 1; putPath 'x.y', 2 }
+        Map tree = TreeBuilder.build { put 'x.y', 1; putPath 'x.y', 2 }
 
         then:
         tree == ['x.y': 1, x: [y: 2]]
 
         when:
-        YamlTree.build { nest('annotations') { put 'a.b/c', 1; put 'a.b/c', 2 } }
+        TreeBuilder.build { nest('annotations') { put 'a.b/c', 1; put 'a.b/c', 2 } }
 
         then:
         IllegalStateException e1 = thrown()
@@ -66,21 +67,21 @@ class YamlTreeSpec extends Specification {
 
     def 'a value that is also a parent fails in either order'() {
         when:
-        YamlTree.build { put 'spec', 'value'; putPath 'spec.name', 'x' }
+        TreeBuilder.build { put 'spec', 'value'; putPath 'spec.name', 'x' }
 
         then:
         IllegalStateException e2 = thrown()
         e2.message == "Key 'spec' holds a value and is also a parent of 'spec.name'"
 
         when:
-        YamlTree.build { putPath 'spec.name', 'x'; put 'spec', [:] }
+        TreeBuilder.build { putPath 'spec.name', 'x'; put 'spec', [:] }
 
         then:
         IllegalStateException e3 = thrown()
         e3.message == "Key 'spec' is written twice"
 
         when:
-        YamlTree.build { put 'spec', [:]; nest('spec') { put 'name', 'x' } }
+        TreeBuilder.build { put 'spec', [:]; nest('spec') { put 'name', 'x' } }
 
         then:
         IllegalStateException e4 = thrown()
@@ -89,13 +90,13 @@ class YamlTreeSpec extends Specification {
 
     def 'blank keys and blank path segments are rejected'() {
         when:
-        YamlTree.build { put ' ', 1 }
+        TreeBuilder.build { put ' ', 1 }
 
         then:
         thrown(IllegalArgumentException)
 
         when:
-        YamlTree.build { putPath 'a..b', 1 }
+        TreeBuilder.build { putPath 'a..b', 1 }
 
         then:
         IllegalArgumentException e5 = thrown()
@@ -106,7 +107,7 @@ class YamlTreeSpec extends Specification {
         given:
         Map labels = [app: 'sample']
         List items = [[key: 'one']]
-        Map tree = YamlTree.build { put 'labels', labels; put 'items', items }
+        Map tree = TreeBuilder.build { put 'labels', labels; put 'items', items }
 
         when:
         labels.app = 'changed'
@@ -124,9 +125,9 @@ class YamlTreeSpec extends Specification {
         String name = 'sample'
 
         when:
-        Map tree = YamlTree.build {
+        Map tree = TreeBuilder.build {
             put 'name', name
-            put 'data', ['one', 'two'].collect { String id -> YamlTree.build { put 'secretKey', id; putPath 'remoteRef.key', "$name/$id" } }
+            put 'data', ['one', 'two'].collect { String id -> TreeBuilder.build { put 'secretKey', id; putPath 'remoteRef.key', "$name/$id" } }
         }
 
         then:
@@ -135,7 +136,7 @@ class YamlTreeSpec extends Specification {
 
     def 'a namespaced custom resource without a target class renders with the literal annotation key'() {
         given:
-        Map document = YamlTree.build {
+        Map document = TreeBuilder.build {
             put 'apiVersion', 'external-secrets.io/v1'
             put 'kind', 'ExternalSecret'
             nest('metadata') {
@@ -147,7 +148,7 @@ class YamlTreeSpec extends Specification {
                 put 'refreshInterval', '1h'
                 nest('secretStoreRef') { put 'kind', 'ClusterSecretStore'; put 'name', 'sample-store' }
                 nest('target') { put 'name', 'sample-secret' }
-                put 'data', [YamlTree.build { put 'secretKey', 'password'; putPath 'remoteRef.key', 'sample/password' }]
+                put 'data', [TreeBuilder.build { put 'secretKey', 'password'; putPath 'remoteRef.key', 'sample/password' }]
             }
         }
         KubernetesResource resource = [asDocument: { -> document }] as KubernetesResource
@@ -160,5 +161,82 @@ class YamlTreeSpec extends Specification {
         decoded == document
         emitted.contains('argocd.argoproj.io/sync-wave: "-1"')
         emitted.indexOf('apiVersion') < emitted.indexOf('kind') && emitted.indexOf('kind') < emitted.indexOf('metadata')
+    }
+
+    def 'repeated nest blocks add distinct children, but a supplied Map is a complete value'() {
+        when:
+        Map tree = TreeBuilder.build {
+            nest('spec') { put 'a', 1 }
+            nest('spec') { put 'b', 2 }
+            put 'supplied', [x: 1]
+        }
+
+        then:
+        tree == [spec: [a: 1, b: 2], supplied: [x: 1]]
+
+        when:
+        TreeBuilder.build { put 'supplied', [x: 1]; putPath 'supplied.y', 2 }
+
+        then:
+        IllegalStateException e = thrown()
+        e.message == "Key 'supplied' holds a value and is also a parent of 'supplied.y'"
+    }
+
+    def 'GString values and keys become Strings, and supplied values are checked with their path'() {
+        given:
+        String id = 'one'
+
+        when:
+        Map tree = TreeBuilder.build { put 'name', "sample-$id"; put 'list', ["x-$id"]; put 'map', ["k-$id": "v-$id"] }
+
+        then:
+        tree == [name: 'sample-one', list: ['x-one'], map: ['k-one': 'v-one']]
+        tree.name.class == String
+        tree.list[0].class == String
+        tree.map.keySet().first().class == String
+    }
+
+    def 'rejected values name their path and leave no empty branches behind'() {
+        given:
+        Map tree
+
+        when:
+        tree = TreeBuilder.build {
+            put 'kept', 1
+            try { putPath 'a.b.c', value } catch (IllegalArgumentException e) { put 'message', e.message }
+            try { nest('n') { put 'v', value } } catch (IllegalArgumentException e) { put 'message2', e.message }
+        }
+
+        then:
+        tree.keySet().toList() == ['kept', 'message', 'message2']
+        tree.message.startsWith('a.b.c')
+        tree.message.contains(expected)
+        !tree.containsKey('a')
+        !tree.containsKey('n')
+
+        where:
+        value                     | expected
+        new Object()              | 'not a JSON value tree'
+        new Date()               | 'not a JSON value tree'
+        Double.NaN                | 'non-finite number'
+        Double.POSITIVE_INFINITY  | 'non-finite number'
+        [(1): 'x']                | 'non-String Map key'
+        cyclic()                  | 'cyclic value tree'
+    }
+
+    def 'the built tree is detached and keeps order'() {
+        when:
+        Map tree = TreeBuilder.build { put 'b', 1; put 'a', [z: 1, y: 2] }
+        tree.c = 3
+
+        then:
+        thrown(UnsupportedOperationException)
+        TreeBuilder.build { put 'b', 1; put 'a', [z: 1, y: 2] }.a.keySet().toList() == ['z', 'y']
+    }
+
+    private static Map cyclic() {
+        Map map = [:]
+        map.self = map
+        map
     }
 }
