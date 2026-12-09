@@ -10,6 +10,9 @@ def executionFiles = files()
 def expectedReports = files()
 def reportDirectory = layout.buildDirectory.dir('reports/jacoco/engineCoverage')
 def pluginCoverageData = providers.gradleProperty('schelmPluginCoverageData')
+def pluginExecutionFiles = files(pluginCoverageData.map { directory ->
+    ['supplier', 'application'].collect { new File(directory, "plugin-coverage-${it}.exec") }
+}.orElse([]))
 
 tasks.register('preparePluginCoverageAgent', Sync) {
     from({ zipTree(configurations.jacocoAgent.singleFile) }) { include 'jacocoagent.jar' }
@@ -19,6 +22,10 @@ def coverage = tasks.register('engineCoverage') {
     group = 'verification'
     description = 'Report coverage from the existing instrumented engine Test tasks.'
     doLast {
+        def missingPluginData = pluginExecutionFiles.findAll { !it.isFile() || it.length() == 0 }
+        if (missingPluginData) {
+            throw new GradleException("Incomplete published Gradle plugin coverage: ${missingPluginData*.name.join(', ')}")
+        }
         def missing = expectedReports.findAll { !it.isFile() || it.length() == 0 }
         if (missing) {
             throw new GradleException("Missing or empty JaCoCo reports: ${missing*.name.join(', ')}")
@@ -51,7 +58,7 @@ subprojects { module ->
             sourceDirectories.from(production.collectMany { it.allSource.srcDirs })
             executionData.from(executionFiles)
             if (module.name == 'schelm-gradle-plugin' && pluginCoverageData.isPresent()) {
-                executionData.from(fileTree(pluginCoverageData.get()) { include 'plugin-coverage-*.exec' })
+                executionData.from(pluginExecutionFiles)
                 def repository = rootProject.file(providers.systemProperty('maven.repo.local').get())
                 classDirectories.setFrom(new File(repository,
                     "io/schelm/schelm-gradle-plugin/${module.version}/schelm-gradle-plugin-${module.version}.jar"))

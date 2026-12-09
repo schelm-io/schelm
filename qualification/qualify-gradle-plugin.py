@@ -275,8 +275,14 @@ def main():
         command += ['--no-daemon', f'-Dorg.gradle.jvmargs={default_jvm_args} "{java_agent}"']
         started = time.monotonic()
         result = run(name, command, directory, expected)
-        assert destination.is_file() and destination.stat().st_size, f'Missing JaCoCo execution data: {destination}'
-        print(f'Published {build} coverage: {time.monotonic() - started:.2f} s, {destination.stat().st_size} bytes', flush=True)
+        try:
+            size = destination.stat().st_size if destination.is_file() else 0
+        except OSError:
+            size = 0
+        if size:
+            print(f'Published {build} coverage: {time.monotonic() - started:.2f} s, {size} bytes', flush=True)
+        else:
+            print(f'::warning::Missing or empty JaCoCo execution data: {destination}', flush=True)
         return result
 
     # The explicit public Schema plugin marker need not have been cached by

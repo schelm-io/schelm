@@ -26,6 +26,13 @@ combines their execution files with the existing root worker data and matches
 them to the same published plugin JAR. Other standalone Gradle probes and
 their child JVMs continue to contribute functional qualification evidence.
 
+If the published-producer agent cannot be prepared or started in the
+preflight, those gates run without it. A successful producer that writes
+no execution data emits a warning. A nonzero producer exit still fails
+qualification. The advisory report step requires both producer execution
+files and all expected module XML files before CI uploads coverage or
+runs Sonar analysis.
+
 The scanner analyzes the root build's production Java and Groovy source sets
 and indexes ordinary tests as tests. Compiled AST-generated types and methods
 can contribute to JaCoCo counters through their owning source files. Generated
