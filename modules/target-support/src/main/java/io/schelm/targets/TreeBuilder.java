@@ -45,6 +45,19 @@ public final class TreeBuilder {
 
     private TreeBuilder() {}
 
+    /** API group (empty for the core group) and kind of a resource tree. */
+    public record ResourceKind(String group, String kind) {
+        @Override public String toString() { return (group.isEmpty() ? "" : group + "/") + kind; }
+    }
+
+    /** Reads the resource kind from {@code apiVersion} and {@code kind}, which must be a valid version string and a nonblank kind. */
+    public static ResourceKind kindOf(Map<String, Object> tree) {
+        if (!(tree.get("apiVersion") instanceof String version) || !version.matches("(?:[a-z0-9.-]+/)?[A-Za-z0-9]+")
+                || !(tree.get("kind") instanceof String kind) || kind.isBlank())
+            throw new IllegalArgumentException("A tree resource needs string apiVersion and kind");
+        return new ResourceKind(version.contains("/") ? version.split("/", 2)[0] : "", kind);
+    }
+
     @SuppressWarnings("unchecked")
     public static Map<String, Object> build(
             @DelegatesTo(value = TreeBuilder.class, strategy = Closure.DELEGATE_FIRST) Closure<?> body) {

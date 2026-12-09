@@ -81,11 +81,12 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
         // Scopes of resources written as trees are declared by their Scripts; they join the target-owned ones.
         var effective = new LinkedHashMap<>(scopes);
         var targets = new TargetCatalog(registrations, (tree, scope) -> {
-            var key = treeKey(tree);
+            var kind = io.schelm.targets.TreeBuilder.kindOf(tree);
+            var key = new KubernetesDuplicateCheck.GroupKind(kind.group(), kind.kind());
             var declared = KubernetesDuplicateCheck.Scope.valueOf(scope.name());
             var previous = effective.putIfAbsent(key, declared);
             if (previous != null && previous != declared)
-                throw new IllegalArgumentException("Conflicting resource scopes for " + key + ": " + previous + " and " + declared);
+                throw new IllegalArgumentException("Conflicting resource scopes for " + kind + ": " + previous + " and " + declared);
             return backend.renderTree(tree);
         });
         var ledger = PackageScripts.execute(context, targets, Map.of("metadata", metadata, "environment", environment, "model", application));
@@ -95,11 +96,5 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
                 List.of(ArtifactFinalizer.Assignment.bundle(descriptor.scriptBundle(), positions, new YamlBundle())),
                 List.of(new ArtifactChecks.Request<>(new KubernetesDuplicateCheck(),
                         new KubernetesDuplicateCheck.Inputs(effective, context.defaultNamespace()))));
-    }
-    private static KubernetesDuplicateCheck.GroupKind treeKey(Map<String, Object> tree) {
-        if (!(tree.get("apiVersion") instanceof String version) || !version.matches("(?:[a-z0-9.-]+/)?[A-Za-z0-9]+")
-                || !(tree.get("kind") instanceof String kind) || kind.isBlank())
-            throw new IllegalArgumentException("A tree resource needs string apiVersion and kind");
-        return new KubernetesDuplicateCheck.GroupKind(version.contains("/") ? version.split("/", 2)[0] : "", kind);
     }
 }

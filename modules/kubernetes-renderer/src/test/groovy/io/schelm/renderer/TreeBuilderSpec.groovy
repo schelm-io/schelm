@@ -182,6 +182,23 @@ class TreeBuilderSpec extends Specification {
         e.message == "Key 'supplied' holds a value and is also a parent of 'supplied.y'"
     }
 
+    def 'a String and a GString key with the same text are rejected with the path, also when the first value is null'() {
+        given:
+        String id = 'one'
+
+        when:
+        TreeBuilder.build { put 'map', [(first): firstValue, ("k-$id"): 'second'] }
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message == 'map/k-one: duplicate Map key after String conversion'
+
+        where:
+        first   | firstValue
+        'k-one' | 'first'
+        'k-one' | null
+    }
+
     def 'GString values and keys become Strings, and supplied values are checked with their path'() {
         given:
         String id = 'one'

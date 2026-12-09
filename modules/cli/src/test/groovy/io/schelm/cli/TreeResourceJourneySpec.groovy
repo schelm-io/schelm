@@ -16,6 +16,7 @@ class TreeResourceJourneySpec extends Specification {
     private static final String EXTERNAL_SECRET = '''
 import io.schelm.targets.TargetResource.Scope
 
+// ExternalSecret is namespaced: https://github.com/external-secrets/external-secrets/blob/main/config/crds/bases/external-secrets.io_externalsecrets.yaml
 render(Scope.NAMESPACED) {
     put 'apiVersion', 'external-secrets.io/v1'
     put 'kind', 'ExternalSecret'
@@ -79,16 +80,36 @@ render(Scope.NAMESPACED) {
 
         then:
         result.status != 0
-        result.err.contains(expected)
+        expected.every { result.err.contains(it) }
         Files.readAllBytes(output.resolve('application.yaml')) == previous
 
         where:
         second                                                                | expected
-        EXTERNAL_SECRET                                                       | 'DUPLICATE_RESOURCE'
-        EXTERNAL_SECRET.replace('Scope.NAMESPACED', 'Scope.CLUSTER')          | 'phase=BACKEND'
+        EXTERNAL_SECRET                                                       | ['DUPLICATE_RESOURCE']
+        EXTERNAL_SECRET.replace('Scope.NAMESPACED', 'Scope.CLUSTER')          | ['phase=BACKEND',
+            'Conflicting resource scopes for external-secrets.io/ExternalSecret']
     }
 
-    private static void publish(Path checkout, Map<String, String> scripts) {
+    def 'a Package whose Scripts write only a tree resource renders it through the same path'() {
+        given:
+        Path checkout = temporary.resolve('generic')
+        ResolvedFixture.copyTree(plain, checkout)
+        // The descriptor still has to declare targets; no typed target is used by the selected Scripts.
+        publish(checkout, ['20-external-secret.render.groovy': EXTERNAL_SECRET], ['20-external-secret.render.groovy'])
+        Path output = temporary.resolve('generic-output')
+
+        when:
+        def result = render(checkout, output)
+
+        then:
+        assert result.status == 0 : result.err
+        def rendered = documents(Files.readString(output.resolve('application.yaml')))
+        rendered*.kind == ['ExternalSecret']
+        rendered[0].metadata.annotations['argocd.argoproj.io/sync-wave'] == '-1'
+        rendered[0].metadata.annotations['schelm.io/managed-by'] == 'schelm'
+    }
+
+    private static void publish(Path checkout, Map<String, String> scripts, List<String> only = null) {
         Path product = checkout.resolve(PACKAGE)
         Map<String, byte[]> contents = archive(product)
         Map descriptor = new YamlSlurper().parseText(new String(contents['package.yaml'], 'UTF-8'))
@@ -97,7 +118,9 @@ render(Scope.NAMESPACED) {
             if (!(name in entries)) entries << name
             contents['render/' + name] = text.getBytes('UTF-8')
         }
-        descriptor.scripts.entries = entries
+        descriptor.scripts.entries = only ?: entries
+        // Unselected Scripts must leave the archive too; membership has to match the descriptor.
+        if (only) contents.keySet().removeIf { it.startsWith('render/') && it.endsWith('.render.groovy') && !(it - 'render/' in only) }
         def builder = new YamlBuilder()
         builder.call(descriptor)
         contents['package.yaml'] = builder.toString().getBytes('UTF-8')
@@ -105,12 +128,12 @@ render(Scope.NAMESPACED) {
             contents.each { name, bytes -> zip.putNextEntry(new ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
         }
         Files.deleteIfExists(checkout.resolve('schelm.lock'))
-        def resolved = invoke(checkout.parent, ['resolve', checkout.toString()])
+        def resolved = invoke(checkout.parent, ['resolve', checkout.toString(), '--stacktrace'])
         assert resolved.status == 0 : resolved.err
     }
 
     private Map render(Path checkout, Path output) {
-        invoke(temporary, ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        invoke(temporary, ['render', checkout.toString(), '-e', 'test', '-o', output.toString(), '--stacktrace'])
     }
     private static List documents(String text) { text.split('(?m)^---$').findAll { !it.isBlank() }.collect { new YamlSlurper().parseText(it) } }
     private static Map<String, byte[]> archive(Path path) {

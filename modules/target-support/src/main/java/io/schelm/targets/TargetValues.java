@@ -100,6 +100,8 @@ public final class TargetValues {
                     Object rawKey = entry.getKey() instanceof groovy.lang.GString text ? text.toString() : entry.getKey();
                     if (!(rawKey instanceof String key))
                         throw new IllegalArgumentException(path + ": non-String Map key");
+                    if (result.containsKey(key))
+                        throw new IllegalArgumentException(pointer(path, key) + ": duplicate Map key after String conversion");
                     result.put(key, freeze(entry.getValue(), pointer(path, key), visiting));
                 }
                 return Collections.unmodifiableMap(result);

@@ -20,7 +20,8 @@ final class ScriptRenderTest {
     private final ClassLoader loader
     private final TargetCatalog targets
     private final Map scopes
-    private final Map treeScopes = new java.util.concurrent.ConcurrentHashMap()
+    // Tree scope declarations of the invocation running on this thread, as production keeps them per render.
+    private final ThreadLocal<Map> treeScopes = new ThreadLocal<>()
 
     ScriptRenderTest(ClassLoader loader, Path targetArtifact, List<Class<?>> types) {
         this.loader = Objects.requireNonNull(loader)
@@ -47,14 +48,14 @@ final class ScriptRenderTest {
         scopes = Map.copyOf(declaredScopes)
         // Tree-written resources declare their scope when rendered; the declarations join the target-owned ones.
         targets = new TargetCatalog(registrations, { Map tree, TargetResource.Scope scope ->
-            if (!(tree.apiVersion instanceof String) || !(tree.kind instanceof String))
-                throw new IllegalArgumentException('A tree resource needs string apiVersion and kind')
-            String version = tree.apiVersion
-            def gk = new KubernetesDuplicateCheck.GroupKind(version.contains('/') ? version.split('/')[0] : '', (String) tree.kind)
+            def kind = io.schelm.targets.TreeBuilder.kindOf(tree)
+            def gk = new KubernetesDuplicateCheck.GroupKind(kind.group(), kind.kind())
             def declared = KubernetesDuplicateCheck.Scope.valueOf(scope.name())
-            def previous = scopes.containsKey(gk) ? scopes[gk] : treeScopes.putIfAbsent(gk, declared)
+            def current = treeScopes.get()
+            if (current == null) throw new IllegalStateException('Tree resources render only inside PreparedRender.render')
+            def previous = scopes.containsKey(gk) ? scopes[gk] : current.putIfAbsent(gk, declared)
             if (previous != null && previous != declared)
-                throw new IllegalArgumentException("Conflicting resource scopes for $gk")
+                throw new IllegalArgumentException("Conflicting resource scopes for $kind")
             backend.renderTree(tree)
         } as TargetCatalog.Trees)
     }
@@ -71,9 +72,9 @@ final class ScriptRenderTest {
     static final class PreparedRender {
         private final PreparedPlan plan
         private final Map scopes
-        private final Map treeScopes
+        private final ThreadLocal<Map> treeScopes
 
-        private PreparedRender(PreparedPlan plan, Map scopes, Map treeScopes) {
+        private PreparedRender(PreparedPlan plan, Map scopes, ThreadLocal<Map> treeScopes) {
             this.plan = plan
             this.scopes = Map.copyOf(scopes)
             this.treeScopes = treeScopes
@@ -82,13 +83,20 @@ final class ScriptRenderTest {
         /** Fresh production Scripts/Bindings each invocation; required checks cannot be omitted. */
         ArtifactSnapshot render(Map<String, ?> bindings, String bundle, String defaultNamespace,
                                 List<ContributionProcessor.Step> operations, List<ContributionProcessor.Step> schelm) {
-            def ledger = new RenderExecutor().execute(plan, bindings)
+            def declared = new java.util.concurrent.ConcurrentHashMap()
+            treeScopes.set(declared)
+            def ledger
+            try {
+                ledger = new RenderExecutor().execute(plan, bindings)
+            } finally {
+                treeScopes.remove()
+            }
             if (ledger.contributions().isEmpty())
                 throw new IllegalArgumentException('Selected Scripts produced no YAML contributions')
             def output = new RenderOutput(ledger,
                 [ArtifactFinalizer.Assignment.bundle(bundle, (0..<ledger.contributions().size()).toList(), new YamlBundle())],
                 [new ArtifactChecks.Request(new KubernetesDuplicateCheck(),
-                    new KubernetesDuplicateCheck.Inputs(scopes + treeScopes, defaultNamespace))])
+                    new KubernetesDuplicateCheck.Inputs(scopes + declared, defaultNamespace))])
             RenderPipeline.finish(output, operations, schelm)
         }
     }
