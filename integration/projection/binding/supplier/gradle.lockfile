@@ -24,6 +24,7 @@ io.schelm:schelm-api:0.1.0-SNAPSHOT=compileClasspath,renderCompiler
 io.schelm:schelm-projection-compiler:0.1.0-SNAPSHOT=compileClasspath
 io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=compileClasspath,renderCompiler,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-runtime:0.1.0-SNAPSHOT=compileClasspath,renderCompiler
+io.schelm:schelm-target-support:0.1.0-SNAPSHOT=compileClasspath,renderCompiler
 jakarta.validation:jakarta.validation-api:3.0.2=compileClasspath,renderCompiler
 org.apache.commons:commons-compress:1.28.0=renderCompiler
 org.apache.commons:commons-lang3:3.18.0=renderCompiler
