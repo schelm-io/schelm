@@ -28,6 +28,7 @@ io.schelm:schelm-api:0.1.0-SNAPSHOT=bindingPlaygroundCompileClasspath,bindingPla
 io.schelm:schelm-projection-compiler:0.1.0-SNAPSHOT=bindingPlaygroundCompileClasspath,compileClasspath
 io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=bindingPlaygroundCompileClasspath,bindingPlaygroundRuntimeClasspath,compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-runtime:0.1.0-SNAPSHOT=bindingPlaygroundCompileClasspath,bindingPlaygroundRuntimeClasspath
+io.schelm:schelm-target-support:0.1.0-SNAPSHOT=bindingPlaygroundCompileClasspath,bindingPlaygroundRuntimeClasspath
 jakarta.validation:jakarta.validation-api:3.0.2=bindingPlaygroundCompileClasspath,bindingPlaygroundRuntimeClasspath
 org.apache.commons:commons-compress:1.28.0=bindingPlaygroundRuntimeClasspath
 org.apache.commons:commons-lang3:3.18.0=bindingPlaygroundRuntimeClasspath

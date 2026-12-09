@@ -8,6 +8,8 @@ import io.schelm.renderexec.RunKey;
 import io.schelm.renderexec.RunValues;
 import groovy.lang.Closure;
 import groovy.lang.Script;
+import io.schelm.targets.TargetResource;
+import io.schelm.targets.TreeBuilder;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -99,5 +101,35 @@ public abstract class RenderScript extends Script {
             throw context.fail(Phase.BACKEND, root, name, failure);
         }
         return type.cast(target);
+    }
+
+    /**
+     * Renders one resource written directly as a tree, without a target class. The scope is stated by the caller and
+     * never inferred, so the duplicate check treats the resource like a maintained target of the same kind.
+     * Returns the built tree.
+     */
+    public final Map<String, Object> render(TargetResource.Scope scope,
+            @groovy.lang.DelegatesTo(value = TreeBuilder.class, strategy = Closure.DELEGATE_FIRST) Closure<?> body) {
+        Active current = execution();
+        ExecutionContext context = current.context();
+        int root = context.nextRoot();
+        Objects.requireNonNull(scope, "scope");
+        Map<String, Object> tree;
+        try {
+            tree = TreeBuilder.build(body);
+        } catch (RenderExecutionException failure) {
+            throw failure;
+        } catch (Exception | LinkageError | AssertionError failure) {
+            throw context.fail(Phase.FACTORY, root, "tree", failure);
+        }
+        String name = "tree:" + tree.get("apiVersion") + "/" + tree.get("kind");
+        try {
+            context.contribute(root, name, current.targets().requireTrees().render(tree, scope));
+        } catch (RenderExecutionException failure) {
+            throw failure;
+        } catch (Exception | LinkageError | AssertionError failure) {
+            throw context.fail(Phase.BACKEND, root, name, failure);
+        }
+        return tree;
     }
 }
