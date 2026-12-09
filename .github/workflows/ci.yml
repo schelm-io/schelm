@@ -19,6 +19,9 @@ jobs:
     name: Build and test
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         working-directory: engine
@@ -101,7 +104,6 @@ jobs:
         id: sonar-source
         if: >-
           steps.coverage.outcome == 'success' &&
-          vars.SONAR_ORGANIZATION != '' && vars.SONAR_PROJECT_KEY != '' &&
           (github.ref == 'refs/heads/main' ||
             (github.event_name == 'pull_request' &&
              github.event.pull_request.base.ref == 'main' &&
@@ -133,21 +135,25 @@ jobs:
             | tee "$evidence/sonar-source-revisions.txt"
           echo "revision=$analyzed" >> "$GITHUB_OUTPUT"
 
-      - name: Submit advisory SonarQube Cloud analysis
+      - name: Authenticate to SonarQube Cloud
+        id: sonar-auth
         if: steps.sonar-source.outputs.revision != ''
+        continue-on-error: true
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
+        with:
+          export-env: false
+
+      - name: Submit advisory SonarQube Cloud analysis
+        if: steps.sonar-auth.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 10
         shell: bash
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
-          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
+          SONAR_ORGANIZATION: ${{ steps.sonar-auth.outputs.organization }}
+          SONAR_PROJECT_KEY: ${{ steps.sonar-auth.outputs.project-key }}
           ANALYZED_REVISION: ${{ steps.sonar-source.outputs.revision }}
         run: |
-          if [[ -z "$SONAR_TOKEN" ]]; then
-            echo '::notice::Sonar skipped because SONAR_TOKEN is unavailable.'
-            exit 0
-          fi
           evidence="$RUNNER_TEMP/schelm-regression"
           /usr/bin/time -p ./gradlew --console=plain --no-daemon \
             "-Dmaven.repo.local=$evidence/maven-local" \

@@ -45,14 +45,19 @@ the pinned upstream definitions have distinct roles from maintained Schemas.
 
 ## SonarQube Cloud setup
 
-A GitHub organization and SonarQube Cloud administrator binds
-`schelm-io/schelm` using the SonarQube Cloud GitHub App and selects CI-based
-analysis by disabling automatic analysis. Set the GitHub Actions repository
-variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` to the bound project's
-keys. Store an Execute Analysis credential directly as the GitHub Actions
-secret `SONAR_TOKEN`. On the OSS plan, use a SonarQube Cloud personal access
-token for an account whose project permissions are limited to analysis.
-The workflow uses `contents: read`. The GitHub App handles PR decoration.
+Bind `schelm-io/schelm` to one project using the SonarQube Cloud GitHub App
+and select CI-based analysis. A SonarQube Cloud organization administrator
+enables secretless analysis for GitHub Actions under **Administration >
+Organization settings > Analysis**. SonarQube Cloud trusts workflows in the
+bound repository, so grant repository write access only to trusted
+collaborators.
+[SonarQube Cloud secretless setup](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/github-actions-for-sonarcloud/secretless-github#gradle)
+
+The qualification job uses `contents: read` and `id-token: write`. After
+qualification and revision checks, the authentication action discovers the
+project and organization keys and exchanges GitHub's OIDC token for a
+short-lived SonarQube Cloud token. Only the scanner step receives that
+SonarQube Cloud token. The GitHub App handles PR decoration.
 
 The initial gate is advisory with no ScHelm coverage threshold. Dashboard
 results do not affect the qualification job or merge policy. The project
