@@ -16,66 +16,32 @@ permissions:
 
 jobs:
   check:
-    name: Build and test
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    defaults:
-      run:
-        working-directory: engine
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          path: engine
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' &&
+      github.repository == 'schelm-io/schelm' &&
+      (github.ref == 'refs/heads/main' ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.base.ref == 'main' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
+      }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/qualify.yml
+    with:
+      sonar: true
 
-      - name: Require an exact manifests revision
-        env:
-          MANIFESTS_REVISION: ${{ vars.SCHELM_MANIFESTS_REVISION }}
-        run: '[[ "$MANIFESTS_REVISION" =~ ^[0-9a-f]{40}$ ]]'
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: schelm-io/schelm-manifests
-          ref: ${{ vars.SCHELM_MANIFESTS_REVISION }}
-          path: manifests
-          persist-credentials: false
-
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-
-      - name: Prepare pinned offline Keycloak contracts
-        shell: bash
-        run: |
-          tools="${{ runner.temp }}/schelm-tools"
-          upstream="${{ runner.temp }}/keycloak-upstream"
-          mkdir -p "$tools" "$upstream"
-          cd "$tools"
-          curl -fsSLO https://github.com/yannh/kubeconform/releases/download/v0.7.0/CHECKSUMS
-          curl -fsSLO https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz
-          grep 'kubeconform-linux-amd64.tar.gz' CHECKSUMS | sha256sum -c
-          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
-          echo "$tools" >> "$GITHUB_PATH"
-          cd "$GITHUB_WORKSPACE/engine"
-          while read -r _checksum file; do
-            mkdir -p "$upstream/${file%%/*}"
-            curl -fsSL "https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/${file%%/*}/kubernetes/${file#*/}" \
-              -o "$upstream/$file"
-          done < examples/keycloak/upstream.sha256
-
-      - name: Prepare offline target-schema validator
-        shell: bash
-        run: |
-          python3 -m venv "${{ runner.temp }}/schelm-target-validator"
-          "${{ runner.temp }}/schelm-target-validator/bin/pip" install \
-            -r qualification/yaml-validation-requirements.txt
-          echo "SCHELM_TARGETS_PYTHON=${{ runner.temp }}/schelm-target-validator/bin/python" >> "$GITHUB_ENV"
-
-      - name: Qualify current published artifacts and Packages
-        run: |
-          bash qualification/qualify.sh \
-            "${{ runner.temp }}/schelm-regression" \
-            "${{ runner.temp }}/keycloak-upstream" "$GITHUB_WORKSPACE/manifests"
+  check-without-oidc:
+    if: >-
+      ${{ !(github.actor != 'dependabot[bot]' &&
+      github.repository == 'schelm-io/schelm' &&
+      (github.ref == 'refs/heads/main' ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.base.ref == 'main' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
+      ) }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/qualify.yml

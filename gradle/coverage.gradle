@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
+apply plugin: 'jacoco'
+
+def coverageEnabled = providers.gradleProperty('schelmCoverage').map { it.toBoolean() }.orElse(false)
+def engineTests = []
+def executionFiles = files()
+def expectedReports = files()
+def reportDirectory = layout.buildDirectory.dir('reports/jacoco/engineCoverage')
+def pluginCoverageData = providers.gradleProperty('schelmPluginCoverageData')
+def pluginExecutionFiles = files(pluginCoverageData.map { directory ->
+    ['supplier', 'application'].collect { new File(directory, "plugin-coverage-${it}.exec") }
+}.orElse([]))
+
+tasks.register('preparePluginCoverageAgent', Sync) {
+    from({ zipTree(configurations.jacocoAgent.singleFile) }) { include 'jacocoagent.jar' }
+    into(layout.buildDirectory.dir('jacoco/plugin-agent'))
+}
+def coverage = tasks.register('engineCoverage') {
+    group = 'verification'
+    description = 'Report coverage from the existing instrumented engine Test tasks.'
+    doLast {
+        def missingPluginData = pluginExecutionFiles.findAll { !it.isFile() || it.length() == 0 }
+        if (missingPluginData) {
+            throw new GradleException("Incomplete published Gradle plugin coverage: ${missingPluginData*.name.join(', ')}")
+        }
+        def missing = expectedReports.findAll { !it.isFile() || it.length() == 0 }
+        if (missing) {
+            throw new GradleException("Missing or empty JaCoCo reports: ${missing*.name.join(', ')}")
+        }
+    }
+}
+
+allprojects { project ->
+    project.plugins.withId('jacoco') {
+        project.jacoco.toolVersion = '0.8.16'
+    }
+}
+
+subprojects { module ->
+    module.plugins.withId('java') {
+        if (coverageEnabled.get()) {
+            module.pluginManager.apply('jacoco')
+            module.tasks.withType(Test).configureEach { test ->
+                test.extensions.getByType(JacocoTaskExtension).includes = ['io.schelm.*']
+            }
+        }
+
+        def xmlReport = reportDirectory.map { it.file("${module.name}.xml") }
+        expectedReports.from(xmlReport)
+        def report = module.tasks.register('engineCoverage', JacocoReport) {
+            def production = module.sourceSets.matching { it.name in ['main', 'descriptorSchema'] }
+            jacocoClasspath = rootProject.configurations.jacocoAnt
+            // Use existing outputs without scheduling Test or compilation tasks.
+            classDirectories.from(production.collectMany { it.output.classesDirs.files })
+            sourceDirectories.from(production.collectMany { it.allSource.srcDirs })
+            executionData.from(executionFiles)
+            if (module.name == 'schelm-gradle-plugin' && pluginCoverageData.isPresent()) {
+                executionData.from(pluginExecutionFiles)
+                def repository = rootProject.file(providers.systemProperty('maven.repo.local').get())
+                classDirectories.setFrom(new File(repository,
+                    "io/schelm/schelm-gradle-plugin/${module.version}/schelm-gradle-plugin-${module.version}.jar"))
+            }
+            mustRunAfter(engineTests)
+            reports {
+                xml.required = true
+                xml.outputLocation = xmlReport
+                html.required = false
+                csv.required = false
+            }
+        }
+        coverage.configure { dependsOn(report) }
+    }
+}
+
+gradle.projectsEvaluated {
+    if (coverageEnabled.get()) {
+        engineTests.addAll(subprojects.collectMany { it.tasks.withType(Test) })
+        executionFiles.from(engineTests.collect { it.extensions.getByType(JacocoTaskExtension).destinationFile })
+    }
+}

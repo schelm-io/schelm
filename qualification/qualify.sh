@@ -96,6 +96,20 @@ cli="$root/modules/cli/build/libs/schelm-cli.jar"
     2>&1 | tee "$evidence/cli-groovy.txt"
 
 # The producer builds live outside this checkout and load only published markers/artifacts.
+plugin_coverage_agent=
+if [[ "${ORG_GRADLE_PROJECT_schelmCoverage:-}" == true ]]; then
+    agent="$root/build/jacoco/plugin-agent/jacocoagent.jar"
+    if {
+        ./gradlew --console=plain :preparePluginCoverageAgent &&
+            test -s "$agent" &&
+            "$JAVA_HOME/bin/java" "-javaagent:$agent=output=none" -version
+    } 2>&1 | tee "$evidence/plugin-coverage-agent.log"; then
+        plugin_coverage_agent="$agent"
+    else
+        echo '::warning::JaCoCo agent unavailable. Published Gradle producer coverage will be incomplete.'
+    fi
+fi
+SCHELM_PLUGIN_COVERAGE_AGENT="$plugin_coverage_agent" \
 "$SCHELM_TARGETS_PYTHON" qualification/qualify-gradle-plugin.py \
     "$evidence/maven-local" "$cli" "$evidence/gradle-plugin" \
     2>&1 | tee "$evidence/gradle-plugin.log"

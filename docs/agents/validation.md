@@ -39,6 +39,9 @@ The engine CI workflow takes an exact manifests Git revision from
 `SCHELM_MANIFESTS_REVISION`. The manifests workflow takes an exact engine Git
 revision from `SCHELM_ENGINE_REVISION`.
 
+See [engine coverage and SonarQube Cloud](coverage.md) for the optional
+analysis and the coverage boundary in hosted CI.
+
 ## Focused checks
 
 - Engine only: `./gradlew build` assembles and checks the engine modules and
