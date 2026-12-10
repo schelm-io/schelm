@@ -71,6 +71,36 @@ bound objects, static fields in compiled scripts and host adapter state can
 still be shared: arbitrary scripts/backends can mutate them. Fresh namespaces
 and Script instances do not promise rollback or isolation of arbitrary code.
 
+### Conditional typed rendering
+
+Use `renderIf(condition, TargetClass) { ... }` to contribute an optional typed
+resource. The condition follows ordinary Groovy truth, just like a Script
+`if`. A truthy condition uses the same factory and backend as
+`render(TargetClass) { ... }` and returns the constructed target. A falsey
+condition returns `null` without executing the closure or allocating a render
+root or contribution.
+
+For example, with the maintained ConfigMap target registered and
+`extraSettings` a map supplied by the caller:
+
+```groovy
+import io.schelm.targets.pinned.ConfigMap
+
+renderIf(extraSettings, ConfigMap) {
+    apiVersion 'v1'
+    kind 'ConfigMap'
+    metadata {
+        name 'optional-settings'
+        namespace 'demo'
+    }
+    data(extraSettings)
+}
+```
+
+A null or empty map skips the ConfigMap. Groovy evaluates method arguments
+before calling `renderIf`, so put any lookup or other preprocessing that
+should run only when the resource is emitted inside the closure.
+
 ## Values shared by selected entries
 
 Every call to `RenderExecutor.execute` creates a fresh catalog. A prepared plan

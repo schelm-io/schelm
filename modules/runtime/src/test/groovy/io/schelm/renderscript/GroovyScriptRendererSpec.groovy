@@ -89,6 +89,52 @@ class GroovyScriptRendererSpec extends Specification {
         Trace.events.size() == 8
     }
 
+    def 'conditional typed render with #condition uses Script truth and preserves root order and identities'() {
+        given:
+        script('conditional', '''
+            def body = {
+                Trace.events << 'conditional body'
+                value 'conditional'
+            }
+            submitted << body
+            Target result = renderIf(condition, Target, body)
+            assert (condition ? result.is(rendered[0]) : result == null)
+            render(Child) { value 'following' }
+        ''')
+        def submitted = []
+        def received = []
+        def rendered = []
+        def catalog = new TargetCatalog([
+            new TargetCatalog.Registration(Target, { body ->
+                received << body
+                Target.Create.With(body)
+            }, { Target target ->
+                rendered << target
+                [text(target.value)]
+            }),
+            new TargetCatalog.Registration(Child, { Child.Create.With(it) }, { Child child -> [text(child.value)] })
+        ])
+
+        when:
+        def ledger = run(plan(catalog).prepare(), [condition: condition, submitted: submitted, rendered: rendered])
+
+        then:
+        received.size() == (emits ? 1 : 0)
+        !emits || received[0].is(submitted[0])
+        rendered.size() == (emits ? 1 : 0)
+        Trace.events.count('conditional body') == (emits ? 1 : 0)
+        ledger.contributions()*.output()*.content() == (emits ? ['conditional', 'following'] : ['following'])
+        ledger.contributions()*.origin()*.rootPosition() == (emits ? [0, 1] : [0])
+
+        where:
+        condition      | emits
+        true           | true
+        false          | false
+        null           | false
+        [:]            | false
+        [key: 'value'] | true
+    }
+
     def 'projection declarations reject a marked public constructor accompanied by a private constructor'() {
         given:
         script('invalid-projection', """
@@ -389,13 +435,15 @@ class GroovyScriptRendererSpec extends Specification {
         failure.message.contains('checkout')
         failure.message.contains(failingCode.contains('Child') ? 'Child' : 'b.render.groovy')
         failure.cause != null
-        failureKind != 'backend' || failure.cause.is(backendFailure)
+        phase != BACKEND || failure.cause.is(backendFailure)
         Trace.events.take(4) == ['create', 'apply:first', 'create', 'apply:second']
         where:
         failureKind | failingCode                                 | phase   | root
         'root'      | 'render(Child) { value missingProjection }'  | FACTORY | 1
         'validation'| 'render(Child) {}'                          | FACTORY | 1
         'backend'   | "render(Target) { value 'explode' }"        | BACKEND | 1
+        'conditional factory' | 'renderIf(true, Child) {}'                 | FACTORY | 1
+        'conditional backend' | "renderIf(true, Target) { value 'explode' }" | BACKEND | 1
         'entry'     | "throw new IllegalArgumentException('end')" | SCRIPT  | null
     }
 

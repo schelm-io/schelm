@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation;
 
 /** Ordinary Script: only explicit roots contribute; generated factories control Builder delegation. */
 public abstract class RenderScript extends Script {
@@ -101,6 +102,14 @@ public abstract class RenderScript extends Script {
             throw context.fail(Phase.BACKEND, root, name, failure);
         }
         return type.cast(target);
+    }
+
+    /**
+     * Renders the typed resource when the condition satisfies Groovy truth.
+     * Returns the constructed target, or {@code null} when skipped without running the body.
+     */
+    public final <T> T renderIf(Object condition, Class<T> targetType, Closure<?> body) {
+        return DefaultTypeTransformation.castToBoolean(condition) ? render(targetType, body) : null;
     }
 
     /**

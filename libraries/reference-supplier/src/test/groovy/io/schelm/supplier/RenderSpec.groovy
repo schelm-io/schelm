@@ -77,6 +77,37 @@ class RenderSpec extends Specification {
         value << [null, '', ' ']
     }
 
+    def 'conditional typed render emits a ConfigMap through a statically compiled call'() {
+        given:
+        Path original = Path.of(System.getProperty('schelm.renderSources'))
+        (RenderFixture.ENTRIES + 'SupplierRender.groovy').each { Files.copy(original.resolve(it), temporary.resolve(it)) }
+        Files.writeString(temporary.resolve('20-options.render.groovy'), '''
+import groovy.transform.CompileStatic
+import io.schelm.targets.pinned.ConfigMap
+
+@CompileStatic
+Map<String, String> renderOptional(Map<String, String> extraSettings, Closure<?> body) {
+    renderIf(extraSettings, ConfigMap, body)?.getData()
+}
+
+assert renderOptional([:]) { throw new AssertionError('Skipped body ran') } == null
+Map<String, String> extraSettings = [MESSAGE: 'extra']
+assert renderOptional(extraSettings) {
+    apiVersion 'v1'
+    kind 'ConfigMap'
+    metadata { name 'optional-settings' }
+    data(extraSettings)
+} == extraSettings
+''')
+
+        when:
+        def documents = parseDocuments(RenderFixture.render(RenderFixture.prepare(temporary), AuthorModels.application()))
+
+        then:
+        documents*.kind == ['ConfigMap', 'KafkaTopic', 'KafkaUser', 'ConfigMap']
+        YamlDocuments.resource(documents, 'v1', 'ConfigMap', 'optional-settings').data == [MESSAGE: 'extra']
+    }
+
     def 'fresh preparation observes an original helper edit without validation-only classes'() {
         given:
         Path original = Path.of(System.getProperty('schelm.renderSources'))
