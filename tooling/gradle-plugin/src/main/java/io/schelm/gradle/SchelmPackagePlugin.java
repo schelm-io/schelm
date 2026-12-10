@@ -131,14 +131,15 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         var generate = sbom(project, "writePackageSbom", bom, false, tooling, java21, inputs, writeDescriptor, descriptor, extension, selected, evidence);
         var repeatGenerate = sbom(project, "repeatPackageSbom", repeatBom, true, tooling, java21, inputs, writeDescriptor, descriptor, extension, selected, evidence);
         // Main's compiled output replaces our own JAR to avoid jar -> validation -> jar.
-        var renderLibraries = project.files(project.provider(() -> selected.get().stream()
-            .filter(file -> !ownJar.isPresent() || !file.equals(ownJar.get().getAsFile())).toList()), runtime, operator);
+        // IDEA's source-set importer traverses the Java compile classpath. Expose the
+        // selected JARs as Gradle file locations so they remain visible through the provider.
+        var projectDirectory = project.getLayout().getProjectDirectory();
+        var renderLibraries = project.files(selected.map(files -> files.stream()
+            .filter(file -> !ownJar.isPresent() || !file.equals(ownJar.get().getAsFile()))
+            .map(file -> projectDirectory.file(file.getAbsolutePath())).toList()), runtime, operator);
         var renderSourceSet = project.getExtensions().getByType(org.gradle.api.plugins.JavaPluginExtension.class)
             .getSourceSets().getByName("render");
         renderSourceSet.setCompileClasspath(renderSourceSet.getCompileClasspath().plus(renderLibraries));
-        // IDEA imports dependencies from the source-set configuration. Keep the validator's
-        // existing explicit classpath, including its own-JAR exclusion.
-        project.getDependencies().add(renderSourceSet.getCompileOnlyConfigurationName(), renderLibraries);
         project.getTasks().withType(GenerateRenderGdsl.class).configureEach(task -> {
             var declaration = extension.getDescriptor();
             task.getModelType().set(declaration.map(value -> descriptorString(value, "roots", "application", "type")));
