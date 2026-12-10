@@ -256,14 +256,21 @@ schelmRender {
 Run the project's Wrapper with Java 21 and the normal Package dependency repository:
 
 ```bash
-./gradlew generateRenderGdsl
+./gradlew prepareSchelmIde
 ```
 
-The task materializes selected Supplier sources and writes the local descriptor
-under `build/idea/schelm-render-gdsl`. Sync the Gradle project and reload from
-disk in IDEA. Open the generated `schelm-render.gdsl` and activate it if IDEA
-offers the activation action. The descriptor root is registered through the
-Gradle project's IDEA model. IDEA may show the root under `main`.
+This task builds the project's main classes, materializes selected Supplier
+sources, and runs `generateRenderGdsl` to refresh
+`build/idea/schelm-render-gdsl`. Use it after `clean` so IDEA can resolve types
+from the local Schema. Run `generateRenderGdsl` on its own when those classes
+are already available and only the descriptor needs refreshing. Both tasks are
+in the `schelm` group. Standalone KlumAST source mirrors, authored-Model GDSL
+and JSON Schema generation use the tasks owned by the Schema or Model build.
+
+Sync the Gradle project and reload from disk in IDEA. Open the generated
+`schelm-render.gdsl` and activate it if IDEA offers the activation action.
+The trial required manual activation. The descriptor root is registered through
+the Gradle project's IDEA model. IDEA may show the root under `main`.
 
 Open declared `*.render.groovy` entries in `render`, under the local authoring
 root or `build/schelm/imported-render`. Check the Schema, Supplier and target
@@ -278,7 +285,10 @@ The `roots.environments` and `roots.overrides` roles describe containers used to
 construct and select that instance. With no Application `roots.environment`,
 one provided Operator JAR that matches the declared Package identity and version
 can supply the editor type. If the editor cannot resolve a concrete type, the
-descriptor uses the base `Environment`.
+descriptor uses the base `Environment`. The binding names are virtual properties
+contributed by GDSL. Go to Declaration on `model` or `environment` has no source
+declaration to open. Use Go to Declaration on a completed member, such as a
+property of the Application Model or Environment, to verify its type.
 
 Check Basic Completion and declaration navigation for the typed
 `render(TargetClass) { … }` call and one nested Builder call. Check

@@ -24,6 +24,8 @@ final class SchelmRenderSources {
         extension.getEntries().convention(List.of()); extension.getHelpers().convention(List.of());
         extension.getSupplierResourcePath().convention("META-INF/schelm/supplier");
         extension.getIdeGdsl().convention(false);
+        var java = project.getExtensions().getByType(JavaPluginExtension.class);
+        var main = java.getSourceSets().getByName("main");
         var gdslDirectory = project.getLayout().getBuildDirectory().dir("idea/schelm-render-gdsl");
         project.afterEvaluate(ignored -> {
             if (!extension.getIdeGdsl().get()) return;
@@ -31,8 +33,8 @@ final class SchelmRenderSources {
             var module = project.getExtensions().getByType(IdeaModel.class).getModule();
             module.getResourceDirs().add(gdslDirectory.get().getAsFile());
             module.getGeneratedSourceDirs().add(gdslDirectory.get().getAsFile());
-            project.getTasks().register("generateRenderGdsl", GenerateRenderGdsl.class, task -> {
-                task.setGroup("ide");
+            var generate = project.getTasks().register("generateRenderGdsl", GenerateRenderGdsl.class, task -> {
+                task.setGroup("schelm");
                 task.setDescription("Refreshes local IntelliJ metadata for the selected RenderScripts.");
                 task.getEntries().set(extension.getEntries());
                 task.getTargetTypes().convention(List.of());
@@ -42,14 +44,17 @@ final class SchelmRenderSources {
                 task.getOutputDirectory().set(gdslDirectory);
                 task.dependsOn(imported);
             });
+            project.getTasks().register("prepareSchelmIde", task -> {
+                task.setGroup("schelm");
+                task.setDescription("Builds local Schema classes and refreshes the RenderScript editor inputs.");
+                task.dependsOn(main.getClassesTaskName(), generate);
+            });
         });
         var prepared = project.getTasks().register("prepareRenderSources", Sync.class, task -> {
             task.from(extension.getSourceDirectory()); task.from(imported);
             task.into(project.getLayout().getBuildDirectory().dir("schelm/render"));
             task.setDuplicatesStrategy(DuplicatesStrategy.FAIL);
         });
-        var java = project.getExtensions().getByType(JavaPluginExtension.class);
-        var main = java.getSourceSets().getByName("main");
         var render = java.getSourceSets().create("render");
         var groovy = render.getExtensions().getByType(GroovySourceDirectorySet.class);
         groovy.setSrcDirs(List.of(extension.getSourceDirectory(), imported));
