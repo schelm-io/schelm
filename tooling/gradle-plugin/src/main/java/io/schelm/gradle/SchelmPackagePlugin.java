@@ -136,6 +136,9 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         var renderSourceSet = project.getExtensions().getByType(org.gradle.api.plugins.JavaPluginExtension.class)
             .getSourceSets().getByName("render");
         renderSourceSet.setCompileClasspath(renderSourceSet.getCompileClasspath().plus(renderLibraries));
+        // IDEA imports dependencies from the source-set configuration. Keep the validator's
+        // existing explicit classpath, including its own-JAR exclusion.
+        project.getDependencies().add(renderSourceSet.getCompileOnlyConfigurationName(), renderLibraries);
         validateRender.configure(task -> {
             task.getSourceDirectory().set(extension.getRenderDirectory());
             task.dependsOn(project.provider(() -> bundled.getBuildDependencies().getDependencies(task).stream()
