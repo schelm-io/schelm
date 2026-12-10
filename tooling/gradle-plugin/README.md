@@ -259,22 +259,35 @@ Run the project's Wrapper with Java 21 and the normal Package dependency reposit
 ./gradlew generateRenderGdsl
 ```
 
-The task materializes selected Supplier sources and writes the local descriptor under
-`build/idea/schelm-render-gdsl`. Sync the Gradle project and reload from disk in IDEA.
-Open the declared `*.render.groovy` entry in the imported `render` module, under the
-local authoring root or `build/schelm/imported-render`. Check the generated resource
-root and the Schema and target libraries in module dependencies. Record the IDEA,
-Groovy plugin and Java SDK versions. If IDEA prompts to activate the descriptor,
-activate it for the evaluation checkout.
+The task materializes selected Supplier sources and writes the local descriptor
+under `build/idea/schelm-render-gdsl`. Sync the Gradle project and reload from
+disk in IDEA. Open the generated `schelm-render.gdsl` and activate it if IDEA
+offers the activation action. The descriptor root is registered through the
+Gradle project's IDEA model. IDEA may show the root under `main`.
 
-The descriptor uses the importing Application's declared Model and Environment
-roots. With no Application Environment root, one provided Operator JAR that
-matches the declared Package identity and version can supply the editor type.
-When no such type resolves, the base Environment is available. The bare typed
-`render(TargetClass) { … }` probe uses the target's compiled public Builder.
-Existing compiled annotations drive nested Builder and generic `render(Scope)`
-completion. Compare native completion and declaration navigation to the same
-entry with the descriptor absent, including an unselected same-suffix file.
+Open declared `*.render.groovy` entries in `render`, under the local authoring
+root or `build/schelm/imported-render`. Check the Schema, Supplier and target
+libraries in the `render` module's dependencies. IDEA imports those libraries
+from the render Java compile task's classpath. ScHelm exposes the selected
+bundled JARs as Gradle file locations on that classpath. Record the IDEA,
+Groovy plugin and Java SDK versions with the results.
+
+The descriptor uses the importing Application's `roots.application.type` and
+`roots.environment.type`. The `environment` binding is one selected Environment.
+The `roots.environments` and `roots.overrides` roles describe containers used to
+construct and select that instance. With no Application `roots.environment`,
+one provided Operator JAR that matches the declared Package identity and version
+can supply the editor type. If the editor cannot resolve a concrete type, the
+descriptor uses the base `Environment`.
+
+Check Basic Completion and declaration navigation for the typed
+`render(TargetClass) { … }` call and one nested Builder call. Check
+`render(Scope)` and one nested `TreeBuilder` operation separately. Compare the
+typed result with the ScHelm descriptor disabled to see whether existing KlumAST
+GDSL also contributes. For a scope control, put a same-suffix Groovy Script in
+the scratch project's IDE content outside the configured render roots. An
+undeclared Groovy file inside a render root is a validation error. If testing
+that case in IDEA, remove the control before running `validateRenderScripts`.
 
 Regenerate after moving the checkout or changing the entry selection or Package
 context. Run `clean` and reimport to remove the generated root when opting out.
