@@ -220,6 +220,67 @@ finished-product policy; `package-sbom` owns CycloneDX generation and producer
 comparisons. No second product validator or build-tool-neutral packaging engine
 is introduced.
 
+### IntelliJ RenderScript completion spike
+
+For branch evaluation, build the candidate plugin with Java 21 in the Engine
+checkout:
+
+```bash
+./gradlew :schelm-gradle-plugin:jar
+```
+
+In a scratch consumer, replace the Package plugin resolution with the local
+candidate JAR. Keep the existing repositories and normal Schema, target and
+runtime dependencies for the evaluation:
+
+```groovy
+buildscript {
+    dependencies {
+        classpath files('/absolute/path/to/engine/tooling/gradle-plugin/build/libs/schelm-gradle-plugin-0.1.0-SNAPSHOT.jar')
+    }
+}
+
+// Apply after the plugins block, if the build uses one. Remove the versioned
+// io.schelm.package request from that block while evaluating the candidate.
+apply plugin: 'io.schelm.package'
+```
+
+Opt in on the Package or Supplier project:
+
+```groovy
+schelmRender {
+    ideGdsl = true
+}
+```
+
+Run the project's Wrapper with Java 21 and the normal Package dependency repository:
+
+```bash
+./gradlew generateRenderGdsl
+```
+
+The task materializes selected Supplier sources and writes the local descriptor under
+`build/idea/schelm-render-gdsl`. Sync the Gradle project and reload from disk in IDEA.
+Open the declared `*.render.groovy` entry in the imported `render` module, under the
+local authoring root or `build/schelm/imported-render`. Check the generated resource
+root and the Schema and target libraries in module dependencies. Record the IDEA,
+Groovy plugin and Java SDK versions. If IDEA prompts to activate the descriptor,
+activate it for the evaluation checkout.
+
+The descriptor uses the importing Application's declared Model and Environment
+roots. With no Application Environment root, one provided Operator JAR that
+matches the declared Package identity and version can supply the editor type.
+When no such type resolves, the base Environment is available. The bare typed
+`render(TargetClass) { … }` probe uses the target's compiled public Builder.
+Existing compiled annotations drive nested Builder and generic `render(Scope)`
+completion. Compare native completion and declaration navigation to the same
+entry with the descriptor absent, including an unselected same-suffix file.
+
+Regenerate after moving the checkout or changing the entry selection or Package
+context. Run `clean` and reimport to remove the generated root when opting out.
+This evaluation leaves native editor behavior to the IDEA trial.
+`validateRenderScripts` remains the separate compile-only check.
+
 ## Opt-in author testing and published fixtures
 
 Apply `io.schelm.author-testing` only in a project that wants the

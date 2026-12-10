@@ -139,6 +139,15 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         // IDEA imports dependencies from the source-set configuration. Keep the validator's
         // existing explicit classpath, including its own-JAR exclusion.
         project.getDependencies().add(renderSourceSet.getCompileOnlyConfigurationName(), renderLibraries);
+        project.getTasks().withType(GenerateRenderGdsl.class).configureEach(task -> {
+            var declaration = extension.getDescriptor();
+            task.getModelType().set(declaration.map(value -> descriptorString(value, "roots", "application", "type")));
+            task.getEnvironmentType().set(declaration.map(value -> descriptorString(value, "roots", "environment", "type")));
+            task.getOperatorId().set(declaration.map(value -> descriptorString(value, "provided", "operator", "id")));
+            task.getOperatorVersion().set(declaration.map(value -> descriptorString(value, "provided", "operator", "version")));
+            task.getTargetTypes().set(declaration.map(value -> descriptorList(value, "targets", "types")));
+            task.getOperatorLibraries().from(operator);
+        });
         validateRender.configure(task -> {
             task.getSourceDirectory().set(extension.getRenderDirectory());
             task.dependsOn(project.provider(() -> bundled.getBuildDependencies().getDependencies(task).stream()
@@ -184,10 +193,24 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         } catch (java.io.IOException failure) { throw new GradleException("Cannot read plugin tooling version", failure); }
     }
 
+    private static String descriptorString(Map<String, Object> descriptor, String... path) {
+        Object value = descriptorValue(descriptor, path);
+        return value instanceof String name && !name.isBlank() ? name : null;
+    }
+
+    private static Object descriptorValue(Map<String, Object> descriptor, String... path) {
+        Object value = descriptor;
+        for (String key : path) value = value instanceof Map<?, ?> fields ? fields.get(key) : null;
+        return value;
+    }
+
+    private static List<String> descriptorList(Map<String, Object> descriptor, String... path) {
+        if (!(descriptorValue(descriptor, path) instanceof List<?> values)) return List.of();
+        return values.stream().map(Object::toString).toList();
+    }
+
     private static List<String> scriptPaths(Map<String, Object> descriptor, String key) {
-        Object scripts = descriptor.get("scripts");
-        if (!(scripts instanceof Map<?, ?> fields) || !(fields.get(key) instanceof List<?> paths)) return List.of();
-        return paths.stream().map(Object::toString).toList();
+        return descriptorList(descriptor, "scripts", key);
     }
 
     private static Map<String, Object> publishedIdentity(PublishingExtension publishing, MavenPublication product, File ownJar,

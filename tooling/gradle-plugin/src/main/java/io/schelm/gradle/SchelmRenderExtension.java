@@ -21,6 +21,7 @@ public abstract class SchelmRenderExtension {
     public abstract ListProperty<String> getEntries();
     public abstract ListProperty<String> getHelpers();
     public abstract Property<String> getSupplierResourcePath();
+    public abstract Property<Boolean> getIdeGdsl();
 
     /** Select paths relative to the Supplier's published resource directory; preserve their hierarchy. */
     public void fromSupplier(Configuration jar, String... paths) {

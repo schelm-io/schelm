@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+import java.util.regex.Pattern
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassType
+import org.jetbrains.plugins.groovy.lang.psi.api.statements.blocks.GrClosableBlock
+import org.jetbrains.plugins.groovy.lang.psi.api.statements.expressions.GrReferenceExpression
+import org.jetbrains.plugins.groovy.lang.psi.api.statements.expressions.path.GrMethodCallExpression
+
+def scriptType = 'io.schelm.renderscript.RenderScript'
+def inEntry = { element -> element?.containingFile?.originalFile?.virtualFile?.path in entryPaths }
+
+entryPaths.each { path ->
+    scriptSuperClass(pattern: '^' + Pattern.quote(path) + '$', superClass: scriptType)
+}
+
+contributor(context(scope: scriptScope())) {
+    if (!inEntry(place)) return
+    property(name: 'metadata', type: 'io.schelm.api.PackageMetadata')
+    property(name: 'model', type: findClass(modelType) ? modelType : 'io.schelm.api.Application')
+    property(name: 'environment', type: findClass(environmentType) ? environmentType : 'io.schelm.api.Environment')
+}
+
+contributor(context(scope: closureScope())) {
+    if (!inEntry(place)) return
+
+    def body = place
+    while (body != null && !(body instanceof GrClosableBlock)) {
+        body = body.parent
+    }
+    def call = body?.context
+    if (!(call instanceof GrMethodCallExpression) || call.invokedExpression.text != 'render') return
+    def bodies = call.closureArguments
+    if (bodies.length != 1 || bodies[0] != body) return
+
+    def arguments = call.expressionArguments
+    if (arguments.length != 1 || !(arguments[0] instanceof GrReferenceExpression)) return
+    def target = arguments[0].resolve()
+    if (!(target instanceof PsiClass)) return
+    if (targetTypes && !(target.qualifiedName in targetTypes)) return
+    if (!target.modifierList?.findAnnotation('io.schelm.targets.TargetResource')) return
+
+    def method = call.resolveMethod()
+    if (method?.containingClass?.qualifiedName != scriptType || method.name != 'render') return
+    def parameters = method.parameterList.parameters
+    if (parameters.length != 2 || !(parameters[0].type instanceof PsiClassType)) return
+    if (!parameters[0].type.rawType().equalsToText('java.lang.Class')) return
+
+    def builder = findClass(target.qualifiedName + '_DSL.Builder')
+    if (builder != null) delegatesTo(builder)
+}
