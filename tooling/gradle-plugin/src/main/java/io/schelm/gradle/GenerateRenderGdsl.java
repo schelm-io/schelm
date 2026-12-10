@@ -89,9 +89,14 @@ public abstract class GenerateRenderGdsl extends DefaultTask {
                 try (var reader = new InputStreamReader(jar.getInputStream(descriptor), StandardCharsets.UTF_8)) {
                     properties.load(reader);
                 }
+                if (!id.equals(properties.getProperty("id")) || !version.equals(properties.getProperty("version")))
+                    continue;
+                // The editor hint needs only thin metadata and its exact defining entry.
                 String type = properties.getProperty("environmentType", "");
-                if (id.equals(properties.getProperty("id")) && version.equals(properties.getProperty("version"))
-                        && !type.isBlank() && jar.getEntry(type.replace('.', '/') + ".class") != null)
+                if (type.isBlank()) continue;
+                String resource = type.replace('.', '/') + ".class";
+                var defining = jar.getEntry(resource);
+                if (defining != null && !defining.isDirectory() && resource.equals(defining.getName()))
                     matches.add(type);
             }
         }

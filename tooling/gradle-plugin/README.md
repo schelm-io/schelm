@@ -220,30 +220,7 @@ finished-product policy; `package-sbom` owns CycloneDX generation and producer
 comparisons. No second product validator or build-tool-neutral packaging engine
 is introduced.
 
-### IntelliJ RenderScript completion spike
-
-For branch evaluation, build the candidate plugin with Java 21 in the Engine
-checkout:
-
-```bash
-./gradlew :schelm-gradle-plugin:jar
-```
-
-In a scratch consumer, replace the Package plugin resolution with the local
-candidate JAR. Keep the existing repositories and normal Schema, target and
-runtime dependencies for the evaluation:
-
-```groovy
-buildscript {
-    dependencies {
-        classpath files('/absolute/path/to/engine/tooling/gradle-plugin/build/libs/schelm-gradle-plugin-0.1.0-SNAPSHOT.jar')
-    }
-}
-
-// Apply after the plugins block, if the build uses one. Remove the versioned
-// io.schelm.package request from that block while evaluating the candidate.
-apply plugin: 'io.schelm.package'
-```
+### IntelliJ RenderScript completion
 
 Opt in on the Package or Supplier project:
 
@@ -290,8 +267,9 @@ contributed by GDSL. Go to Declaration on `model` or `environment` has no source
 declaration to open. Use Go to Declaration on a completed member, such as a
 property of the Application Model or Environment, to verify its type.
 
-Check Basic Completion and declaration navigation for the typed
-`render(TargetClass) { … }` call and one nested Builder call. Check
+Check Basic Completion and declaration navigation for typed
+`render(TargetClass) { … }` and `renderIf(condition, TargetClass) { … }` calls,
+including a nested Builder call. Check
 `render(Scope)` and one nested `TreeBuilder` operation separately. Compare the
 typed result with the ScHelm descriptor disabled to see whether existing KlumAST
 GDSL also contributes. For a scope control, put a same-suffix Groovy Script in
@@ -301,8 +279,8 @@ that case in IDEA, remove the control before running `validateRenderScripts`.
 
 Regenerate after moving the checkout or changing the entry selection or Package
 context. Run `clean` and reimport to remove the generated root when opting out.
-This evaluation leaves native editor behavior to the IDEA trial.
-`validateRenderScripts` remains the separate compile-only check.
+IDE completion and `validateRenderScripts` are separate checks. The validator
+compiles original entries and helpers using the configured runtime base class.
 
 ## Opt-in author testing and published fixtures
 

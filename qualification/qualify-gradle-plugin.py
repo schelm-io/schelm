@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Published-artifact, genuinely external Gradle producer qualification for #56."""
+import ast
 import hashlib
 import json
 import os
@@ -189,6 +190,90 @@ def custom_supplier_prefix_controls(gradle, checkout, repository, results):
                     'prefixSetAfterFromSupplier': True, 'unchangedOuterHelperBytes': True, 'exactPublishedSupplierJar': True})
 
 
+def render_ide_controls(gradle, checkout, results):
+    """Check IDE preparation against the published plugin, without an IntelliJ installation."""
+    probe = checkout / 'render-ide'
+    ignored = shutil.ignore_patterns('build', '.gradle')
+    shutil.copytree(checkout / 'application', probe, ignore=ignored)
+    shutil.copytree(checkout / 'operator', probe / 'operator', ignore=ignored)
+    operator_build = probe / 'operator/build.gradle'
+    # The root build now owns the shared plugin classpath. Keep the Operator's
+    # library locks, but omit its standalone buildscript lock for this fixture.
+    operator_build.write_text(operator_build.read_text().replace(
+        "buildscript {\n    configurations.classpath.resolutionStrategy.activateDependencyLocking()\n}\n\n", ''))
+    settings = probe / 'settings.gradle'
+    settings.write_text(settings.read_text() + "\ninclude 'operator'\n")
+    build = probe / 'build.gradle'
+    build.write_text(build.read_text().replace(
+        "providedOperator 'example.schelm:example-operator:2.4.0'",
+        "providedOperator(providers.gradleProperty('fixtureMissingOperatorClass').present"
+        " ? files('operator-copy.jar') : project(':operator'))") + """
+def editorEnabled = providers.gradleProperty('fixtureEditor').present
+schelmRender.ideGdsl = editorEnabled
+if (providers.gradleProperty('fixtureExplicitEnvironment').present) {
+    schelmPackage.descriptor.get().roots.environment = [type: 'example.ops.Platform']
+}
+if (providers.gradleProperty('fixtureAmbiguousOperators').present) {
+    dependencies { providedOperator files('operator-copy.jar') }
+}
+afterEvaluate {
+    assert tasks.names.contains('generateRenderGdsl') == editorEnabled
+    assert tasks.names.contains('prepareSchelmIde') == editorEnabled
+    if (editorEnabled) {
+        def root = layout.buildDirectory.dir('idea/schelm-render-gdsl').get().asFile
+        assert idea.module.resourceDirs.contains(root)
+        assert idea.module.generatedSourceDirs.contains(root)
+        assert !sourceSets.main.resources.srcDirs.contains(root)
+        assert tasks.generateRenderGdsl.group == 'schelm'
+        assert tasks.prepareSchelmIde.group == 'schelm'
+    }
+}
+""")
+
+    gradle('render-ide', 'render-ide-opt-out', 'help', '-PsharedRun')
+    control = probe / 'unselected.render.groovy'
+    control.write_text('println "editor scope control"\n')
+    flags = ('-PsharedRun', '-PfixtureEditor')
+    matching = '-PrequiredOperatorVersion=2.4.0'
+    first = gradle('render-ide', 'render-ide-clean-local-operator', 'clean', 'prepareSchelmIde', *flags, matching)
+    assert 'Configuration cache entry stored' in first
+    assert '> Task :operator:jar\n' in first and '> Task :packageZip' not in first
+    assert (probe / 'build/classes/groovy/main/example/app/ServiceApplication.class').is_file()
+    descriptor = probe / 'build/idea/schelm-render-gdsl/schelm-render.gdsl'
+    text = descriptor.read_text()
+    assert "def modelType = 'example.app.ServiceApplication'" in text
+    assert "def environmentType = 'example.ops.Platform'" in text
+    assert "def targetTypes = ['io.schelm.targets.pinned.ConfigMap']" in text
+    selected = next(line for line in text.splitlines() if line.startswith('def entryPaths = '))
+    assert set(ast.literal_eval(selected.split(' = ', 1)[1])) == {
+        (probe / 'src/shared/render/main.render.groovy').as_posix(),
+        (probe / 'build/schelm/imported-render/alpha/2-config.render.groovy').as_posix(),
+        (probe / 'build/schelm/imported-render/beta/2-config.render.groovy').as_posix(),
+    }
+    cached = gradle('render-ide', 'render-ide-cache-reuse', 'clean', 'prepareSchelmIde', *flags, matching)
+    assert 'Configuration cache entry reused' in cached and descriptor.read_text() == text
+
+    gradle('render-ide', 'render-ide-operator-version-mismatch', 'generateRenderGdsl', *flags)
+    assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
+    gradle('render-ide', 'render-ide-explicit-environment', 'generateRenderGdsl', *flags, '-PfixtureExplicitEnvironment')
+    assert "def environmentType = 'example.ops.Platform'" in descriptor.read_text()
+    shutil.copy2(next((probe / 'operator/build/libs').glob('*.jar')), probe / 'operator-copy.jar')
+    gradle('render-ide', 'render-ide-ambiguous-operator', 'generateRenderGdsl', *flags, matching, '-PfixtureAmbiguousOperators')
+    assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
+    operator_copy = probe / 'operator-copy.jar'
+    with ZipFile(operator_copy) as jar:
+        thin_descriptor = jar.read('META-INF/schelm/package.properties')
+    with ZipFile(operator_copy, 'w') as jar:
+        jar.writestr('META-INF/schelm/package.properties', thin_descriptor)
+        jar.writestr('example/ops/Platform.class/', '')
+    gradle('render-ide', 'render-ide-missing-operator-class', 'generateRenderGdsl', *flags, matching, '-PfixtureMissingOperatorClass')
+    assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
+    results.append({'check': 'render-ide-preparation', 'optIn': True, 'generatedIdeaRoot': True,
+                    'selectedEntries': ['local', 'supplier', 'transitive-supplier'], 'localOperatorJar': True,
+                    'operatorVersionMismatchFallback': True, 'ambiguousOperatorFallback': True, 'exactOperatorClassEntry': True,
+                    'explicitEnvironmentPrecedence': True, 'configurationCacheReused': True})
+
+
 def shared_order_controls(gradle, run, java, cli, checkout, repository, operator, output, results):
     """Consume declared values through a real Package assembled from published Supplier JARs."""
     application = checkout / 'application'
@@ -370,6 +455,7 @@ provided = 'reassigned'
         results.append({'check': build + '-configuration-cache', 'stored': True, 'reused': True, 'tasks': producer_tasks})
 
     render_selection_controls(gradle, checkout, repository, results)
+    render_ide_controls(gradle, checkout, results)
     custom_supplier_prefix_controls(gradle, checkout, repository, results)
 
     app = checkout / 'application'
