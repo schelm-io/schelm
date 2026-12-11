@@ -2,11 +2,10 @@
 package bindingfixture.supplier
 
 import io.schelm.projection.Canvas
-import io.schelm.projection.Donor
 import io.schelm.renderscript.FromBinding
 import io.schelm.renderscript.Requires
 
 @Canvas
 class Ambiguous {
-    @Donor @FromBinding('model') @Requires Message message
+    @FromBinding('model') @Requires Message message
 }

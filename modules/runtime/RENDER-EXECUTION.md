@@ -126,7 +126,7 @@ Every requirement needs a unique provider at a strictly earlier descriptor
 position. A different Class with the same binary name cannot satisfy it.
 An Application can select a replacement provider with the same contract.
 
-Omit the name to use `RunKey.forType(contractClass)`. The default key uses
+Omit the name or use `Requires.DEFAULT_NAME` to select `RunKey.forType(contractClass)`. The default key uses
 `type/<binary-name>` for qualified names and `type-bin/<UTF-8 hex of the binary name>`
 otherwise. Explicit names follow the qualified grammar, for example
 `app/configuration`.
@@ -146,8 +146,8 @@ Shared Value operations.
 ## Experimental Canvas projections in RenderScripts
 
 Build a Canvas class with `schelm-projection-compiler` on its producer compile
-classpath. Mark each `@Donor` with one ScHelm input annotation from
-`io.schelm.renderscript`. `@FromBinding('model')` reads the completed Model from
+classpath. Mark each input with one donor annotation from
+`io.schelm.renderscript`. Both annotations imply `@Donor`. `@FromBinding('model')` reads the completed Model from
 that variable and checks assignability to the donor type. `@Requires('facts/replica')`
 selects a named shared value whose contract defaults to the donor type. The
 donor type must accept an explicitly selected `type`. Omit the name to use
@@ -157,9 +157,9 @@ source for derived fields independently of the ScHelm keys.
 ```groovy
 @Canvas
 class SupplierView {
-    @Donor @FromBinding('model') Application application
-    @Donor @Requires Endpoint primary
-    @Donor @Requires('facts/fallback') Endpoint fallback
+    @FromBinding('model') Application application
+    @Requires Endpoint primary
+    @Requires('facts/fallback') Endpoint fallback
     @From({ application.version + '/' + primary.address + '/' + fallback.address }) String route
 }
 ```

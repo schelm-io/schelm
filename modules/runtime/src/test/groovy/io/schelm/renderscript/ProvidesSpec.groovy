@@ -231,13 +231,64 @@ class ProvidesSpec extends Specification {
         events[3].is(value)
     }
 
-    def 'an incompatible Canvas donor fails preflight before any Script body'() {
+    def 'Script and Canvas accept #contractName into #receiver and preserve the original reference'() {
         given:
         List events = []
         def plan = prepare("""
-            import ${NarrowCanvas.canonicalName}
+            import ${canvas.canonicalName}
             @Override
-            protected Set<Class<?>> projectionTypes() { [NarrowCanvas] as Set }
+            protected Set<Class<?>> projectionTypes() { [${canvas.simpleName}] as Set }
+            @Requires(value = Requires.DEFAULT_NAME, type = ${contractName}.class) ${receiver} input
+            events.add(input)
+            events.add(project(${canvas.simpleName}).value)
+        """, RunKey.forType(contract), [], true)
+
+        when:
+        new RenderExecutor().execute(plan, [value: value, events: events])
+
+        then:
+        events.size() == 3
+        events.first() == 'load'
+        events[1].is(value)
+        events[2].is(value)
+
+        where:
+        canvas          | contract       | contractName   | receiver       | value
+        WideCanvas      | String         | 'String'       | 'CharSequence' | new String('provided')
+        InterfaceCanvas | CharSequence   | 'CharSequence' | 'Object'       | new StringBuilder('provided')
+        ArrayCanvas     | String[].class | 'String[]'     | 'Object[]'     | ['provided'] as String[]
+        ObjectCanvas    | String[].class | 'String[]'     | 'Object'       | ['provided'] as String[]
+    }
+
+    def 'Provides uses the type key for explicit sentinel and #testLabel'() {
+        given:
+        List events = []
+        def plan = prepare("""
+            @Provides(value = Requires.DEFAULT_NAME, type = ${contractName}.class) ${local} output = value
+        """, RunKey.forType(contract))
+
+        when:
+        new RenderExecutor().execute(plan, [value: value, events: events])
+
+        then:
+        events.size() == 1
+        events[0].is(value)
+
+        where:
+        testLabel                | contract        | contractName   | local          | value
+        'class to interface'     | CharSequence    | 'CharSequence' | 'String'       | new String('provided')
+        'interface to Object'    | Object          | 'Object'       | 'CharSequence' | new StringBuilder('provided')
+        'array covariance'       | Object[].class  | 'Object[]'     | 'String[]'     | ['provided'] as String[]
+        'array to Object'        | Object          | 'Object'       | 'String[]'     | ['provided'] as String[]
+    }
+
+    def 'an invalid Canvas donor #canvas.simpleName fails preflight before any Script body'() {
+        given:
+        List events = []
+        def plan = prepare("""
+            import ${canvas.canonicalName}
+            @Override
+            protected Set<Class<?>> projectionTypes() { [${canvas.simpleName}] as Set }
             events << 'body'
         """)
 
@@ -247,8 +298,13 @@ class ProvidesSpec extends Specification {
         then:
         def err = thrown(RenderExecutionException)
         err.phase() == DECLARATION
-        err.cause.message.contains('of type java.lang.String cannot accept shared contract java.lang.CharSequence')
+        err.cause.message.contains(diagnostic)
         events.empty
+
+        where:
+        canvas           | diagnostic
+        NarrowCanvas     | 'of type java.lang.String cannot accept shared contract java.lang.CharSequence'
+        EmptyNamedCanvas | 'Expected a qualified key name'
     }
 
     static final class WideCanvas {
@@ -257,9 +313,32 @@ class ProvidesSpec extends Specification {
         WideCanvas(@Requires(type = String) CharSequence value) { this.value = value }
     }
 
+    static final class InterfaceCanvas {
+        final Object value
+        @CanvasConstructor
+        InterfaceCanvas(@Requires(value = Requires.DEFAULT_NAME, type = CharSequence) Object value) { this.value = value }
+    }
+
+    static final class ArrayCanvas {
+        final Object[] value
+        @CanvasConstructor
+        ArrayCanvas(@Requires(type = String[].class) Object[] value) { this.value = value }
+    }
+
+    static final class ObjectCanvas {
+        final Object value
+        @CanvasConstructor
+        ObjectCanvas(@Requires(type = String[].class) Object value) { this.value = value }
+    }
+
     static final class NarrowCanvas {
         @CanvasConstructor
         NarrowCanvas(@Requires(type = CharSequence) String value) {}
+    }
+
+    static final class EmptyNamedCanvas {
+        @CanvasConstructor
+        EmptyNamedCanvas(@Requires('') String value) {}
     }
 
     def 'an early return before the provided declaration leaves its promise unmet'() {
@@ -305,6 +384,8 @@ class ProvidesSpec extends Specification {
         'Requires loop arg'   | "for (@Requires String value in ['a']) {}"                                    | 2    | 'top-level RenderScript local'
         'manual generated API' | "super.stageProvidedValue(null, 'a')"                                      | 2    | 'instead of the Script shared-value API'
         'manual base API'     | "RenderScript.readRequiredValue(this, null)"                               | 2    | 'instead of the Script shared-value API'
+        'empty required name' | "@Requires('') String value"                                                | 2    | 'Expected a qualified shared key name'
+        'narrow provider array contract' | "@Provides(type = String[].class) Object[] value = null"            | 2    | 'is not assignable to shared contract'
         'invalid name'         | "@Provides('short') String value = 'a'"                                      | 2    | 'Expected a qualified shared key name'
         'incompatible type'    | "@Provides(type = String) CharSequence value = 'a'"                          | 2    | 'is not assignable to shared contract java.lang.String'
         'primitive'            | "@Provides int value = 2"                                                   | 2    | 'require reference types'

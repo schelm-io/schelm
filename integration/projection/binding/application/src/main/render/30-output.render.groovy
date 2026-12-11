@@ -22,7 +22,7 @@ assert applicationJar.name == 'projection-application-0.1.0.jar'
 assert applicationJar.parentFile == supplierJar.parentFile
 assert supplierJar.parentFile.parentFile.name == System.getProperty('canvas.fixture.packageDigest')
 assert view.application.is(model)
-@Requires Message primary
+@Requires(Requires.DEFAULT_NAME) Message primary
 assert view.message.is(primary)
 assert view.borrowed.is(view.message)
 @Requires('fixture/alternate') Message alternate

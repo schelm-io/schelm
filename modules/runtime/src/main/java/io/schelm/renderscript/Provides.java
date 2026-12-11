@@ -10,6 +10,6 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.LOCAL_VARIABLE)
 public @interface Provides {
-    String value() default "";
+    String value() default Requires.DEFAULT_NAME;
     Class<?> type() default Void.class;
 }

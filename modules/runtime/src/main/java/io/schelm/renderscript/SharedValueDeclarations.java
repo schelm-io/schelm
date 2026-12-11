@@ -251,12 +251,17 @@ final class SharedValueDeclarations {
         Expression suppliedName = annotation.getMember("value");
         if (suppliedName != null) {
             Expression folded = transformInlineConstants(suppliedName, ClassHelper.STRING_TYPE);
-            if (!(folded instanceof ConstantExpression constant) || !(constant.getValue() instanceof String value)
-                    || !RunKey.isQualifiedName(value)) {
+            if (!(folded instanceof ConstantExpression constant) || !(constant.getValue() instanceof String value)) {
                 error(source, suppliedName, "Expected a qualified shared key name");
                 return null;
             }
-            name = value;
+            if (!Requires.DEFAULT_NAME.equals(value)) {
+                if (!RunKey.isQualifiedName(value)) {
+                    error(source, suppliedName, "Expected a qualified shared key name");
+                    return null;
+                }
+                name = value;
+            }
         }
 
         ClassNode contract = local;
