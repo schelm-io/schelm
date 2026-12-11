@@ -24,7 +24,6 @@ public final class SelectedEntryClassLoader extends GroovyClassLoader {
     @Override
     protected CompilationUnit createCompilationUnit(CompilerConfiguration configuration, CodeSource codeSource) {
         configuration.setParameters(true);
-        configuration.setPluginFactory(new RenderScriptParser());
         CompilationUnit unit = super.createCompilationUnit(configuration, codeSource);
         RenderScriptDeclarations.install(unit, entryName);
         helpers.forEach(unit::addSource);

@@ -194,7 +194,9 @@ the donor parameter type. A mapping can supply a plain `@Donor` or change the
 source kind. Unmapped donors need one declared source. A donor with both
 declared source annotations is invalid. The effective Shared keys determine
 which providers the RenderScript needs. You can also group mappings in
-`@DonorSources([…])` on a local.
+`@DonorSources([…])` on a local. Groovy discards annotations written on
+`catch` parameters before ScHelm can validate their placement. Writing a
+`@DonorSource` or `@DonorSources` there has no effect.
 
 Mapped sites require the real JVM constructor parameter names. The ScHelm
 Supplier and Package plugins emit names for their compiled Groovy sources,

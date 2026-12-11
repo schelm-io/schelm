@@ -36,7 +36,6 @@ import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.VariableExpression;
 import org.codehaus.groovy.ast.stmt.BlockStatement;
-import org.codehaus.groovy.ast.stmt.CatchStatement;
 import org.codehaus.groovy.ast.stmt.ExpressionStatement;
 import org.codehaus.groovy.ast.stmt.ForStatement;
 import org.codehaus.groovy.ast.stmt.Statement;
@@ -229,16 +228,6 @@ final class RenderScriptDeclarations {
             public void visitForLoop(ForStatement loop) {
                 checkParameters(loop.getVariable());
                 super.visitForLoop(loop);
-            }
-
-            @Override
-            public void visitCatchStatement(CatchStatement statement) {
-                var variable = statement.getVariable();
-                rejectMappingPlacement(source, variable);
-                // The selected-entry parser exposes these names only for the placement check.
-                if (!variable.getAnnotations().isEmpty())
-                    variable.getAnnotations().removeIf(node -> node.getNodeMetaData(RenderScriptParser.class) != null);
-                super.visitCatchStatement(statement);
             }
 
             private void checkParameters(Parameter... parameters) {

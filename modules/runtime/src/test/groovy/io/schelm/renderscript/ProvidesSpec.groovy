@@ -733,9 +733,6 @@ class ProvidesSpec extends Specification {
         'mixed form'         | "@Project @DonorSource(donor='value', binding='model') @DonorSources([@DonorSource(donor='other', binding='model')]) WideCanvas view" | 'or one @DonorSources container' | 3 | 55
         'duplicate donor'    | "@Project @DonorSource(donor='value', binding='model') @DonorSource(donor='value', shared='fixture/key') WideCanvas view" | 'duplicate @DonorSource mapping' | 3 | 55
         'no Project'         | "@DonorSource(donor='value', binding='model') WideCanvas view" | 'must annotate a top-level typed @Project RenderScript local' | 3 | 1
-        'catch mapping'      | "try {} catch (@DonorSource(donor='value', binding='model') Exception e) {}" | 'must annotate a top-level typed @Project RenderScript local' | 3 | 15
-        'catch alias'        | "try {} catch (@Mapped(donor='value', binding='model') IOException | RuntimeException e) {}\nimport io.schelm.renderscript.DonorSource as Mapped" | 'must annotate a top-level typed @Project RenderScript local' | 3 | 15
-        'catch container'    | "try {} catch (@io.schelm.renderscript.DonorSources([]) Exception e) {}" | 'must annotate a top-level typed @Project RenderScript local' | 3 | 15
         'empty container'    | "@Project @DonorSources([]) WideCanvas view" | 'requires at least one @DonorSource annotation' | 3 | 10
         'unknown member'     | "@Project @DonorSource(donor='value', binding='model', ignored='value') WideCanvas view" | "does not accept member 'ignored'" | 3 | 63
         'nested mapping'     | "if (true) { @Project @DonorSource(donor='value', binding='model') WideCanvas view }" | 'must annotate a top-level typed @Project RenderScript local' | 3 | 22
@@ -864,12 +861,12 @@ class ProvidesSpec extends Specification {
         'mixed declarations'   | "Set provides() { [] as Set }\n@Provides String value = 'a'"                | 2    | 'instead of authored provides()'
     }
 
-    def 'ordinary catches and unrelated annotations retain their Groovy behavior'() {
+    def 'stock Groovy ignores #annotation on a catch parameter'() {
         given:
         List events = []
         def plan = prepare("""
             try { throw new IOException('expected') }
-            catch (@Deprecated final IOException e) {
+            catch (${annotation} final IOException e) {
                 events << e.message
             }
         """)
@@ -879,6 +876,9 @@ class ProvidesSpec extends Specification {
 
         then:
         events == ['expected']
+
+        where:
+        annotation << ['@Deprecated', "@DonorSource(donor='message', binding='absent')"]
     }
 
     def 'selected entry lowering does not rewrite a captured helper class'() {
