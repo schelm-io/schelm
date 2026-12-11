@@ -7,7 +7,6 @@ import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilerConfiguration;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.security.CodeSource;
 import java.util.*;
 
 /** Isolated Java 21 / producer Groovy launcher. Never loaded by Gradle. */
@@ -26,18 +25,12 @@ public final class CompileRenderSources {
             CompilerConfiguration config = new CompilerConfiguration();
             config.setScriptBaseClass(base.getName());
             config.setTargetDirectory(output.resolve(Integer.toString(index)).toFile());
-            try (GroovyClassLoader loader = new GroovyClassLoader(CompileRenderSources.class.getClassLoader(), config) {
-                @Override protected CompilationUnit createCompilationUnit(CompilerConfiguration configuration, CodeSource codeSource) {
-                    CompilationUnit unit = super.createCompilationUnit(configuration, codeSource);
-                    for (String helper : helpers) {
-                        Path file = selected(source, helper);
-                        try { unit.addSource(file.toUri().toString(), Files.readString(file, StandardCharsets.UTF_8)); }
-                        catch (java.io.IOException failure) { throw new IllegalArgumentException("Cannot read render helper " + helper, failure); }
-                    }
-                    return unit;
-                }
-            }) {
-                loader.setResourceLoader(name -> null);
+            var sources = new LinkedHashMap<String, String>();
+            for (String helper : helpers) {
+                Path file = selected(source, helper);
+                sources.put(file.toUri().toString(), Files.readString(file, StandardCharsets.UTF_8));
+            }
+            try (GroovyClassLoader loader = selectedLoader(config, sources)) {
                 Path entry = selected(source, entries.get(index));
                 loader.parseClass(Files.readString(entry, StandardCharsets.UTF_8), entry.toUri().toString()).asSubclass(base);
             }
@@ -57,6 +50,15 @@ public final class CompileRenderSources {
         }
         Files.createDirectories(output);
         System.out.println("Compiled " + entries.size() + " independent render entries with Groovy " + GroovySystem.getVersion() + "; entry bodies were not executed");
+    }
+
+    private static GroovyClassLoader selectedLoader(CompilerConfiguration config, Map<String, String> helpers)
+            throws ReflectiveOperationException {
+        // The validator process has the published runtime; the Gradle plugin itself has no runtime dependency.
+        Class<?> loader = Class.forName("io.schelm.renderscript.SelectedEntryClassLoader");
+        return loader.asSubclass(GroovyClassLoader.class)
+            .getConstructor(ClassLoader.class, CompilerConfiguration.class, Map.class)
+            .newInstance(CompileRenderSources.class.getClassLoader(), config, helpers);
     }
 
     private static Path selected(Path directory, String relative) {

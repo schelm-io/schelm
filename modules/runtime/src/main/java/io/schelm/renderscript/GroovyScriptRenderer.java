@@ -11,12 +11,11 @@ import io.schelm.renderplan.InputSnapshot;
 import io.schelm.renderplan.PreparationContext;
 import groovy.lang.Binding;
 import groovy.lang.GroovyClassLoader;
-import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilerConfiguration;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
-import java.security.CodeSource;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -35,22 +34,15 @@ public final class GroovyScriptRenderer implements FileRenderer {
 
     @Override
     public PreparedExecution prepare(InputSnapshot entry, PreparationContext context) throws Exception {
-        List<InputSnapshot> helpers = dependencies.stream().map(context::capture).toList();
+        var helpers = new LinkedHashMap<String, String>();
+        for (String dependency : dependencies) {
+            InputSnapshot helper = context.capture(dependency);
+            helpers.put(helper.source().uri().toString(), text(helper));
+        }
         CompilerConfiguration configuration = new CompilerConfiguration();
         configuration.setScriptBaseClass(RenderScript.class.getName());
-        // Per-entry compilation scope. No filesystem source lookup, global compiler cache or added checkout URL.
-        GroovyClassLoader loader = new GroovyClassLoader(libraries, configuration) {
-            @Override
-            protected CompilationUnit createCompilationUnit(CompilerConfiguration config, CodeSource source) {
-                CompilationUnit unit = super.createCompilationUnit(config, source);
-                for (InputSnapshot helper : helpers)
-                    unit.addSource(helper.source().uri().toString(), text(helper));
-                return unit;
-            }
-        };
-        // Groovy close() clears captured class definitions needed for deferred resolution.
-        // The compiled Script class retains this per-entry loader for the prepared unit's lifetime.
-        loader.setResourceLoader(name -> null);
+        // The compiled Script retains its loader for deferred resolution during execution.
+        GroovyClassLoader loader = new SelectedEntryClassLoader(libraries, configuration, helpers);
         Class<?> compiled = loader.parseClass(text(entry), entry.source().uri().toString());
         Class<? extends RenderScript> scriptClass = compiled.asSubclass(RenderScript.class);
         return bindings -> {
