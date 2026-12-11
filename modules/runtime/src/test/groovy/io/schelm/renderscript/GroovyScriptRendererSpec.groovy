@@ -290,6 +290,10 @@ class GroovyScriptRendererSpec extends Specification {
                 static { Trace.events << 'helper initialized' }
                 String value() { new Detail().value() }
             }
+            class Later {
+                static { Trace.events << 'later helper initialized' }
+                String value() { 'later captured helper' }
+            }
         """)
         write('helpers/Detail.groovy', """
             package captured
@@ -313,8 +317,9 @@ class GroovyScriptRendererSpec extends Specification {
         Files.delete(directory.resolve('deferred.render.groovy'))
         expect:
         run(prepared, [helperName: 'captured.Deferred']).contributions()*.output()*.content() == ['captured helper']
+        run(prepared, [helperName: 'captured.Later']).contributions()*.output()*.content() == ['later captured helper']
         run(prepared, [helperName: 'captured.Deferred']).contributions()*.output()*.content() == ['captured helper']
-        Trace.events == ['helper initialized', 'detail initialized']
+        Trace.events == ['helper initialized', 'detail initialized', 'later helper initialized']
     }
 
     @Unroll
