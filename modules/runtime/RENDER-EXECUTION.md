@@ -104,65 +104,43 @@ should run only when the resource is emitted inside the closure.
 ## Values shared by selected entries
 
 Every call to `RenderExecutor.execute` creates a fresh catalog. A prepared plan
-can be reused with different completed Models and Environments. An executing
-entry uses `ExecutionContext.shared()` or `this.shared` in a Script. Declare
-reusable keys and value types in ordinary compiled Package libraries. Two
-keys with the same qualified name and exact `Class` address the same slot.
-Separately compiled helper classes have independent identities, even when
-their names match.
-
-An ordinary selected entry can contribute zero output. The
-[neutral Supplier recipe](../../libraries/reference-supplier/README.md) prepares
-a completed configuration snapshot after Kafka preparation. The
-provider and consumer below are separate Script sources.
+can be reused with different completed Models and Environments. Selected
+RenderScripts declare shared values on explicitly typed, top-level locals
+through `io.schelm.renderscript.Provides` and `Requires`.
 
 ```groovy
 // Selected provider
-@Override Set<RunKey<?>> requires() { [KafkaRenderInputs.INPUTS, SupplierKafkaProjection.USER] as Set }
-@Override Set<RunKey<?>> provides() { [CONFIG] as Set }
-this.shared.eager(CONFIG) { active ->
-    NeutralRenderValues.complete(metadata, environment, active.require(KafkaRenderInputs.INPUTS).names, model.config)
-}
+@Requires('standard-supplier/kafka-inputs') KafkaRenderInputs kafka
+@Provides('standard-supplier/neutral-config')
+NeutralRenderValues config = NeutralRenderValues.complete(metadata, environment, kafka.names, model.config)
 
-// Consumer
-@Override Set<RunKey<?>> requires() { [CONFIG] as Set }
-def config = this.shared.require(CONFIG)
+// Later selected consumer
+@Requires('standard-supplier/neutral-config') NeutralRenderValues config
 ```
 
-The methods default to empty sets. Each declaration is called once and
-snapshotted immediately after it returns. Declarations can inspect installed
-Bindings before the body runs. At that point shared values and target
-rendering are unavailable. Declarations execute trusted authored code.
+A key uses its exact contract Class and qualified name. The contract defaults
+to the local type. An explicit `type` allows a narrower provider local or a
+wider consumer local. Dependencies are validated before any body runs.
+Every requirement needs a unique provider at a strictly earlier descriptor
+position. A different Class with the same binary name cannot satisfy it.
+An Application can select a replacement provider with the same contract.
 
-Every declared requirement needs a unique declared provider at a strictly
-earlier descriptor position with the exact key class. Missing, duplicate,
-mismatched and out-of-order declarations fail before bodies. An explicitly
-selected Application replacement can serve the same consumer declarations.
-Only the declaring provider may register its promised value, and it must do so
-by the end of its body even when unread. Unclaimed names can be registered
-without declaration and reads can remain dynamic. An entry can read its own
-registered key in its body without listing it as an entry precondition.
+Omit the name to use `RunKey.forType(contractClass)`. The default key uses
+`type/<binary-name>` for qualified names and `type-bin/<UTF-8 hex of the binary name>`
+otherwise. Explicit names follow the qualified grammar, for example
+`app/configuration`.
 
-| Operation | Availability |
-| --- | --- |
-| `value(key, object)` | Ready as soon as the registration succeeds. An earlier body can register its own result directly. |
-| `eager(key, factory)` | Attempts the factory synchronously during registration. |
-| `lazy(key, factory)` | Fulfils the registration promise immediately and attempts construction only on the first read. |
-| `require(key)` | Returns the exact registered reference. |
+`@Requires` supplies the initializer at the authored declaration. A
+`@Provides` local has an explicit initializer and its reference is final.
+The object's own type determines whether it can be mutated. Each entry runs
+once in selected order. A provided reference becomes available after the
+body returns successfully, including completion of its `finally` blocks.
+Every declared output must be initialized and nonnull even when unread.
+A failed run discards its contributions. Later entries receive the original
+references. Artifact finalization follows execution.
 
-A lazy factory receives the facade for the requesting entry. Capture inputs
-in locals and use the provided facade for nested reads. A dynamic factory
-dependency can be registered after the factory itself, provided it exists
-when demanded. Recursive construction, missing slots, nulls, mismatched
-classes and duplicate registration fail the run. The first failure carries
-the requester and any known registration or provider origins. Catching it
-inside a factory or Script still fails execution.
-
-The entry facade is confined to the active entry and execution thread. The executor
-releases catalog-owned references before postprocessing. Readers receive the
-original references. Each author decides which contents are read-only and whether
-to share deliberate mutations. Shared values can include authored configuration
-text published by an earlier entry. Final artifacts are formed after execution.
+Trusted renderer adapters use `ExecutionContext.shared()` for lower-level
+Shared Value operations.
 
 ## Experimental Canvas projections in RenderScripts
 
@@ -170,13 +148,10 @@ Build a Canvas class with `schelm-projection-compiler` on its producer compile
 classpath. Mark each `@Donor` with one ScHelm input annotation from
 `io.schelm.renderscript`. `@FromBinding('model')` reads the completed Model from
 that variable and checks assignability to the donor type. `@Requires('facts/replica')`
-selects a named shared value of the exact donor class. Bare `@Requires` selects
-`RunKey.forType(DonorClass)`. Canvas `from` shorthand selects a source for derived
-fields independently of the ScHelm keys. The experimental default-key
-convention forms `type/<binary-name>` when that name is valid. Other names
-use `type-bin/<UTF-8 hex of the binary name>`, such as for nested types.
-A raw key with the same qualified name and exact class addresses the same slot.
-The existing planner and catalog rules apply to both spellings.
+selects a named shared value whose contract defaults to the donor type. The
+donor type must accept an explicitly selected `type`. Omit the name to use
+the same default key convention as a Script local. Canvas `from` selects a
+source for derived fields independently of the ScHelm keys.
 
 ```groovy
 @Canvas
@@ -200,9 +175,8 @@ ScHelm checks Binding inputs and adds the declared shared requirements during
 normal pre-body planning. It reads opt-in metadata from the public generated
 `@CanvasConstructor` in donor order. When `project` runs, that same plan reads
 current Binding and shared values and passes the original references to the
-constructor. To publish for later entries, separately declare the key in
-`provides()` and register the result with `this.shared.value(VIEW, project(SupplierView))`.
-The Supplier and producing entry can share a typed `RunKey` constant.
+constructor. To publish for later entries, annotate the local with
+`@Provides SupplierView view = project(SupplierView)`.
 
 ## Factory and backend adapters
 

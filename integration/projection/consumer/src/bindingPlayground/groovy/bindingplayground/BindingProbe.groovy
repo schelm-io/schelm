@@ -21,23 +21,16 @@ class BindingProbe {
         List<SupplierView> observed = []
         Map binding = [model: model, primary: primary, fallback: fallback, events: events, observed: observed]
 
-        assert !SupplierPlan.DEFAULT_ENDPOINT.equals(SupplierPlan.FALLBACK_ENDPOINT)
-        assert SupplierPlan.DEFAULT_ENDPOINT.type().is(Endpoint)
-        assert SupplierPlan.FALLBACK_ENDPOINT.type().is(Endpoint)
-        assert SupplierPlan.requires() == [SupplierPlan.DEFAULT_ENDPOINT, SupplierPlan.FALLBACK_ENDPOINT] as Set
-
         def root = new InputRoot('playground', Path.of(args[0]))
         def renderer = new GroovyScriptRenderer(BindingProbe.classLoader, new TargetCatalog([]), [])
         def catalog = new RendererCatalog([new RendererCatalog.Registration('groovy', ['.render.groovy'], renderer)])
         def planner = new RenderPlanner(catalog)
         def explicit = execute(planner, root, binding, ['facts', 'explicit', 'application'])
-        assert events == ['facts:provides', 'supplier:provides', 'supplier:requires', 'application:requires',
-                          'facts:body', 'supplier:body', 'application:body']
+        assert events == ['facts:body', 'supplier:body', 'application:body']
         def factory = execute(planner, root, binding, ['facts', 'factory', 'application'])
-        assert events == ['facts:provides', 'supplier:provides', 'supplier:requires', 'application:requires',
-                          'facts:body', 'supplier:body', 'application:body']
+        assert events == ['facts:body', 'supplier:body', 'application:body']
         def local = execute(planner, root, binding, ['facts', 'local'])
-        assert events == ['facts:provides', 'local:requires', 'facts:body', 'local:body']
+        assert events == ['facts:body', 'local:body']
 
         [explicit, factory, local, new SupplierView(model, primary, fallback)].each { SupplierView view ->
             assert view.model.is(model) && view.primary.is(primary) && view.fallback.is(fallback)
@@ -51,8 +44,8 @@ class BindingProbe {
         } catch (RenderExecutionException failure) {
             assert failure.phase() == RenderExecutionException.Phase.DECLARATION
             assert failure.cause.message.contains('Missing declared provider')
-            assert failure.cause.message.contains(SupplierPlan.VIEW.name())
-            assert events == ['facts:provides', 'local:requires', 'application:requires']
+            assert failure.cause.message.contains('playground/supplier-view')
+            assert events.empty
             assert observed.empty
         }
         try {
@@ -61,7 +54,7 @@ class BindingProbe {
         } catch (RenderExecutionException failure) {
             assert failure.phase() == RenderExecutionException.Phase.SHARED
             assert failure.cause.message.contains('Value is unregistered')
-            assert failure.cause.message.contains(SupplierPlan.VIEW.name())
+            assert failure.cause.message.contains('playground/supplier-view')
             assert events == ['facts:provides', 'local:requires', 'facts:body', 'local:body', 'unregistered:body']
             assert observed.size() == 1
         }

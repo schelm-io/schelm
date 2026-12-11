@@ -39,16 +39,14 @@ class DeclaredInputJourneySpec extends Specification {
         descriptor.scripts.entries = kafkaEntries.take(3) + '10-catalog.render.groovy' + kafkaEntries.drop(3)
         descriptor.scripts.helpers = [supplierHelper]
         entries['render/' + supplierHelper] = supplierText
-        entries['render/10-catalog.render.groovy'] = '''import io.schelm.renderexec.RunKey
+        entries['render/10-catalog.render.groovy'] = '''import io.schelm.renderscript.Requires
 import io.schelm.supplier.KafkaRenderInputs
-import io.schelm.supplier.SupplierKafkaProjection
+import io.schelm.renderer.StrimziKafkaUser
 import io.schelm.renderer.ConfigMapProjection
 import supplier.render.SupplierRender
 
-@Override
-Set<RunKey<?>> requires() { [KafkaRenderInputs.INPUTS, SupplierKafkaProjection.USER] as Set }
-
-def kafka = this.shared.require(KafkaRenderInputs.INPUTS)
+@Requires('standard-supplier/kafka-inputs') KafkaRenderInputs kafka
+@Requires('standard-supplier/kafka-user') StrimziKafkaUser kafkaUser
 SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName(metadata.id), configEntries:kafka.names])
 '''.getBytes('UTF-8')
         entries['package.yaml'] = yaml(descriptor).getBytes('UTF-8')

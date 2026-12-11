@@ -1,4 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import io.schelm.renderexec.RunKey
+import io.schelm.renderscript.Provides
 
-this.shared.value(new RunKey('neutral/default-image-input', String), 'example/default:1')
+@Provides('neutral/default-image-input') String image = 'example/default:1'

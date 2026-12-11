@@ -215,7 +215,7 @@ def main():
         ('missing-provider', [PROJECT], 'Missing declared provider'),
         ('provider-order', [PROJECT, FACTS], 'Declared provider must precede its consumer'),
         ('wrong-provider-class', [control('wrong-provider-class'), PROJECT], 'java.lang.String has a different Class identity'),
-        ('same-name', [control('same-name'), PROJECT], 'bindingfixture.supplier.Message has a different Class identity'),
+        ('same-name', [control('same-name'), control('same-name-consumer')], 'bindingfixture.supplier.Message has a different Class identity'),
         ('duplicate-key', [FACTS, control('duplicate-key'), PROJECT], 'Duplicate declared provider'),
         ('ambiguous-source', [control('ambiguous-source')], 'donor argument 1 requires exactly one @FromBinding or @Requires'),
         ('missing-binding', [control('missing-binding')], "Expected Binding variable 'missingModel'"),
@@ -224,10 +224,7 @@ def main():
     ]:
         scenario(label, entries, diagnostic)
     scenario('undeclared', [FACTS, control('undeclared')], 'was not declared by this entry', 'SCRIPT')
-    scenario('duplicate-registration', [FACTS, control('duplicate-registration')],
-             'Only the declaring provider may register this key', 'SHARED')
     scenario('promised-only', [FACTS, control('no-publication')], 'Promised value was not registered', 'SHARED')
-    scenario('local-no-registration', [FACTS, control('local'), control('raw-read')], 'Value is unregistered', 'SHARED')
     assert scenario('local', [FACTS, control('local')]) == positive
     assert scenario('raw-default-alias', [control('raw-default-provider'), PROJECT, OUTPUT]) == positive
 

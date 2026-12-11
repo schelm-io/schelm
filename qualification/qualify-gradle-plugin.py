@@ -32,12 +32,11 @@ def render_selection_controls(gradle, checkout, repository, results):
     source.mkdir(parents=True)
     (source / 'entry.render.groovy').write_text("""import external.selection.NestedHelper
 import external.selection.LiteralHelper
-import io.schelm.renderexec.RunKey
+import io.schelm.renderscript.Provides
 
 @groovy.transform.Field final Object initializer = failInitializer()
 Object failInitializer() { throw new AssertionError('compile-only validation instantiated the Script') }
-Set<RunKey<?>> provides() { throw new AssertionError('compile-only validation evaluated provides') }
-Set<RunKey<?>> requires() { throw new AssertionError('compile-only validation evaluated requires') }
+@Provides String selected = failInitializer()
 
 throw new AssertionError('selection-entry-executed')
 """)
@@ -324,6 +323,9 @@ def main():
 @io.schelm.renderscript.Provides String provided = 'original'
 provided = 'reassigned'
 ''', 'jar', 'The variable [provided] is declared final but is reassigned'),
+        ('required-narrowing', original_entry + '''
+@io.schelm.renderscript.Requires(type = CharSequence) String narrowInput
+''', 'jar', 'Required local type java.lang.String cannot accept shared contract java.lang.CharSequence'),
     ]:
         (render / entries[0]).write_text(text)
         gradle('supplier', 'supplier-render-' + name, task, expected=expected)

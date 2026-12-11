@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package example.render
 
-import io.schelm.renderexec.RunKey
 import io.schelm.renderscript.RenderScript
 import io.schelm.supplier.NeutralRenderValues
 import io.schelm.targets.pinned.Deployment
 import io.schelm.targets.pinned.Service
 
 final class SharedTargets {
-    static final RunKey<String> WORKLOAD_IMAGE = new RunKey<>('neutral/workload-image', String)
-    static final RunKey<String> TEXT = new RunKey<>('neutral/produced-text', String)
-    static final RunKey<List> EXCHANGE = new RunKey<>('neutral/exchange', List)
 
     static void workload(RenderScript script, NeutralRenderValues config, int replicaCount, String imageName) {
         String resourceName = config.configMapName + '-app'

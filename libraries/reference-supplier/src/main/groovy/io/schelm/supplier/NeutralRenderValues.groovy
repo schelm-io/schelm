@@ -2,7 +2,6 @@
 package io.schelm.supplier
 
 import io.schelm.api.PackageMetadata
-import io.schelm.renderexec.RunKey
 import io.schelm.renderer.ConfigMapProjection
 import io.schelm.targets.yaml.ManifestYaml
 import groovy.transform.CompileStatic
@@ -13,7 +12,6 @@ import java.security.MessageDigest
 /** Completed configuration and resolved names for the neutral Supplier recipe. */
 @CompileStatic
 final class NeutralRenderValues {
-    static final RunKey<NeutralRenderValues> CONFIG = new RunKey<>('standard-supplier/neutral-config', NeutralRenderValues)
 
     final String configMapName
     final Map<String, String> configEntries

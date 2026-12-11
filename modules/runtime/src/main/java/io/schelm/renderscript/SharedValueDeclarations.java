@@ -8,18 +8,23 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.codehaus.groovy.ast.ASTNode;
 import org.codehaus.groovy.ast.AnnotationNode;
 import org.codehaus.groovy.ast.ClassCodeVisitorSupport;
 import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.ClassNode;
+import org.codehaus.groovy.ast.DynamicVariable;
 import org.codehaus.groovy.ast.Parameter;
 import org.codehaus.groovy.ast.expr.ClassExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.DeclarationExpression;
 import org.codehaus.groovy.ast.expr.EmptyExpression;
 import org.codehaus.groovy.ast.expr.Expression;
+import org.codehaus.groovy.ast.expr.MethodCallExpression;
+import org.codehaus.groovy.ast.expr.PropertyExpression;
+import org.codehaus.groovy.ast.expr.VariableExpression;
 import org.codehaus.groovy.ast.stmt.BlockStatement;
 import org.codehaus.groovy.ast.stmt.ExpressionStatement;
 import org.codehaus.groovy.ast.stmt.Statement;
@@ -35,7 +40,15 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.*;
 final class SharedValueDeclarations {
     private static final ClassNode RENDER_SCRIPT = ClassHelper.make(RenderScript.class);
     private static final ClassNode PROVIDES = ClassHelper.make(Provides.class);
+    private static final ClassNode REQUIRES = ClassHelper.make(Requires.class);
     private static final ClassNode RUN_KEY = ClassHelper.make(RunKey.class);
+
+    private static final String PROVIDE_KEYS = "providedSharedKeys";
+    private static final String REQUIRE_KEYS = "requiredSharedKeys";
+    private static final String STAGE_VALUE = "stageProvidedValue";
+    private static final String READ_VALUE = "readRequiredValue";
+
+    private record Local(Key key, boolean providing) {}
 
     private record Key(String name, ClassNode contract) {
         Expression expression() {
@@ -55,27 +68,26 @@ final class SharedValueDeclarations {
 
     private static void transform(SourceUnit source, ClassNode type) {
         BlockStatement body = entryBody(type);
-        var declarations = new LinkedHashMap<DeclarationExpression, Key>();
+        var declarations = new LinkedHashMap<DeclarationExpression, Local>();
         if (body != null) {
             for (Statement statement : body.getStatements()) {
                 if (statement instanceof ExpressionStatement expression
                         && expression.getExpression() instanceof DeclarationExpression declaration
-                        && !declaration.getAnnotations(PROVIDES).isEmpty()) {
-                    declarations.put(declaration, providedKey(source, declaration));
+                        && hasMarker(declaration)) {
+                    declarations.put(declaration, declaredLocal(source, declaration));
                 }
             }
+            for (String name : List.of("requires", "provides", REQUIRE_KEYS, PROVIDE_KEYS)) {
+                var method = type.getDeclaredMethod(name, Parameter.EMPTY_ARRAY);
+                if (method != null)
+                    error(source, method, "Use @Requires and @Provides instead of authored " + name + "()");
+            }
         }
-        rejectNested(source, type, declarations);
-        if (declarations.isEmpty()) return;
-        if (type.getDeclaredMethod("provides", Parameter.EMPTY_ARRAY) != null
-                || type.getDeclaredMethod("requires", Parameter.EMPTY_ARRAY) != null) {
-            error(source, declarations.keySet().iterator().next(),
-                "Cannot combine @Provides with authored provides() or requires() methods");
-            return;
-        }
-        if (declarations.containsValue(null)) return;
+        checkAuthoredCode(source, type, body != null, declarations);
+        if (declarations.isEmpty() || declarations.containsValue(null)) return;
 
         var outputs = new ArrayList<Expression>();
+        var inputs = new ArrayList<Expression>();
         var lowered = new ArrayList<Statement>();
         Statement tail = body.getStatements().getLast();
         for (Statement statement : body.getStatements()) {
@@ -83,21 +95,39 @@ final class SharedValueDeclarations {
             if (!(statement instanceof ExpressionStatement expression)
                     || !(expression.getExpression() instanceof DeclarationExpression declaration)
                     || !declarations.containsKey(declaration)) continue;
-            Key key = declarations.get(declaration);
-            var local = declaration.getVariableExpression();
-            local.setModifiers(local.getModifiers() | Modifier.FINAL);
-            outputs.add(key.expression());
-            var staging = stmt(callThisX("stageProvidedValue", args(key.expression(), varX(local))));
-            staging.setSourcePosition(declaration);
-            lowered.add(staging);
-            // Groovy returns the last expression implicitly, including a declaration.
-            if (statement == tail) lowered.add(stmt(varX(local)));
+            Local local = declarations.get(declaration);
+            Key key = local.key();
+            if (local.providing()) {
+                var variable = declaration.getVariableExpression();
+                variable.setModifiers(variable.getModifiers() | Modifier.FINAL);
+                outputs.add(key.expression());
+                var staging = stmt(callThisX(STAGE_VALUE, args(key.expression(), varX(variable))));
+                staging.setSourcePosition(declaration);
+                lowered.add(staging);
+                // Groovy returns the last expression implicitly, including a declaration.
+                if (statement == tail) lowered.add(stmt(varX(variable)));
+            } else {
+                inputs.add(key.expression());
+                var read = callThisX(READ_VALUE, args(key.expression()));
+                read.setSourcePosition(declaration);
+                declaration.setRightExpression(read);
+            }
         }
         body.getStatements().clear();
         body.getStatements().addAll(lowered);
-        type.addMethod("provides", Modifier.PUBLIC, ClassHelper.make(Set.class).getPlainNodeReference(),
-            Parameter.EMPTY_ARRAY, ClassNode.EMPTY_ARRAY,
-            returnS(callX(ClassHelper.make(Set.class), "of", args(outputs))));
+        declareKeys(type, PROVIDE_KEYS, outputs);
+        declareKeys(type, REQUIRE_KEYS, inputs);
+    }
+
+    private static void declareKeys(ClassNode type, String method, List<Expression> keys) {
+        if (keys.isEmpty()) return;
+        // Set.copyOf combines repeated reads of the same key. Provided keys must be distinct.
+        var expressions = args(keys);
+        var value = method.equals(REQUIRE_KEYS)
+            ? callX(ClassHelper.make(Set.class), "copyOf", args(callX(ClassHelper.make(List.class), "of", expressions)))
+            : callX(ClassHelper.make(Set.class), "of", expressions);
+        type.addMethod(method, Modifier.PROTECTED, ClassHelper.make(Set.class).getPlainNodeReference(),
+            Parameter.EMPTY_ARRAY, ClassNode.EMPTY_ARRAY, returnS(value));
     }
 
     private static BlockStatement entryBody(ClassNode type) {
@@ -106,39 +136,73 @@ final class SharedValueDeclarations {
         return run != null && run.getCode() instanceof BlockStatement block ? block : null;
     }
 
-    private static void rejectNested(SourceUnit source, ClassNode type, Map<DeclarationExpression, Key> declarations) {
+    private static boolean hasMarker(DeclarationExpression declaration) {
+        return !declaration.getAnnotations(PROVIDES).isEmpty() || !declaration.getAnnotations(REQUIRES).isEmpty();
+    }
+
+    private static void checkAuthoredCode(SourceUnit source, ClassNode type, boolean entry,
+                                          Map<DeclarationExpression, Local> declarations) {
         new ClassCodeVisitorSupport() {
             @Override
             protected SourceUnit getSourceUnit() { return source; }
 
             @Override
             public void visitDeclarationExpression(DeclarationExpression declaration) {
-                if (!declarations.containsKey(declaration) && !declaration.getAnnotations(PROVIDES).isEmpty())
-                    error(source, declaration, "@Provides must annotate a top-level RenderScript local");
+                if (!declarations.containsKey(declaration) && hasMarker(declaration))
+                    error(source, declaration, "@Requires or @Provides must annotate a top-level RenderScript local");
                 super.visitDeclarationExpression(declaration);
+            }
+
+            @Override
+            public void visitMethodCallExpression(MethodCallExpression call) {
+                if (entry && legacySharedCall(call))
+                    error(source, call, "Use @Requires and @Provides instead of the Script shared-value API");
+                super.visitMethodCallExpression(call);
             }
         }.visitClass(type);
     }
 
-    private static Key providedKey(SourceUnit source, DeclarationExpression declaration) {
+    private static boolean legacySharedCall(MethodCallExpression call) {
+        String method = Objects.toString(call.getMethodAsString(), "");
+        Expression receiver = call.getObjectExpression();
+        boolean onScript = receiver instanceof VariableExpression variable && variable.isThisExpression();
+        if (onScript && List.of("getShared", STAGE_VALUE, READ_VALUE).contains(method)) return true;
+        if (!List.of("require", "value", "lazy", "eager").contains(method)) return false;
+        return receiver instanceof PropertyExpression property && "shared".equals(property.getPropertyAsString())
+                && property.getObjectExpression() instanceof VariableExpression owner && owner.isThisExpression()
+            || receiver instanceof VariableExpression variable && "shared".equals(variable.getName())
+                && variable.getAccessedVariable() instanceof DynamicVariable;
+    }
+
+    private static Local declaredLocal(SourceUnit source, DeclarationExpression declaration) {
+        var provides = declaration.getAnnotations(PROVIDES);
+        var requires = declaration.getAnnotations(REQUIRES);
+        if (!provides.isEmpty() && !requires.isEmpty()) {
+            error(source, declaration, "A Shared Value local cannot combine @Requires and @Provides");
+            return null;
+        }
+        boolean providing = !provides.isEmpty();
+        var annotation = (providing ? provides : requires).getFirst();
+        String marker = providing ? "@Provides" : "@Requires";
         if (declaration.isMultipleAssignmentDeclaration() || declaration.getVariableExpression().isDynamicTyped()) {
-            error(source, declaration, "@Provides requires a single explicitly typed local");
+            error(source, declaration, marker + " requires a single explicitly typed local");
             return null;
         }
-        if (declaration.getRightExpression() instanceof EmptyExpression) {
-            error(source, declaration, "@Provides requires an initializer");
+        boolean hasInitializer = !(declaration.getRightExpression() instanceof EmptyExpression);
+        if (providing != hasInitializer) {
+            error(source, declaration, providing ? "@Provides requires an initializer" : "@Requires must omit the initializer");
             return null;
         }
-        var annotation = declaration.getAnnotations(PROVIDES).getFirst();
         ClassNode local = declaration.getVariableExpression().getOriginType();
         Key key = key(source, annotation, local);
         if (key == null) return null;
-        if (!assignable(local, key.contract())) {
-            error(source, declaration, "Provided local type " + local.getName()
-                + " is not assignable to shared contract " + key.contract().getName());
+        if (providing ? !assignable(local, key.contract()) : !assignable(key.contract(), local)) {
+            error(source, declaration, providing
+                ? "Provided local type " + local.getName() + " is not assignable to shared contract " + key.contract().getName()
+                : "Required local type " + local.getName() + " cannot accept shared contract " + key.contract().getName());
             return null;
         }
-        return key;
+        return new Local(key, providing);
     }
 
     private static Key key(SourceUnit source, AnnotationNode annotation, ClassNode local) {
@@ -161,7 +225,7 @@ final class SharedValueDeclarations {
                 error(source, suppliedType, "Expected a shared contract class");
                 return null;
             }
-            contract = type.getType();
+            if (!type.getType().equals(ClassHelper.make(Void.class))) contract = type.getType();
         }
         if (ClassHelper.isPrimitiveType(local) || ClassHelper.isPrimitiveType(contract)) {
             error(source, annotation, "Shared declarations require reference types");

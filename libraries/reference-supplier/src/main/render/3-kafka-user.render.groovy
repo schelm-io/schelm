@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import io.schelm.renderexec.RunKey
-import io.schelm.supplier.SupplierKafkaProjection
+import io.schelm.renderer.StrimziKafkaUser
+import io.schelm.renderscript.Requires
 import supplier.render.SupplierRender
 
-@Override
-Set<RunKey<?>> requires() { [SupplierKafkaProjection.USER] as Set }
-
-SupplierRender.renderUser(this, this.shared.require(SupplierKafkaProjection.USER))
+@Requires('standard-supplier/kafka-user') StrimziKafkaUser kafkaUser
+SupplierRender.renderUser(this, kafkaUser)

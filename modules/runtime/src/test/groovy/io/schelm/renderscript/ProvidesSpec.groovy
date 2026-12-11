@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderscript
 
+import io.schelm.projection.CanvasConstructor
 import io.schelm.renderexec.EntryExecution
 import io.schelm.renderexec.ExecutionContext
 import io.schelm.renderexec.PreparedExecution
@@ -25,26 +26,36 @@ import static io.schelm.renderexec.RenderExecutionException.Phase.*
 class ProvidesSpec extends Specification {
     @TempDir Path directory
 
-    private PreparedPlan prepare(String script, RunKey<?> key = null, List<String> helpers = []) {
+    private PreparedPlan prepare(String script, RunKey<?> key = null, List<String> helpers = [], boolean lazyProvider = false) {
         def runtime = new GroovyScriptRenderer(getClass().classLoader, new TargetCatalog([]), helpers)
         def registrations = [new RendererCatalog.Registration('script', ['.render.groovy'], runtime)]
         def root = new InputRoot('selected', directory)
-        Files.writeString(directory.resolve('entry.render.groovy'), 'import io.schelm.renderscript.Provides\n' + script)
+        Files.writeString(directory.resolve('entry.render.groovy'), 'import io.schelm.renderscript.*\n' + script)
         def entries = [new SourceSelection(root, 'entry.render.groovy')]
         if (key != null) {
             FileRenderer host = { entry, preparation ->
                 return ({ bindings ->
                     new EntryExecution() {
-                        @Override Set<RunKey<?>> requires() { [key] as Set }
+                        @Override Set<RunKey<?>> provides() { lazyProvider ? [key] as Set : Set.of() }
+                        @Override Set<RunKey<?>> requires() { lazyProvider ? Set.of() : [key] as Set }
                         @Override void execute(ExecutionContext context) {
-                            bindings.events << context.shared().require(key)
+                            if (lazyProvider) {
+                                context.shared().lazy(key) {
+                                    bindings.events << 'load'
+                                    bindings.value
+                                }
+                            } else {
+                                bindings.events << context.shared().require(key)
+                            }
                         }
                     }
                 } as PreparedExecution)
             }
             registrations << new RendererCatalog.Registration('host', ['.host'], host)
             Files.writeString(directory.resolve('read.host'), '')
-            entries << new SourceSelection(root, 'read.host')
+            def hostEntry = new SourceSelection(root, 'read.host')
+            if (lazyProvider) entries.addFirst(hostEntry)
+            else entries.add(hostEntry)
         }
         new RenderPlanner(new RendererCatalog(registrations)).plan(entries).prepare()
     }
@@ -152,6 +163,60 @@ class ProvidesSpec extends Specification {
         events == ['body completed']
     }
 
+    def 'a Script local reads the exact contract at its declaration and combines with Canvas donors'() {
+        given:
+        List events = []
+        String value = new String('provided')
+        def plan = prepare("""
+            import ${WideCanvas.canonicalName}
+            @Override
+            protected Set<Class<?>> projectionTypes() { [WideCanvas] as Set }
+            events << 'before local'
+            @Requires(type = String) CharSequence result
+            events << result
+            events << project(WideCanvas).value
+        """, RunKey.forType(String), [], true)
+
+        when:
+        new RenderExecutor().execute(plan, [value: value, events: events])
+
+        then:
+        events == ['before local', 'load', 'provided', 'provided']
+        events[2].is(value)
+        events[3].is(value)
+    }
+
+    def 'an incompatible Canvas donor fails preflight before any Script body'() {
+        given:
+        List events = []
+        def plan = prepare("""
+            import ${NarrowCanvas.canonicalName}
+            @Override
+            protected Set<Class<?>> projectionTypes() { [NarrowCanvas] as Set }
+            events << 'body'
+        """)
+
+        when:
+        new RenderExecutor().execute(plan, [events: events])
+
+        then:
+        def err = thrown(RenderExecutionException)
+        err.phase() == DECLARATION
+        err.cause.message.contains('of type java.lang.String cannot accept shared contract java.lang.CharSequence')
+        events.empty
+    }
+
+    static final class WideCanvas {
+        final CharSequence value
+        @CanvasConstructor
+        WideCanvas(@Requires(type = String) CharSequence value) { this.value = value }
+    }
+
+    static final class NarrowCanvas {
+        @CanvasConstructor
+        NarrowCanvas(@Requires(type = CharSequence) String value) {}
+    }
+
     def 'an early return before the provided declaration leaves its promise unmet'() {
         given:
         def plan = prepare('''
@@ -185,12 +250,15 @@ class ProvidesSpec extends Specification {
         'conditional local'    | "if (true) { @Provides String value = 'a' }"                               | 2    | 'top-level RenderScript local'
         'method local'         | "void helper() { @Provides String value = 'a' }\nassert true"               | 2    | 'top-level RenderScript local'
         'unknown member'       | "@Provides(unknown = 'a') String value = 'a'"                              | 2    | 'is not part of the annotation Provides'
+        'narrow Requires'      | "@Requires(type = CharSequence) String value"                               | 2    | 'cannot accept shared contract java.lang.CharSequence'
+        'initialized Requires' | "@Requires String value = 'a'"                                              | 2    | 'must omit the initializer'
+        'legacy Shared read'   | "this.shared.require(null)"                                                | 2    | 'instead of the Script shared-value API'
         'invalid name'         | "@Provides('short') String value = 'a'"                                      | 2    | 'Expected a qualified shared key name'
         'incompatible type'    | "@Provides(type = String) CharSequence value = 'a'"                          | 2    | 'is not assignable to shared contract java.lang.String'
         'primitive'            | "@Provides int value = 2"                                                   | 2    | 'require reference types'
         'dynamic local'        | "@Provides def value = 'a'"                                                 | 2    | 'single explicitly typed local'
         'missing initializer'  | "@Provides String value"                                                   | 2    | 'requires an initializer'
-        'mixed declarations'   | "Set provides() { [] as Set }\n@Provides String value = 'a'"                | 3    | 'Cannot combine @Provides with authored'
+        'mixed declarations'   | "Set provides() { [] as Set }\n@Provides String value = 'a'"                | 2    | 'instead of authored provides()'
     }
 
     def 'selected entry lowering does not rewrite a captured helper class'() {

@@ -28,14 +28,14 @@ public abstract class RenderScript extends Script {
     // The guard retains only the detached context shell after execution.
     private volatile Runnable guard;
 
-    public Set<RunKey<?>> provides() { return Set.of(); }
-    public Set<RunKey<?>> requires() { return Set.of(); }
+    protected Set<RunKey<?>> providedSharedKeys() { return Set.of(); }
+    protected Set<RunKey<?>> requiredSharedKeys() { return Set.of(); }
 
     /** Lists the projection classes this entry may construct through {@link #project(Class)}. */
     protected Set<Class<?>> projectionTypes() { return Set.of(); }
 
     final Set<RunKey<?>> declaredRequirements() {
-        var explicit = requires();
+        var explicit = requiredSharedKeys();
         var selected = Objects.requireNonNull(projectionTypes(), "projectionTypes");
         if (selected.isEmpty() || explicit == null) return explicit;
         var requires = new LinkedHashSet<>(explicit);
@@ -51,7 +51,7 @@ public abstract class RenderScript extends Script {
 
     /** Constructs a declared Canvas projection for the current entry. */
     public final <T> T project(Class<T> type) throws Throwable {
-        var shared = getShared();
+        var shared = sharedValues();
         var plan = projectionInputs.get(Objects.requireNonNull(type, "type"));
         if (plan == null) throw new IllegalArgumentException("Projection " + type.getName() + " was not declared by this entry");
         return type.cast(plan.construct(getBinding(), shared));
@@ -68,7 +68,7 @@ public abstract class RenderScript extends Script {
     }
 
     final void publishProvidedValues() {
-        for (var publication : execution().provided()) publication.accept(getShared());
+        for (var publication : execution().provided()) publication.accept(sharedValues());
     }
 
     final void detach() {
@@ -76,8 +76,12 @@ public abstract class RenderScript extends Script {
         projectionInputs = Map.of();
     }
 
-    /** Access scoped to the current body execution. */
-    public final RunValues getShared() {
+    /** Compiler-generated read at the authored local declaration. */
+    protected final <T> T readRequiredValue(RunKey<T> key) {
+        return sharedValues().require(key);
+    }
+
+    private RunValues sharedValues() {
         return execution().context().shared();
     }
 

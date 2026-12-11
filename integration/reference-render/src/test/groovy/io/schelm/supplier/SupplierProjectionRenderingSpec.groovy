@@ -124,19 +124,17 @@ def input = CompiledProjectionProducer.from(metadata, environment, model)
         Path targets = Path.of(System.getProperty('schelm.targets'))
         Path scripts = Files.createTempDirectory(temporary, 'scripts')
         Files.writeString(scripts.resolve('projection.render.groovy'), '''
-import io.schelm.renderexec.RunKey
+import io.schelm.renderscript.Provides
 import io.schelm.supplier.KafkaTopicBatch
 import io.schelm.supplier.KafkaTopics
-import io.schelm.supplier.SupplierKafkaProjection
+import io.schelm.renderer.StrimziKafkaUser
 import supplier.render.SupplierRender
 
-@Override
-Set<RunKey<?>> provides() { ''' + (kafka ? '[KafkaTopics.TOPICS, SupplierKafkaProjection.USER]' : '[]') + ''' as Set }
-''' + entry + '''
-if (input.kafkaEnabled) {
-    this.shared.value(KafkaTopics.TOPICS, new KafkaTopicBatch(input.topics))
-    this.shared.value(SupplierKafkaProjection.USER, input.user)
-}
+''' + entry + (kafka ? '''
+@Provides(value = 'standard-supplier/kafka-topics', type = KafkaTopics)
+KafkaTopicBatch topicBatch = new KafkaTopicBatch(input.topics)
+@Provides('standard-supplier/kafka-user') StrimziKafkaUser kafkaUser = input.user
+''' : '') + '''
 SupplierRender.renderConfig(this, input)
 ''')
         Path supplier = Path.of(System.getProperty('schelm.renderSources'), 'order/render')

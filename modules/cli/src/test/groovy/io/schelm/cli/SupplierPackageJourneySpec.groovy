@@ -163,8 +163,7 @@ class SupplierPackageJourneySpec extends Specification {
         String replacement = switch (provider) {
             case 'handwritten' -> source
             case 'empty' -> source.replace('new LocalTopics(rows)', 'new LocalTopics([])')
-            case 'wrong Class' -> source.replace('KafkaTopics.TOPICS',
-                "new RunKey('standard-supplier/kafka-topics', LocalTopics)")
+            case 'wrong Class' -> source.replace(", type = KafkaTopics", "")
             default -> ''
         }
         Files.writeString(entry, replacement)
@@ -259,7 +258,7 @@ class SupplierPackageJourneySpec extends Specification {
         inputs
     }
 
-    def 'a caught late shared-value error preserves the previous packaged CLI output'() {
+    def 'a late null provided value preserves the previous packaged CLI output'() {
         given:
         Path checkout = resolvedSyncCheckout()
         Path output = seedSyncOutput(checkout)
@@ -268,11 +267,7 @@ class SupplierPackageJourneySpec extends Specification {
         Path inputs = copyRenderInputs(checkout)
         Path late = inputs.resolve('20-options.render.groovy')
         Files.writeString(late, Files.readString(late) + '''
-try {
-    this.shared.require(new io.schelm.renderexec.RunKey('sync-service/missing', String))
-} catch (io.schelm.renderexec.RenderExecutionException ignored) {
-    // An authored catch cannot accept the contributions already produced by previous entries.
-}
+@io.schelm.renderscript.Provides('sync-service/invalid') String invalid = null
 ''')
 
         when:

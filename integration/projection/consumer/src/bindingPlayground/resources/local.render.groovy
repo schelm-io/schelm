@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import bindingplayground.Endpoint
+import bindingplayground.PlaygroundModel
 import bindingplayground.SupplierFactory
-import bindingplayground.SupplierPlan
-import io.schelm.renderexec.RunKey
-
-Set<RunKey<?>> requires() {
-    events << 'local:requires'
-    SupplierPlan.requires()
-}
+import bindingplayground.SupplierView
+import io.schelm.renderscript.Requires
 
 events << 'local:body'
-observed << SupplierFactory.create(binding, shared)
+@Requires Endpoint primary
+@Requires('playground/fallback') Endpoint fallback
+observed << SupplierFactory.create((PlaygroundModel) model, primary, fallback)

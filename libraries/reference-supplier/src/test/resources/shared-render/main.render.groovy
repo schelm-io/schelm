@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import io.schelm.renderexec.RunKey
+import io.schelm.renderer.StrimziKafkaUser
+import io.schelm.renderscript.Provides
+import io.schelm.renderscript.Requires
 import io.schelm.supplier.KafkaRenderInputs
 import io.schelm.supplier.NeutralRenderValues
-import io.schelm.supplier.SupplierKafkaProjection
 
-@Override
-Set<RunKey<?>> requires() { [KafkaRenderInputs.INPUTS, SupplierKafkaProjection.USER] as Set }
-
-@Override
-Set<RunKey<?>> provides() { [NeutralRenderValues.CONFIG] as Set }
-
-this.shared.eager(NeutralRenderValues.CONFIG) { active ->
-    probe.prepare(metadata, environment, model, applicationSetting, active.require(KafkaRenderInputs.INPUTS))
-}
-probe.observe(this.shared.require(NeutralRenderValues.CONFIG))
+@Requires('standard-supplier/kafka-inputs') KafkaRenderInputs kafka
+@Requires('standard-supplier/kafka-user') StrimziKafkaUser kafkaUser
+@Provides('standard-supplier/neutral-config') NeutralRenderValues config =
+    probe.prepare(metadata, environment, model, applicationSetting, kafka)
+probe.observe(config)

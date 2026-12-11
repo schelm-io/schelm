@@ -85,7 +85,7 @@ provide the same completed Environment construction seam to both renderer forms.
 projection and text library. Its SupplierKafkaProjection resolves shared names
 against Facts, constructs Topic views for admitted rows, and prepares KafkaUser
 before resource emission. The Topic RenderScript claims the exact
-`KafkaTopics.TOPICS` interface key and invokes the maintained target Builder.
+`standard-supplier/kafka-topics` key of contract type `KafkaTopics` and invokes the maintained target Builder.
 Applications select the original Supplier provider or a local implementation of
 that interface.
 

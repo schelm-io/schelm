@@ -6,6 +6,7 @@ import io.schelm.renderscript.*
 import spock.lang.*
 import java.nio.file.*
 
+import static io.schelm.renderexec.RenderExecutionException.Phase.DECLARATION
 import static io.schelm.renderexec.RenderExecutionException.Phase.SHARED
 
 class RunValuesSpec extends Specification {
@@ -298,12 +299,12 @@ class RunValuesSpec extends Specification {
         def source = new InputRoot('original', directory)
         Files.writeString(directory.resolve('Adhoc.groovy'), 'class Adhoc {}')
         Files.writeString(directory.resolve('first.render.groovy'), '''
-            import io.schelm.renderexec.RunKey
-            this.shared.value(new RunKey('test/helper', Adhoc), new Adhoc())
+            import io.schelm.renderscript.Provides
+            @Provides('test/helper') Adhoc output = new Adhoc()
         ''')
         Files.writeString(directory.resolve('second.render.groovy'), '''
-            import io.schelm.renderexec.RunKey
-            this.shared.require(new RunKey('test/helper', Adhoc))
+            import io.schelm.renderscript.Requires
+            @Requires('test/helper') Adhoc input
         ''')
         def renderer = new GroovyScriptRenderer(getClass().classLoader, new TargetCatalog([]), ['Adhoc.groovy'])
         def planner = new RenderPlanner(new RendererCatalog([new RendererCatalog.Registration('script', ['.render.groovy'], renderer)]))
@@ -312,7 +313,7 @@ class RunValuesSpec extends Specification {
         new RenderExecutor().execute(plan, [:])
         then:
         def failure = thrown(RenderExecutionException)
-        failure.phase() == SHARED
+        failure.phase() == DECLARATION
         failure.entryPosition() == 1
         failure.cause.typeName() == 'Adhoc'
         failure.cause.message.contains('different Class identity')

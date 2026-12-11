@@ -10,7 +10,7 @@ import io.schelm.renderscript.Requires
 
 @Canvas(from = { alternate })
 class RenderView {
-    @Donor @Requires('fixture/alternate') Message alternate
+    @Donor @Requires(value = 'fixture/alternate', type = Message) Message alternate
     @Donor @FromBinding('model') Application application
     @Donor @Deprecated @Requires Message message
 
