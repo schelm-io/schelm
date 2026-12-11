@@ -242,7 +242,7 @@ class SupplierPackageJourneySpec extends Specification {
         then:
         result.status == 9
         result.out.empty
-        result.err.contains('phase=SHARED; source role=render inputs; entry=2')
+        result.err.contains('phase=SCRIPT; source role=render inputs; entry=2')
         result.err.contains('explicit Kafka user name must be a valid Kubernetes resource name')
         !result.err.contains('Duplicate neutral configuration setting')
     }

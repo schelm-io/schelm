@@ -84,8 +84,14 @@ class ProvidesSpec extends Specification {
         given:
         List events = []
         def plan = prepare('''
-            void stageProvidedValue(io.schelm.renderexec.RunKey key, String value) {
-                throw new AssertionError('authored writer')
+            abstract class CustomBase extends RenderScript {
+                void stageProvidedValue(io.schelm.renderexec.RunKey key, String value) {
+                    throw new AssertionError('authored base overload')
+                }
+            }
+            @groovy.transform.BaseScript CustomBase selected
+            void stageProvidedValue(io.schelm.renderexec.RunKey key, CharSequence value) {
+                throw new AssertionError('authored Script overload')
             }
             @Requires String input
             @Provides('fixture/copy') String output = input
@@ -97,6 +103,26 @@ class ProvidesSpec extends Specification {
 
         then:
         events == ['load', 'actual']
+    }
+
+    def 'an entry without declaration locals has empty metadata even with a custom base'() {
+        given:
+        List events = []
+        def plan = prepare('''
+            import io.schelm.renderexec.RunKey
+            abstract class CustomBase extends RenderScript {
+                protected Set<RunKey<?>> requiredSharedKeys() { [RunKey.forType(String)] as Set }
+                protected Set<RunKey<?>> providedSharedKeys() { [RunKey.forType(Integer)] as Set }
+            }
+            @groovy.transform.BaseScript CustomBase selected
+            events << 'body'
+        ''')
+
+        when:
+        new RenderExecutor().execute(plan, [events: events])
+
+        then:
+        events == ['body']
     }
 
     def 'publishes a provided reference after an early return and authored finally'() {
@@ -275,6 +301,10 @@ class ProvidesSpec extends Specification {
         'duplicate Provides'  | "@Provides @Provides('fixture/other') String value = 'a'"                   | 2    | 'only one declaration annotation'
         'Requires on Field'   | "@groovy.transform.Field @Requires String value"                           | 2    | 'top-level RenderScript local'
         'Requires parameter'  | "void helper(@Requires String value) {}\nassert true"                    | 2    | 'top-level RenderScript local'
+        'Requires closure arg'| "def read = { @Requires String value -> value }"                             | 2    | 'top-level RenderScript local'
+        'Requires loop arg'   | "for (@Requires String value in ['a']) {}"                                    | 2    | 'top-level RenderScript local'
+        'manual generated API' | "super.stageProvidedValue(null, 'a')"                                      | 2    | 'instead of the Script shared-value API'
+        'manual base API'     | "RenderScript.readRequiredValue(this, null)"                               | 2    | 'instead of the Script shared-value API'
         'invalid name'         | "@Provides('short') String value = 'a'"                                      | 2    | 'Expected a qualified shared key name'
         'incompatible type'    | "@Provides(type = String) CharSequence value = 'a'"                          | 2    | 'is not assignable to shared contract java.lang.String'
         'primitive'            | "@Provides int value = 2"                                                   | 2    | 'require reference types'

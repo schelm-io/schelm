@@ -74,8 +74,8 @@ public abstract class RenderScript extends Script {
     }
 
     /** Compiler-generated call that captures the value of a completed local declaration. */
-    protected final <T> void stageProvidedValue(RunKey<T> key, T value) {
-        execution().provided().add(shared -> shared.value(key, value));
+    protected static <T> void stageProvidedValue(RenderScript script, RunKey<T> key, T value) {
+        script.execution().provided().add(shared -> shared.value(key, value));
     }
 
     final void publishProvidedValues() {
@@ -88,8 +88,8 @@ public abstract class RenderScript extends Script {
     }
 
     /** Compiler-generated read at the authored local declaration. */
-    protected final <T> T readRequiredValue(RunKey<T> key) {
-        return sharedValues().require(key);
+    protected static <T> T readRequiredValue(RenderScript script, RunKey<T> key) {
+        return script.sharedValues().require(key);
     }
 
     private RunValues sharedValues() {

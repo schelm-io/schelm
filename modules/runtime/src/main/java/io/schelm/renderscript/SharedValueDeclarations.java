@@ -20,6 +20,7 @@ import org.codehaus.groovy.ast.FieldNode;
 import org.codehaus.groovy.ast.MethodNode;
 import org.codehaus.groovy.ast.Parameter;
 import org.codehaus.groovy.ast.expr.ClassExpression;
+import org.codehaus.groovy.ast.expr.ClosureExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.DeclarationExpression;
 import org.codehaus.groovy.ast.expr.EmptyExpression;
@@ -29,6 +30,7 @@ import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.VariableExpression;
 import org.codehaus.groovy.ast.stmt.BlockStatement;
 import org.codehaus.groovy.ast.stmt.ExpressionStatement;
+import org.codehaus.groovy.ast.stmt.ForStatement;
 import org.codehaus.groovy.ast.stmt.Statement;
 import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilePhase;
@@ -86,12 +88,12 @@ final class SharedValueDeclarations {
             }
         }
         checkAuthoredCode(source, type, body != null, declarations);
-        if (declarations.isEmpty() || declarations.containsValue(null)) return;
+        if (body == null || declarations.containsValue(null)) return;
 
         var outputs = new ArrayList<Expression>();
         var inputs = new ArrayList<Expression>();
         var lowered = new ArrayList<Statement>();
-        Statement tail = body.getStatements().getLast();
+        Statement tail = body.getStatements().isEmpty() ? null : body.getStatements().getLast();
         for (Statement statement : body.getStatements()) {
             lowered.add(statement);
             if (!(statement instanceof ExpressionStatement expression)
@@ -103,14 +105,14 @@ final class SharedValueDeclarations {
                 var variable = declaration.getVariableExpression();
                 variable.setModifiers(variable.getModifiers() | Modifier.FINAL);
                 outputs.add(key.expression());
-                var staging = stmt(callSuperX(STAGE_VALUE, args(key.expression(), varX(variable))));
+                var staging = stmt(callX(RENDER_SCRIPT, STAGE_VALUE, args(VariableExpression.THIS_EXPRESSION, key.expression(), varX(variable))));
                 staging.setSourcePosition(declaration);
                 lowered.add(staging);
                 // Groovy returns the last expression implicitly, including a declaration.
                 if (statement == tail) lowered.add(stmt(varX(variable)));
             } else {
                 inputs.add(key.expression());
-                var read = callSuperX(READ_VALUE, args(key.expression()));
+                var read = callX(RENDER_SCRIPT, READ_VALUE, args(VariableExpression.THIS_EXPRESSION, key.expression()));
                 read.setSourcePosition(declaration);
                 declaration.setRightExpression(read);
             }
@@ -122,9 +124,10 @@ final class SharedValueDeclarations {
     }
 
     private static void declareKeys(ClassNode type, String method, List<Expression> keys) {
-        if (keys.isEmpty()) return;
         var ordered = callX(ClassHelper.make(List.class), "of", args(keys));
-        var value = callX(RENDER_SCRIPT, "declarationKeys", args(ordered, constX(method.equals(PROVIDE_KEYS))));
+        Expression value = keys.isEmpty()
+            ? callX(ClassHelper.make(Set.class), "of", args(List.<Expression>of()))
+            : callX(RENDER_SCRIPT, "declarationKeys", args(ordered, constX(method.equals(PROVIDE_KEYS))));
         type.addMethod(method, Modifier.PROTECTED, ClassHelper.make(Set.class).getPlainNodeReference(),
             Parameter.EMPTY_ARRAY, ClassNode.EMPTY_ARRAY, returnS(value));
     }
@@ -154,13 +157,28 @@ final class SharedValueDeclarations {
 
             @Override
             public void visitMethod(MethodNode method) {
-                if (entry) {
-                    for (Parameter parameter : method.getParameters()) {
-                        if (!parameter.getAnnotations(REQUIRES).isEmpty())
-                            error(source, parameter, "@Requires must annotate a top-level RenderScript local");
-                    }
-                }
+                checkParameters(method.getParameters());
                 super.visitMethod(method);
+            }
+
+            @Override
+            public void visitClosureExpression(ClosureExpression closure) {
+                checkParameters(closure.getParameters());
+                super.visitClosureExpression(closure);
+            }
+
+            @Override
+            public void visitForLoop(ForStatement loop) {
+                checkParameters(loop.getVariable());
+                super.visitForLoop(loop);
+            }
+
+            private void checkParameters(Parameter... parameters) {
+                if (!entry || parameters == null) return;
+                for (Parameter parameter : parameters) {
+                    if (!parameter.getAnnotations(REQUIRES).isEmpty())
+                        error(source, parameter, "@Requires must annotate a top-level RenderScript local");
+                }
             }
 
             @Override
@@ -182,8 +200,10 @@ final class SharedValueDeclarations {
     private static boolean legacySharedCall(MethodCallExpression call) {
         String method = Objects.toString(call.getMethodAsString(), "");
         Expression receiver = call.getObjectExpression();
-        boolean onScript = receiver instanceof VariableExpression variable && variable.isThisExpression();
-        if (onScript && List.of("getShared", STAGE_VALUE, READ_VALUE).contains(method)) return true;
+        boolean onScript = receiver instanceof VariableExpression variable
+            && (variable.isThisExpression() || variable.isSuperExpression());
+        boolean onBase = receiver instanceof ClassExpression owner && owner.getType().equals(RENDER_SCRIPT);
+        if ((onScript || onBase) && List.of("getShared", STAGE_VALUE, READ_VALUE).contains(method)) return true;
         if (!List.of("require", "value", "lazy", "eager").contains(method)) return false;
         return receiver instanceof PropertyExpression property && "shared".equals(property.getPropertyAsString())
                 && property.getObjectExpression() instanceof VariableExpression owner && owner.isThisExpression()
