@@ -15,33 +15,59 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  sonar-context:
     if: >-
       ${{ github.actor != 'dependabot[bot]' &&
       github.repository == 'schelm-io/schelm' &&
-      (github.ref == 'refs/heads/main' ||
+      ((github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'pull_request' &&
-        github.event.pull_request.base.ref == 'main' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.user.login != 'dependabot[bot]'))
-      }}
+        github.event.pull_request.user.login != 'dependabot[bot]' &&
+        (github.event.pull_request.base.ref == 'main' ||
+         github.event.pull_request.stack.base.ref == 'main'))) }}
     permissions:
       contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      eligible: ${{ steps.main.outputs.eligible || steps.pr.outputs.eligible }}
+      stack: ${{ steps.pr.outputs.stack }}
+    steps:
+      - id: main
+        if: github.event_name != 'pull_request'
+        run: echo 'eligible=true' >> "$GITHUB_OUTPUT"
+
+      - id: event-checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+
+      - id: pr
+        continue-on-error: true
+        if: steps.event-checkout.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/sonar-pr-context.py
+
+  check:
+    needs: sonar-context
+    if: needs.sonar-context.outputs.eligible == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
       id-token: write
     uses: ./.github/workflows/qualify.yml
     with:
       sonar: true
+      sonar-stack: ${{ needs.sonar-context.outputs.stack }}
 
   check-without-oidc:
-    if: >-
-      ${{ !(github.actor != 'dependabot[bot]' &&
-      github.repository == 'schelm-io/schelm' &&
-      (github.ref == 'refs/heads/main' ||
-       (github.event_name == 'pull_request' &&
-        github.event.pull_request.base.ref == 'main' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.user.login != 'dependabot[bot]'))
-      ) }}
+    needs: sonar-context
+    if: ${{ !cancelled() && needs.sonar-context.outputs.eligible != 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/qualify.yml
