@@ -31,8 +31,17 @@ public abstract class RenderScript extends Script {
     protected Set<RunKey<?>> providedSharedKeys() { return Set.of(); }
     protected Set<RunKey<?>> requiredSharedKeys() { return Set.of(); }
 
-    /** Compiler-generated Canvas classes in authored declaration order. */
-    protected List<Class<?>> projectedCanvasSites() { return List.of(); }
+    /** Compiler-generated Canvas sites in authored declaration order. */
+    protected record ProjectedSite(String local, int line, int column, Class<?> type, List<DonorMapping> mappings) {
+        String description() {
+            return "@Project local '" + local + "' at line " + line + ", column " + column
+                + " (" + type.getName() + ")";
+        }
+    }
+
+    protected record DonorMapping(String donor, String binding, String shared, Class<?> type) {}
+
+    protected List<ProjectedSite> projectedCanvasSites() { return List.of(); }
 
     /** Collects generated declarations in authored order. Repeated reads share one requirement. */
     protected static Set<RunKey<?>> declarationKeys(List<RunKey<?>> keys, boolean providing) {
@@ -50,13 +59,19 @@ public abstract class RenderScript extends Script {
         if (selected.isEmpty() || explicit == null) return explicit;
         var requires = new LinkedHashSet<>(explicit);
         var inputs = new ArrayList<ProjectionInputs>(selected.size());
-        for (var type : selected) {
-            var plan = new ProjectionInputs(type);
+        for (var site : selected) {
+            var plan = new ProjectionInputs(site);
             plan.declare(getBinding(), requires);
             inputs.add(plan);
         }
         projectionInputs = List.copyOf(inputs);
         return requires;
+    }
+
+    final String requirementContext(RunKey<?> key) {
+        var contexts = new ArrayList<String>();
+        for (var plan : projectionInputs) plan.addRequirementContexts(key, contexts);
+        return String.join("; ", contexts);
     }
 
     /** Compiler-generated construction at the authored local declaration. */
