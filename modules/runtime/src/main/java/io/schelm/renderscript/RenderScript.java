@@ -10,16 +10,19 @@ import groovy.lang.Closure;
 import groovy.lang.Script;
 import io.schelm.targets.TargetResource;
 import io.schelm.targets.TreeBuilder;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation;
 
 /** Ordinary Script: only explicit roots contribute; generated factories control Builder delegation. */
 public abstract class RenderScript extends Script {
-    private record Active(TargetCatalog targets, ExecutionContext context) {}
+    private record Active(TargetCatalog targets, ExecutionContext context, List<Consumer<RunValues>> provided) {}
     private volatile Active active;
     private Map<Class<?>, ProjectionInputs> projectionInputs = Map.of();
     // The guard retains only the detached context shell after execution.
@@ -56,7 +59,16 @@ public abstract class RenderScript extends Script {
 
     final void initialize(TargetCatalog targets, ExecutionContext context) {
         guard = context::shared;
-        active = new Active(targets, context);
+        active = new Active(targets, context, new ArrayList<>());
+    }
+
+    /** Compiler-generated call that captures the value of a completed local declaration. */
+    protected final <T> void stageProvidedValue(RunKey<T> key, T value) {
+        execution().provided().add(shared -> shared.value(key, value));
+    }
+
+    final void publishProvidedValues() {
+        for (var publication : execution().provided()) publication.accept(getShared());
     }
 
     final void detach() {

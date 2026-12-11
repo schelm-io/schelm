@@ -10,11 +10,13 @@ import org.codehaus.groovy.control.CompilerConfiguration;
 
 /** Compiler loader shared by runtime entry preparation and the isolated producer validator. */
 public final class SelectedEntryClassLoader extends GroovyClassLoader {
+    private final String entryName;
     private final Map<String, String> helpers;
 
     public SelectedEntryClassLoader(ClassLoader libraries, CompilerConfiguration configuration,
-                                    Map<String, String> helpers) {
+                                    String entryName, Map<String, String> helpers) {
         super(libraries, configuration);
+        this.entryName = entryName;
         this.helpers = new LinkedHashMap<>(helpers);
         setResourceLoader(name -> null);
     }
@@ -22,6 +24,7 @@ public final class SelectedEntryClassLoader extends GroovyClassLoader {
     @Override
     protected CompilationUnit createCompilationUnit(CompilerConfiguration configuration, CodeSource codeSource) {
         CompilationUnit unit = super.createCompilationUnit(configuration, codeSource);
+        SharedValueDeclarations.install(unit, entryName);
         helpers.forEach(unit::addSource);
         return unit;
     }

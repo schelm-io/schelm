@@ -320,6 +320,10 @@ def main():
     for name, text, task, expected in [
         ('syntax', original_entry + '\nif ( {\n', 'jar', 'startup failed'),
         ('import', 'import missing.render.DoesNotExist\n' + original_entry, 'publishToMavenLocal', 'unable to resolve class missing.render.DoesNotExist'),
+        ('provided-reassignment', original_entry + '''
+@io.schelm.renderscript.Provides String provided = 'original'
+provided = 'reassigned'
+''', 'jar', 'The variable [provided] is declared final but is reassigned'),
     ]:
         (render / entries[0]).write_text(text)
         gradle('supplier', 'supplier-render-' + name, task, expected=expected)

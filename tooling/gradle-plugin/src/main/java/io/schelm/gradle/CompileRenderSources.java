@@ -30,9 +30,10 @@ public final class CompileRenderSources {
                 Path file = selected(source, helper);
                 sources.put(file.toUri().toString(), Files.readString(file, StandardCharsets.UTF_8));
             }
-            try (GroovyClassLoader loader = selectedLoader(config, sources)) {
-                Path entry = selected(source, entries.get(index));
-                loader.parseClass(Files.readString(entry, StandardCharsets.UTF_8), entry.toUri().toString()).asSubclass(base);
+            Path entry = selected(source, entries.get(index));
+            String entryName = entry.toUri().toString();
+            try (GroovyClassLoader loader = selectedLoader(config, entryName, sources)) {
+                loader.parseClass(Files.readString(entry, StandardCharsets.UTF_8), entryName).asSubclass(base);
             }
         }
         if (entries.isEmpty() && !helpers.isEmpty()) {
@@ -52,13 +53,13 @@ public final class CompileRenderSources {
         System.out.println("Compiled " + entries.size() + " independent render entries with Groovy " + GroovySystem.getVersion() + "; entry bodies were not executed");
     }
 
-    private static GroovyClassLoader selectedLoader(CompilerConfiguration config, Map<String, String> helpers)
+    private static GroovyClassLoader selectedLoader(CompilerConfiguration config, String entryName, Map<String, String> helpers)
             throws ReflectiveOperationException {
         // The validator process has the published runtime; the Gradle plugin itself has no runtime dependency.
         Class<?> loader = Class.forName("io.schelm.renderscript.SelectedEntryClassLoader");
         return loader.asSubclass(GroovyClassLoader.class)
-            .getConstructor(ClassLoader.class, CompilerConfiguration.class, Map.class)
-            .newInstance(CompileRenderSources.class.getClassLoader(), config, helpers);
+            .getConstructor(ClassLoader.class, CompilerConfiguration.class, String.class, Map.class)
+            .newInstance(CompileRenderSources.class.getClassLoader(), config, entryName, helpers);
     }
 
     private static Path selected(Path directory, String relative) {

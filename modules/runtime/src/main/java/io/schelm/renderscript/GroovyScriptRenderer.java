@@ -42,8 +42,9 @@ public final class GroovyScriptRenderer implements FileRenderer {
         CompilerConfiguration configuration = new CompilerConfiguration();
         configuration.setScriptBaseClass(RenderScript.class.getName());
         // The compiled Script retains its loader for deferred resolution during execution.
-        GroovyClassLoader loader = new SelectedEntryClassLoader(libraries, configuration, helpers);
-        Class<?> compiled = loader.parseClass(text(entry), entry.source().uri().toString());
+        String entryName = entry.source().uri().toString();
+        GroovyClassLoader loader = new SelectedEntryClassLoader(libraries, configuration, entryName, helpers);
+        Class<?> compiled = loader.parseClass(text(entry), entryName);
         Class<? extends RenderScript> scriptClass = compiled.asSubclass(RenderScript.class);
         return bindings -> {
             RenderScript script = instantiate(scriptClass, new Binding(bindings));
@@ -55,6 +56,7 @@ public final class GroovyScriptRenderer implements FileRenderer {
                     script.initialize(targets, execution);
                     try {
                         script.run(); // The ordinary return value is deliberately ignored.
+                        script.publishProvidedValues();
                     } catch (RenderExecutionException failure) {
                         throw failure;
                     } catch (VirtualMachineError | ThreadDeath fatal) {
