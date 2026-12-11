@@ -212,6 +212,15 @@ reject NestedDonorCoercion \
     'NestedDonorCoercion.groovy: 17:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 14' \
     'NestedDonorCoercion.groovy: 18:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 30'
 
+reject DirectDonorOutsideCanvas 'DirectDonorOutsideCanvas.groovy: 7:.*@Donor fields require a @Canvas class'
+reject ComposedDonorRoles \
+    'ComposedDonorRoles.groovy: 12:.*A Canvas donor cannot be combined' \
+    'ComposedDonorRoles.groovy: 13:.*A Canvas donor cannot be combined' \
+    'ComposedDonorRoles.groovy: 14:.*A Canvas donor cannot be combined' \
+    'ComposedDonorRoles.groovy: 15:.*A Canvas donor cannot be combined' \
+    'ComposedDonorRoles.groovy: 16:.*A Canvas donor requires an instance field'
+reject ComposedDonorCycle 'ComposedDonorCycle.groovy: 15:.*Cyclic Canvas donor composition: example.CycleA -> example.CycleB -> example.CycleA'
+
 reject DonorMetadataTarget 'DonorMetadataTarget.groovy: 17:.*Annotation @example.FieldOnly is not allowed on element PARAMETER'
 reject DonorMetadataRetention 'DonorMetadataRetention.groovy: 17:.*Copied donor parameter metadata requires RUNTIME retention'
 

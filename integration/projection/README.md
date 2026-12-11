@@ -50,6 +50,21 @@ With `@From` alone, the output holds the exact result, including a borrowed
 object or container. These are authoring conventions for ordinary Groovy
 expressions. Selectors remain donor-scoped.
 
+A field annotation can imply the donor role by carrying `@Donor` directly
+or through other annotations. Use runtime retention on the intermediate
+annotations when publishing a reusable composition. A field supplies one
+constructor argument even when several paths reach `@Donor`. A cycle that
+can reach `@Donor`, a static donor, or a donor combined with `@From`,
+`@Project`, `@Wrap`, or `@Role` is a compile error. Composed annotations
+define donor fields within `@Canvas`.
+
+The generated `@CanvasConstructor` keeps declaration order and the exact
+field types. To expose additional runtime metadata, mark the field
+annotation with `@CopyToDonorParameter` and give it runtime retention and
+a target that permits parameters. Canvas copies the annotation applied to
+the field with its authored values. Annotations in the composition chain
+do not propagate to the parameter.
+
 `@Canvas(from = { donor })` opts into same-name selection for declared
 instance properties and explicit private `@Wrap` markers. The operand
 must name one declared donor. An explicit `@From` overrides it. Donors,

@@ -75,6 +75,7 @@ class ProjectionProbe {
                                                        list: List, set: Set, map: Map])
         BinaryChildProbe.verify()
         MultiDonorProbe.verify()
+        ComposedDonorProbe.verify()
         CollectionDonorProbe.verify()
 
         ComputedSelectorProbe.verify()
