@@ -213,6 +213,9 @@ reject NestedDonorCoercion \
     'NestedDonorCoercion.groovy: 18:.*Projection selector type groovy.lang.GString is not assignable to java.lang.String.*column 30'
 
 reject DirectDonorOutsideCanvas 'DirectDonorOutsideCanvas.groovy: 7:.*@Donor fields require a @Canvas class'
+reject DirectDonorSyntax \
+    "DirectDonorSyntax.groovy: 9:.*'unknown'.*(not part of|not allowed)" \
+    'DirectDonorSyntax.groovy: 10:.*Cannot specify duplicate @Donor'
 reject ComposedDonorRoles \
     'ComposedDonorRoles.groovy: 12:.*A Canvas donor cannot be combined' \
     'ComposedDonorRoles.groovy: 13:.*A Canvas donor cannot be combined' \
