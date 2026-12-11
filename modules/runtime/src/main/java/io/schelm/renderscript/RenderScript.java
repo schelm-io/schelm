@@ -12,7 +12,6 @@ import io.schelm.targets.TargetResource;
 import io.schelm.targets.TreeBuilder;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,15 +24,15 @@ import org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation;
 public abstract class RenderScript extends Script {
     private record Active(TargetCatalog targets, ExecutionContext context, List<Consumer<RunValues>> provided) {}
     private volatile Active active;
-    private Map<Class<?>, ProjectionInputs> projectionInputs = Map.of();
+    private List<ProjectionInputs> projectionInputs = List.of();
     // The guard retains only the detached context shell after execution.
     private volatile Runnable guard;
 
     protected Set<RunKey<?>> providedSharedKeys() { return Set.of(); }
     protected Set<RunKey<?>> requiredSharedKeys() { return Set.of(); }
 
-    /** Lists the projection classes this entry may construct through {@link #project(Class)}. */
-    protected Set<Class<?>> projectionTypes() { return Set.of(); }
+    /** Compiler-generated Canvas classes in authored declaration order. */
+    protected List<Class<?>> projectedCanvasSites() { return List.of(); }
 
     /** Collects generated declarations in authored order. Repeated reads share one requirement. */
     protected static Set<RunKey<?>> declarationKeys(List<RunKey<?>> keys, boolean providing) {
@@ -47,25 +46,23 @@ public abstract class RenderScript extends Script {
 
     final Set<RunKey<?>> declaredRequirements() {
         var explicit = requiredSharedKeys();
-        var selected = Objects.requireNonNull(projectionTypes(), "projectionTypes");
+        var selected = projectedCanvasSites();
         if (selected.isEmpty() || explicit == null) return explicit;
         var requires = new LinkedHashSet<>(explicit);
-        var inputs = new HashMap<Class<?>, ProjectionInputs>();
+        var inputs = new ArrayList<ProjectionInputs>(selected.size());
         for (var type : selected) {
             var plan = new ProjectionInputs(type);
             plan.declare(getBinding(), requires);
-            inputs.put(type, plan);
+            inputs.add(plan);
         }
-        projectionInputs = Map.copyOf(inputs);
+        projectionInputs = List.copyOf(inputs);
         return requires;
     }
 
-    /** Constructs a declared Canvas projection for the current entry. */
-    public final <T> T project(Class<T> type) throws Throwable {
-        var shared = sharedValues();
-        var plan = projectionInputs.get(Objects.requireNonNull(type, "type"));
-        if (plan == null) throw new IllegalArgumentException("Projection " + type.getName() + " was not declared by this entry");
-        return type.cast(plan.construct(getBinding(), shared));
+    /** Compiler-generated construction at the authored local declaration. */
+    protected static Object constructProjectedCanvas(RenderScript script, int site) throws Throwable {
+        var shared = script.sharedValues();
+        return script.projectionInputs.get(site).construct(script.getBinding(), shared);
     }
 
     final void initialize(TargetCatalog targets, ExecutionContext context) {
@@ -84,7 +81,7 @@ public abstract class RenderScript extends Script {
 
     final void detach() {
         active = null;
-        projectionInputs = Map.of();
+        projectionInputs = List.of();
     }
 
     /** Compiler-generated read at the authored local declaration. */

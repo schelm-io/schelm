@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** The ordered input contract of one projection explicitly selected by a RenderScript. */
+/** The ordered input contract of a Canvas declared by a RenderScript. */
 final class ProjectionInputs {
     private record Input(Class<?> type, String variable, RunKey<?> key) {
         Object fromBinding(Binding binding) {

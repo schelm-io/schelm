@@ -181,6 +181,24 @@ def main():
         check_archive(archive, validation)
     inspect_package(app_zip, supplier_jar, target_jar, application, validation)
 
+    # Revalidate the very same selected text after an authored member is added.
+    project_source = application / 'src/main/render' / PROJECT
+    original = project_source.read_bytes()
+    invalid = original.replace(b'@Project @Provides', b'@Project(value = Project.Unset) @Provides')
+    assert invalid != original
+    diagnostic = "@Project local does not accept member 'value'"
+    # Rescan the copied build's inputs even on filesystems where Gradle misses immediate edits.
+    gradle('validation-repeat', application, '--no-watch-fs', 'validateRenderScripts')
+    assert ':validateRenderScripts UP-TO-DATE' in (evidence / 'validation-repeat.log').read_text()
+    project_source.write_bytes(invalid)
+    gradle('validation-edited', application, '--no-watch-fs', 'validateRenderScripts', expected=diagnostic)
+    project_source.write_bytes(original)
+    with ZipFile(app_zip) as package, ZipFile(evidence / 'invalid-project.zip', 'w') as invalid_product:
+        for entry in package.infolist():
+            contents = invalid if entry.filename == f'render/{PROJECT}' else package.read(entry)
+            invalid_product.writestr(entry, contents)
+    render('invalid-project', evidence / 'invalid-project.zip', diagnostic, 'PREPARATION')
+
     positive = render('published', app_zip)
     assert positive.count(b'kind: "ConfigMap"') == 1
     assert b'name: "projected"' in positive
@@ -223,7 +241,6 @@ def main():
         ('local-no-declaration', [FACTS, control('local'), OUTPUT], 'Missing declared provider'),
     ]:
         scenario(label, entries, diagnostic)
-    scenario('undeclared', [FACTS, control('undeclared')], 'was not declared by this entry', 'SCRIPT')
     scenario('promised-only', [FACTS, control('no-publication')], 'Promised value was not registered', 'SHARED')
     assert scenario('local', [FACTS, control('local')]) == positive
     assert scenario('raw-default-alias', [control('raw-default-provider'), PROJECT, OUTPUT]) == positive

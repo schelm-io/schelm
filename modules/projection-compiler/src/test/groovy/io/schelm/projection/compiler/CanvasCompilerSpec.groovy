@@ -69,6 +69,56 @@ class CanvasCompilerSpec extends Specification {
         summary.details.value == 'EVENTS'
     }
 
+    def 'generic Project retains field operations and does not lower ordinary Groovy locals'() {
+        given:
+        assert loader.getResource('io/schelm/renderscript/RenderScript.class') == null
+
+        expect:
+        loader.parseClass('''
+            import io.schelm.projection.*
+
+            @Canvas
+            class OperationView {
+                @Donor String source
+                @From({ source }) @Project({ it.toUpperCase() }) String upper
+            }
+            @Canvas
+            class Child {
+                @Donor String word
+                @Donor Integer suffix
+                @From({ word + suffix }) String label
+            }
+            @Canvas
+            class Children {
+                @Donor List<String> words
+                @Donor Integer suffix
+                @From({ words }) @Project(with = { [suffix] }) List<Child> items
+            }
+            assert new OperationView('hello').upper == 'HELLO'
+            assert new Children(['a', 'b'], 3).items*.label == ['a3', 'b3']
+            @Project OperationView local
+            assert local == null
+            local = new OperationView('world')
+            assert local.upper == 'WORLD'
+            true
+            ''', 'ProjectFields.groovy').getDeclaredConstructor().newInstance().run()
+    }
+
+    def 'generic Project retains its #form field check'() {
+        when:
+        loader.parseClass('import io.schelm.projection.*\n' + body, 'InvalidField.groovy')
+
+        then:
+        def error = thrown(MultipleCompilationErrorsException)
+        error.message.contains(diagnostic)
+
+        where:
+        form           | body                                                                                | diagnostic
+        'Canvas owner' | 'class View { @Project String field }'                                               | 'ClassNeedsAnnotationCheck'
+        'non-static'   | '@Canvas class View { @Donor String input; @From({ input }) @Project static String field }' | 'ModifiersCheck'
+        'donor'        | '@Canvas class View { @Donor @Project String field }'                                | 'NotTogetherWithCheck'
+    }
+
     def 'separately compiled donor markers compose through a diamond and copy only opted-in metadata'() {
         given:
         loader.parseClass('''\

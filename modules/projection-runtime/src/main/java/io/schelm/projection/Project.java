@@ -14,7 +14,7 @@ import java.lang.annotation.Target;
 import java.lang.reflect.Modifier;
 
 @Retention(RetentionPolicy.SOURCE)
-@Target(ElementType.FIELD)
+@Target({ElementType.FIELD, ElementType.LOCAL_VARIABLE})
 @KlumCastValidated
 @ClassNeedsAnnotation(Canvas.class)
 @ForbiddenModifiers(Modifier.STATIC)

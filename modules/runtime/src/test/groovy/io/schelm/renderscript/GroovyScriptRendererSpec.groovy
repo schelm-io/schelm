@@ -139,6 +139,7 @@ class GroovyScriptRendererSpec extends Specification {
         given:
         script('invalid-projection', """
             import io.schelm.projection.CanvasConstructor
+            import io.schelm.projection.Project
             import io.schelm.renderscript.FromBinding
 
             class OverloadedView {
@@ -148,10 +149,7 @@ class GroovyScriptRendererSpec extends Specification {
                 private OverloadedView() {}
             }
 
-            @Override
-            protected Set<Class<?>> projectionTypes() { [OverloadedView] as Set }
-
-            project(OverloadedView)
+            @Project OverloadedView view
             Trace.events << 'body executed'
         """)
 

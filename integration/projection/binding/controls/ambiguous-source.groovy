@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import bindingfixture.supplier.Ambiguous
-
-@Override
-protected Set<Class<?>> projectionTypes() { [Ambiguous] as Set }
+import io.schelm.projection.Project
 
 throw new AssertionError('declaration-control-body-executed')
+
+@Project Ambiguous view
