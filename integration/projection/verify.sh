@@ -215,7 +215,7 @@ reject NestedDonorCoercion \
 reject DirectDonorOutsideCanvas 'DirectDonorOutsideCanvas.groovy: 7:.*@Donor fields require a @Canvas class'
 reject DirectDonorSyntax \
     "DirectDonorSyntax.groovy: 9:.*'unknown'.*(not part of|not allowed)" \
-    'DirectDonorSyntax.groovy: 10:.*Cannot specify duplicate @Donor'
+    'DirectDonorSyntax.groovy: 10:.*Cannot specify duplicate annotation on the same member.*io\.schelm\.projection\.Donor'
 reject ComposedDonorRoles \
     'ComposedDonorRoles.groovy: 12:.*A Canvas donor cannot be combined' \
     'ComposedDonorRoles.groovy: 13:.*A Canvas donor cannot be combined' \

@@ -59,7 +59,8 @@ can reach `@Donor`, a static donor, or a donor combined with `@From`,
 define donor fields within `@Canvas`.
 
 The generated `@CanvasConstructor` keeps declaration order and the exact
-field types. To expose additional runtime metadata, mark the field
+field types. A direct `@Donor` is visible on the emitted field at runtime.
+To expose runtime metadata on a constructor parameter, mark the field
 annotation with `@CopyToDonorParameter` and give it runtime retention and
 a target that permits parameters. Canvas copies the annotation applied to
 the field with its authored values. Annotations in the composition chain
