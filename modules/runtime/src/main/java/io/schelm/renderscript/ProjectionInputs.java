@@ -52,7 +52,7 @@ final class ProjectionInputs {
                     throw new IllegalArgumentException(type.getName() + " donor argument " + (ordered.size() + 1)
                         + " of type " + donorType.getName() + " cannot accept shared contract " + contract.getName());
                 }
-                var key = requires.value().isEmpty()
+                var key = requires.value().equals(Requires.DEFAULT_NAME)
                         ? RunKey.forType(contract)
                         : new RunKey<>(requires.value(), contract);
                 ordered.add(new Input(donorType, null, key));

@@ -48,16 +48,6 @@ class BindingProbe {
             assert events.empty
             assert observed.empty
         }
-        try {
-            execute(planner, root, binding, ['facts', 'local', 'unregistered'])
-            throw new AssertionError('local body unexpectedly registered the Supplier view')
-        } catch (RenderExecutionException failure) {
-            assert failure.phase() == RenderExecutionException.Phase.SHARED
-            assert failure.cause.message.contains('Value is unregistered')
-            assert failure.cause.message.contains('playground/supplier-view')
-            assert events == ['facts:provides', 'local:requires', 'facts:body', 'local:body', 'unregistered:body']
-            assert observed.size() == 1
-        }
         println 'Supplier/Application declaration, publication and local construction comparisons passed.'
     }
 

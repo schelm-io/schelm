@@ -12,6 +12,8 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.FIELD, ElementType.PARAMETER, ElementType.LOCAL_VARIABLE})
 public @interface Requires {
-    String value() default "";
+    String DEFAULT_NAME = "<type-default>";
+
+    String value() default DEFAULT_NAME;
     Class<?> type() default Void.class;
 }

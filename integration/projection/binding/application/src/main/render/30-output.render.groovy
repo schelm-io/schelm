@@ -39,7 +39,7 @@ assert constructor.parameters.every { !it.namePresent }
 assert constructor.parameters[0].getAnnotation(Requires).value() == 'fixture/alternate'
 assert constructor.parameters[0].getAnnotation(Requires).type().is(Message)
 assert constructor.parameters[1].getAnnotation(FromBinding).value() == 'model'
-assert constructor.parameters[2].getAnnotation(Requires).value() == ''
+assert constructor.parameters[2].getAnnotation(Requires).value() == Requires.DEFAULT_NAME
 assert RenderView.getDeclaredField('message').isAnnotationPresent(Deprecated)
 assert !constructor.parameters[2].isAnnotationPresent(Deprecated)
 

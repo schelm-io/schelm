@@ -128,6 +128,7 @@ import io.schelm.renderscript.Provides
 import io.schelm.supplier.KafkaTopicBatch
 import io.schelm.supplier.KafkaTopics
 import io.schelm.renderer.StrimziKafkaUser
+import io.schelm.supplier.SupplierKafkaProjection
 import supplier.render.SupplierRender
 
 ''' + entry + (kafka ? '''

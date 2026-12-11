@@ -118,7 +118,8 @@ NeutralRenderValues config = NeutralRenderValues.complete(metadata, environment,
 @Requires('standard-supplier/neutral-config') NeutralRenderValues config
 ```
 
-A key uses its exact contract Class and qualified name. The contract defaults
+A key uses its exact contract Class and qualified name. A run allows one
+provider per qualified name. The contract defaults
 to the local type. An explicit `type` allows a narrower provider local or a
 wider consumer local. Dependencies are validated before any body runs.
 Every requirement needs a unique provider at a strictly earlier descriptor

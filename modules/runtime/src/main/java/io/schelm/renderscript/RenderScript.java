@@ -11,6 +11,7 @@ import groovy.lang.Script;
 import io.schelm.targets.TargetResource;
 import io.schelm.targets.TreeBuilder;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,6 +34,16 @@ public abstract class RenderScript extends Script {
 
     /** Lists the projection classes this entry may construct through {@link #project(Class)}. */
     protected Set<Class<?>> projectionTypes() { return Set.of(); }
+
+    /** Collects generated declarations in authored order. Repeated reads share one requirement. */
+    protected static Set<RunKey<?>> declarationKeys(List<RunKey<?>> keys, boolean providing) {
+        var ordered = new LinkedHashSet<RunKey<?>>();
+        for (var key : keys) {
+            if (!ordered.add(key) && providing)
+                throw new IllegalArgumentException("Duplicate declared provider for " + key.name());
+        }
+        return Collections.unmodifiableSet(ordered);
+    }
 
     final Set<RunKey<?>> declaredRequirements() {
         var explicit = requiredSharedKeys();

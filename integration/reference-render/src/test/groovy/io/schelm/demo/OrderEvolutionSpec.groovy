@@ -108,9 +108,9 @@ class OrderEvolutionSpec extends Specification {
         PackageScriptFailure failure = thrown()
         def execution = failure.cause
         execution instanceof RenderExecutionException
-        execution.phase() == RenderExecutionException.Phase.SHARED
+        execution.phase() == RenderExecutionException.Phase.SCRIPT
         execution.source().relativePath() == 'prepare-kafka-inputs.render.groovy'
-        String diagnostic = execution.cause.cause.message
+        String diagnostic = execution.cause.message
         diagnostic.contains("No explicit Kafka topic name for application 'order-service', topic 'cancellationTopic'")
         diagnostic.contains("Environment '$stage'")
         diagnostic.contains('Configured topics: orderTopic, resultTopic')

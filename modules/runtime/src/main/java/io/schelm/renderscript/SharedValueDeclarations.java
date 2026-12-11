@@ -16,6 +16,8 @@ import org.codehaus.groovy.ast.ClassCodeVisitorSupport;
 import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.ClassNode;
 import org.codehaus.groovy.ast.DynamicVariable;
+import org.codehaus.groovy.ast.FieldNode;
+import org.codehaus.groovy.ast.MethodNode;
 import org.codehaus.groovy.ast.Parameter;
 import org.codehaus.groovy.ast.expr.ClassExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
@@ -101,14 +103,14 @@ final class SharedValueDeclarations {
                 var variable = declaration.getVariableExpression();
                 variable.setModifiers(variable.getModifiers() | Modifier.FINAL);
                 outputs.add(key.expression());
-                var staging = stmt(callThisX(STAGE_VALUE, args(key.expression(), varX(variable))));
+                var staging = stmt(callSuperX(STAGE_VALUE, args(key.expression(), varX(variable))));
                 staging.setSourcePosition(declaration);
                 lowered.add(staging);
                 // Groovy returns the last expression implicitly, including a declaration.
                 if (statement == tail) lowered.add(stmt(varX(variable)));
             } else {
                 inputs.add(key.expression());
-                var read = callThisX(READ_VALUE, args(key.expression()));
+                var read = callSuperX(READ_VALUE, args(key.expression()));
                 read.setSourcePosition(declaration);
                 declaration.setRightExpression(read);
             }
@@ -121,11 +123,8 @@ final class SharedValueDeclarations {
 
     private static void declareKeys(ClassNode type, String method, List<Expression> keys) {
         if (keys.isEmpty()) return;
-        // Set.copyOf combines repeated reads of the same key. Provided keys must be distinct.
-        var expressions = args(keys);
-        var value = method.equals(REQUIRE_KEYS)
-            ? callX(ClassHelper.make(Set.class), "copyOf", args(callX(ClassHelper.make(List.class), "of", expressions)))
-            : callX(ClassHelper.make(Set.class), "of", expressions);
+        var ordered = callX(ClassHelper.make(List.class), "of", args(keys));
+        var value = callX(RENDER_SCRIPT, "declarationKeys", args(ordered, constX(method.equals(PROVIDE_KEYS))));
         type.addMethod(method, Modifier.PROTECTED, ClassHelper.make(Set.class).getPlainNodeReference(),
             Parameter.EMPTY_ARRAY, ClassNode.EMPTY_ARRAY, returnS(value));
     }
@@ -145,6 +144,24 @@ final class SharedValueDeclarations {
         new ClassCodeVisitorSupport() {
             @Override
             protected SourceUnit getSourceUnit() { return source; }
+
+            @Override
+            public void visitField(FieldNode field) {
+                if (entry && !field.getAnnotations(REQUIRES).isEmpty())
+                    error(source, field, "@Requires must annotate a top-level RenderScript local");
+                super.visitField(field);
+            }
+
+            @Override
+            public void visitMethod(MethodNode method) {
+                if (entry) {
+                    for (Parameter parameter : method.getParameters()) {
+                        if (!parameter.getAnnotations(REQUIRES).isEmpty())
+                            error(source, parameter, "@Requires must annotate a top-level RenderScript local");
+                    }
+                }
+                super.visitMethod(method);
+            }
 
             @Override
             public void visitDeclarationExpression(DeclarationExpression declaration) {
@@ -177,6 +194,10 @@ final class SharedValueDeclarations {
     private static Local declaredLocal(SourceUnit source, DeclarationExpression declaration) {
         var provides = declaration.getAnnotations(PROVIDES);
         var requires = declaration.getAnnotations(REQUIRES);
+        if (provides.size() > 1 || requires.size() > 1) {
+            error(source, declaration, "A Shared Value local may have only one declaration annotation");
+            return null;
+        }
         if (!provides.isEmpty() && !requires.isEmpty()) {
             error(source, declaration, "A Shared Value local cannot combine @Requires and @Provides");
             return null;

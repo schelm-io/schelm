@@ -5,6 +5,9 @@ import groovy.lang.GroovyClassLoader;
 import groovy.lang.GroovySystem;
 import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.control.Janitor;
+import org.codehaus.groovy.control.MultipleCompilationErrorsException;
+import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -12,6 +15,25 @@ import java.util.*;
 /** Isolated Java 21 / producer Groovy launcher. Never loaded by Gradle. */
 public final class CompileRenderSources {
     public static void main(String[] args) throws Exception {
+        try {
+            compile(args);
+        } catch (MultipleCompilationErrorsException failure) {
+            // Some classpath transforms emit warnings without a location. Groovy can fail
+            // while formatting those warnings, before it reaches the actual compilation errors.
+            var output = new PrintWriter(System.err);
+            output.println("startup failed:");
+            var janitor = new Janitor();
+            try {
+                for (var error : failure.getErrorCollector().getErrors()) error.write(output, janitor);
+                output.flush();
+            } finally {
+                janitor.cleanup();
+            }
+            System.exit(1);
+        }
+    }
+
+    private static void compile(String[] args) throws Exception {
         if (!"5.1.3".equals(GroovySystem.getVersion()))
             throw new IllegalStateException("Render validation requires project Groovy 5.1.3, got " + GroovySystem.getVersion());
         Path source = Path.of(args[0]);

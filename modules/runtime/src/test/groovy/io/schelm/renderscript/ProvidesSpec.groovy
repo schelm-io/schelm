@@ -80,6 +80,25 @@ class ProvidesSpec extends Specification {
         events.empty
     }
 
+    def 'generated capture dispatches to the final base helper'() {
+        given:
+        List events = []
+        def plan = prepare('''
+            void stageProvidedValue(io.schelm.renderexec.RunKey key, String value) {
+                throw new AssertionError('authored writer')
+            }
+            @Requires String input
+            @Provides('fixture/copy') String output = input
+            events << output
+        ''', RunKey.forType(String), [], true)
+
+        when:
+        new RenderExecutor().execute(plan, [value: 'actual', events: events])
+
+        then:
+        events == ['load', 'actual']
+    }
+
     def 'publishes a provided reference after an early return and authored finally'() {
         given:
         def sourceValue = ['value']
@@ -253,6 +272,9 @@ class ProvidesSpec extends Specification {
         'narrow Requires'      | "@Requires(type = CharSequence) String value"                               | 2    | 'cannot accept shared contract java.lang.CharSequence'
         'initialized Requires' | "@Requires String value = 'a'"                                              | 2    | 'must omit the initializer'
         'legacy Shared read'   | "this.shared.require(null)"                                                | 2    | 'instead of the Script shared-value API'
+        'duplicate Provides'  | "@Provides @Provides('fixture/other') String value = 'a'"                   | 2    | 'only one declaration annotation'
+        'Requires on Field'   | "@groovy.transform.Field @Requires String value"                           | 2    | 'top-level RenderScript local'
+        'Requires parameter'  | "void helper(@Requires String value) {}\nassert true"                    | 2    | 'top-level RenderScript local'
         'invalid name'         | "@Provides('short') String value = 'a'"                                      | 2    | 'Expected a qualified shared key name'
         'incompatible type'    | "@Provides(type = String) CharSequence value = 'a'"                          | 2    | 'is not assignable to shared contract java.lang.String'
         'primitive'            | "@Provides int value = 2"                                                   | 2    | 'require reference types'
