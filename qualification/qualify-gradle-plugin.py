@@ -230,12 +230,12 @@ afterEvaluate {
 }
 """)
 
-    gradle('render-ide', 'render-ide-opt-out', 'help', '-PsharedRun')
+    gradle('render-ide', 'render-ide-opt-out', 'help', '-PsharedRun', coverage=True)
     control = probe / 'unselected.render.groovy'
     control.write_text('println "editor scope control"\n')
     flags = ('-PsharedRun', '-PfixtureEditor')
     matching = '-PrequiredOperatorVersion=2.4.0'
-    first = gradle('render-ide', 'render-ide-clean-local-operator', 'clean', 'prepareSchelmIde', *flags, matching)
+    first = gradle('render-ide', 'render-ide-clean-local-operator', 'clean', 'prepareSchelmIde', *flags, matching, coverage=True)
     assert 'Configuration cache entry stored' in first
     assert '> Task :operator:jar\n' in first and '> Task :packageZip' not in first
     assert (probe / 'build/classes/groovy/main/example/app/ServiceApplication.class').is_file()
@@ -250,15 +250,15 @@ afterEvaluate {
         (probe / 'build/schelm/imported-render/alpha/2-config.render.groovy').as_posix(),
         (probe / 'build/schelm/imported-render/beta/2-config.render.groovy').as_posix(),
     }
-    cached = gradle('render-ide', 'render-ide-cache-reuse', 'clean', 'prepareSchelmIde', *flags, matching)
+    cached = gradle('render-ide', 'render-ide-cache-reuse', 'clean', 'prepareSchelmIde', *flags, matching, coverage=True)
     assert 'Configuration cache entry reused' in cached and descriptor.read_text() == text
 
-    gradle('render-ide', 'render-ide-operator-version-mismatch', 'generateRenderGdsl', *flags)
+    gradle('render-ide', 'render-ide-operator-version-mismatch', 'generateRenderGdsl', *flags, coverage=True)
     assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
-    gradle('render-ide', 'render-ide-explicit-environment', 'generateRenderGdsl', *flags, '-PfixtureExplicitEnvironment')
+    gradle('render-ide', 'render-ide-explicit-environment', 'generateRenderGdsl', *flags, '-PfixtureExplicitEnvironment', coverage=True)
     assert "def environmentType = 'example.ops.Platform'" in descriptor.read_text()
     shutil.copy2(next((probe / 'operator/build/libs').glob('*.jar')), probe / 'operator-copy.jar')
-    gradle('render-ide', 'render-ide-ambiguous-operator', 'generateRenderGdsl', *flags, matching, '-PfixtureAmbiguousOperators')
+    gradle('render-ide', 'render-ide-ambiguous-operator', 'generateRenderGdsl', *flags, matching, '-PfixtureAmbiguousOperators', coverage=True)
     assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
     operator_copy = probe / 'operator-copy.jar'
     with ZipFile(operator_copy) as jar:
@@ -266,7 +266,7 @@ afterEvaluate {
     with ZipFile(operator_copy, 'w') as jar:
         jar.writestr('META-INF/schelm/package.properties', thin_descriptor)
         jar.writestr('example/ops/Platform.class/', '')
-    gradle('render-ide', 'render-ide-missing-operator-class', 'generateRenderGdsl', *flags, matching, '-PfixtureMissingOperatorClass')
+    gradle('render-ide', 'render-ide-missing-operator-class', 'generateRenderGdsl', *flags, matching, '-PfixtureMissingOperatorClass', coverage=True)
     assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
     results.append({'check': 'render-ide-preparation', 'optIn': True, 'generatedIdeaRoot': True,
                     'selectedEntries': ['local', 'supplier', 'transitive-supplier'], 'localOperatorJar': True,
@@ -352,9 +352,10 @@ def main():
         if not (coverage and coverage_agent):
             return run(name, command, directory, expected)
 
-        # A single-use build JVM flushes its own execution data on exit.
+        # A single-use JVM flushes on exit. The new qualification evidence directory
+        # can collect multiple instrumented invocations for the same build.
         destination = output / f'plugin-coverage-{build}.exec'
-        java_agent = f'-javaagent:{coverage_agent}=destfile={destination},append=false,sessionid={build},includes=io.schelm.gradle.*'
+        java_agent = f'-javaagent:{coverage_agent}=destfile={destination},append=true,sessionid={name},includes=io.schelm.gradle.*'
         default_jvm_args = '-Xmx512m -XX:MaxMetaspaceSize=384m -XX:+HeapDumpOnOutOfMemoryError'
         command += ['--no-daemon', f'-Dorg.gradle.jvmargs={default_jvm_args} "{java_agent}"']
         started = time.monotonic()
