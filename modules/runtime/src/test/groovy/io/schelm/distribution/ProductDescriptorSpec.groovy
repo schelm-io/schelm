@@ -10,6 +10,31 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class ProductDescriptorSpec extends Specification {
+    def 'archive path matching accepts the existing path length and depth ceilings'() {
+        given:
+        String path = (['a' * 31] * 31).join('/') + '/' + 'b' * 32
+
+        when:
+        ProductPaths.safePath(path, false)
+
+        then:
+        noExceptionThrown()
+
+        when:
+        ProductPaths.safePath(path + 'c', false)
+
+        then:
+        def tooLong = thrown(IllegalArgumentException)
+        tooLong.message.contains('length/depth')
+
+        when:
+        ProductPaths.safePath((['a'] * 33).join('/'), false)
+
+        then:
+        def tooDeep = thrown(IllegalArgumentException)
+        tooDeep.message.contains('length/depth')
+    }
+
     @TempDir Path temporary
 
     static Map contract() {

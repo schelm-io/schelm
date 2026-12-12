@@ -134,19 +134,33 @@ public record ProductDescriptor(PackageSchema schema) {
         declarations.addAll(inputs().values());
         return List.copyOf(declarations);
     }
+    // Generated Schema getters can return null for roles omitted by this Package kind.
+    @SuppressWarnings("java:S2583")
     public String applicationType() { return schema.getRoots().getApplication() == null ? null : schema.getRoots().getApplication().getType(); }
+    @SuppressWarnings("java:S2583")
     public String environmentType() { return schema.getRoots().getEnvironment() == null ? null : schema.getRoots().getEnvironment().getType(); }
+    @SuppressWarnings("java:S2583")
     public String environmentsType() { return schema.getRoots().getEnvironments() == null ? null : schema.getRoots().getEnvironments().getType(); }
+    @SuppressWarnings("java:S2583")
     public String overridesType() { return schema.getRoots().getOverrides() == null ? null : schema.getRoots().getOverrides().getType(); }
     public boolean scriptRenderer() { return schema.getRenderer() != null && schema.getRenderer().getScript() != null; }
     public String scriptBundle() { return scriptRenderer() ? schema.getRenderer().getScript().getBundle() : null; }
+    @SuppressWarnings("java:S2583")
     public String renderEntryPoint() { return schema.getRenderer() == null ? null : schema.getRenderer().getType(); }
+    @SuppressWarnings("java:S2583")
     public String operatorId() { return schema.getProvided() == null ? null : schema.getProvided().getOperator().getId(); }
+    @SuppressWarnings("java:S2583")
     public String operatorVersion() { return schema.getProvided() == null ? null : schema.getProvided().getOperator().getVersion(); }
+    @SuppressWarnings("java:S2583")
     public List<String> targetTypes() { return schema.getTargets() == null ? List.of() : schema.getTargets().getTypes(); }
+    @SuppressWarnings("java:S2583")
     public String scriptDirectory() { return schema.getScripts() == null ? null : schema.getScripts().getDirectory(); }
+    @SuppressWarnings("java:S2583")
     public List<String> scriptEntries() { return schema.getScripts() == null ? List.of() : schema.getScripts().getEntries(); }
+    @SuppressWarnings("java:S2583")
     public List<String> scriptHelpers() { return schema.getScripts() == null ? List.of() : schema.getScripts().getHelpers(); }
+    // Optional roles have no defining JAR and are represented here by null.
+    @SuppressWarnings("java:S2583")
     public String roleJar(String role) {
         return switch (role) {
             case "applicationJar" -> schema.getRoots().getApplication() == null ? null : schema.getRoots().getApplication().getJar();

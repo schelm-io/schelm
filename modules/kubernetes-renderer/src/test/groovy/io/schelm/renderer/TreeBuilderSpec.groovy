@@ -182,6 +182,8 @@ class TreeBuilderSpec extends Specification {
         e.message == "Key 'supplied' holds a value and is also a parent of 'supplied.y'"
     }
 
+    // Distinct key types must reach the builder to test the collision after normalization.
+    @SuppressWarnings("groovydre:S8320")
     def 'a String and a GString key with the same text are rejected with the path, also when the first value is null'() {
         given:
         String id = 'one'
@@ -199,6 +201,8 @@ class TreeBuilderSpec extends Specification {
         'k-one' | null
     }
 
+    // The interpolated key exercises the conversion this test asserts.
+    @SuppressWarnings("groovydre:S8320")
     def 'GString values and keys become Strings, and supplied values are checked with their path'() {
         given:
         String id = 'one'

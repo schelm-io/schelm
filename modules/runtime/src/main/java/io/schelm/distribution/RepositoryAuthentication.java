@@ -77,6 +77,8 @@ public final class RepositoryAuthentication {
         return Arrays.stream(uri.getRawPath().split("/", -1)).filter(segment -> !segment.isEmpty()).toList();
     }
 
+    // Evaluate both admissions so invalid URI syntax on either selection is reported.
+    @SuppressWarnings("java:S2178")
     void requireSelected(URI application, URI operator) {
         try {
             if (!(admits(application) | admits(operator))) throw new IllegalArgumentException("Scope covers no selected remote Package");

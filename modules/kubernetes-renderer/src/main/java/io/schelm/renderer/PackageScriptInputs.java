@@ -20,8 +20,9 @@ public record PackageScriptInputs(Path directory, List<String> entries, List<Str
         if (requested == null) throw new IllegalArgumentException("Missing Package Script directory");
         Path root = requested.toRealPath();
         if (!Files.isDirectory(root)) throw new IllegalArgumentException("Script input root is not a directory: " + requested);
+        // Slash and dot delimit disjoint groups, so neither group needs to backtrack.
         for (String name : selected) {
-            if (!name.matches("[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*(?:\\.[A-Za-z0-9_-]+)+") || name.contains(".."))
+            if (!name.matches("[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*+(?:\\.[A-Za-z0-9_-]+)++") || name.contains(".."))
                 throw new IllegalArgumentException("Invalid declared Script/helper path: " + name);
             Path source = root.resolve(name).toRealPath();
             if (!source.startsWith(root) || !Files.isRegularFile(source))
