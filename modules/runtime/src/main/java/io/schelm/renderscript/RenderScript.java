@@ -10,29 +10,43 @@ import groovy.lang.Closure;
 import groovy.lang.Script;
 import io.schelm.targets.TargetResource;
 import io.schelm.targets.TreeBuilder;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation;
 
 /** Ordinary Script: only explicit roots contribute; generated factories control Builder delegation. */
 public abstract class RenderScript extends Script {
-    private record Active(TargetCatalog targets, ExecutionContext context) {}
+    private record Active(TargetCatalog targets, ExecutionContext context, List<Consumer<RunValues>> provided) {}
     private volatile Active active;
     private Map<Class<?>, ProjectionInputs> projectionInputs = Map.of();
     // The guard retains only the detached context shell after execution.
     private volatile Runnable guard;
 
-    public Set<RunKey<?>> provides() { return Set.of(); }
-    public Set<RunKey<?>> requires() { return Set.of(); }
+    protected Set<RunKey<?>> providedSharedKeys() { return Set.of(); }
+    protected Set<RunKey<?>> requiredSharedKeys() { return Set.of(); }
 
     /** Lists the projection classes this entry may construct through {@link #project(Class)}. */
     protected Set<Class<?>> projectionTypes() { return Set.of(); }
 
+    /** Collects generated declarations in authored order. Repeated reads share one requirement. */
+    protected static Set<RunKey<?>> declarationKeys(List<RunKey<?>> keys, boolean providing) {
+        var ordered = new LinkedHashSet<RunKey<?>>();
+        for (var key : keys) {
+            if (!ordered.add(key) && providing)
+                throw new IllegalArgumentException("Duplicate declared provider for " + key.name());
+        }
+        return Collections.unmodifiableSet(ordered);
+    }
+
     final Set<RunKey<?>> declaredRequirements() {
-        var explicit = requires();
+        var explicit = requiredSharedKeys();
         var selected = Objects.requireNonNull(projectionTypes(), "projectionTypes");
         if (selected.isEmpty() || explicit == null) return explicit;
         var requires = new LinkedHashSet<>(explicit);
@@ -48,7 +62,7 @@ public abstract class RenderScript extends Script {
 
     /** Constructs a declared Canvas projection for the current entry. */
     public final <T> T project(Class<T> type) throws Throwable {
-        var shared = getShared();
+        var shared = sharedValues();
         var plan = projectionInputs.get(Objects.requireNonNull(type, "type"));
         if (plan == null) throw new IllegalArgumentException("Projection " + type.getName() + " was not declared by this entry");
         return type.cast(plan.construct(getBinding(), shared));
@@ -56,7 +70,16 @@ public abstract class RenderScript extends Script {
 
     final void initialize(TargetCatalog targets, ExecutionContext context) {
         guard = context::shared;
-        active = new Active(targets, context);
+        active = new Active(targets, context, new ArrayList<>());
+    }
+
+    /** Compiler-generated call that captures the value of a completed local declaration. */
+    protected static <T> void stageProvidedValue(RenderScript script, RunKey<T> key, T value) {
+        script.execution().provided().add(shared -> shared.value(key, value));
+    }
+
+    final void publishProvidedValues() {
+        for (var publication : execution().provided()) publication.accept(sharedValues());
     }
 
     final void detach() {
@@ -64,8 +87,12 @@ public abstract class RenderScript extends Script {
         projectionInputs = Map.of();
     }
 
-    /** Access scoped to the current body execution. */
-    public final RunValues getShared() {
+    /** Compiler-generated read at the authored local declaration. */
+    protected static <T> T readRequiredValue(RenderScript script, RunKey<T> key) {
+        return script.sharedValues().require(key);
+    }
+
+    private RunValues sharedValues() {
         return execution().context().shared();
     }
 

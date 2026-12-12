@@ -57,7 +57,8 @@ public class RuntimeRendererConsumer {
                     System.properties.put('schelm.test.loader', environment.class.classLoader)
                     System.properties.put('schelm.test.application', model)
                     System.properties.put('schelm.test.environment', environment)
-                    def preparedNames = this.shared.require(io.schelm.supplier.KafkaRenderInputs.INPUTS).names
+                    @io.schelm.renderscript.Requires('standard-supplier/kafka-inputs') io.schelm.supplier.KafkaRenderInputs preparedKafka
+                    def preparedNames = preparedKafka.names
                     def beforeRendering = groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, preparedNames, model))
                     """;
             List<File> artifacts = new ArrayList<>(applicationProduct.jars());

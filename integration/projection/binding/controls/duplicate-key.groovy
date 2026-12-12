@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import bindingfixture.supplier.Message
-import io.schelm.renderexec.RunKey
-
-@Override
-Set<RunKey<?>> provides() { [new RunKey<>('type/bindingfixture.supplier.Message', Message)] as Set }
+import io.schelm.renderscript.Provides
 
 throw new AssertionError('declaration-control-body-executed')
+@Provides('type/bindingfixture.supplier.Message') Message duplicate = new Message('duplicate')

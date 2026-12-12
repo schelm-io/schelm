@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import bindingplayground.SupplierPlan
-import io.schelm.renderexec.RunKey
-
-Set<RunKey<?>> requires() {
-    events << 'application:requires'
-    [SupplierPlan.VIEW] as Set
-}
+import bindingplayground.SupplierView
+import io.schelm.renderscript.Requires
 
 events << 'application:body'
-observed << shared.require(SupplierPlan.VIEW)
+@Requires('playground/supplier-view') SupplierView view
+observed << view

@@ -8,12 +8,7 @@ import io.schelm.renderscript.FromBinding
 import io.schelm.renderscript.Requires
 import io.schelm.targets.pinned.ConfigMap
 
-@Override
-Set<RunKey<?>> requires() {
-    [RunKey.forType(RenderView), RunKey.forType(Message), new RunKey<Message>('fixture/alternate', Message)] as Set
-}
-
-RenderView view = this.shared.require(RunKey.forType(RenderView))
+@Requires RenderView view
 assert view.class.is(RenderView)
 assert view.class.classLoader.is(Message.classLoader)
 assert view.class.classLoader.is(model.class.classLoader)
@@ -27,9 +22,11 @@ assert applicationJar.name == 'projection-application-0.1.0.jar'
 assert applicationJar.parentFile == supplierJar.parentFile
 assert supplierJar.parentFile.parentFile.name == System.getProperty('canvas.fixture.packageDigest')
 assert view.application.is(model)
-assert view.message.is(this.shared.require(RunKey.forType(Message)))
+@Requires(Requires.DEFAULT_NAME) Message primary
+assert view.message.is(primary)
 assert view.borrowed.is(view.message)
-assert view.alternate.is(this.shared.require(new RunKey<Message>('fixture/alternate', Message)))
+@Requires('fixture/alternate') Message alternate
+assert view.alternate.is(alternate)
 assert !view.message.is(view.alternate)
 assert view.label == 'alternate'
 assert !this.class.classLoader.getResource('io/schelm/projection/compiler/CanvasTransform.class')
@@ -40,8 +37,9 @@ def constructor = RenderView.getConstructor(Message, Application, Message)
 assert constructor.isAnnotationPresent(CanvasConstructor)
 assert constructor.parameters.every { !it.namePresent }
 assert constructor.parameters[0].getAnnotation(Requires).value() == 'fixture/alternate'
+assert constructor.parameters[0].getAnnotation(Requires).type().is(Message)
 assert constructor.parameters[1].getAnnotation(FromBinding).value() == 'model'
-assert constructor.parameters[2].getAnnotation(Requires).value() == ''
+assert constructor.parameters[2].getAnnotation(Requires).value() == Requires.DEFAULT_NAME
 assert RenderView.getDeclaredField('message').isAnnotationPresent(Deprecated)
 assert !constructor.parameters[2].isAnnotationPresent(Deprecated)
 

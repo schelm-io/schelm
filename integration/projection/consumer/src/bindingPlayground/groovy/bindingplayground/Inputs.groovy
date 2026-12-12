@@ -7,8 +7,6 @@ import io.schelm.api.Application
 import io.schelm.projection.Donor
 import io.schelm.projection.Canvas
 import io.schelm.projection.From
-import io.schelm.renderexec.RunKey
-import io.schelm.renderexec.RunValues
 
 @DSL
 class PlaygroundModel extends Application {}
@@ -26,26 +24,8 @@ class SupplierView {
 record SupplierInputs(PlaygroundModel model, Endpoint primary, Endpoint fallback) {}
 
 @CompileStatic
-class SupplierPlan {
-    // Fixture spellings. The apparent default is still an explicit RunKey.
-    static final RunKey<Endpoint> DEFAULT_ENDPOINT = new RunKey<>("type/${Endpoint.name}".toString(), Endpoint)
-    static final RunKey<Endpoint> FALLBACK_ENDPOINT = new RunKey<>('playground/fallback', Endpoint)
-    static final RunKey<SupplierView> VIEW = new RunKey<>('playground/supplier-view', SupplierView)
-
-    static Set<RunKey<?>> requires() {
-        Set.<RunKey<?>>of(DEFAULT_ENDPOINT, FALLBACK_ENDPOINT)
-    }
-
-    static SupplierInputs resolve(Binding binding, RunValues shared) {
-        new SupplierInputs(PlaygroundModel.cast(binding.getVariable('model')),
-            shared.require(DEFAULT_ENDPOINT), shared.require(FALLBACK_ENDPOINT))
-    }
-}
-
-@CompileStatic
 class SupplierFactory {
-    static SupplierView create(Binding binding, RunValues shared) {
-        SupplierInputs inputs = SupplierPlan.resolve(binding, shared)
-        new SupplierView(inputs.model(), inputs.primary(), inputs.fallback())
+    static SupplierView create(PlaygroundModel model, Endpoint primary, Endpoint fallback) {
+        new SupplierView(model, primary, fallback)
     }
 }

@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import bindingplayground.Endpoint
+import bindingplayground.PlaygroundModel
 import bindingplayground.SupplierInputs
-import bindingplayground.SupplierPlan
 import bindingplayground.SupplierView
 import groovy.transform.CompileStatic
-import io.schelm.renderexec.RunKey
-
-Set<RunKey<?>> provides() {
-    events << 'supplier:provides'
-    [SupplierPlan.VIEW] as Set
-}
-
-Set<RunKey<?>> requires() {
-    events << 'supplier:requires'
-    SupplierPlan.requires()
-}
+import io.schelm.renderscript.Provides
+import io.schelm.renderscript.Requires
 
 @CompileStatic
 SupplierView project(SupplierInputs inputs) {
@@ -21,4 +13,6 @@ SupplierView project(SupplierInputs inputs) {
 }
 
 events << 'supplier:body'
-shared.value(SupplierPlan.VIEW, project(SupplierPlan.resolve(binding, shared)))
+@Requires Endpoint primary
+@Requires('playground/fallback') Endpoint fallback
+@Provides('playground/supplier-view') SupplierView view = project(new SupplierInputs((PlaygroundModel) model, primary, fallback))

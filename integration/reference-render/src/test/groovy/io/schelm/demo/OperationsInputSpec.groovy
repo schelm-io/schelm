@@ -122,9 +122,9 @@ class OperationsInputSpec extends Specification {
         PackageScriptFailure failure = thrown()
         def execution = failure.cause
         execution instanceof RenderExecutionException
-        execution.phase() == RenderExecutionException.Phase.SHARED
+        execution.phase() == RenderExecutionException.Phase.SCRIPT
         execution.source().relativePath() == 'provide-kafka-topics.render.groovy'
-        String diagnostic = execution.cause.cause.message
+        String diagnostic = execution.cause.message
         diagnostic.contains("Package 'order-worker'")
         diagnostic.contains("Environment 'test'")
         diagnostic.contains('unknown topicResourceNames: [typo]')

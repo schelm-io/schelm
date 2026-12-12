@@ -15,13 +15,13 @@ entries. The Supplier resolves names once, prepares ordered Topic views, then
 prepares KafkaUser. Both neutral Applications select `10-neutral.render.groovy`
 for ConfigMap, `2-kafka.render.groovy` for KafkaTopic, `3-kafka-user.render.groovy`
 for KafkaUser and an optional `20-options.render.groovy`. Their independently
-selected configuration preparation shares `NeutralRenderValues.CONFIG` and
+selected configuration preparation shares `standard-supplier/neutral-config` and
 hashes the sorted configuration before rendering. Order and Worker use the
 same Kafka entries and own their ConfigMap inputs.
 
 An Application can select a local provider in place of
-`provide-kafka-topics.render.groovy`. The provider declares and registers
-`KafkaTopics.TOPICS`, whose exact Class is the Supplier's `KafkaTopics` interface.
+`provide-kafka-topics.render.groovy`. The provider uses `@Provides(value = 'standard-supplier/kafka-topics', type = KafkaTopics)`
+when its local has a concrete implementation type.
 The reusable Topic entry accepts its ordered `KafkaTopicView` values and calls
 the maintained target Builder. A present empty batch emits no Topic. Selecting
 the Topic entry without a provider fails during declaration. The optional

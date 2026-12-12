@@ -11,11 +11,9 @@ import io.schelm.renderer.KafkaRenderContext
 import io.schelm.renderer.KafkaTopicAdmission
 import io.schelm.renderer.StrimziKafkaUser
 import io.schelm.renderer.StrimziKafkaUserProjection
-import io.schelm.renderexec.RunKey
 
 /** One semantic name resolution for the independently selected Supplier entries. */
 final class SupplierKafkaProjection {
-    static final RunKey<StrimziKafkaUser> USER = new RunKey<>('standard-supplier/kafka-user', StrimziKafkaUser)
 
     static KafkaRenderInputs resolve(PackageMetadata metadata, Environment environment, Application application) {
         if (!application.environment.is(environment)) throw new IllegalArgumentException('Application must use the selected Environment')

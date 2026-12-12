@@ -11,12 +11,11 @@ import io.schelm.renderplan.InputSnapshot;
 import io.schelm.renderplan.PreparationContext;
 import groovy.lang.Binding;
 import groovy.lang.GroovyClassLoader;
-import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilerConfiguration;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
-import java.security.CodeSource;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -35,34 +34,37 @@ public final class GroovyScriptRenderer implements FileRenderer {
 
     @Override
     public PreparedExecution prepare(InputSnapshot entry, PreparationContext context) throws Exception {
-        List<InputSnapshot> helpers = dependencies.stream().map(context::capture).toList();
+        var helpers = new LinkedHashMap<String, String>();
+        for (String dependency : dependencies) {
+            InputSnapshot helper = context.capture(dependency);
+            helpers.put(helper.source().uri().toString(), text(helper));
+        }
         CompilerConfiguration configuration = new CompilerConfiguration();
         configuration.setScriptBaseClass(RenderScript.class.getName());
-        // Per-entry compilation scope. No filesystem source lookup, global compiler cache or added checkout URL.
-        GroovyClassLoader loader = new GroovyClassLoader(libraries, configuration) {
-            @Override
-            protected CompilationUnit createCompilationUnit(CompilerConfiguration config, CodeSource source) {
-                CompilationUnit unit = super.createCompilationUnit(config, source);
-                for (InputSnapshot helper : helpers)
-                    unit.addSource(helper.source().uri().toString(), text(helper));
-                return unit;
+        String entryName = entry.source().uri().toString();
+        // The prepared Script retains this loader. Closing it clears cached helpers needed by later executions.
+        @SuppressWarnings("java:S2095")
+        GroovyClassLoader loader = new SelectedEntryClassLoader(libraries, configuration, entryName, helpers);
+        Class<? extends RenderScript> scriptClass;
+        try {
+            scriptClass = loader.parseClass(text(entry), entryName).asSubclass(RenderScript.class);
+        } catch (RuntimeException | Error failure) {
+            // No prepared unit owns the loader on this path. Preserve the preparation failure if close fails.
+            try (loader) {
+                throw failure;
             }
-        };
-        // Groovy close() clears captured class definitions needed for deferred resolution.
-        // The compiled Script class retains this per-entry loader for the prepared unit's lifetime.
-        loader.setResourceLoader(name -> null);
-        Class<?> compiled = loader.parseClass(text(entry), entry.source().uri().toString());
-        Class<? extends RenderScript> scriptClass = compiled.asSubclass(RenderScript.class);
+        }
         return bindings -> {
             RenderScript script = instantiate(scriptClass, new Binding(bindings));
             return new EntryExecution() {
-                @Override public Set<RunKey<?>> provides() { return script.provides(); }
+                @Override public Set<RunKey<?>> provides() { return script.providedSharedKeys(); }
                 @Override public Set<RunKey<?>> requires() { return script.declaredRequirements(); }
 
                 @Override public void execute(ExecutionContext execution) {
                     script.initialize(targets, execution);
                     try {
                         script.run(); // The ordinary return value is deliberately ignored.
+                        script.publishProvidedValues();
                     } catch (RenderExecutionException failure) {
                         throw failure;
                     } catch (VirtualMachineError | ThreadDeath fatal) {

@@ -47,9 +47,14 @@ final class ProjectionInputs {
             if (binding != null) {
                 ordered.add(new Input(donorType, binding.value(), null));
             } else {
-                var key = requires.value().isEmpty()
-                        ? RunKey.forType(donorType)
-                        : new RunKey<>(requires.value(), donorType);
+                var contract = requires.type() == Void.class ? donorType : requires.type();
+                if (contract.isPrimitive() || !donorType.isAssignableFrom(contract)) {
+                    throw new IllegalArgumentException(type.getName() + " donor argument " + (ordered.size() + 1)
+                        + " of type " + donorType.getName() + " cannot accept shared contract " + contract.getName());
+                }
+                var key = requires.value().equals(Requires.DEFAULT_NAME)
+                        ? RunKey.forType(contract)
+                        : new RunKey<>(requires.value(), contract);
                 ordered.add(new Input(donorType, null, key));
             }
         }

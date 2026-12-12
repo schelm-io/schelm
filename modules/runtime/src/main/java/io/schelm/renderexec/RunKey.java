@@ -13,14 +13,19 @@ public record RunKey<T>(String name, Class<T> type) {
     public static <T> RunKey<T> forType(Class<T> type) {
         if (type.isPrimitive()) throw new IllegalArgumentException("Expected a reference class");
         String name = "type/" + type.getName();
-        if (!NAME.matcher(name).matches()) {
+        if (!isQualifiedName(name)) {
             name = "type-bin/" + HexFormat.of().formatHex(type.getName().getBytes(StandardCharsets.UTF_8));
         }
         return new RunKey<>(name, type);
     }
 
+    /** Returns whether the supplied name follows the shared-key grammar. */
+    public static boolean isQualifiedName(String name) {
+        return name != null && NAME.matcher(name).matches();
+    }
+
     static String problem(RunKey<?> key) {
-        if (key == null || key.name() == null || !NAME.matcher(key.name()).matches())
+        if (key == null || !isQualifiedName(key.name()))
             return "Expected a qualified key name";
         if (key.type() == null || key.type().isPrimitive())
             return "Expected a reference class";

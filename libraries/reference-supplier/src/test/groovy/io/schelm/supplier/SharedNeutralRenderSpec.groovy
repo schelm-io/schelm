@@ -37,11 +37,11 @@ class SharedNeutralRenderSpec extends Specification {
         }
         // Record the shared ConfigMap input without changing its render body.
         Files.writeString(sources.resolve('10-neutral.render.groovy'),
-            '\nprobe.observe(this.shared.require(NeutralRenderValues.CONFIG))\n', StandardOpenOption.APPEND)
+            '\nprobe.observe(config)\n', StandardOpenOption.APPEND)
         (HELPERS.take(1) + [
             'main.render.groovy', 'workload.render.groovy', 'network.render.groovy', 'combined.render.groovy',
             'default-input.render.groovy', 'default-projection.render.groovy', 'replacement-projection.render.groovy',
-            'lazy-prepare.render.groovy', 'lazy-config.render.groovy', 'lazy-workload.render.groovy'
+            'exchange-prepare.render.groovy', 'exchange-config.render.groovy', 'exchange-workload.render.groovy'
         ]).each { name ->
             getClass().getResourceAsStream("/shared-render/$name").withCloseable {
                 Files.copy(it, sources.resolve(name))
@@ -173,8 +173,8 @@ class SharedNeutralRenderSpec extends Specification {
         run(plan, fixture, probe)
         then:
         def failure = thrown(RenderExecutionException)
-        failure.phase() == RenderExecutionException.Phase.SHARED
-        failure.cause.cause.message.contains('Duplicate neutral configuration setting: PLATFORM_ZONE')
+        failure.phase() == RenderExecutionException.Phase.SCRIPT
+        failure.cause.message.contains('Duplicate neutral configuration setting: PLATFORM_ZONE')
         probe.completions == 0
         probe.snapshots.empty
 
@@ -195,9 +195,9 @@ class SharedNeutralRenderSpec extends Specification {
         thrown(UnsupportedOperationException)
     }
 
-    def 'original entries exchange a lazy projection and a previously registered string'() {
+    def 'original entries exchange a completed projection and a published string'() {
         given:
-        List<String> entries = ['lazy-prepare.render.groovy', 'lazy-config.render.groovy', 'lazy-workload.render.groovy']
+        List<String> entries = ['exchange-prepare.render.groovy', 'exchange-config.render.groovy', 'exchange-workload.render.groovy']
         def app = application(AuthorModels.environment())
         def ready = prepare(entries)
         def early = prepare([entries[0], entries[2], entries[1]])
@@ -223,7 +223,7 @@ class SharedNeutralRenderSpec extends Specification {
         def failure = thrown(RenderExecutionException)
         failure.phase() == RenderExecutionException.Phase.DECLARATION
         failure.cause.message.contains('must precede')
-        failure.cause.producer().source().relativePath() == 'lazy-config.render.groovy'
+        failure.cause.producer().source().relativePath() == 'exchange-config.render.groovy'
         earlyProbe.preparations == 0
 
         when:
@@ -234,7 +234,7 @@ class SharedNeutralRenderSpec extends Specification {
         then:
         def empty = thrown(IllegalArgumentException)
         empty.message.contains('no YAML contributions')
-        emptyProbe.preparations == 0
+        emptyProbe.preparations == 1
     }
 
     private ScriptRenderTest.PreparedRender prepare(List<String> entries) {
@@ -288,7 +288,7 @@ class SharedNeutralRenderSpec extends Specification {
             value
         }
 
-        NeutralRenderValues prepareLazy(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app, String setting) {
+        NeutralRenderValues prepareStandalone(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app, String setting) {
             def inputs = SupplierKafkaProjection.resolve(metadata, environment, app)
             SupplierKafkaProjection.topics(inputs)
             SupplierKafkaProjection.user(inputs)
