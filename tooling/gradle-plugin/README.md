@@ -227,7 +227,7 @@ qualified author-test convention. Supplier/Package plugins do not apply it.
 It configures the ordinary `test` task with Spock 2.4-groovy-5.0 and a runtime
 JUnit launcher. `schelmAuthorTesting.dslSourceSets` defaults to `test` and
 `testFixtures` (when present): those sets receive Groovy 5.1.3 and KlumAST
-runtime/annotations 4.3.0-m.2 plus the matching AST compiler on **compileOnly**.
+runtime/annotations 4.3.0-m.3 plus the matching AST compiler on **compileOnly**.
 Set the selection to `[]` when no test DSL classes are compiled. Explicit
 per-role dependencies and native `spock` selections override defaults.
 `schelmAuthorTesting.testSupport = true` optionally adds `schelm-test-support`;
@@ -245,7 +245,7 @@ No parent or main configuration is mutated. Constraints and dependencies inside
 transitive module/project graphs remain subject to normal Gradle resolution;
 a constraint alone does not supply an artifact. Strict conflicts are preserved.
 
-The two native bridge calls are public methods on the published KlumAST 4.3.0-m.2
+The two native bridge calls are public methods on the published KlumAST 4.3.0-m.3
 `GroovyDependenciesExtension`: `skipSpock()` is its ordinary DSL opt-out, and
 `getGroovyVersionDependency()` is the Provider used by its native dependency setup.
 The qualified extension type is supplied by the native plugin implementation

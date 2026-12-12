@@ -89,6 +89,98 @@ class GroovyScriptRendererSpec extends Specification {
         Trace.events.size() == 8
     }
 
+    TargetCatalog assignmentCatalog() {
+        new TargetCatalog([
+            new TargetCatalog.Registration(AssignmentTarget, { body -> AssignmentTarget.Create.With(body) },
+                { AssignmentTarget target -> [text("description=${target.description}".toString()), text(groovy.json.JsonOutput.toJson(target.stored))] })
+        ])
+    }
+
+    def 'm.3 assignment policy #strategy forwards #argument or preserves the seeded render target'() {
+        given:
+        script('assignment', '''
+            def policy = com.blackbuild.klum.ast.AssignmentStrategy.valueOf(strategy)
+            String supplied = argument
+            render(AssignmentTarget) {
+                description 'seed'
+                annotations([seed: 'value'])
+                assert delegate.class.getMethod('annotations', com.blackbuild.klum.ast.AssignmentStrategy, Map).returnType == Void.TYPE
+                assert description(policy, supplied) == supplied
+                annotations(policy, supplied == null ? null : [:])
+            }
+        ''')
+
+        when:
+        def ledger = run(plan(assignmentCatalog()).prepare(), [strategy: strategy, argument: argument])
+
+        then:
+        ledger.contributions()*.output()*.content() == expected
+
+        where:
+        strategy             | argument | expected
+        'SKIP_NULL'          | null     | ['description=seed', '{"seed":"value"}']
+        'SKIP_NULL'          | ''       | ['description=', '{}']
+        'SKIP_NULL_OR_EMPTY' | null     | ['description=seed', '{"seed":"value"}']
+        'SKIP_NULL_OR_EMPTY' | ''       | ['description=seed', '{"seed":"value"}']
+        'SET'                | ''       | ['description=', '{}']
+    }
+
+    def 'm.3 explicit SET overrides a receiver policy and ordinary assignment resumes after the scope'() {
+        given:
+        script('scoped', '''
+            import com.blackbuild.klum.ast.AssignmentStrategy
+            render(AssignmentTarget) {
+                description 'seed'
+                annotations([seed: 'value'])
+                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_EMPTY) {
+                    assert description('') == ''
+                    annotations([:])
+                }
+            }
+            render(AssignmentTarget) {
+                description 'seed'
+                annotations([seed: 'value'])
+                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_EMPTY) {
+                    description(AssignmentStrategy.SET, '')
+                    annotations(AssignmentStrategy.SET, [:])
+                }
+            }
+            render(AssignmentTarget) {
+                description 'seed'
+                annotations([seed: 'value'])
+                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_EMPTY) {
+                    description ''
+                    annotations([:])
+                }
+                description ''
+                annotations([after: 'scope'])
+            }
+        ''')
+
+        expect:
+        run(plan(assignmentCatalog()).prepare()).contributions()*.output()*.content() ==
+            ['description=seed', '{"seed":"value"}', 'description=', '{}', 'description=', '{"after":"scope"}']
+    }
+
+    def 'm.3 SET still reaches authored Map validation in the render factory'() {
+        given:
+        script('invalid-assignment', '''
+            import com.blackbuild.klum.ast.AssignmentStrategy
+            render(AssignmentTarget) {
+                description 'seed'
+                annotations(AssignmentStrategy.SET, [forbidden: 'entry'])
+            }
+        ''')
+
+        when:
+        run(plan(assignmentCatalog()).prepare())
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == FACTORY
+        chain(failure).any { it.message?.contains('Assignment fixture requires a non-null Map without forbidden keys') }
+    }
+
     def 'conditional typed render with #condition uses Script truth and preserves root order and identities'() {
         given:
         script('conditional', '''

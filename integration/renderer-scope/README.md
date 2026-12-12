@@ -12,7 +12,7 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 ```
 
 The build uses its Gradle Wrapper and pins
-Groovy 5.1.3, SnakeYAML 2.4 and public KlumAST 4.3.0-m.2. It has no Schelm
+Groovy 5.1.3, SnakeYAML 2.4 and public KlumAST 4.3.0-m.3. It has no Schelm
 dependency or publication task and does not read or publish Schelm SNAPSHOTs.
 After dependencies are provisioned, `--offline` can be added. A writable,
 isolated Gradle cache can be supplied through GRADLE_USER_HOME.

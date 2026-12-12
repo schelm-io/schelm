@@ -10,7 +10,7 @@ groovyDependencies {
     groovyVersion = libs.versions.groovy.get()
 }
 
-// Plugin 4.3.0-m.2 derives an unpublished groovy-5.1 Spock variant.
+// Plugin 4.3.0-m.3 derives an unpublished groovy-5.1 Spock variant.
 // The published groovy-5.0 variant supports the Groovy 5 compiler family.
 dependencies { spock libs.spock.core }
 

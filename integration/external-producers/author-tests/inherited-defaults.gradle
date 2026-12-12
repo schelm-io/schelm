@@ -42,7 +42,7 @@ tasks.register('verifyInheritedDefaults', InheritedDefaults) {
         ['testImplementation', 'testImplementation', 'com.blackbuild.klum.ast', 'klum-ast-runtime', '4.2.0', false],
         ['testFixturesImplementation', 'testFixturesImplementation', 'com.blackbuild.klum.ast', 'klum-ast-runtime', '4.2.0', false],
         ['testCompileOnly', 'testCompileOnly', 'com.blackbuild.klum.ast', 'klum-ast', '4.2.0', false],
-        ['testFixturesCompileOnly', 'testFixturesCompileOnly', 'com.blackbuild.klum.ast', 'klum-ast', '4.3.0-m.2', true],
+        ['testFixturesCompileOnly', 'testFixturesCompileOnly', 'com.blackbuild.klum.ast', 'klum-ast', '4.3.0-m.3', true],
         ['schelmAuthorSpock', 'testImplementation', 'org.spockframework', 'spock-core', '2.3-groovy-4.0', false],
         ['testRuntimeOnly', 'testRuntimeClasspath', 'org.junit.platform', 'junit-platform-launcher', 'inherited-launcher', false],
         ['testImplementation', 'testImplementation', 'io.schelm', 'schelm-test-support', 'inherited-support', false]

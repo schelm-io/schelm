@@ -128,7 +128,7 @@ public final class PackagedSchemas {
         } catch (IOException failure) { throw problem(owner, name, "Schema is not a UTF-8 JSON object", failure); }
     }
 
-    /** Only the schema-bearing locations emitted by KlumAST 4.3.0-m.2; annotations are opaque data. */
+    /** Only the schema-bearing locations emitted by KlumAST 4.3.0-m.3; annotations are opaque data. */
     private void references(Resource source, JsonNode schema) {
         if (!schema.isObject()) return; // Includes boolean additionalProperties.
         for (String keyword : List.of("$id", "$anchor", "$dynamicAnchor", "$dynamicRef", "$recursiveAnchor", "$recursiveRef")) {
