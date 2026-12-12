@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 plugins {
     id 'java-library'
+    id 'groovy'
     id 'maven-publish'
 }
 
@@ -17,7 +18,11 @@ sourceSets.main.java.srcDir 'third-party/klum-wrap/compiler'
 dependencies {
     implementation project(':schelm-projection-runtime')
     api libs.klum.cast.compile
+    testImplementation libs.spock.core
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+tasks.named('test') { useJUnitPlatform() }
 
 publishing {
     publications {
