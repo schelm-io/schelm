@@ -24,7 +24,7 @@ public final class SelectedEntryClassLoader extends GroovyClassLoader {
     @Override
     protected CompilationUnit createCompilationUnit(CompilerConfiguration configuration, CodeSource codeSource) {
         CompilationUnit unit = super.createCompilationUnit(configuration, codeSource);
-        SharedValueDeclarations.install(unit, entryName);
+        RenderScriptDeclarations.install(unit, entryName);
         helpers.forEach(unit::addSource);
         return unit;
     }

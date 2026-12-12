@@ -30,7 +30,7 @@ class ProvidesSpec extends Specification {
         def runtime = new GroovyScriptRenderer(getClass().classLoader, new TargetCatalog([]), helpers)
         def registrations = [new RendererCatalog.Registration('script', ['.render.groovy'], runtime)]
         def root = new InputRoot('selected', directory)
-        Files.writeString(directory.resolve('entry.render.groovy'), 'import io.schelm.renderscript.*\n' + script)
+        Files.writeString(directory.resolve('entry.render.groovy'), 'import io.schelm.renderscript.*; import io.schelm.projection.Project\n' + script)
         def entries = [new SourceSelection(root, 'entry.render.groovy')]
         if (key != null) {
             FileRenderer host = { entry, preparation ->
@@ -214,12 +214,11 @@ class ProvidesSpec extends Specification {
         String value = new String('provided')
         def plan = prepare("""
             import ${WideCanvas.canonicalName}
-            @Override
-            protected Set<Class<?>> projectionTypes() { [WideCanvas] as Set }
             events << 'before local'
             @Requires(type = String) CharSequence result
             events << result
-            events << project(WideCanvas).value
+            @Project WideCanvas projected
+            events << projected.value
         """, RunKey.forType(String), [], true)
 
         when:
@@ -236,11 +235,10 @@ class ProvidesSpec extends Specification {
         List events = []
         def plan = prepare("""
             import ${canvas.canonicalName}
-            @Override
-            protected Set<Class<?>> projectionTypes() { [${canvas.simpleName}] as Set }
             @Requires(value = Requires.DEFAULT_NAME, type = ${contractName}.class) ${receiver} input
             events.add(input)
-            events.add(project(${canvas.simpleName}).value)
+            @Project ${canvas.simpleName} projected
+            events.add(projected.value)
         """, RunKey.forType(contract), [], true)
 
         when:
@@ -287,9 +285,8 @@ class ProvidesSpec extends Specification {
         List events = []
         def plan = prepare("""
             import ${canvas.canonicalName}
-            @Override
-            protected Set<Class<?>> projectionTypes() { [${canvas.simpleName}] as Set }
             events << 'body'
+            @Project ${canvas.simpleName} projected
         """)
 
         when:
@@ -305,6 +302,231 @@ class ProvidesSpec extends Specification {
         canvas           | diagnostic
         NarrowCanvas     | 'of type java.lang.String cannot accept shared contract java.lang.CharSequence'
         EmptyNamedCanvas | 'Expected a qualified key name'
+    }
+
+    def 'each reached Canvas site constructs at its declaration from current references on every invocation'() {
+        given:
+        def plan = prepare("""
+            import ${TrackedCanvas.canonicalName}
+            events << 'before sites'
+            if (skip) return
+            @Project TrackedCanvas first
+            events << first
+            binding.setVariable('model', changedModel)
+            @Project TrackedCanvas second
+            events << second
+            first = second
+            assert first.is(second)
+        """, RunKey.forType(String), [], true)
+        def events = []
+        def model = new ModelInput(events)
+        def changedModel = new ModelInput(events)
+        def value = new String('provided')
+        def replayValue = new String('replayed')
+        def executor = new RenderExecutor()
+
+        when:
+        executor.execute(plan, [events: events, model: model, changedModel: changedModel, value: value, skip: false])
+        executor.execute(plan, [events: events, model: model, value: value, skip: true])
+        executor.execute(plan, [events: events, model: model, changedModel: changedModel, value: replayValue, skip: false])
+
+        then:
+        events.findAll { it instanceof String } == [
+            'before sites', 'load', 'construct', 'construct', 'before sites',
+            'before sites', 'load', 'construct', 'construct'
+        ]
+        def views = events.findAll { it instanceof TrackedCanvas }
+        views.size() == 4
+        views.toSet().size() == 4
+        views[0].is(events[3])
+        events[4] == 'construct'
+        views[0].model.is(model) && views[1].model.is(changedModel)
+        views[2].model.is(model) && views[3].model.is(changedModel)
+        views[0].value.is(value) && views[1].value.is(value)
+        views[2].value.is(replayValue) && views[3].value.is(replayValue)
+    }
+
+    def 'projected and ordinary required keys both gate every body even behind an early return'() {
+        given:
+        def plan = prepare("""
+            import ${WideCanvas.canonicalName}
+            events << 'body'
+            if (skip) return
+            @Requires Integer count
+            @Project WideCanvas view
+        """, key, [], true)
+        def events = []
+
+        when:
+        new RenderExecutor().execute(plan, [events: events, skip: true])
+
+        then:
+        def err = thrown(RenderExecutionException)
+        err.phase() == DECLARATION
+        err.cause.message.contains('Missing declared provider')
+        err.cause.message.contains(missing.name)
+        events.empty
+
+        where:
+        key                     | missing
+        RunKey.forType(Integer) | String
+        RunKey.forType(String)  | Integer
+    }
+
+    def 'the current entry cannot provide a Canvas donor for its own projected local'() {
+        given:
+        def plan = prepare("""
+            import ${WideCanvas.canonicalName}
+            events << 'body'
+            @Provides String value = 'provided'
+            @Project WideCanvas view
+        """)
+        def events = []
+
+        when:
+        new RenderExecutor().execute(plan, [events: events])
+
+        then:
+        def err = thrown(RenderExecutionException)
+        err.phase() == DECLARATION
+        err.cause.message.contains('Declared provider must precede its consumer')
+        events.empty
+    }
+
+    def '#markers publishes the constructed reference only after the body succeeds'() {
+        given:
+        def events = []
+        def model = new ModelInput(events)
+        def plan = prepare("""
+            import ${BindingCanvas.canonicalName}
+            ${markers} BindingCanvas view
+            events << view
+            events << 'body completed'
+        """, RunKey.forType(BindingCanvas))
+
+        when:
+        new RenderExecutor().execute(plan, [events: events, model: model])
+
+        then:
+        events.size() == 4
+        events[0] == 'construct'
+        events[1].model.is(model)
+        events[2] == 'body completed'
+        events[3].is(events[1])
+
+        where:
+        markers << ['@Project @Provides', '@Provides @Project']
+    }
+
+    def 'projected publication preserves failure and never reaches the consumer for #location'() {
+        given:
+        def authored = new IOException('authored failure')
+        def events = []
+        def plan = prepare("""
+            import ${BindingCanvas.canonicalName}
+            events << 'before construct'
+            @Provides @Project BindingCanvas view
+            throw authored
+        """, RunKey.forType(BindingCanvas))
+        def model = new ModelInput(events, location == 'constructor' ? authored : null)
+
+        when:
+        new RenderExecutor().execute(plan, [events: events, model: model, authored: authored])
+
+        then:
+        def err = thrown(RenderExecutionException)
+        err.phase() == SCRIPT
+        err.cause.is(authored)
+        events == ['before construct', 'construct']
+
+        where:
+        location << ['constructor', 'body']
+    }
+
+    def 'skipping a projected provider leaves the promise unmet without construction'() {
+        given:
+        def events = []
+        def plan = prepare("""
+            import ${BindingCanvas.canonicalName}
+            if (skip) return
+            @Project @Provides BindingCanvas view
+        """, RunKey.forType(BindingCanvas))
+
+        when:
+        new RenderExecutor().execute(plan, [skip: true, events: events, model: new ModelInput(events)])
+
+        then:
+        def err = thrown(RenderExecutionException)
+        err.phase() == SHARED
+        err.cause.message.contains('Promised value was not registered')
+        events.empty
+    }
+
+    def 'compiler rejects #form at its authored source position'() {
+        given:
+        def header = "import ${WideCanvas.canonicalName}\n"
+
+        when:
+        prepare(header + declaration)
+
+        then:
+        def err = thrown(RenderPlanException)
+        err.cause instanceof MultipleCompilationErrorsException
+        err.cause.message.contains(diagnostic)
+        err.cause.message.contains("line ${line}, column ${column}.")
+
+        where:
+        form                 | declaration                                              | diagnostic                                        | line | column
+        'shorthand value'    | '@Project(String) WideCanvas view'                        | "does not accept member 'value'"                   | 3    | 10
+        'explicit value'     | '@Project(value = String) WideCanvas view'                | "does not accept member 'value'"                   | 3    | 18
+        'default value'      | '@Project(value = Project.Unset) WideCanvas view'         | "does not accept member 'value'"                   | 3    | 18
+        'explicit with'      | '@Project(with = String) WideCanvas view'                 | "does not accept member 'with'"                    | 3    | 17
+        'default with'       | '@Project(with = groovy.lang.Closure) WideCanvas view'    | "does not accept member 'with'"                    | 3    | 17
+        'initialized'        | '@Project WideCanvas view = null'                         | 'must omit the initializer'                        | 3    | 1
+        'dynamic'            | '@Project def view'                                       | 'requires a single explicitly typed local'         | 3    | 1
+        'tuple'              | '@Project def (WideCanvas one, WideCanvas two) = []'       | 'requires a single explicitly typed local'         | 3    | 1
+        'comma declaration'  | '@Project WideCanvas one, two'                            | 'requires a single explicitly typed local'         | 3    | 26
+        'non-Canvas'         | '@Project String view'                                    | 'requires a Canvas local'                          | 3    | 1
+        'Requires'           | '@Requires @Project WideCanvas view'                      | 'cannot combine @Project and @Requires'            | 3    | 1
+        'nested'             | 'if (true) { @Project WideCanvas view }'                   | 'must annotate a top-level RenderScript local'     | 3    | 13
+        'method'             | 'void helper() { @Project WideCanvas view }; assert true'  | 'must annotate a top-level RenderScript local'     | 3    | 17
+        'loop variable'      | 'for (@Project WideCanvas view in []) {}'                | 'must annotate a top-level RenderScript local'     | 3    | 6
+        'loop member'        | 'for (@Project(with = Closure) WideCanvas view in []) {}'| "does not accept member 'with'"                    | 3    | 22
+        'reassigned provide' | '@Project @Provides WideCanvas view\nview = null'       | 'declared final but is reassigned'                 | 4    | 1
+        'narrow publication' | '@Provides(type = String) @Project WideCanvas view'        | 'is not assignable to shared contract'              | 3    | 1
+    }
+
+    static final class ModelInput {
+        final List events
+        final IOException failure
+
+        ModelInput(List events, IOException failure = null) {
+            this.events = events
+            this.failure = failure
+        }
+    }
+
+    static final class TrackedCanvas {
+        final ModelInput model
+        final String value
+
+        @CanvasConstructor
+        TrackedCanvas(@FromBinding('model') ModelInput model, @Requires String value) {
+            this.model = model
+            this.value = value
+            model.events << 'construct'
+        }
+    }
+
+    static final class BindingCanvas {
+        final ModelInput model
+
+        @CanvasConstructor
+        BindingCanvas(@FromBinding('model') ModelInput model) {
+            this.model = model
+            model.events << 'construct'
+            if (model.failure) throw model.failure
+        }
     }
 
     static final class WideCanvas {
@@ -398,9 +620,12 @@ class ProvidesSpec extends Specification {
         given:
         Files.writeString(directory.resolve('Helper.groovy'), '''
             import io.schelm.renderscript.Provides
+            import io.schelm.projection.Project
 
             class Helper {
                 static String display() {
+                    @Project String ordinary
+                    assert ordinary == null
                     @Provides String value = 'original'
                     value = 'revised'
                     value

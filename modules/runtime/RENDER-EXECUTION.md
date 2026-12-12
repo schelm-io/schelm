@@ -164,20 +164,21 @@ class SupplierView {
 }
 ```
 
-In a selected entry, list the exact class before calling the factory:
+In a selected RenderScript, import `io.schelm.projection.Project` and annotate
+an explicitly typed top-level local without an initializer:
 
 ```groovy
-@Override protected Set<Class<?>> projectionTypes() { [SupplierView] as Set }
-
-SupplierView view = project(SupplierView)
+@Project SupplierView view
 ```
 
-ScHelm checks Binding inputs and adds the declared shared requirements during
-normal pre-body planning. It reads opt-in metadata from the public generated
-`@CanvasConstructor` in donor order. When `project` runs, that same plan reads
-current Binding and shared values and passes the original references to the
-constructor. To publish for later entries, annotate the local with
-`@Provides SupplierView view = project(SupplierView)`.
+ScHelm checks Binding inputs and collects exact Shared Value requirements
+before any selected entry body runs. At the declaration it reads the current
+Binding and Shared Values and calls the public `@CanvasConstructor` in donor
+order with the original references. Each declaration constructs a fresh
+instance. The local is mutable unless declared `final` or combined with
+`@Provides`. Use `@Project @Provides SupplierView view` to publish the view
+after the entry succeeds. `@Project` on a RenderScript local takes no members.
+Use a typed constructor or factory to supply donors explicitly.
 
 ## Factory and backend adapters
 
