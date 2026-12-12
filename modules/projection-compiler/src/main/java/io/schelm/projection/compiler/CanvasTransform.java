@@ -58,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.codehaus.groovy.ast.ClassHelper.make;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.args;
@@ -92,13 +93,19 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
             return;
         }
         var canvas = (AnnotationNode) nodes[0];
+        Set<FieldNode> donorFields = new LinkedHashSet<>();
+        for (FieldNode field : owner.getFields()) {
+            if (field.getOwner().equals(owner) && isDonor(field)) {
+                validateDonorComposition(field);
+                donorFields.add(field);
+            }
+        }
         String defaultDonor = null;
         if (canvas.getMember("from") != null) {
             Expression selection = selectorExpression(canvas, "from");
             if (selection == null) return;
             if (!(selection instanceof VariableExpression variable)
-                    || owner.getDeclaredField(variable.getName()) == null
-                    || annotation(owner.getDeclaredField(variable.getName()), Donor.class) == null) {
+                    || !donorFields.contains(owner.getDeclaredField(variable.getName()))) {
                 addError("Canvas from requires a declared donor reference", selection);
                 return;
             }
@@ -116,11 +123,19 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
         Set<FieldNode> initialized = new LinkedHashSet<>();
         BlockStatement body = new BlockStatement();
         for (FieldNode field : owner.getFields()) {
-            AnnotationNode donor = annotation(field, Donor.class);
+            boolean donor = donorFields.contains(field);
             AnnotationNode from = annotation(field, From.class);
             AnnotationNode project = annotation(field, Project.class);
             AnnotationNode wrap = annotation(field, Wrap.class);
             AnnotationNode role = annotation(field, Role.class);
+            if (donor && Modifier.isStatic(field.getModifiers())) {
+                addError("A Canvas donor requires an instance field", field);
+                continue;
+            }
+            if (donor && (from != null || project != null || wrap != null || role != null)) {
+                addError("A Canvas donor cannot be combined with @From, @Project, @Wrap or @Role", field);
+                continue;
+            }
             Role.Type type = fieldRole(role);
             if (type == null) continue;
             boolean contributed = type == Role.Type.CONTRIBUTED;
@@ -133,7 +148,7 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
                 addError(type + " requires an instance field", role);
                 continue;
             }
-            if (defaultDonor != null && from == null && donor == null && !contributed
+            if (defaultDonor != null && from == null && !donor && !contributed
                     && field.getOwner().equals(owner) && !Modifier.isStatic(field.getModifiers())
                     && (owner.getProperty(field.getName()) != null || wrap != null)) {
                 from = implicitSelector(defaultDonor, field);
@@ -143,12 +158,12 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
                 forwarders.put(field, wrap);
                 continue;
             }
-            if (!contributed && donor == null && from == null && (project != null || role != null)) {
+            if (!contributed && !donor && from == null && (project != null || role != null)) {
                 addError(project != null ? "Project requires a From selector or Canvas default donor"
                         : "DERIVED requires a From selector or Canvas default donor", project != null ? project : role);
                 continue;
             }
-            if (donor == null && from == null && !contributed) continue;
+            if (!donor && from == null && !contributed) continue;
             if (field.isDynamicTyped() || field.hasInitialExpression()) {
                 addError("A projection slot needs an explicit type and no initializer.", field);
                 continue;
@@ -160,7 +175,7 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
             if (property != null) {
                 property.setModifiers(property.getModifiers() | Modifier.FINAL);
             }
-            if (donor != null) {
+            if (donor) {
                 Parameter parameter = new Parameter(field.getOriginType(), field.getName());
                 copyDonorMetadata(field, parameter);
                 donors.put(field.getName(), parameter);
@@ -470,7 +485,7 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
             }
             // The producer transform may not have generated the constructor yet.
             List<ClassNode> donors = child.getFields().stream()
-                    .filter(field -> field.getOwner().equals(child) && annotation(field, Donor.class) != null)
+                    .filter(field -> field.getOwner().equals(child) && isDonor(field))
                     .map(FieldNode::getOriginType)
                     .toList();
             if (donors.isEmpty()) addError(role + " must declare at least one @Donor", selected);
@@ -527,6 +542,45 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
         Expression guarded = callX(classX(ProjectionForwarding.class), "requireReceiver", args(value, constX(step)));
         guarded.setSourcePosition(value);
         return guarded;
+    }
+
+    private boolean isDonor(FieldNode field) {
+        Set<ClassNode> visited = new LinkedHashSet<>();
+        return field.getAnnotations().stream()
+                .anyMatch(applied -> reachesDonor(applied.getClassNode().redirect(), visited));
+    }
+
+    private void validateDonorComposition(FieldNode field) {
+        Set<ClassNode> visited = new LinkedHashSet<>();
+        Set<ClassNode> path = new LinkedHashSet<>();
+        for (AnnotationNode applied : field.getAnnotations()) {
+            checkDonorCycles(applied.getClassNode().redirect(), applied, visited, path);
+        }
+    }
+
+    private void checkDonorCycles(ClassNode type, AnnotationNode applied, Set<ClassNode> visited, Set<ClassNode> path) {
+        if (type.equals(make(Donor.class))) return;
+        if (path.contains(type)) {
+            if (reachesDonor(type, new LinkedHashSet<>())) {
+                String cycle = path.stream().dropWhile(step -> !step.equals(type))
+                        .map(ClassNode::getName).collect(Collectors.joining(" -> "));
+                addError("Cyclic Canvas donor composition: " + cycle + " -> " + type.getName(), applied);
+            }
+            return;
+        }
+        if (!visited.add(type)) return;
+
+        path.add(type);
+        for (AnnotationNode meta : type.getAnnotations()) {
+            checkDonorCycles(meta.getClassNode().redirect(), applied, visited, path);
+        }
+        path.remove(type);
+    }
+
+    private boolean reachesDonor(ClassNode type, Set<ClassNode> visited) {
+        if (type.equals(make(Donor.class))) return true;
+        return visited.add(type) && type.getAnnotations().stream()
+                .anyMatch(meta -> reachesDonor(meta.getClassNode().redirect(), visited));
     }
 
     private void copyDonorMetadata(FieldNode field, Parameter parameter) {

@@ -88,20 +88,23 @@ class BinaryChildProbe {
             def binary = view.getDeclaredField('child').type.redirect()
             assert binary instanceof DecompiledClassNode
             assert binary.getDeclaredField('topic').annotations*.classNode*.name.toSet() ==
-                    [RetentionControl.ClassRetained.name, RetentionControl.RuntimeRetained.name].toSet()
-            assert !binary.getDeclaredField('topic').annotations*.classNode*.name.contains(Donor.name)
+                    [Donor.name, RetentionControl.ClassRetained.name, RetentionControl.RuntimeRetained.name].toSet()
             ['name', 'label', 'note'].each { name ->
                 assert binary.getDeclaredField(name).annotations.empty
             }
             def constructor = binary.declaredConstructors.getFirst()
             assert constructor.annotations*.classNode*.name.contains(CanvasConstructor.name)
             assert constructor.parameters*.type*.name == [TopicDonor.name]
+            assert constructor.parameters[0].annotations.empty
             def control = view.getDeclaredField('retention').type.redirect().declaredConstructors.getFirst()
             assert control.annotations*.classNode*.name.containsAll(
                     [RetentionControl.ClassRetained.name, RetentionControl.RuntimeRetained.name])
 
             def reflected = ClassHelper.make(PublishedTopic)
-            assert reflected.getDeclaredField('topic').annotations*.classNode*.name == [RetentionControl.RuntimeRetained.name]
+            assert reflected.getDeclaredField('topic').annotations*.classNode*.name.toSet() ==
+                    [Donor.name, RetentionControl.RuntimeRetained.name].toSet()
+            assert PublishedTopic.getDeclaredField('topic').isAnnotationPresent(Donor)
+            assert donorConstructor.parameters[0].declaredAnnotations.length == 0
             assert reflected.declaredConstructors.getFirst().annotations*.classNode*.name.contains(CanvasConstructor.name)
             assert donorConstructor.isAnnotationPresent(CanvasConstructor)
         } finally {
