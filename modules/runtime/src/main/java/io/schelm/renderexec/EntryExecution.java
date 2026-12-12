@@ -10,4 +10,7 @@ public interface EntryExecution {
 
     default Set<RunKey<?>> provides() { return Set.of(); }
     default Set<RunKey<?>> requires() { return Set.of(); }
+
+    /** Optional authored context for a failed declaration check of a required key. */
+    default String requirementContext(RunKey<?> key) { return ""; }
 }

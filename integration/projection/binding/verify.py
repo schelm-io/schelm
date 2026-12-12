@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -181,23 +182,38 @@ def main():
         check_archive(archive, validation)
     inspect_package(app_zip, supplier_jar, target_jar, application, validation)
 
-    # Revalidate the very same selected text after an authored member is added.
+    # The published Gradle validator and standalone runtime must diagnose the same authored error.
     project_source = application / 'src/main/render' / PROJECT
     original = project_source.read_bytes()
-    invalid = original.replace(b'@Project @Provides', b'@Project(value = Project.Unset) @Provides')
-    assert invalid != original
-    diagnostic = "@Project local does not accept member 'value'"
+    marker = b'@Project @Provides'
+    invalid_controls = [
+        ('invalid-project', original.replace(marker, b'@Project(value = Project.Unset) @Provides'),
+         "@Project local does not accept member 'value'"),
+    ]
+    donor_import = b'import io.schelm.renderscript.DonorSource\n'
+    for label, annotations, diagnostic in [
+        ('invalid-donor-members', b"@DonorSource(donor='alternate', binding='model', type=String)",
+         "accepts 'type' only for a Shared source"),
+        ('duplicate-donor', b"@DonorSource(donor='alternate', shared='fixture/reporting') "
+                            b"@DonorSource(donor='alternate', binding='model')",
+         "donor 'alternate' has a duplicate @DonorSource mapping"),
+    ]:
+        invalid_controls.append((label, donor_import + original.replace(marker, marker + b' ' + annotations), diagnostic))
+
     # Rescan the copied build's inputs even on filesystems where Gradle misses immediate edits.
     gradle('validation-repeat', application, '--no-watch-fs', 'validateRenderScripts')
     assert ':validateRenderScripts UP-TO-DATE' in (evidence / 'validation-repeat.log').read_text()
-    project_source.write_bytes(invalid)
-    gradle('validation-edited', application, '--no-watch-fs', 'validateRenderScripts', expected=diagnostic)
+    for label, invalid, diagnostic in invalid_controls:
+        assert invalid != original
+        project_source.write_bytes(invalid)
+        gradle(label + '-validation', application, '--no-watch-fs', 'validateRenderScripts', expected=diagnostic)
+        invalid_zip = evidence / f'{label}.zip'
+        with ZipFile(app_zip) as package, ZipFile(invalid_zip, 'w') as invalid_product:
+            for entry in package.infolist():
+                contents = invalid if entry.filename == f'render/{PROJECT}' else package.read(entry)
+                invalid_product.writestr(entry, contents)
+        render(label, invalid_zip, diagnostic, 'PREPARATION')
     project_source.write_bytes(original)
-    with ZipFile(app_zip) as package, ZipFile(evidence / 'invalid-project.zip', 'w') as invalid_product:
-        for entry in package.infolist():
-            contents = invalid if entry.filename == f'render/{PROJECT}' else package.read(entry)
-            invalid_product.writestr(entry, contents)
-    render('invalid-project', evidence / 'invalid-project.zip', diagnostic, 'PREPARATION')
 
     positive = render('published', app_zip)
     assert positive.count(b'kind: "ConfigMap"') == 1
@@ -244,6 +260,44 @@ def main():
     scenario('promised-only', [FACTS, control('no-publication')], 'Promised value was not registered', 'SHARED')
     assert scenario('local', [FACTS, control('local')]) == positive
     assert scenario('raw-default-alias', [control('raw-default-provider'), PROJECT, OUTPUT]) == positive
+
+    reporting = control('reporting-input')
+    mapped = scenario('mapped-reporting', [FACTS, reporting, control('mapped-reporting')])
+    assert b'defaultMessage: "workload-42/primary/alternate"' in mapped
+    assert b'mappedMessage: "workload-42/primary/reporting"' in mapped
+    mapped_only = control('mapped-only')
+    assert b'message: "workload-42/reporting/reporting"' in scenario('mapped-only', [reporting, mapped_only])
+    scenario('mapped-provider-order', [mapped_only, reporting], "donor 'alternate' from Shared 'fixture/reporting'")
+
+    # Suppliers can publish only helpers. The producer still enforces placement and emits the same parameter names.
+    supplier_build = supplier / 'build.gradle'
+    supplier_build.write_text(supplier_build.read_text().replace(
+        "entries = ['10-facts.render.groovy']", "helpers = ['Helper.groovy']"))
+    supplier_sources = supplier / 'src/main/render'
+    (supplier_sources / FACTS).unlink()
+    helper = supplier_sources / 'Helper.groovy'
+    helper.write_text("""import io.schelm.projection.Canvas
+import io.schelm.projection.Donor
+
+@Canvas
+class Helper {
+    @Donor String message
+}
+""")
+    gradle('helper-only-validation', supplier, '--no-watch-fs', 'validateRenderScripts')
+    javap = java.with_name('javap')
+    result = invoke('helper-only-javap', [javap, '-v', supplier / 'build/schelm/validation-classes/helpers/Helper.class'])
+    assert re.search(rb'MethodParameters:\s+Name\s+Flags\s+message\s', result.stdout), result.stdout
+    helper.write_text("""import io.schelm.renderscript.DonorSource
+
+class Helper {
+    void misplaced() {
+        @DonorSource(donor = 'message', binding = 'model') String view
+    }
+}
+""")
+    gradle('helper-only-misplaced', supplier, '--no-watch-fs', 'validateRenderScripts',
+           expected='must annotate a top-level typed @Project RenderScript local')
 
     artifacts = [cli, ops_zip, target_jar, supplier_jar, app_zip]
     for module in ('schelm-runtime', 'schelm-projection-runtime', 'schelm-projection-compiler'):

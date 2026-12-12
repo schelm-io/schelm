@@ -126,20 +126,36 @@ public final class RenderExecutor {
             }
         }
         for (int i = 0; i < invocations.size(); i++) {
-            var origin = invocations.get(i).origin();
+            var invocation = invocations.get(i);
             for (var key : declarations.get(i).requires()) {
                 var provider = providers.get(key.name());
                 if (provider == null)
-                    throw declarationFailure(failure, "requires", key, origin, null, "Missing declared provider");
+                    throw requirementFailure(failure, invocation, key, null, "Missing declared provider");
                 if (provider.key().type() != key.type())
-                    throw declarationFailure(failure, "requires", key, origin, provider.origin(),
+                    throw requirementFailure(failure, invocation, key, provider.origin(),
                         "Provider's declared class " + provider.key().type().getName() + " has a different Class identity");
                 if (provider.origin().position() >= i)
-                    throw declarationFailure(failure, "requires", key, origin, provider.origin(),
+                    throw requirementFailure(failure, invocation, key, provider.origin(),
                         "Declared provider must precede its consumer");
             }
         }
         return providers;
+    }
+
+    private static RenderExecutionException requirementFailure(ExecutionFailure failure, Invocation invocation,
+                                                               RunKey<?> key, EntryOrigin provider, String detail) {
+        Throwable contextFailure = null;
+        try {
+            String context = invocation.execution().requirementContext(key);
+            if (context != null && !context.isEmpty()) detail += " (" + context + ")";
+        } catch (VirtualMachineError | ThreadDeath fatal) {
+            throw fatal;
+        } catch (Throwable cause) {
+            contextFailure = cause;
+        }
+        var origin = invocation.origin();
+        return failure.record(Phase.DECLARATION, origin, null, null,
+            new SharedValueException("requires", key, origin, null, provider, detail, contextFailure));
     }
 
     private static RenderExecutionException declarationFailure(ExecutionFailure failure, String operation, RunKey<?> key,

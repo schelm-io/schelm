@@ -3,7 +3,6 @@ package io.schelm.gradle;
 
 import groovy.lang.GroovyClassLoader;
 import groovy.lang.GroovySystem;
-import org.codehaus.groovy.control.CompilationUnit;
 import org.codehaus.groovy.control.CompilerConfiguration;
 import org.codehaus.groovy.control.Janitor;
 import org.codehaus.groovy.control.MultipleCompilationErrorsException;
@@ -42,33 +41,30 @@ public final class CompileRenderSources {
         List<String> entries = Arrays.asList(args).subList(3, 3 + entryCount);
         List<String> helpers = Arrays.asList(args).subList(3 + entryCount, args.length);
         Class<?> base = Class.forName("io.schelm.renderscript.RenderScript");
+        var sources = new LinkedHashMap<String, String>();
+        for (String helper : helpers) {
+            Path file = selected(source, helper);
+            sources.put(file.toUri().toString(), Files.readString(file, StandardCharsets.UTF_8));
+        }
         // Each entry and its captured helpers share one unit, exactly as at runtime.
         for (int index = 0; index < entries.size(); index++) {
             CompilerConfiguration config = new CompilerConfiguration();
             config.setScriptBaseClass(base.getName());
             config.setTargetDirectory(output.resolve(Integer.toString(index)).toFile());
-            var sources = new LinkedHashMap<String, String>();
-            for (String helper : helpers) {
-                Path file = selected(source, helper);
-                sources.put(file.toUri().toString(), Files.readString(file, StandardCharsets.UTF_8));
-            }
             Path entry = selected(source, entries.get(index));
             String entryName = entry.toUri().toString();
             try (GroovyClassLoader loader = selectedLoader(config, entryName, sources)) {
                 loader.parseClass(Files.readString(entry, StandardCharsets.UTF_8), entryName).asSubclass(base);
             }
         }
-        if (entries.isEmpty() && !helpers.isEmpty()) {
+        if (entries.isEmpty() && !sources.isEmpty()) {
             CompilerConfiguration config = new CompilerConfiguration();
-            config.setScriptBaseClass(base.getName()); config.setTargetDirectory(output.resolve("helpers").toFile());
-            try (GroovyClassLoader loader = new GroovyClassLoader(CompileRenderSources.class.getClassLoader(), config)) {
-                loader.setResourceLoader(name -> null);
-                CompilationUnit unit = new CompilationUnit(config, null, loader);
-                for (String helper : helpers) {
-                    Path file = selected(source, helper);
-                    unit.addSource(file.toUri().toString(), Files.readString(file, StandardCharsets.UTF_8));
-                }
-                unit.compile();
+            config.setScriptBaseClass(base.getName());
+            config.setTargetDirectory(output.resolve("helpers").toFile());
+            // Use one helper as the compiler input while leaving the unit without a selected entry.
+            var last = sources.pollLastEntry();
+            try (GroovyClassLoader loader = selectedLoader(config, null, sources)) {
+                loader.parseClass(last.getValue(), last.getKey());
             }
         }
         Files.createDirectories(output);

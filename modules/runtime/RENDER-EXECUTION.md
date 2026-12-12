@@ -146,7 +146,7 @@ Shared Value operations.
 ## Experimental Canvas projections in RenderScripts
 
 Build a Canvas class with `schelm-projection-compiler` on its producer compile
-classpath. Mark each input with one donor annotation from
+classpath. Declare default inputs with `@FromBinding` or `@Requires` from
 `io.schelm.renderscript`. Both annotations imply `@Donor`. `@FromBinding('model')` reads the completed Model from
 that variable and checks assignability to the donor type. `@Requires('facts/replica')`
 selects a named shared value whose contract defaults to the donor type. The
@@ -178,7 +178,33 @@ order with the original references. Each declaration constructs a fresh
 instance. The local is mutable unless declared `final` or combined with
 `@Provides`. Use `@Project @Provides SupplierView view` to publish the view
 after the entry succeeds. `@Project` on a RenderScript local takes no members.
-Use a typed constructor or factory to supply donors explicitly.
+Import the repeatable `io.schelm.renderscript.DonorSource` to replace a named
+donor's source at one declaration.
+
+```groovy
+@Project
+@DonorSource(donor = 'primary', shared = 'facts/reporting')
+@DonorSource(donor = 'fallback', binding = 'reportingEndpoint')
+SupplierView reporting
+```
+
+Each mapping supplies exactly one `shared` key or `binding` variable. Shared
+mappings accept `Requires.DEFAULT_NAME` and an optional `type` that defaults to
+the donor parameter type. A mapping can supply a plain `@Donor` or change the
+source kind. Unmapped donors need one declared source. A donor with both
+declared source annotations is invalid. The effective Shared keys determine
+which providers the RenderScript needs. You can also group mappings in
+`@DonorSources([…])` on a local. Groovy discards annotations written on
+`catch` parameters before ScHelm can validate their placement. Writing a
+`@DonorSource` or `@DonorSources` there has no effect.
+
+Mapped sites require the real JVM constructor parameter names. The ScHelm
+Supplier and Package plugins emit names for their compiled Groovy sources,
+and the selected-entry compiler emits them for entry and helper classes.
+Enable parameter metadata when compiling a mapped Canvas in an external
+build. Mapped sites refer to authored donor field names, so renaming a donor
+also requires updating its mappings. Default-only sites can use a Canvas built
+without parameter names.
 
 ## Factory and backend adapters
 

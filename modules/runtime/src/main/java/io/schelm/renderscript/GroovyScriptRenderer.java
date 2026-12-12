@@ -59,6 +59,7 @@ public final class GroovyScriptRenderer implements FileRenderer {
             return new EntryExecution() {
                 @Override public Set<RunKey<?>> provides() { return script.providedSharedKeys(); }
                 @Override public Set<RunKey<?>> requires() { return script.declaredRequirements(); }
+                @Override public String requirementContext(RunKey<?> key) { return script.requirementContext(key); }
 
                 @Override public void execute(ExecutionContext execution) {
                     script.initialize(targets, execution);

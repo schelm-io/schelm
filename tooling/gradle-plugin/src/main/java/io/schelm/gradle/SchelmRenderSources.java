@@ -29,6 +29,8 @@ final class SchelmRenderSources {
         });
         var java = project.getExtensions().getByType(JavaPluginExtension.class);
         var main = java.getSourceSets().getByName("main");
+        project.getTasks().named(main.getCompileTaskName("groovy"), GroovyCompile.class)
+            .configure(task -> task.getGroovyOptions().setParameters(true));
         var render = java.getSourceSets().create("render");
         var groovy = render.getExtensions().getByType(GroovySourceDirectorySet.class);
         groovy.setSrcDirs(List.of(extension.getSourceDirectory(), imported));

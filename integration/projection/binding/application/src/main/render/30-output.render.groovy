@@ -35,7 +35,8 @@ assert RunKey.forType(Map.Entry).name() == 'type-bin/6a6176612e7574696c2e4d61702
 
 def constructor = RenderView.getConstructor(Message, Application, Message)
 assert constructor.isAnnotationPresent(CanvasConstructor)
-assert constructor.parameters.every { !it.namePresent }
+assert constructor.parameters.every { it.namePresent }
+assert constructor.parameters*.name == ['alternate', 'application', 'message']
 assert constructor.parameters[0].getAnnotation(Requires).value() == 'fixture/alternate'
 assert constructor.parameters[0].getAnnotation(Requires).type().is(Message)
 assert constructor.parameters[1].getAnnotation(FromBinding).value() == 'model'

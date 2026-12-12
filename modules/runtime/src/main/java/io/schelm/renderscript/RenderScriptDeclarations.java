@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.codehaus.groovy.ast.ASTNode;
+import org.codehaus.groovy.ast.AnnotatedNode;
 import org.codehaus.groovy.ast.AnnotationNode;
 import org.codehaus.groovy.ast.ClassCodeVisitorSupport;
 import org.codehaus.groovy.ast.ClassHelper;
@@ -23,12 +24,14 @@ import org.codehaus.groovy.ast.DynamicVariable;
 import org.codehaus.groovy.ast.FieldNode;
 import org.codehaus.groovy.ast.MethodNode;
 import org.codehaus.groovy.ast.Parameter;
+import org.codehaus.groovy.ast.expr.AnnotationConstantExpression;
 import org.codehaus.groovy.ast.expr.ClassExpression;
 import org.codehaus.groovy.ast.expr.ClosureExpression;
 import org.codehaus.groovy.ast.expr.ConstantExpression;
 import org.codehaus.groovy.ast.expr.DeclarationExpression;
 import org.codehaus.groovy.ast.expr.EmptyExpression;
 import org.codehaus.groovy.ast.expr.Expression;
+import org.codehaus.groovy.ast.expr.ListExpression;
 import org.codehaus.groovy.ast.expr.MethodCallExpression;
 import org.codehaus.groovy.ast.expr.PropertyExpression;
 import org.codehaus.groovy.ast.expr.VariableExpression;
@@ -50,6 +53,10 @@ final class RenderScriptDeclarations {
     private static final ClassNode PROVIDES = ClassHelper.make(Provides.class);
     private static final ClassNode REQUIRES = ClassHelper.make(Requires.class);
     private static final ClassNode PROJECT = ClassHelper.make(Project.class);
+    private static final ClassNode DONOR_SOURCE = ClassHelper.make(DonorSource.class);
+    private static final ClassNode DONOR_SOURCES = ClassHelper.make(DonorSources.class);
+    private static final ClassNode PROJECTED_SITE = ClassHelper.make(RenderScript.ProjectedSite.class);
+    private static final ClassNode DONOR_MAPPING = ClassHelper.make(RenderScript.DonorMapping.class);
     private static final ClassNode CANVAS = ClassHelper.make(Canvas.class);
     private static final ClassNode CANVAS_CONSTRUCTOR = ClassHelper.make(CanvasConstructor.class);
     private static final ClassNode RUN_KEY = ClassHelper.make(RunKey.class);
@@ -62,7 +69,7 @@ final class RenderScriptDeclarations {
     private static final String PROJECT_SITES = "projectedCanvasSites";
     private static final String CONSTRUCT_CANVAS = "constructProjectedCanvas";
 
-    private record Local(Key key, boolean providing, boolean projecting) {}
+    private record Local(Key key, boolean providing, Expression site) {}
 
     private record Key(String name, ClassNode contract) {
         Expression expression() {
@@ -75,8 +82,10 @@ final class RenderScriptDeclarations {
 
     static void install(CompilationUnit unit, String entryName) {
         unit.addPhaseOperation((SourceUnit source) -> {
-            if (!entryName.equals(source.getName())) return;
-            for (ClassNode type : source.getAST().getClasses()) transform(source, type);
+            for (ClassNode type : source.getAST().getClasses()) {
+                if (source.getName().equals(entryName)) transform(source, type);
+                else checkAuthoredCode(source, type, false, false, Map.of());
+            }
         }, CompilePhase.SEMANTIC_ANALYSIS.getPhaseNumber());
     }
 
@@ -106,7 +115,7 @@ final class RenderScriptDeclarations {
             var sites = type.getDeclaredMethod(PROJECT_SITES, Parameter.EMPTY_ARRAY);
             if (sites != null) error(source, sites, "Use @Project instead of authored " + PROJECT_SITES + "()");
         }
-        checkAuthoredCode(source, type, body != null, declarations);
+        checkAuthoredCode(source, type, body != null, true, declarations);
         if (body == null || declarations.containsValue(null)) return;
 
         var outputs = new ArrayList<Expression>();
@@ -121,12 +130,12 @@ final class RenderScriptDeclarations {
                     || !declarations.containsKey(declaration)) continue;
             Local local = declarations.get(declaration);
             Key key = local.key();
-            if (local.projecting()) {
+            if (local.site() != null) {
                 var construct = callX(RENDER_SCRIPT, CONSTRUCT_CANVAS,
                         args(VariableExpression.THIS_EXPRESSION, constX(sites.size())));
                 construct.setSourcePosition(declaration);
                 declaration.setRightExpression(construct);
-                sites.add(classX(declaration.getVariableExpression().getOriginType()));
+                sites.add(local.site());
             }
             if (local.providing()) {
                 var variable = declaration.getVariableExpression();
@@ -173,11 +182,26 @@ final class RenderScriptDeclarations {
             || !declaration.getAnnotations(PROJECT).isEmpty();
     }
 
+    private static void rejectMappingPlacement(SourceUnit source, AnnotatedNode node) {
+        for (var marker : List.of(DONOR_SOURCE, DONOR_SOURCES)) {
+            for (var annotation : node.getAnnotations(marker))
+                error(source, annotation, "@" + marker.getNameWithoutPackage()
+                    + " must annotate a top-level typed @Project RenderScript local");
+        }
+    }
+
     private static void checkAuthoredCode(SourceUnit source, ClassNode type, boolean entry,
-                                          Map<DeclarationExpression, Local> declarations) {
+                                          boolean selectedSource, Map<DeclarationExpression, Local> declarations) {
         new ClassCodeVisitorSupport() {
             @Override
             protected SourceUnit getSourceUnit() { return source; }
+
+            @Override
+            public void visitAnnotations(AnnotatedNode node) {
+                if (!(node instanceof DeclarationExpression declaration && declarations.containsKey(declaration)
+                        && !declaration.getAnnotations(PROJECT).isEmpty())) rejectMappingPlacement(source, node);
+                super.visitAnnotations(node);
+            }
 
             @Override
             public void visitField(FieldNode field) {
@@ -207,8 +231,10 @@ final class RenderScriptDeclarations {
             }
 
             private void checkParameters(Parameter... parameters) {
-                if (!entry || parameters == null) return;
+                if (parameters == null) return;
                 for (Parameter parameter : parameters) {
+                    rejectMappingPlacement(source, parameter);
+                    if (!entry) continue;
                     if (!parameter.getAnnotations(REQUIRES).isEmpty())
                         error(source, parameter, "@Requires must annotate a top-level RenderScript local");
                     for (var project : parameter.getAnnotations(PROJECT)) {
@@ -220,7 +246,8 @@ final class RenderScriptDeclarations {
 
             @Override
             public void visitDeclarationExpression(DeclarationExpression declaration) {
-                if (!declarations.containsKey(declaration) && hasMarker(declaration)) {
+                visitAnnotations(declaration);
+                if (selectedSource && !declarations.containsKey(declaration) && hasMarker(declaration)) {
                     var projects = declaration.getAnnotations(PROJECT);
                     rejectProjectMembers(source, projects);
                     String marker = projects.isEmpty() ? "@Requires or @Provides" : "@Project";
@@ -261,7 +288,12 @@ final class RenderScriptDeclarations {
         var requires = declaration.getAnnotations(REQUIRES);
         var projects = declaration.getAnnotations(PROJECT);
         boolean projecting = !projects.isEmpty();
-        if (projecting && !validProject(source, declaration, projects, !requires.isEmpty())) return null;
+        Expression site = null;
+        if (projecting) {
+            if (!validProject(source, declaration, projects, !requires.isEmpty())) return null;
+            site = projectedSite(source, declaration);
+            if (site == null) return null;
+        }
         if (provides.size() > 1 || requires.size() > 1) {
             error(source, declaration, "A Shared Value local may have only one declaration annotation");
             return null;
@@ -271,7 +303,7 @@ final class RenderScriptDeclarations {
             return null;
         }
         boolean providing = !provides.isEmpty();
-        if (projecting && !providing) return new Local(null, false, true);
+        if (projecting && !providing) return new Local(null, false, site);
         var annotation = (providing ? provides : requires).getFirst();
         String marker = providing ? "@Provides" : "@Requires";
         if (declaration.isMultipleAssignmentDeclaration() || declaration.getVariableExpression().isDynamicTyped()) {
@@ -292,7 +324,119 @@ final class RenderScriptDeclarations {
                 : "Required local type " + local.getName() + " cannot accept shared contract " + key.contract().getName());
             return null;
         }
-        return new Local(key, providing, projecting);
+        return new Local(key, providing, site);
+    }
+
+    private static Expression projectedSite(SourceUnit source, DeclarationExpression declaration) {
+        var variable = declaration.getVariableExpression();
+        var annotations = donorSources(source, declaration);
+        if (annotations == null) return null;
+        var mappings = new ArrayList<Expression>();
+        var donors = new HashSet<String>();
+        for (var annotation : annotations) {
+            Expression mapping = donorMapping(source, variable.getName(), annotation, donors);
+            if (mapping == null) return null;
+            mappings.add(mapping);
+        }
+        var values = callX(ClassHelper.make(List.class), "of", args(mappings));
+        return ctorX(PROJECTED_SITE, args(constX(variable.getName()), constX(declaration.getLineNumber()),
+            constX(declaration.getColumnNumber()), classX(variable.getOriginType()), values));
+    }
+
+    private static List<AnnotationNode> donorSources(SourceUnit source, DeclarationExpression declaration) {
+        var direct = declaration.getAnnotations(DONOR_SOURCE);
+        var containers = declaration.getAnnotations(DONOR_SOURCES);
+        if (containers.isEmpty()) return direct;
+        var container = containers.getFirst();
+        if (containers.size() != 1 || !direct.isEmpty()) {
+            error(source, container, "Use direct @DonorSource annotations or one @DonorSources container");
+            return null;
+        }
+        if (!validMappingMembers(source, container, Set.of("value"))) return null;
+        Expression value = container.getMember("value");
+        List<Expression> elements = List.of();
+        if (value instanceof ListExpression list) elements = list.getExpressions();
+        else if (value != null) elements = List.of(value);
+        if (elements.isEmpty()) {
+            error(source, container, "@DonorSources requires at least one @DonorSource annotation");
+            return null;
+        }
+        var normalized = new ArrayList<AnnotationNode>();
+        for (var element : elements) {
+            if (!(element instanceof AnnotationConstantExpression constant)
+                    || !(constant.getValue() instanceof AnnotationNode nested)
+                    || !nested.getClassNode().equals(DONOR_SOURCE)) {
+                error(source, element, "@DonorSources elements must be @DonorSource annotations");
+                return null;
+            }
+            normalized.add(nested);
+        }
+        return normalized;
+    }
+
+    private static Expression donorMapping(SourceUnit source, String local, AnnotationNode annotation, Set<String> donors) {
+        if (!validMappingMembers(source, annotation, Set.of("donor", "binding", "shared", "type"))) return null;
+        String context = "@Project local '" + local + "'";
+        String donor = mappingString(source, annotation, "donor", context);
+        if (donor == null) {
+            if (annotation.getMember("donor") == null)
+                error(source, annotation, context + " @DonorSource requires a donor name");
+            return null;
+        }
+        context += " donor '" + donor + "'";
+        if (!donors.add(donor)) {
+            error(source, annotation, context + " has a duplicate @DonorSource mapping");
+            return null;
+        }
+
+        boolean shared = annotation.getMember("shared") != null;
+        boolean binding = annotation.getMember("binding") != null;
+        if (shared == binding) {
+            error(source, annotation, context + " requires exactly one explicit 'shared' or 'binding' source");
+            return null;
+        }
+        Expression suppliedType = annotation.getMember("type");
+        if (binding && suppliedType != null) {
+            error(source, suppliedType, context + " accepts 'type' only for a Shared source");
+            return null;
+        }
+        String value = mappingString(source, annotation, shared ? "shared" : "binding", context);
+        if (value == null) return null;
+        if (shared && !Requires.DEFAULT_NAME.equals(value) && !RunKey.isQualifiedName(value)) {
+            error(source, annotation.getMember("shared"), context + " requires a qualified shared key name");
+            return null;
+        }
+        ClassNode contract = ClassHelper.make(Void.class);
+        if (suppliedType != null) {
+            if (!(suppliedType instanceof ClassExpression type) || ClassHelper.isPrimitiveType(type.getType())) {
+                error(source, suppliedType, context + " requires a shared contract reference class");
+                return null;
+            }
+            contract = type.getType();
+        }
+        return ctorX(DONOR_MAPPING, args(constX(donor), constX(binding ? value : null),
+            constX(shared ? value : null), classX(contract)));
+    }
+
+    private static boolean validMappingMembers(SourceUnit source, AnnotationNode annotation, Set<String> allowed) {
+        for (var member : annotation.getMembers().entrySet()) {
+            if (!allowed.contains(member.getKey())) {
+                error(source, member.getValue(), "@" + annotation.getClassNode().getNameWithoutPackage()
+                    + " does not accept member '" + member.getKey() + "'");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String mappingString(SourceUnit source, AnnotationNode annotation, String member, String context) {
+        Expression supplied = annotation.getMember(member);
+        if (supplied == null) return null;
+        Expression folded = transformInlineConstants(supplied, ClassHelper.STRING_TYPE);
+        if (folded instanceof ConstantExpression constant && constant.getValue() instanceof String value && !value.isBlank())
+            return value;
+        error(source, supplied, context + " expects a nonempty constant string for '" + member + "'");
+        return null;
     }
 
     private static boolean validProject(SourceUnit source, DeclarationExpression declaration,

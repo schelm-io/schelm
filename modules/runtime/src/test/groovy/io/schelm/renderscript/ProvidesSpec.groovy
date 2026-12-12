@@ -280,6 +280,228 @@ class ProvidesSpec extends Specification {
         'array to Object'        | Object          | 'Object'       | 'String[]'     | ['provided'] as String[]
     }
 
+    def 'named mappings in #form switch both source kinds and leave the default-only instance independent'() {
+        given:
+        List events = []
+        def first = new String('shared')
+        def second = new String('binding')
+        def replacement = new String('replacement')
+        def key = RunKey.forType(String)
+        Files.writeString(directory.resolve('PairView.groovy'), """
+            import io.schelm.projection.Canvas
+            import io.schelm.renderscript.FromBinding
+            import io.schelm.renderscript.Requires
+
+            @Canvas
+            class PairView {
+                @Requires String alternate
+                @FromBinding('model') String message
+            }
+        """)
+        def plan = prepare("""
+            @Project PairView defaults
+            @Project
+            ${annotations}
+            PairView reporting
+            assert PairView.declaredConstructors[0].parameters.every { it.namePresent }
+            assert PairView.declaredConstructors[0].parameters*.name == ['alternate', 'message']
+            events.add(defaults)
+            events.add(reporting)
+        """, key, ['PairView.groovy'], true)
+
+        when:
+        new RenderExecutor().execute(plan, [value: first, model: second, replacement: replacement, events: events])
+
+        then:
+        events.size() == 3
+        events[0] == 'load'
+        events[1].alternate.is(first)
+        events[1].message.is(second)
+        events[2].alternate.is(replacement)
+        events[2].message.is(first)
+
+        where:
+        form        | annotations
+        'repeat'    | "@DonorSource(donor='alternate', binding='replacement')\n@DonorSource(donor='message', shared=Requires.DEFAULT_NAME)"
+        'container' | "@DonorSources([@DonorSource(donor='alternate', binding='replacement'), @DonorSource(donor='message', shared=Requires.DEFAULT_NAME)])"
+    }
+
+    def 'only the effective Shared key is required and demand remains at the reached declaration'() {
+        given:
+        def key = new RunKey('fixture/reporting', String)
+        def value = new String('report')
+        def events = []
+        def plan = prepare("""
+            import io.schelm.projection.CanvasConstructor
+            class View {
+                CharSequence report
+                String plain
+                @CanvasConstructor
+                View(@Requires('fixture/absent') CharSequence report, String plain) {
+                    this.report = report
+                    this.plain = plain
+                }
+            }
+
+            events << 'body'
+            if (skip) return
+            @Project
+            @DonorSource(donor='report', shared='fixture/reporting', type=String)
+            @DonorSource(donor='plain', binding='model')
+            View view
+            events.add(view)
+        """, key, [], true)
+        def executor = new RenderExecutor()
+
+        when:
+        executor.execute(plan, [skip: true, model: 'model', value: value, events: events])
+        executor.execute(plan, [skip: false, model: 'model', value: value, events: events])
+
+        then:
+        events.size() == 4
+        events.take(3) == ['body', 'body', 'load']
+        events.last().report.is(value)
+        events.last().plain == 'model'
+    }
+
+    def 'switching source kinds bypasses both replaced defaults even when neither is available'() {
+        given:
+        List events = []
+        def shared = new String('shared')
+        def replacement = new String('replacement')
+        def plan = prepare("""
+            import io.schelm.projection.CanvasConstructor
+            class View {
+                String alternate
+                String message
+                @CanvasConstructor
+                View(@Requires('fixture/absent') String alternate, @FromBinding('absent') String message) {
+                    this.alternate = alternate
+                    this.message = message
+                }
+            }
+
+            @Project
+            @DonorSource(donor='alternate', binding='replacement')
+            @DonorSource(donor='message', shared=Requires.DEFAULT_NAME)
+            View view
+            events.add(view)
+        """, RunKey.forType(String), [], true)
+
+        when:
+        new RenderExecutor().execute(plan, [value: shared, replacement: replacement, events: events])
+
+        then:
+        events.size() == 2
+        events[0] == 'load'
+        events[1].alternate.is(replacement)
+        events[1].message.is(shared)
+    }
+
+    def 'a mapped Canvas local can publish and remains final'() {
+        given:
+        def events = []
+        def plan = prepare("""
+            import io.schelm.projection.CanvasConstructor
+            class View {
+                final String message
+                @CanvasConstructor View(String message) { this.message = message }
+            }
+            @Project @Provides('fixture/view') @DonorSources(@DonorSource(donor='message', binding='model')) View view
+            events.add(view)
+        """)
+        def key = plan.entries().first().unit().instantiate([model: 'model']).provides().first()
+
+        when:
+        new RenderExecutor().execute(plan, [events: events, model: 'model'])
+
+        then:
+        events*.message == ['model']
+        key.name() == 'fixture/view'
+        key.type().is(events[0].class)
+    }
+
+    def 'mapped projection preflight rejects #label before any Script body'() {
+        given:
+        List events = []
+        def plan = prepare("""
+            import io.schelm.projection.CanvasConstructor
+            class View {
+                @CanvasConstructor View(${parameters}) {}
+            }
+            events << 'body'
+            @Project @DonorSource(${mapping}) View projected
+        """)
+
+        when:
+        new RenderExecutor().execute(plan, [events: events, wrong: 42])
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == DECLARATION
+        failure.cause.message.contains("@Project local 'projected' at line")
+        failure.cause.message.contains(diagnostic)
+        events.empty
+
+        where:
+        label          | parameters                                                   | mapping                                                     | diagnostic
+        'unknown name' | 'String message'                                             | "donor='missing', binding='wrong'"                           | "unknown Canvas donor 'missing' mapped to Binding 'wrong'"
+        'wrong type'   | 'String message'                                             | "donor='message', shared='fixture/override', type=Integer"   | "donor 'message' of type java.lang.String cannot accept shared contract java.lang.Integer"
+        'wrong Binding'| 'String message'                                             | "donor='message', binding='wrong'"                           | "donor 'message': Expected Binding variable 'wrong' of type java.lang.String"
+        'missing Binding'| 'String message'                                           | "donor='message', binding='missing'"                         | "donor 'message': Expected Binding variable 'missing' of type java.lang.String"
+        'missing Shared'| 'String message'                                            | "donor='message', shared='fixture/override'"                 | "donor 'message' from Shared 'fixture/override'"
+        'conflict'     | "@FromBinding('model') @Requires String message"              | "donor='message', binding='wrong'"                           | "donor 'message' requires exactly one @FromBinding or @Requires (conflicting declared sources)"
+        'unmapped'     | 'String message, String other'                               | "donor='message', binding='wrong'"                           | "donor 'other' requires exactly one @FromBinding or @Requires"
+    }
+
+    def 'mapped sites require real names while default-only sites can use the same unnamed constructor'() {
+        given:
+        def configuration = new org.codehaus.groovy.control.CompilerConfiguration()
+        configuration.setParameters(false)
+        def libraries = new GroovyClassLoader(getClass().classLoader, configuration)
+        def type = libraries.parseClass("""
+            import io.schelm.projection.CanvasConstructor
+            import io.schelm.renderscript.FromBinding
+            class UnnamedView {
+                @CanvasConstructor UnnamedView(@FromBinding('model') String message) {}
+            }
+        """)
+        assert !type.declaredConstructors[0].parameters[0].namePresent
+        def renderer = new GroovyScriptRenderer(libraries, new TargetCatalog([]), [])
+        def catalog = new RendererCatalog([new RendererCatalog.Registration('script', ['.render.groovy'], renderer)])
+        def root = new InputRoot('selected', directory)
+        def planner = new RenderPlanner(catalog)
+        Files.writeString(directory.resolve('default.render.groovy'), """
+            import io.schelm.projection.Project
+            @Project UnnamedView view
+            assert view != null
+        """)
+        Files.writeString(directory.resolve('mapped.render.groovy'), """
+            import io.schelm.projection.Project
+            import io.schelm.renderscript.DonorSource
+            events << 'body'
+            @Project @DonorSource(donor='arg0', binding='model') UnnamedView view
+        """)
+        def events = []
+        def bindings = [model: 'model', events: events]
+        def executor = new RenderExecutor()
+        executor.execute(planner.plan([new SourceSelection(root, 'default.render.groovy')]).prepare(), bindings)
+
+        when:
+        executor.execute(planner.plan([new SourceSelection(root, 'mapped.render.groovy')]).prepare(), bindings)
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == DECLARATION
+        failure.cause.message.contains("@Project local 'view'")
+        failure.cause.message.contains('requires JVM MethodParameters')
+        failure.cause.message.contains('Requested donors: [arg0]')
+        events.empty
+
+        cleanup:
+        libraries?.close()
+    }
+
     def 'an invalid Canvas donor #canvas.simpleName fails preflight before any Script body'() {
         given:
         List events = []
@@ -373,13 +595,16 @@ class ProvidesSpec extends Specification {
         RunKey.forType(String)  | Integer
     }
 
-    def 'the current entry cannot provide a Canvas donor for its own projected local'() {
+    def 'the current entry cannot provide a Canvas donor at a #site site'() {
         given:
         def plan = prepare("""
-            import ${WideCanvas.canonicalName}
+            import io.schelm.projection.CanvasConstructor
+            class View {
+                @CanvasConstructor View(@Requires String value) {}
+            }
             events << 'body'
             @Provides String value = 'provided'
-            @Project WideCanvas view
+            @Project ${mapping} View view
         """)
         def events = []
 
@@ -390,7 +615,14 @@ class ProvidesSpec extends Specification {
         def err = thrown(RenderExecutionException)
         err.phase() == DECLARATION
         err.cause.message.contains('Declared provider must precede its consumer')
+        err.cause.message.contains("@Project local 'view'")
+        err.cause.message.contains(donor)
         events.empty
+
+        where:
+        site      | mapping                                                     | donor
+        'default' | ''                                                          | 'donor argument 1'
+        'mapped'  | "@DonorSource(donor='value', shared=Requires.DEFAULT_NAME)"    | "donor 'value'"
     }
 
     def '#markers publishes the constructed reference only after the body succeeds'() {
@@ -492,6 +724,19 @@ class ProvidesSpec extends Specification {
         'method'             | 'void helper() { @Project WideCanvas view }; assert true'  | 'must annotate a top-level RenderScript local'     | 3    | 17
         'loop variable'      | 'for (@Project WideCanvas view in []) {}'                | 'must annotate a top-level RenderScript local'     | 3    | 6
         'loop member'        | 'for (@Project(with = Closure) WideCanvas view in []) {}'| "does not accept member 'with'"                    | 3    | 22
+        'missing donor'      | "@Project @DonorSource(binding='model') WideCanvas view" | 'requires a donor name' | 3 | 10
+        'missing source'     | "@Project @DonorSource(donor='value') WideCanvas view" | 'requires exactly one explicit' | 3 | 10
+        'both sources'       | "@Project @DonorSource(donor='value', binding='model', shared='fixture/key') WideCanvas view" | 'requires exactly one explicit' | 3 | 10
+        'Binding type'       | "@Project @DonorSource(donor='value', binding='model', type=String) WideCanvas view" | "accepts 'type' only for a Shared source" | 3 | 60
+        'malformed key'      | "@Project @DonorSource(donor='value', shared='key') WideCanvas view" | 'requires a qualified shared key name' | 3 | 45
+        'empty Binding'      | "@Project @DonorSource(donor='value', binding='') WideCanvas view" | "expects a nonempty constant string for 'binding'" | 3 | 46
+        'mixed form'         | "@Project @DonorSource(donor='value', binding='model') @DonorSources([@DonorSource(donor='other', binding='model')]) WideCanvas view" | 'or one @DonorSources container' | 3 | 55
+        'duplicate donor'    | "@Project @DonorSource(donor='value', binding='model') @DonorSource(donor='value', shared='fixture/key') WideCanvas view" | 'duplicate @DonorSource mapping' | 3 | 55
+        'no Project'         | "@DonorSource(donor='value', binding='model') WideCanvas view" | 'must annotate a top-level typed @Project RenderScript local' | 3 | 1
+        'empty container'    | "@Project @DonorSources([]) WideCanvas view" | 'requires at least one @DonorSource annotation' | 3 | 10
+        'unknown member'     | "@Project @DonorSource(donor='value', binding='model', ignored='value') WideCanvas view" | "does not accept member 'ignored'" | 3 | 63
+        'nested mapping'     | "if (true) { @Project @DonorSource(donor='value', binding='model') WideCanvas view }" | 'must annotate a top-level typed @Project RenderScript local' | 3 | 22
+        'mapped final'       | "@Project @Provides @DonorSource(donor='value', binding='model') WideCanvas view\nview = null" | 'declared final but is reassigned' | 4 | 1
         'reassigned provide' | '@Project @Provides WideCanvas view\nview = null'       | 'declared final but is reassigned'                 | 4    | 1
         'narrow publication' | '@Provides(type = String) @Project WideCanvas view'        | 'is not assignable to shared contract'              | 3    | 1
     }
@@ -614,6 +859,26 @@ class ProvidesSpec extends Specification {
         'dynamic local'        | "@Provides def value = 'a'"                                                 | 2    | 'single explicitly typed local'
         'missing initializer'  | "@Provides String value"                                                   | 2    | 'requires an initializer'
         'mixed declarations'   | "Set provides() { [] as Set }\n@Provides String value = 'a'"                | 2    | 'instead of authored provides()'
+    }
+
+    def 'stock Groovy ignores #annotation on a catch parameter'() {
+        given:
+        List events = []
+        def plan = prepare("""
+            try { throw new IOException('expected') }
+            catch (${annotation} final IOException e) {
+                events << e.message
+            }
+        """)
+
+        when:
+        new RenderExecutor().execute(plan, [events: events])
+
+        then:
+        events == ['expected']
+
+        where:
+        annotation << ['@Deprecated', "@DonorSource(donor='message', binding='absent')"]
     }
 
     def 'selected entry lowering does not rewrite a captured helper class'() {

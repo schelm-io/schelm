@@ -159,7 +159,9 @@ class GroovyScriptRendererSpec extends Specification {
         then:
         def failure = thrown(RenderExecutionException)
         failure.phase() == DECLARATION
-        failure.cause.message.contains('OverloadedView requires one public @CanvasConstructor with donors')
+        failure.cause.message.contains("@Project local 'view'")
+        failure.cause.message.contains('OverloadedView')
+        failure.cause.message.contains('requires one public @CanvasConstructor with donors')
         Trace.events.empty
     }
 
