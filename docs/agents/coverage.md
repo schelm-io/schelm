@@ -66,13 +66,14 @@ collaborators.
 [SonarQube Cloud secretless setup](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/github-actions-for-sonarcloud/secretless-github#gradle)
 
 The CI entry point gives `id-token: write` to the qualification job for
-main and eligible same-repository PRs. Fork PRs and Dependabot runs use the
-same reusable qualification with `contents: read` and without OIDC
-permission. For public fork PRs, GitHub also withholds OIDC.
-After qualification and revision checks, the authentication action discovers the
-project and organization keys and exchanges GitHub's OIDC token for a
-short-lived SonarQube Cloud token. Only the scanner step receives that
-SonarQube Cloud token. The GitHub App handles PR decoration.
+main and verified same-repository PRs. A read-only job verifies the GitHub PR
+and native stack metadata before routing. Fork and Dependabot runs, standalone
+PRs with other targets, and PRs with missing or stale context use the same
+reusable qualification with `contents: read` and without OIDC permission.
+After qualification and a fresh revision check, the authentication action
+exchanges GitHub's OIDC token for a short-lived SonarQube Cloud token. Only
+the scanner step receives that SonarQube Cloud token. The GitHub App handles
+PR decoration.
 
 The initial gate is advisory with no ScHelm coverage threshold. Dashboard
 results do not affect the qualification job or merge policy. The project
@@ -83,21 +84,28 @@ verified baseline. PR new-code scope follows the PR target.
 
 - On `main`, compare the qualification revision, scanner revision and
   completed Sonar analysis revision.
-- For a same-repository PR targeting `main`, qualification still builds GitHub's
-  synthetic merge. The scanner uses the PR head only when its Git tree is
-  identical to that qualified tree and the fetched target matches the PR
-  event. If they differ, rebase or merge the current target into the branch
-  and push so the latest PR run can analyze the qualified source.
-- Fork and Dependabot PRs have coverage artifacts when qualification passes.
-  The credentialed scanner is skipped.
-- GitHub can run qualification for upper native stack entries targeting
-  another PR branch. Those entries have no Sonar submission. After retargeting to `main`, use a fresh PR run
-  from a pushed revision and check the new target and head. Earlier decoration
-  applies to its original target, head and analysis task.
+- For an eligible PR, qualification builds the synthetic merge associated
+  with the GitHub Actions event. The scanner uses the raw PR head after
+  checking that its tree is identical to the qualified tree. The fetched
+  target, event, live GitHub PR and qualified merge parents must agree.
+- Upper PRs must belong to a live native stack rooted at `main`. CI checks
+  the ordered predecessors and verifies their revisions are present in the
+  qualified tree. Sonar receives the PR number, source branch and immediate
+  review target. The stack root determines eligibility. Sonar's new-code
+  result depends on the comparison Sonar can perform with that target.
+- Retargeting creates a different comparison even when the head or tree
+  stays the same. Treat previous decoration as evidence of its original
+  target and analysis task.
 
-The artifact records the qualified SHA, the scanner checkout SHA and the PR
-base when applicable. After a successful submission it includes the scanner
-task metadata with the dashboard and compute-engine task links. Check task
-completion, the report-import log, and file-level coverage in the dashboard.
-The [Build and test workflow](../../.github/workflows/ci.yml) continues to run
-the published-artifact, Package and CLI checks.
+The coverage artifact records the qualified SHA and the companion SHA. PR
+analysis adds the run and attempt, evaluated stack prefix, direct target,
+qualified tree and scanner checkout. After submission, use
+`sonar-report-task.txt` to check successful server processing and verify the
+coverage import log. Confirm the comparison base in
+SonarQube Cloud and look for the fresh SonarQube Cloud App check for the same
+PR, head and dashboard. Use the artifact's task ID for server processing and
+the check's PR and timestamps for decoration. Concurrent submissions for
+the same PR and head can leave the decoration's originating run ambiguous. An absent, failed or mismatched submission is
+unavailable advisory evidence. The
+[Build and test workflow](../../.github/workflows/ci.yml) continues to run
+the published-artifact, Package and CLI checks independently of that result.
