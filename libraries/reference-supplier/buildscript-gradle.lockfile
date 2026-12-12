@@ -2,9 +2,9 @@
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew dependencies --write-locks
-com.blackbuild.annodocimal:anno-docimal-gradle-plugin:1.0.1=classpath
-com.blackbuild.convention.groovy:com.blackbuild.convention.groovy.gradle.plugin:4.3.0-m.2=classpath
-com.blackbuild.klum.ast:klum-ast-gradle-plugin:4.3.0-m.2=classpath
+com.blackbuild.annodocimal:anno-docimal-gradle-plugin:1.0.2=classpath
+com.blackbuild.convention.groovy:com.blackbuild.convention.groovy.gradle.plugin:4.3.0-m.3=classpath
+com.blackbuild.klum.ast:klum-ast-gradle-plugin:4.3.0-m.3=classpath
 io.schelm.author-testing:io.schelm.author-testing.gradle.plugin:0.1.0-SNAPSHOT=classpath
 io.schelm.supplier:io.schelm.supplier.gradle.plugin:0.1.0-SNAPSHOT=classpath
 io.schelm:schelm-gradle-plugin:0.1.0-SNAPSHOT=classpath

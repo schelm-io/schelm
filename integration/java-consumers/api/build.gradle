@@ -11,7 +11,7 @@ repositories {
 }
 dependencies {
     implementation 'io.schelm:schelm-api:0.1.0-SNAPSHOT'
-    compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.2'
+    compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.3'
 }
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(21) }

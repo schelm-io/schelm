@@ -11,7 +11,7 @@
 | `keycloak-operator-package` | Operator fixture Schema and private closure | Runtime 1 |
 
 The runtime provides API/shared Domain, Environment, Fact, Secret and resource-class
-bases, Groovy 5.1.3, KlumAST 4.3.0-m.2, validation and current CLI infrastructure,
+bases, Groovy 5.1.3, KlumAST 4.3.0-m.3, validation and current CLI infrastructure,
 including Kubernetes helpers, target-support and target-yaml. OrderEnvironment
 extends OpsEnvironment; Worker links directly to OpsEnvironment. Only the Operator
 defines Ops types. Keycloak uses shared runtime APIs without a concrete fixture-type
@@ -152,7 +152,7 @@ information where feasible, while retaining exact names and defining-JAR ownersh
 in `package.yaml` and qualifying the finished result. Consumer-side discovery
 remains unchanged.
 
-The exporter's reference check is limited to the generated KlumAST 4.3.0-m.2 subset.
+The exporter's reference check is limited to the generated KlumAST 4.3.0-m.3 subset.
 The published plugin's `JsonSchemaProjection` emits a root `$ref` and `$defs`,
 object/property and map-value schemas, array `items`, and constraint `allOf`/`anyOf` entries.
 Its references are same-document JSON Pointers to one `$defs` entry, with URI
@@ -222,8 +222,8 @@ The common finished-product preflight still validates the assembled ZIP.
 
 ### Existing KlumAST/Jackson structured output
 
-The completed trusted Schema uses the existing published `klum-ast-jackson:4.3.0-m.2`
-module's [ordinary POJO output](https://github.com/klum-dsl/klum-ast/blob/de6b410361a05d2d6450e99d9d099bc516eed290/docs/user/Jackson-Integration.md#export)
+The completed trusted Schema uses the existing published `klum-ast-jackson:4.3.0-m.3`
+module's [ordinary POJO output](https://github.com/klum-dsl/klum-ast/blob/4822bbbb24d8f614709cca866eb14dfee418276c/docs/user/Jackson-Integration.md#export)
 through `JsonMapper.convertValue`. A real Order
 probe confirmed exact field selection, nested objects and sequence order without
 Owner/Builder/synthetic state. Standard `NON_NULL` inclusion omits absent roles;

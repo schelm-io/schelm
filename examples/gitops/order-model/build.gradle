@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 plugins {
-    id 'com.blackbuild.convention.groovy' version '4.3.0-m.2'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.3'
     id 'maven-publish'
 }
 
@@ -10,7 +10,7 @@ groovyDependencies {
     groovyVersion = '5.1.3'
 }
 
-// Plugin 4.3.0-m.2 derives an unpublished groovy-5.1 Spock variant.
+// Plugin 4.3.0-m.3 derives an unpublished groovy-5.1 Spock variant.
 // The published groovy-5.0 variant supports the Groovy 5 compiler family.
 dependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0' }
 

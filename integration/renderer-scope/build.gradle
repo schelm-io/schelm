@@ -11,7 +11,7 @@ dependencies {
     implementation 'org.apache.groovy:groovy:5.1.3'
     implementation 'org.apache.groovy:groovy-json:5.1.3'
     implementation 'org.apache.groovy:groovy-templates:5.1.3'
-    implementation 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.2'
+    implementation 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.3'
     implementation 'org.yaml:snakeyaml:2.4'
 }
 

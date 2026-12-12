@@ -105,7 +105,7 @@ assert results.size() == 16
 new File(output, 'results.json').text = JsonOutput.prettyPrint(JsonOutput.toJson([
     groovy: GroovySystem.version,
     java: System.getProperty('java.version'),
-    klumAst: '4.3.0-m.2',
+    klumAst: '4.3.0-m.3',
     inputsUnchanged: true,
     cases: results
 ])) + '\n'

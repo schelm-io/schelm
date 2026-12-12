@@ -47,7 +47,9 @@ abstract class CollectCliAttribution extends DefaultTask {
                     into jar.coordinate
                     include { entry ->
                         def matchedPath = entry.path.toUpperCase(Locale.ROOT)
-                        matchedPath ==~ /(?:META-INF\/)?(?:[A-Z0-9-]+-)?(?:LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT|THIRD-PARTY-NOTICES)(?:\.(?:TXT|MD|HTML))?/
+                        def annoDocimalLicense = jar.coordinate.startsWith('com.blackbuild.annodocimal/anno-docimal-annotations/') &&
+                            entry.path == 'META-INF/anno-docimal/LICENSE'
+                        annoDocimalLicense || matchedPath ==~ /(?:META-INF\/)?(?:[A-Z0-9-]+-)?(?:LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT|THIRD-PARTY-NOTICES)(?:\.(?:TXT|MD|HTML))?/
                     }
                 }
             }

@@ -2,13 +2,13 @@
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :worker-package:dependencies --write-locks
-com.blackbuild.annodocimal:anno-docimal-annotations:1.0.1=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
-com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-m.2=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
-com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-m.2=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
-com.blackbuild.klum.ast:klum-ast-bom:4.3.0-m.2=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
-com.blackbuild.klum.ast:klum-ast-jackson:4.3.0-m.2=bundled,packageSbomTooling,providedRuntime,renderCompiler
-com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.2=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
-com.blackbuild.klum.ast:klum-ast-yaml:4.3.0-m.2=bundled,packageSbomTooling,providedRuntime,renderCompiler
+com.blackbuild.annodocimal:anno-docimal-annotations:1.0.2=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-m.3=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-m.3=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-bom:4.3.0-m.3=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-jackson:4.3.0-m.3=bundled,packageSbomTooling,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.3=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
+com.blackbuild.klum.ast:klum-ast-yaml:4.3.0-m.3=bundled,packageSbomTooling,providedRuntime,renderCompiler
 com.blackbuild.klum.cast:klum-cast-annotations:0.5.0=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler
 com.ethlo.time:itu:1.14.0=packageSbomTooling
 com.fasterxml.jackson.core:jackson-annotations:2.23=bundled,packageSbomTooling,providedOperator,providedRuntime,renderCompiler

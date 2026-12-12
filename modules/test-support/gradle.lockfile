@@ -2,13 +2,13 @@
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :schelm-test-support:dependencies --write-locks
-com.blackbuild.annodocimal:anno-docimal-annotations:1.0.1=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-m.2=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-m.2=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-com.blackbuild.klum.ast:klum-ast-bom:4.3.0-m.2=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-com.blackbuild.klum.ast:klum-ast-jackson:4.3.0-m.2=runtimeClasspath,testRuntimeClasspath
-com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.2=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-com.blackbuild.klum.ast:klum-ast-yaml:4.3.0-m.2=runtimeClasspath,testRuntimeClasspath
+com.blackbuild.annodocimal:anno-docimal-annotations:1.0.2=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-m.3=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-m.3=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+com.blackbuild.klum.ast:klum-ast-bom:4.3.0-m.3=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+com.blackbuild.klum.ast:klum-ast-jackson:4.3.0-m.3=runtimeClasspath,testRuntimeClasspath
+com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.3=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+com.blackbuild.klum.ast:klum-ast-yaml:4.3.0-m.3=runtimeClasspath,testRuntimeClasspath
 com.blackbuild.klum.cast:klum-cast-annotations:0.5.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-annotations:2.23=runtimeClasspath,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-core:2.23.0=runtimeClasspath,testRuntimeClasspath

@@ -237,7 +237,7 @@ Codec acceptance precedes and does not widen the Schema-selected KlumAST Struct 
 The Schema still selects target-type conversions (including legitimate floating
 point conversion), target ranges and completed-Model constraints. In particular,
 heterogeneous `Map<String,Object>` payloads require native `@Struct.RawData`
-on that exact declaration in public KlumAST 4.3.0-m.2. See the
+on that exact declaration in public KlumAST 4.3.0-m.3. See the
 nested configuration contract.
 The ordinary closure overlay supplies completed context LINKs and caller
 overrides after input and before one root PostApply/lifecycle tail. A failed
