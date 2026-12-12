@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+import java.util.regex.Pattern
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassType
+import org.jetbrains.plugins.groovy.lang.psi.api.statements.blocks.GrClosableBlock
+import org.jetbrains.plugins.groovy.lang.psi.api.statements.expressions.GrReferenceExpression
+import org.jetbrains.plugins.groovy.lang.psi.api.statements.expressions.path.GrMethodCallExpression
+
+def scriptType = 'io.schelm.renderscript.RenderScript'
+def inEntry = { element -> element?.containingFile?.originalFile?.virtualFile?.path in entryPaths }
+
+entryPaths.each { path ->
+    scriptSuperClass(pattern: '^' + Pattern.quote(path) + '$', superClass: scriptType)
+}
+
+contributor(context(scope: scriptScope())) {
+    if (!inEntry(place)) return
+    property(name: 'metadata', type: 'io.schelm.api.PackageMetadata')
+    property(name: 'model', type: findClass(modelType) ? modelType : 'io.schelm.api.Application')
+    property(name: 'environment', type: findClass(environmentType) ? environmentType : 'io.schelm.api.Environment')
+}
+
+contributor(context(scope: closureScope())) {
+    if (!inEntry(place)) return
+
+    def body = place
+    while (body != null && !(body instanceof GrClosableBlock)) {
+        body = body.parent
+    }
+    def call = body?.context
+    if (!(call instanceof GrMethodCallExpression)) return
+    def name = call.invokedExpression.text
+    if (!(name in ['render', 'renderIf'])) return
+    int targetIndex = name == 'renderIf' ? 1 : 0
+
+    def bodies = call.closureArguments
+    if (bodies.length != 1 || bodies[0] != body) return
+    def arguments = call.expressionArguments
+    if (arguments.length != targetIndex + 1 || !(arguments[targetIndex] instanceof GrReferenceExpression)) return
+    def target = arguments[targetIndex].resolve()
+    if (!(target instanceof PsiClass)) return
+    if (targetTypes && !(target.qualifiedName in targetTypes)) return
+    if (!target.modifierList?.findAnnotation('io.schelm.targets.TargetResource')) return
+
+    def method = call.resolveMethod()
+    if (method?.containingClass?.qualifiedName != scriptType || method.name != name) return
+    def parameters = method.parameterList.parameters
+    if (parameters.length != targetIndex + 2) return
+    if (targetIndex == 1 && !parameters[0].type.equalsToText('java.lang.Object')) return
+    def targetParameter = parameters[targetIndex].type
+    if (!(targetParameter instanceof PsiClassType) || !targetParameter.rawType().equalsToText('java.lang.Class')) return
+    def bodyParameter = parameters[targetIndex + 1].type
+    if (!(bodyParameter instanceof PsiClassType) || !bodyParameter.rawType().equalsToText('groovy.lang.Closure')) return
+
+    def builder = findClass(target.qualifiedName + '_DSL.Builder')
+    if (builder != null) delegatesTo(builder)
+}

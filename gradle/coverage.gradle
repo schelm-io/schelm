@@ -11,7 +11,7 @@ def expectedReports = files()
 def reportDirectory = layout.buildDirectory.dir('reports/jacoco/engineCoverage')
 def pluginCoverageData = providers.gradleProperty('schelmPluginCoverageData')
 def pluginExecutionFiles = files(pluginCoverageData.map { directory ->
-    ['supplier', 'application'].collect { new File(directory, "plugin-coverage-${it}.exec") }
+    ['supplier', 'application', 'render-ide'].collect { new File(directory, "plugin-coverage-${it}.exec") }
 }.orElse([]))
 
 tasks.register('preparePluginCoverageAgent', Sync) {

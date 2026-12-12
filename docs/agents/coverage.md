@@ -19,17 +19,19 @@ report and scanner time.
 | Projection Compiler and Runtime | Both modules' compiled production classes are in the report. Coverage comes from any execution in root test workers. Standalone compiler and projection consumers use separately published artifacts and run outside those workers. |
 | Gradle plugins, Package SBOM, Test Support, and Reference Platform Schema | Existing root workers plus the published Supplier and Application Gradle builds described below. |
 
-The Supplier publication and Application custom-Supplier consumption gates
-also run in two single-use Gradle JVMs with JaCoCo limited to the Engine
-plugin package. They resolve real published plugin markers. The report
-combines their execution files with the existing root worker data and matches
-them to the same published plugin JAR. Other standalone Gradle probes and
-their child JVMs continue to contribute functional qualification evidence.
+The Supplier publication, Application custom-Supplier consumption, and
+RenderScript IDE preparation gates run in single-use Gradle JVMs with JaCoCo
+limited to the Engine plugin package. They resolve real published plugin markers.
+IDE preparation appends coverage from its existing positive, negative, and
+configuration-cache cases. The report combines the three producer execution
+files with root worker data and matches them to the published plugin JAR.
+Other standalone Gradle probes and their child JVMs contribute functional
+qualification evidence.
 
 If the published-producer agent cannot be prepared or started in the
 preflight, those gates run without it. A successful producer that writes
 no execution data emits a warning. A nonzero producer exit still fails
-qualification. The advisory report step requires both producer execution
+qualification. The advisory report step requires all three producer execution
 files and all expected module XML files before CI uploads coverage or
 runs Sonar analysis.
 

@@ -220,6 +220,68 @@ finished-product policy; `package-sbom` owns CycloneDX generation and producer
 comparisons. No second product validator or build-tool-neutral packaging engine
 is introduced.
 
+### IntelliJ RenderScript completion
+
+Opt in on the Package or Supplier project:
+
+```groovy
+schelmRender {
+    ideGdsl = true
+}
+```
+
+Run the project's Wrapper with Java 21 and the normal Package dependency repository:
+
+```bash
+./gradlew prepareSchelmIde
+```
+
+This task builds the project's main classes, materializes selected Supplier
+sources, and runs `generateRenderGdsl` to refresh
+`build/idea/schelm-render-gdsl`. Use it after `clean` so IDEA can resolve types
+from the local Schema. Run `generateRenderGdsl` on its own when those classes
+are already available and only the descriptor needs refreshing. Both tasks are
+in the `schelm` group. Standalone KlumAST source mirrors, authored-Model GDSL
+and JSON Schema generation use the tasks owned by the Schema or Model build.
+
+Sync the Gradle project and reload from disk in IDEA. Open the generated
+`schelm-render.gdsl` and activate it if IDEA offers the activation action.
+The trial required manual activation. The descriptor root is registered through
+the Gradle project's IDEA model. IDEA may show the root under `main`.
+
+Open declared `*.render.groovy` entries in `render`, under the local authoring
+root or `build/schelm/imported-render`. Check the Schema, Supplier and target
+libraries in the `render` module's dependencies. IDEA imports those libraries
+from the render Java compile task's classpath. ScHelm exposes the selected
+bundled JARs as Gradle file locations on that classpath. Record the IDEA,
+Groovy plugin and Java SDK versions with the results.
+
+The descriptor uses the importing Application's `roots.application.type` and
+`roots.environment.type`. The `environment` binding is one selected Environment.
+The `roots.environments` and `roots.overrides` roles describe containers used to
+construct and select that instance. With no Application `roots.environment`,
+one provided Operator JAR that matches the declared Package identity and version
+can supply the editor type. If the editor cannot resolve a concrete type, the
+descriptor uses the base `Environment`. The binding names are virtual properties
+contributed by GDSL. Go to Declaration on `model` or `environment` has no source
+declaration to open. Use Go to Declaration on a completed member, such as a
+property of the Application Model or Environment, to verify its type.
+
+Check Basic Completion and declaration navigation for typed
+`render(TargetClass) { … }` and `renderIf(condition, TargetClass) { … }` calls,
+including a nested Builder call. Check
+`render(Scope)` and one nested `TreeBuilder` operation separately. Compare the
+typed result with the ScHelm descriptor disabled to see whether existing KlumAST
+GDSL also contributes. For a scope control, put a same-suffix Groovy Script in
+the scratch project's IDE content outside the configured render roots. An
+undeclared Groovy file inside a render root is a validation error. If testing
+that case in IDEA, remove the control before running `validateRenderScripts`.
+
+Regenerate after moving the checkout or changing the entry selection or Package
+context. Run `clean` and reimport to remove the generated root when opting out.
+IDE completion and `validateRenderScripts` are separate checks. The validator
+compiles original entries and helpers using the configured runtime base class.
+
 ## Opt-in author testing and published fixtures
 
 Apply `io.schelm.author-testing` only in a project that wants the

@@ -131,11 +131,24 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         var generate = sbom(project, "writePackageSbom", bom, false, tooling, java21, inputs, writeDescriptor, descriptor, extension, selected, evidence);
         var repeatGenerate = sbom(project, "repeatPackageSbom", repeatBom, true, tooling, java21, inputs, writeDescriptor, descriptor, extension, selected, evidence);
         // Main's compiled output replaces our own JAR to avoid jar -> validation -> jar.
-        var renderLibraries = project.files(project.provider(() -> selected.get().stream()
-            .filter(file -> !ownJar.isPresent() || !file.equals(ownJar.get().getAsFile())).toList()), runtime, operator);
+        // IDEA's source-set importer traverses the Java compile classpath. Expose the
+        // selected JARs as Gradle file locations so they remain visible through the provider.
+        var projectDirectory = project.getLayout().getProjectDirectory();
+        var renderLibraries = project.files(selected.map(files -> files.stream()
+            .filter(file -> !ownJar.isPresent() || !file.equals(ownJar.get().getAsFile()))
+            .map(file -> projectDirectory.file(file.getAbsolutePath())).toList()), runtime, operator);
         var renderSourceSet = project.getExtensions().getByType(org.gradle.api.plugins.JavaPluginExtension.class)
             .getSourceSets().getByName("render");
         renderSourceSet.setCompileClasspath(renderSourceSet.getCompileClasspath().plus(renderLibraries));
+        project.getTasks().withType(GenerateRenderGdsl.class).configureEach(task -> {
+            var declaration = extension.getDescriptor();
+            task.getModelType().set(declaration.map(value -> descriptorString(value, "roots", "application", "type")));
+            task.getEnvironmentType().set(declaration.map(value -> descriptorString(value, "roots", "environment", "type")));
+            task.getOperatorId().set(declaration.map(value -> descriptorString(value, "provided", "operator", "id")));
+            task.getOperatorVersion().set(declaration.map(value -> descriptorString(value, "provided", "operator", "version")));
+            task.getTargetTypes().set(declaration.map(value -> descriptorList(value, "targets", "types")));
+            task.getOperatorLibraries().from(operator);
+        });
         validateRender.configure(task -> {
             task.getSourceDirectory().set(extension.getRenderDirectory());
             task.dependsOn(project.provider(() -> bundled.getBuildDependencies().getDependencies(task).stream()
@@ -181,10 +194,24 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         } catch (java.io.IOException failure) { throw new GradleException("Cannot read plugin tooling version", failure); }
     }
 
+    private static String descriptorString(Map<String, Object> descriptor, String... path) {
+        Object value = descriptorValue(descriptor, path);
+        return value instanceof String name && !name.isBlank() ? name : null;
+    }
+
+    private static Object descriptorValue(Map<String, Object> descriptor, String... path) {
+        Object value = descriptor;
+        for (String key : path) value = value instanceof Map<?, ?> fields ? fields.get(key) : null;
+        return value;
+    }
+
+    private static List<String> descriptorList(Map<String, Object> descriptor, String... path) {
+        if (!(descriptorValue(descriptor, path) instanceof List<?> values)) return List.of();
+        return values.stream().map(Object::toString).toList();
+    }
+
     private static List<String> scriptPaths(Map<String, Object> descriptor, String key) {
-        Object scripts = descriptor.get("scripts");
-        if (!(scripts instanceof Map<?, ?> fields) || !(fields.get(key) instanceof List<?> paths)) return List.of();
-        return paths.stream().map(Object::toString).toList();
+        return descriptorList(descriptor, "scripts", key);
     }
 
     private static Map<String, Object> publishedIdentity(PublishingExtension publishing, MavenPublication product, File ownJar,
