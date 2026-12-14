@@ -18,6 +18,9 @@ The [complete CLI render journey](RENDER-JOURNEY.md) describes Package contents,
 Operations inputs, target/classloader selection, bundle/check policy and a
 reproducible separate-checkout invocation.
 
+The [database assignment example](FACT-ASSIGNMENT.md) shows how Operations
+chooses named PostgreSQL Facts for Order and Billing in different stages.
+
 The Application Package defines what Operations may configure and how a bound
 Order application becomes deployable configuration. It contains no test or
 production values and no concrete Model instances.
