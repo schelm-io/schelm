@@ -53,7 +53,8 @@ public abstract class GenerateRenderGdsl extends DefaultTask {
         if (environment.isBlank()) environment = operatorEnvironment();
 
         String template;
-        try (var input = GenerateRenderGdsl.class.getResourceAsStream("render.gdsl")) {
+        // IntelliJ discovers .gdsl resources in libraries. Only the hydrated script is a contributor.
+        try (var input = GenerateRenderGdsl.class.getResourceAsStream("render.gdsl.template")) {
             if (input == null) throw new GradleException("Missing RenderScript GDSL template");
             template = new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
