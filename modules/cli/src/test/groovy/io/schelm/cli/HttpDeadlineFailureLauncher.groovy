@@ -10,7 +10,7 @@ final class HttpDeadlineFailureLauncher {
     static void main(String[] args) {
         String application = args[0], operator = args[1]
         SchelmCli.launch(Arrays.copyOfRange(args, 2, args.length), { selected ->
-            new ResolveHandler({ checkout ->
+            new ResolveHandler(selected, { checkout ->
                 try {
                     PackageResolver.locked(checkout.toPath(), null,
                             new PackageResolver.Selection('app', '1', application),

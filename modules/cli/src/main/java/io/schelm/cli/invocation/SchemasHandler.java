@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.cli.invocation;
+
+import org.slf4j.LoggerFactory;
+
+import java.io.File;
+import java.io.IOException;
+
+/** Exports packaged authoring schemas to the selected checkout. */
+public final class SchemasHandler implements InvocationCli.Handler {
+    /** Exports while preserving checked publication failures at the host boundary. */
+    @FunctionalInterface
+    public interface Exporter {
+        void export(File checkout) throws IOException;
+    }
+
+    private final SchemasInvocation request;
+    private final Exporter exporter;
+
+    public SchemasHandler(SchemasInvocation request, Exporter exporter) {
+        this.request = request;
+        this.exporter = exporter;
+    }
+
+    @Override
+    public void execute(InvocationCli.Context context) throws IOException {
+        InvocationCli.checkCancellation();
+        exporter.export(new File(request.getCheckout()));
+        if (context.level() != DiagnosticLevel.ERROR) {
+            LoggerFactory.getLogger(SchemasHandler.class)
+                    .info("Exported packaged authoring resources to checkout schemas directory");
+        }
+    }
+}

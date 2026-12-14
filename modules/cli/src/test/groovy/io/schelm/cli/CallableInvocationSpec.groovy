@@ -19,8 +19,8 @@ class CallableInvocationSpec extends Specification {
         List<Invocation> models = []
         List<InvocationCli.Handler> handlers = []
         def parser = new InvocationCli({ selected ->
-            def handler = selected instanceof ResolveInvocation ? new ResolveHandler(GitOpsRenderer::resolve)
-                    : new RenderHandler(GitOpsRenderer::render, new RenderOutputPolicy())
+            def handler = selected instanceof ResolveInvocation ? new ResolveHandler(selected, GitOpsRenderer::resolve)
+                    : new RenderHandler(selected, GitOpsRenderer::render, new RenderOutputPolicy())
             handlers << handler
             handler
         }, { models << it })
@@ -73,7 +73,7 @@ class CallableInvocationSpec extends Specification {
         when:
         def codes = [['-q'], ['-vv']].withIndex().collect { flags, index ->
             SchelmCli.run((flags + ['resolve', temporary.path]) as String[], new PrintStream(new ByteArrayOutputStream()),
-                    new PrintStream(sinks[index]), [:], { selected -> new ResolveHandler({ file -> seen << selected.invocation.tool.level }) })
+                    new PrintStream(sinks[index]), [:], { selected -> new ResolveHandler(selected, { file -> seen << selected.invocation.tool.level }) })
         }
 
         then:
@@ -97,8 +97,7 @@ class CallableInvocationSpec extends Specification {
     def 'callable handler retains unexpected service failure identity through the adapter'() {
         given:
         def failure = new IllegalStateException('controlled failure')
-        def handler = new ResolveHandler({ file -> throw failure })
-        def parser = new InvocationCli({ handler })
+        def parser = new InvocationCli({ selected -> new ResolveHandler(selected, { file -> throw failure }) })
 
         when:
         parser.run(['resolve', temporary.path] as String[], [:], new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()))

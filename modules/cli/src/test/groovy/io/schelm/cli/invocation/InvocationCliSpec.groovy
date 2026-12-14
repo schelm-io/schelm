@@ -17,11 +17,13 @@ class InvocationCliSpec extends Specification {
     StringWriter diagnostic = new StringWriter()
     def out = new PrintWriter(output, true)
     def err = new PrintWriter(diagnostic, true)
-    InvocationCli probe = new InvocationCli({ selected -> dependencies << selected.class; [
-            (ResolveInvocation): { request, context -> handled << request; contexts << context } as InvocationCli.Handler,
-            (RenderInvocation): { request, context -> handled << request; contexts << context } as InvocationCli.Handler,
-            (SchemasInvocation): { request, context -> handled << request; contexts << context } as InvocationCli.Handler
-    ][selected.class] }, { constructed << it })
+    InvocationCli probe = new InvocationCli({ selected ->
+        dependencies << selected.class
+        return { context ->
+            handled << selected
+            contexts << context
+        } as InvocationCli.Handler
+    }, { constructed << it })
 
     int run(List<String> args, Map<String, String> env = [:]) { probe.run(args as String[], env, out, err) }
 
@@ -115,7 +117,8 @@ class InvocationCliSpec extends Specification {
     def 'stacktrace is a semantic independent option: #args -> #expected'() {
         expect:
         run(args) == 0
-        constructed.last().tool.stacktrace == expected
+        constructed.last().tool.stacktrace == args.any { it in ['-st', '--stacktrace'] }
+        constructed.last().tool.showStacktraces() == expected
         contexts.last().stacktrace() == expected
 
         where:
@@ -146,12 +149,29 @@ class InvocationCliSpec extends Specification {
         contexts.last().stacktrace()
     }
 
-    def 'completed Schema cannot disable automatic technical traces at DEBUG or TRACE'() {
+    def 'the callable host applies the trace policy to recognized flags on parser failure: #flags'() {
+        given:
+        def stdout = new ByteArrayOutputStream()
+        def stderr = new ByteArrayOutputStream()
+
         when:
-        ToolScope.Create.FromStruct([level: 'debug', stacktrace: false])
+        int status = io.schelm.cli.SchelmCli.run((flags + ['resolve', 'work', '--unrecognized']) as String[],
+                new PrintStream(stdout), new PrintStream(stderr), [:],
+                { selected -> throw new AssertionError('The handler factory must stay lazy') })
 
         then:
-        thrown(com.blackbuild.klum.ast.runtime.validation.KlumValidationException)
+        status == 2
+        stdout.size() == 0
+        stderr.toString('UTF-8').contains('Invalid command arguments')
+        stderr.toString('UTF-8').contains('UnmatchedArgumentException') == technical
+
+        where:
+        flags         || technical
+        []            || false
+        ['-q']        || false
+        ['-v']        || true
+        ['-vv']       || true
+        ['-q', '-st'] || true
     }
 
     def 'multi-character stacktrace alias remains a separate token from POSIX verbose clusters'() {
@@ -170,7 +190,7 @@ class InvocationCliSpec extends Specification {
         completed.model.tool.stacktrace
         completed.sources.stacktrace == 'argv'
         completed.model.tool.class.declaredFields.every { !it.type.name.startsWith('picocli.') }
-        ToolScope.Create.With().level == DiagnosticDefaults.level()
+        ToolScope.Create.With().level == ToolScope.DEFAULT_LEVEL
         !ToolScope.Create.With().stacktrace
     }
 
@@ -501,9 +521,9 @@ class InvocationCliSpec extends Specification {
 
     def 'unexpected service failure is not mapped to usage and is not printed by the adapter'() {
         given:
-        def failing = new InvocationCli({ selected -> [(ResolveInvocation): { request, context ->
-            throw new IllegalStateException('SYNTHETIC_SECRET')
-        } as InvocationCli.Handler][selected.class] })
+        def failing = new InvocationCli({ selected ->
+            { context -> throw new IllegalStateException('SYNTHETIC_SECRET') } as InvocationCli.Handler
+        })
 
         when:
         failing.run(['resolve', 'work'] as String[], [:], out, err)

@@ -21,7 +21,7 @@ class StandardStackTraceSpec extends Specification {
 
         when:
         def code = SchelmCli.run(['-q', '-st', 'resolve', '.'] as String[], new PrintStream(stdout), new PrintStream(stderr), [:],
-                { selected -> { request, context -> throw failure } as InvocationCli.Handler })
+                { selected -> { context -> throw failure } as InvocationCli.Handler })
 
         then:
         code == 1
@@ -45,7 +45,7 @@ class StandardStackTraceSpec extends Specification {
 
         when:
         def code = SchelmCli.run((flags + ['resolve', '.']) as String[], new PrintStream(stdout), new PrintStream(stderr), [:],
-                { selected -> { request, context -> throw failure } as InvocationCli.Handler })
+                { selected -> { context -> throw failure } as InvocationCli.Handler })
 
         then:
         code == 1

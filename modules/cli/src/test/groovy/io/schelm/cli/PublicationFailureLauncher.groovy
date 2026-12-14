@@ -9,7 +9,7 @@ final class PublicationFailureLauncher {
     static void main(String[] args) {
         int step = Integer.parseInt(args[0])
         SchelmCli.launch(Arrays.copyOfRange(args, 1, args.length), { selected ->
-            new RenderHandler(GitOpsRenderer::render,
+            new RenderHandler(selected, GitOpsRenderer::render,
                     new RenderOutputPolicy({ path -> FailingDirectoryPublisher.open(path, step) }))
         })
     }

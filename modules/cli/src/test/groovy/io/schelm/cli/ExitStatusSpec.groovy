@@ -34,7 +34,7 @@ class ExitStatusSpec extends Specification {
 
         when:
         int code = SchelmCli.run(['resolve', '.'] as String[], new PrintStream(stdout), new PrintStream(stderr), [:],
-                { selected -> { request, context -> throw wrapper } as InvocationCli.Handler })
+                { selected -> { context -> throw wrapper } as InvocationCli.Handler })
 
         then:
         code == expected
@@ -107,7 +107,7 @@ class ExitStatusSpec extends Specification {
 
         when:
         int code = SchelmCli.run(['resolve', '.'] as String[], new PrintStream(stdout), new PrintStream(stderr), [:],
-                { selected -> { request, context -> throw failure } as InvocationCli.Handler })
+                { selected -> { context -> throw failure } as InvocationCli.Handler })
 
         then:
         code == 6
@@ -127,7 +127,7 @@ class ExitStatusSpec extends Specification {
 
         when:
         int code = SchelmCli.run(['resolve', '.'] as String[], new PrintStream(stdout), new PrintStream(stderr), [:],
-                { selected -> { request, context -> throw failure } as InvocationCli.Handler })
+                { selected -> { context -> throw failure } as InvocationCli.Handler })
 
         then:
         code == 11
@@ -159,7 +159,7 @@ class ExitStatusSpec extends Specification {
         when:
         int code = SchelmCli.run(['render', '.', '-e', 'test', '-o', output.path] as String[],
                 new PrintStream(stdout), new PrintStream(stderr), [:], { selected ->
-            new io.schelm.cli.invocation.RenderHandler({ checkout, environment ->
+            new io.schelm.cli.invocation.RenderHandler(selected, { checkout, environment ->
                 throw new CompletionException(new CancellationException())
             }, new RenderOutputPolicy())
         })

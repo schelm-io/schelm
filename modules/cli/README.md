@@ -369,3 +369,29 @@ rejection messages. `-st`, DEBUG (`-v`) and TRACE (`-vv`) preserve the original
 technical cause; these can contain additional operational/source information.
 See the [diagnostic policy](README.md) for bounds,
 escaping and precise disclosure rules.
+
+## Invocation Schema
+
+The internal `schelm-cli-schema` module compiles the trusted Schemas and their
+KlumAST factories before the Java CLI compiles. The CLI reads their syntax and
+documentation metadata to build a fresh picocli grammar. Help and version use
+that grammar without constructing a Model or creating services. For a command,
+matched arguments and diagnostic inputs form one completed Invocation.
+
+```mermaid
+classDiagram
+    Invocation *-- ToolScope : tool
+    Invocation "1" *-- "1" Operation : commands[selected]
+    Operation --> Invocation : owner backlink
+    Operation <|-- CheckoutOperation
+    Operation <|-- PromoteInvocation
+    CheckoutOperation <|-- ResolveInvocation
+    CheckoutOperation <|-- RenderInvocation
+    CheckoutOperation <|-- SchemasInvocation
+```
+
+`ToolScope.stacktrace` records the explicit request. `showStacktraces()` combines
+that request with the selected level, and the same policy applies before a Model
+exists when parsing fails. The host binds the validated operation to a typed
+handler. The checkout's `schelm.yaml` is read by the selected service as a
+separate `GitOpsDescriptor` Model.

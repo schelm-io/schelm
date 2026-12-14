@@ -13,13 +13,34 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Set;
 
-/** One executable JVM owns this lifecycle. Callable services never invoke it. */
+/**
+ * Owns console logging for a standalone JVM. Startup requires the expected
+ * SLF4J provider and Logback configurator, installs a UTF-8 stderr appender
+ * and JUL bridge, and suppresses ambient HTTP client and JSSE wire logging for
+ * transports initialized afterward. The initial console level is ERROR until
+ * the caller selects a diagnostic level.
+ *
+ * <p>It writes JVM-global properties and logging configuration. Construct it
+ * once, before the application initializes logging or HTTP/TLS transports.
+ * Closing uninstalls the bridge and stops the Logback context while leaving
+ * stderr open. The original properties and JUL configuration are not restored,
+ * and construction cannot be repeated in the same process.
+ *
+ * <p>The bootstrap is an opinionated candidate for reuse by standalone tools.
+ * Callable ScHelm services leave global logging under the embedding host's
+ * control.
+ */
 public final class ProcessLogging implements AutoCloseable {
     private static final java.util.concurrent.atomic.AtomicBoolean STARTED = new java.util.concurrent.atomic.AtomicBoolean();
     private final LoggerContext context;
     private final OutputStreamAppender<ILoggingEvent> appender;
     private final PatternLayoutEncoder encoder;
 
+    /**
+     * Installs process logging on the supplied stderr stream.
+     * @param stderr caller-owned console stream
+     * @throws Exception if provider discovery or logging initialization fails
+     */
     public ProcessLogging(PrintStream stderr) throws Exception {
         if (!STARTED.compareAndSet(false, true)) throw new IllegalStateException("Executable logging already started");
         // Inspect names without constructing arbitrary providers (or letting SLF4J print their names).
@@ -85,6 +106,12 @@ public final class ProcessLogging implements AutoCloseable {
         java.util.logging.Logger.getLogger("").setLevel(java.util.logging.Level.ALL);
     }
 
+    /**
+     * Sets the root level and console format. DEBUG and TRACE include an
+     * abbreviated logger name for every event. Exception traces are emitted
+     * separately by the host's diagnostic boundary.
+     * @param level uppercase Logback diagnostic level
+     */
     public void select(String level) {
         Level selected = Level.valueOf(level);
         encoder.stop();
@@ -94,10 +121,7 @@ public final class ProcessLogging implements AutoCloseable {
         encoder.start();
         context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).setLevel(selected);
     }
-    public static void starting() { LoggerFactory.getLogger(ProcessLogging.class).debug("Starting selected operation"); }
-    public static void validated() { LoggerFactory.getLogger(ProcessLogging.class).trace("Invocation model validated"); }
-    public static void completed() { LoggerFactory.getLogger(ProcessLogging.class).debug("Selected operation completed"); }
-
+    /** Stops the owned logging context and bridge, leaving stderr open. */
     @Override public void close() {
         SLF4JBridgeHandler.uninstall();
         appender.stop();

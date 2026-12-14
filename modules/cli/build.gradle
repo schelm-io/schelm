@@ -8,21 +8,18 @@ plugins {
     id 'com.gradleup.shadow'
 }
 
-apply plugin: 'com.blackbuild.klum-ast-schema'
 apply from: rootProject.file('gradle/cli-attribution.gradle')
 
 groovyDependencies {
     groovyVersion = libs.versions.groovy.get()
 }
 
-// Plugin 4.3.0-m.3 derives an unpublished groovy-5.1 Spock variant.
-// The published groovy-5.0 variant supports the Groovy 5 compiler family.
-dependencies { spock libs.spock.core }
-
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
     }
+    withSourcesJar()
+    withJavadocJar()
 }
 
 
@@ -34,7 +31,9 @@ configurations {
 }
 
 dependencies {
+    implementation project(':schelm-cli-schema')
     implementation project(':schelm-runtime')
+    spock libs.spock.core
     // Producer promotion tooling is called only by the explicitly selected promote operation.
     implementation project(':schelm-package-sbom')
     implementation project(':schelm-target-yaml')
@@ -104,20 +103,6 @@ tasks.named('shadowJar') {
     transform(GroovyExtensionModuleTransformer)
     filesMatching(['META-INF/services/**', 'META-INF/groovy/org.codehaus.groovy.runtime.ExtensionModule']) {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
-    }
-}
-
-klumSchema.jsonSchema {
-    rootTypes.add('io.schelm.cli.GitOpsDescriptor')
-}
-
-['jar', 'shadowJar'].each { name ->
-    tasks.named(name) {
-        dependsOn tasks.named('generateKlumJsonSchema')
-        from(klumSchema.jsonSchema.outputDirectory) {
-            include '*.schema.json'
-            into 'META-INF/schelm/json-schema'
-        }
     }
 }
 

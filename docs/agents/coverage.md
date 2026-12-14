@@ -3,9 +3,9 @@
 The engine CI workflow enables JaCoCo for the existing Gradle `Test` tasks in
 the root engine build, including the CLI's `publishedPackageTest`. After
 qualification succeeds, `engineCoverage` reads those execution files and
-compiled classes. It writes one XML report per module from the shared
-execution data so that cross-module calls are credited to the module that
-owns the code. It schedules no tests or compilation. The workflow retains
+compiled classes. It writes 13 XML reports, one per module including CLI
+Schema, from the shared execution data so that cross-module calls are
+credited to the module that owns the code. It schedules no tests or compilation. The workflow retains
 the reports with the qualified engine and manifests revisions in the
 `engine-coverage` artifact. The Actions log reports XML bytes and elapsed
 report and scanner time.
@@ -15,7 +15,7 @@ report and scanner time.
 | Production source | Included execution and limits |
 | --- | --- |
 | API, Runtime, and the handwritten Runtime descriptor Schemas | Root test-worker execution, including Java and Groovy classes loaded by those tests. The published Java consumer, the bounded-heap child JVM and the Maven consumer run separately. |
-| CLI, Kubernetes Renderer, Target Support and Target YAML | Root test-worker execution, including calls across module boundaries. Separate CLI processes, the extracted distribution and standalone target consumers run without this agent. |
+| CLI, CLI Schema, Kubernetes Renderer, Target Support and Target YAML | Root test-worker execution, including calls across module boundaries. Separate CLI processes, the extracted distribution and standalone target consumers run without this agent. |
 | Projection Compiler and Runtime | Both modules' compiled production classes are in the report. Coverage comes from any execution in root test workers. Standalone compiler and projection consumers use separately published artifacts and run outside those workers. |
 | Gradle plugins, Package SBOM, Test Support, and Reference Platform Schema | Existing root workers plus the published Supplier and Application Gradle builds described below. |
 

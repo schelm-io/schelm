@@ -401,7 +401,7 @@ class RenderOutputPolicySpec extends Specification {
                            java.util.function.BiFunction renderer,
                            RenderOutputPolicy.PublisherFactory publishers = io.schelm.artifact.ArtifactPublisher::new) {
         SchelmCli.run(args, out, err, [:], { selected ->
-            new io.schelm.cli.invocation.RenderHandler(renderer, new RenderOutputPolicy(publishers))
+            new io.schelm.cli.invocation.RenderHandler(selected, renderer, new RenderOutputPolicy(publishers))
         })
     }
 

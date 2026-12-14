@@ -16,6 +16,8 @@ include 'schelm-runtime'
 project(':schelm-runtime').projectDir = file('modules/runtime')
 include 'schelm-cli'
 project(':schelm-cli').projectDir = file('modules/cli')
+include 'schelm-cli-schema'
+project(':schelm-cli-schema').projectDir = file('modules/cli-schema')
 include 'schelm-target-support'
 project(':schelm-target-support').projectDir = file('modules/target-support')
 include 'schelm-target-yaml'

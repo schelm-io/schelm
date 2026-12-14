@@ -30,7 +30,7 @@ public final class SchemaExportService {
         try { resolved = PackageResolver.cached(checkout, repository, application, operator); }
         catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.LOCK, failure); }
         var snapshot = PackagedSchemas.extract(resolved, Map.of("io.schelm.cli.GitOpsDescriptor.schema.json",
-                PackagedSchemas.trusted(SchemaExportService.class, "io.schelm.cli.GitOpsDescriptor.schema.json")));
+                PackagedSchemas.trusted(GitOpsDescriptor.class, "io.schelm.cli.GitOpsDescriptor.schema.json")));
         if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Schema export interrupted");
         ArtifactPublisher publisher;
         try { publisher = new ArtifactPublisher(output); }
