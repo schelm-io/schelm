@@ -33,7 +33,7 @@ import java.util.Set;
  *
  * <p>Collisions: repeated {@code nest} blocks may add distinct children to the same branch. A Map passed to {@code put} is
  * a complete value, not a branch: later writes below it fail. A second write to one key, or a value that is also a parent,
- * fails when it happens and names the path. Supplied values are validated and copied by {@link TargetValues#freeze}
+ * fails when it happens and names the path. Supplied values are validated and copied by {@link TargetValues#freeze(Object)}
  * before anything is created, so a rejected write leaves the tree unchanged and later edits to the inputs do not reach it.
  * GString values become Strings. A {@code nest} body that writes nothing produces no key.
  */
@@ -45,12 +45,23 @@ public final class TreeBuilder {
 
     private TreeBuilder() {}
 
-    /** API group (empty for the core group) and kind of a resource tree. */
+    /**
+     * API group and kind of a resource tree.
+     *
+     * @param group the API group, or the empty string for the core group
+     * @param kind the resource kind
+     */
     public record ResourceKind(String group, String kind) {
         @Override public String toString() { return (group.isEmpty() ? "" : group + "/") + kind; }
     }
 
-    /** Reads the resource kind from {@code apiVersion} and {@code kind}, which must be a valid version string and a nonblank kind. */
+    /**
+     * Reads the resource identity from its {@code apiVersion} and {@code kind} fields.
+     *
+     * @param tree the resource tree with a supported version string and a nonblank String kind
+     * @return the API group and resource kind; a core version such as v1 has an empty group
+     * @throws IllegalArgumentException if either identity field is missing or malformed
+     */
     public static ResourceKind kindOf(Map<String, Object> tree) {
         if (!(tree.get("apiVersion") instanceof String version) || !version.matches("(?:[a-z0-9.-]+/)?[A-Za-z0-9]+")
                 || !(tree.get("kind") instanceof String kind) || kind.isBlank())
@@ -58,6 +69,15 @@ public final class TreeBuilder {
         return new ResourceKind(version.contains("/") ? version.split("/", 2)[0] : "", kind);
     }
 
+    /**
+     * Executes a configuration closure and freezes its ordered result.
+     * The body uses a fresh TreeBuilder as delegate with DELEGATE_FIRST resolution; its return value is ignored.
+     *
+     * @param body the configuration closure that writes the tree's keys and nested values
+     * @return a deeply unmodifiable copy of the completed tree, preserving insertion order
+     * @throws IllegalArgumentException if a written key, path or value is unsupported
+     * @throws IllegalStateException if a write collides with an earlier value or branch
+     */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> build(
             @DelegatesTo(value = TreeBuilder.class, strategy = Closure.DELEGATE_FIRST) Closure<?> body) {
@@ -66,28 +86,72 @@ public final class TreeBuilder {
         return (Map<String, Object>) TargetValues.freeze(tree.root);
     }
 
-    /** One key, taken literally, with a value; a null value writes nothing. */
+    /**
+     * Writes one literal key. A null value skips the write; false, zero and empty values are retained.
+     *
+     * @param key the nonblank literal key; dots and slashes do not create nested paths
+     * @param value a supported scalar, List or String-keyed Map to copy, or null to omit this write
+     * @throws IllegalArgumentException if a non-skipped write has an invalid key or unsupported value
+     * @throws IllegalStateException if the key already has a value or is an existing branch
+     * @see #putNull(String)
+     */
     public void put(String key, Object value) { if (value != null) store(List.of(literalKey(key)), value); }
 
-    /** A nested block under one literal key. */
+    /**
+     * Executes a nested block under a literal key. Repeated blocks can add distinct children to the same branch;
+     * a body that writes nothing creates no key.
+     *
+     * @param key the nonblank literal key; dots and slashes remain part of that key
+     * @param body the nested configuration closure, using the same builder at the new path prefix
+     * @throws IllegalArgumentException if the key or a nested write is invalid
+     * @throws IllegalStateException if a nested write collides with an earlier value or branch
+     */
     public void nest(String key,
             @DelegatesTo(value = TreeBuilder.class, strategy = Closure.DELEGATE_FIRST) Closure<?> body) {
         enter(List.of(literalKey(key)), body);
     }
 
-    /** One explicit null under a literal key. */
+    /**
+     * Writes an explicit null under a literal key.
+     *
+     * @param key the nonblank literal key; dots and slashes remain part of that key
+     * @throws IllegalArgumentException if the key is null or blank
+     * @throws IllegalStateException if the key already has a value or is an existing branch
+     */
     public void putNull(String key) { store(List.of(literalKey(key)), null); }
 
-    /** A dotted path, expanded into nested mappings, with a value; a null value writes nothing. */
+    /**
+     * Writes a value at a dotted path, creating nested mappings. A null value skips the write.
+     *
+     * @param dottedPath the path relative to the current block, with nonblank segments separated by dots
+     * @param value a supported scalar, List or String-keyed Map to copy, or null to omit this write
+     * @throws IllegalArgumentException if a non-skipped write has an invalid path or unsupported value
+     * @throws IllegalStateException if the path collides with an earlier value or branch
+     * @see #putNullPath(String)
+     */
     public void putPath(String dottedPath, Object value) { if (value != null) store(segments(dottedPath), value); }
 
-    /** A nested block under a dotted path, expanded into nested mappings. */
+    /**
+     * Executes a nested block at a dotted path. Repeated blocks can add distinct children to the same branch;
+     * a body that writes nothing creates no key.
+     *
+     * @param dottedPath the path relative to the current block, with nonblank segments separated by dots
+     * @param body the nested configuration closure, using the same builder at the new path prefix
+     * @throws IllegalArgumentException if the path or a nested write is invalid
+     * @throws IllegalStateException if a nested write collides with an earlier value or branch
+     */
     public void nestPath(String dottedPath,
             @DelegatesTo(value = TreeBuilder.class, strategy = Closure.DELEGATE_FIRST) Closure<?> body) {
         enter(segments(dottedPath), body);
     }
 
-    /** One explicit null at a dotted path. */
+    /**
+     * Writes an explicit null at a dotted path, creating nested mappings.
+     *
+     * @param dottedPath the path relative to the current block, with nonblank segments separated by dots
+     * @throws IllegalArgumentException if the path is null or contains a blank segment
+     * @throws IllegalStateException if the path collides with an earlier value or branch
+     */
     public void putNullPath(String dottedPath) { store(segments(dottedPath), null); }
 
     private void enter(List<String> relative, Closure<?> body) {

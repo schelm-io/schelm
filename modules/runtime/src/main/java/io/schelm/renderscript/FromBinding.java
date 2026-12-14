@@ -8,11 +8,19 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** Resolves this Canvas donor from the named RenderScript Binding variable. */
+/**
+ * Resolves a Canvas donor from a named RenderScript Binding variable and checks assignability to the donor type.
+ * The original reference is supplied when the Canvas is constructed at its local declaration.
+ */
 @Donor
 @CopyToDonorParameter
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.FIELD, ElementType.PARAMETER})
 public @interface FromBinding {
+    /**
+     * Selects the Binding variable supplying this donor.
+     *
+     * @return the exact variable name, for example model, environment or metadata
+     */
     String value();
 }

@@ -64,6 +64,16 @@ java {
     withSourcesJar()
 }
 
+// Java comments are available in the original sources, not in projected class stubs.
+// Keep stubs for Groovy classes and generated Builders without duplicating Java types.
+def authoredJavaRoots = sourceSets.main.java.srcDirs.toList()
+tasks.named('javadoc', Javadoc) {
+    def projected = tasks.named('createClassStubs').get().outputDirectory.get().asFileTree.matching {
+        exclude { entry -> authoredJavaRoots.any { root -> new File(root, entry.path).isFile() } }
+    }
+    setSource(files(sourceSets.main.java, projected))
+}
+
 // Prove the ordinary Java publisher/check seam needs only the two Schelm JARs.
 def publisherApiJar = project(':schelm-api').layout.buildDirectory.file("libs/schelm-api-${project.version}.jar")
 def publisherClasses = layout.buildDirectory.dir('publisher-consumer')
