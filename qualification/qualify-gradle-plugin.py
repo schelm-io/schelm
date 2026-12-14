@@ -323,6 +323,9 @@ def main():
     marker = repository / 'io/schelm/package/io.schelm.package.gradle.plugin/0.1.0-SNAPSHOT/io.schelm.package.gradle.plugin-0.1.0-SNAPSHOT.pom'
     implementation = repository / 'io/schelm/schelm-gradle-plugin/0.1.0-SNAPSHOT/schelm-gradle-plugin-0.1.0-SNAPSHOT.jar'
     assert marker.is_file() and implementation.is_file()
+    with ZipFile(implementation) as plugin:
+        assert not any(name.endswith('.gdsl') for name in plugin.namelist()), (
+            'Published plugin exposes a raw GDSL contributor to IntelliJ')
     for build in ('operator', 'application', 'supplier'):
         text = (checkout / build / 'build.gradle').read_text() + (checkout / build / 'settings.gradle').read_text()
         assert all(token not in text for token in ('includeBuild', 'apply from:', 'withPluginClasspath', str(source.parent)))
