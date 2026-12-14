@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+plugins {
+    id 'com.blackbuild.convention.groovy'
+    id 'java-library'
+    id 'groovy'
+}
+
+apply plugin: 'com.blackbuild.klum-ast-schema'
+
+groovyDependencies {
+    groovyVersion = libs.versions.groovy.get()
+}
+
+// The Schema plugin's inferred groovy-5.1 Spock variant is unpublished.
+dependencies {
+    spock libs.spock.core
+    api groovyDependencies.groovyVersionDependency
+    api 'com.blackbuild.klum.ast:klum-ast-bean-validation'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+// Preserve the authored Java annotation documentation alongside the Groovy Schema stubs.
+def authoredJavaRoots = sourceSets.main.java.srcDirs.toList()
+tasks.named('javadoc', Javadoc) {
+    def projected = tasks.named('createClassStubs').get().outputDirectory.get().asFileTree.matching {
+        exclude { entry -> authoredJavaRoots.any { root -> new File(root, entry.path).isFile() } }
+    }
+    setSource(files(sourceSets.main.java, projected))
+}
+
+klumSchema.jsonSchema {
+    rootTypes.add('io.schelm.cli.GitOpsDescriptor')
+}
+
+tasks.named('jar') {
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) {
+        include '*.schema.json'
+        into 'META-INF/schelm/json-schema'
+    }
+}

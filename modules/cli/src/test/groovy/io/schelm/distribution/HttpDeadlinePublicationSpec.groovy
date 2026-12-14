@@ -63,7 +63,7 @@ class HttpDeadlinePublicationSpec extends Specification {
         int code
         try {
             code = SchelmCli.run(['resolve', checkout.toString()] as String[],
-                new PrintStream(stdout), new PrintStream(stderr), [:], { selected -> new ResolveHandler({ base ->
+                new PrintStream(stdout), new PrintStream(stderr), [:], { selected -> new ResolveHandler(selected, { base ->
                     PackageResolver.locked(base.toPath(), null, remote, operator, Duration.ofSeconds(1))
                     reachedModelPhase = true
                     throw new IllegalStateException('MODEL_EXECUTED')

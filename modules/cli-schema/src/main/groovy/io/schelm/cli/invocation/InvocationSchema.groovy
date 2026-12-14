@@ -2,25 +2,14 @@
 package io.schelm.cli.invocation
 
 import com.blackbuild.klum.ast.*
-import java.lang.annotation.*
 
-// CLI syntax is deliberately separate from Klum's semantic relationship/default/validation metadata.
-@Retention(RetentionPolicy.RUNTIME)
-@Target([ElementType.FIELD])
-@interface CliSyntax {
-    String[] options() default []
-    int position() default -1
-}
-
-@Retention(RetentionPolicy.RUNTIME)
-@Target([ElementType.FIELD])
-@interface CliScope {}
-
+/** One invocation owns the shared ToolScope and exactly one selected, keyed operation. */
 @DSL
 class Invocation {
+    /** Shared diagnostic inputs for the selected operation. */
     @CliScope ToolScope tool
 
-    // The semantic schema, rather than a second annotated parser tree, owns the closed selection.
+    /** Closed set of command alternatives. The CLI puts the selected alternative under the key {@code selected}. */
     @Field(alternatives = { [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation] })
     Map<String, Operation> commands
 
@@ -29,29 +18,35 @@ class Invocation {
     }
 }
 
+/** Explicit diagnostic inputs and effective trace policy shared by all commands. */
 @DSL
 class ToolScope {
-    /** Diagnostic detail on stderr; never changes the selected deployment. */
-    @Default(code = { DiagnosticDefaults.level() })
-    DiagnosticLevel level
+    /** Default level for the Model and for diagnostic selection before construction. */
+    public static final DiagnosticLevel DEFAULT_LEVEL = DiagnosticLevel.INFO
 
-    /** Include JVM technical exception details; automatic at DEBUG/TRACE; credential-owned errors omit messages. */
-    @Default(code = { DiagnosticDefaults.automaticStacktrace(level) })
-    Boolean stacktrace
+    /** Diagnostic detail on stderr. It applies independently of deployment selection. */
+    DiagnosticLevel level = DEFAULT_LEVEL
 
-    @Validate void stacktracePolicy() {
-        assert stacktrace || !DiagnosticDefaults.automaticStacktrace(level) : 'DEBUG/TRACE requires technical stack traces'
+    /** Explicit request for technical exception details. Defaults to false. */
+    boolean stacktrace = false
+
+    /** Whether to show technical details for this completed scope. */
+    boolean showStacktraces() {
+        showStacktraces(level, stacktrace)
+    }
+
+    /**
+     * Computes the trace policy before or after Model construction.
+     * @param level selected diagnostic level
+     * @param requested explicit trace request
+     * @return true for an explicit request or for DEBUG or TRACE
+     */
+    static boolean showStacktraces(DiagnosticLevel level, boolean requested) {
+        requested || level == DiagnosticLevel.DEBUG || level == DiagnosticLevel.TRACE
     }
 }
 
-/** Shared context-free authority, usable before Model construction without running its lifecycle. */
-final class DiagnosticDefaults {
-    static DiagnosticLevel level() { DiagnosticLevel.INFO }
-    static boolean automaticStacktrace(DiagnosticLevel level) {
-        level in [DiagnosticLevel.DEBUG, DiagnosticLevel.TRACE]
-    }
-}
-
+/** Console verbosity with stable lowercase structural input tokens. */
 enum DiagnosticLevel {
     @Struct.Name('error') ERROR,
     @Struct.Name('info') INFO,
@@ -59,13 +54,17 @@ enum DiagnosticLevel {
     @Struct.Name('trace') TRACE
 }
 
+/** Base for a selected command. The key identifies its slot in the owning Invocation. */
 @DSL
 abstract class Operation {
+    /** Key of this operation in the owner's commands map. */
     @Key String name
-    @Owner Invocation invocation
 
+    /** Backlink to the Invocation that owns this operation and its shared diagnostics. */
+    @Owner Invocation invocation
 }
 
+/** Base for commands that select an Operations checkout. */
 @DSL
 abstract class CheckoutOperation extends Operation {
     /** GitOps checkout containing schelm.yaml. Relative to the caller's working directory. */
@@ -75,6 +74,7 @@ abstract class CheckoutOperation extends Operation {
     String checkout
 }
 
+/** Resolve and verify Package products for a checkout. Optional credential references apply to admitted retrieval. */
 @DSL
 class ResolveInvocation extends CheckoutOperation {
     /** One HTTPS repository boundary; admits final expanded artifact URIs. */
@@ -98,6 +98,7 @@ class ResolveInvocation extends CheckoutOperation {
 @DSL
 class SchemasInvocation extends CheckoutOperation {}
 
+/** Render the named Environment from verified local Packages to stdout or a complete output directory. */
 @DSL
 class RenderInvocation extends CheckoutOperation {
     /** Explicit Environment name; no ambient deployment selection. */

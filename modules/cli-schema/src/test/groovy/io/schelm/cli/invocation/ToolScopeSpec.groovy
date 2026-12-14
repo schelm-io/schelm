@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.cli.invocation
+
+import spock.lang.Specification
+
+class ToolScopeSpec extends Specification {
+    def 'omitted diagnostic inputs use the field initializers'() {
+        when:
+        def tool = ToolScope.Create.FromStruct([:])
+
+        then:
+        tool.level == DiagnosticLevel.INFO
+        !tool.stacktrace
+        !tool.showStacktraces()
+    }
+
+    def 'effective stacktraces combine the authored flag and level'() {
+        when:
+        def tool = ToolScope.Create.FromStruct([level: level, stacktrace: requested])
+
+        then:
+        tool.stacktrace == requested
+        tool.showStacktraces() == effective
+
+        where:
+        level   | requested || effective
+        'debug' | false     || true
+        'trace' | false     || true
+        'info'  | true      || true
+        'error' | true      || true
+        'error' | false     || false
+    }
+}

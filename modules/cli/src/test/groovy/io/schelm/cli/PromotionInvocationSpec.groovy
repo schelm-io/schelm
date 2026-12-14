@@ -12,7 +12,7 @@ class PromotionInvocationSpec extends Specification {
         def requests = []
         def contexts = []
         def parser = new InvocationCli({ selected ->
-            { request, context -> requests << request; contexts << context } as InvocationCli.Handler
+            { context -> requests << selected; contexts << context } as InvocationCli.Handler
         }, { models << it })
         def out = new StringWriter(), err = new StringWriter()
 
@@ -25,12 +25,12 @@ class PromotionInvocationSpec extends Specification {
         models.size() == 1
         requests.size() == 1
         requests.first() instanceof PromoteInvocation
+        !requests.first().hasProperty('checkout')
         requests.first().source == 'candidate.zip'
         requests.first().targetVersion == '1.2.0'
         requests.first().output == 'release.zip'
         contexts.first().level == DiagnosticLevel.TRACE
         contexts.first().stacktrace
-        !InvocationCli.fields(PromoteInvocation)*.name.contains('checkout')
     }
 
     @Unroll
