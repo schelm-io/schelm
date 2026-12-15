@@ -7,7 +7,7 @@ import com.blackbuild.klum.ast.*
 @DSL
 class Invocation {
     /** Shared diagnostic inputs for the selected operation. */
-    @CliScope ToolScope tool
+    @CliScope('Diagnostics') ToolScope tool
 
     /** Closed set of command alternatives. The CLI puts the selected alternative under the key {@code selected}. */
     @Field(alternatives = { [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation] })
@@ -25,9 +25,11 @@ class ToolScope {
     public static final DiagnosticLevel DEFAULT_LEVEL = DiagnosticLevel.INFO
 
     /** Diagnostic detail on stderr. It applies independently of deployment selection. */
+    @CliSyntax(hidden = true)
     DiagnosticLevel level = DEFAULT_LEVEL
 
     /** Explicit request for technical exception details. Defaults to false. */
+    @CliSyntax(hidden = true)
     boolean stacktrace = false
 
     /** Whether to show technical details for this completed scope. */
@@ -100,15 +102,14 @@ class SchemasInvocation extends CheckoutOperation {}
 
 /** Render the named Environment from verified local Packages to stdout or a complete output directory. */
 @DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
 class RenderInvocation extends CheckoutOperation {
     /** Explicit Environment name; no ambient deployment selection. */
-    @CliSyntax(options = ['-e', '--environment'])
     @Struct.Required
     @Validate({ it != null && !it.isBlank() })
     String environment
 
     /** Complete output directory; omission selects one YAML artifact on stdout. */
-    @CliSyntax(options = ['-o', '--output'])
     @Validate({ it == null || !it.isBlank() })
     String output
 }

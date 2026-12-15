@@ -41,7 +41,7 @@ final class ModelFileLoader {
     /** Source-named YAML through the same decoder and one construction lifecycle as File input. */
     static <T> T loadYaml(Class<T> schema, String text, String sourceName, String key,
                           Map<String, ?> context = [:], Closure<?> overrides = null) {
-        fromMap(schema, StructuredFileReader.read(text, sourceName, false), sourceName, key, context, overrides)
+        fromMap(schema, readYaml(text, sourceName), sourceName, key, context, overrides)
     }
 
     /** Explicit root identity; context LINKs are seeded before authored Struct commands. */
@@ -127,6 +127,11 @@ final class ModelFileLoader {
     static Map readYaml(File source) {
         requireSource(source)
         StructuredFileReader.read(source, false)
+    }
+
+    /** Reads one structured mapping from a caller-owned YAML string. */
+    static Map<String, Object> readYaml(String text, String sourceName) {
+        StructuredFileReader.read(text, sourceName, false)
     }
 
     /** Standalone declared checkout data, never executable Groovy or a target fragment. */
