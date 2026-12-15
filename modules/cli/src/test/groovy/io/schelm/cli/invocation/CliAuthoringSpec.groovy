@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.cli.invocation
+
+import picocli.CommandLine
+import spock.lang.Specification
+
+class CliAuthoringSpec extends Specification {
+    private static CommandLine grammar(Map<String, Class<?>> commands, Class<?> root = CliAuthoringRoot) {
+        InvocationCli.grammar(root, commands, new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()))
+    }
+
+    def 'subcommands inherit independent automatic policies and explicit syntax wins'() {
+        given:
+        def cli = grammar(inherited: CliInheritedFixture, sibling: CliInheritedFixture,
+            explicit: CliExplicitOnlyFixture, longOnly: CliLongOnlyFixture)
+        def spec = { command -> cli.subcommands[command].commandSpec }
+
+        expect:
+        spec('inherited').findOption('--confirmed').names().toList() == ['-c', '--confirmed']
+        spec('inherited').findOption('--choice').names().toList() == ['--choice']
+        spec('sibling').findOption('-n').names().toList() == ['-n', '--note']
+        spec('explicit').findOption('--confirmed') == null
+        spec('explicit').findOption('--custom').names().toList() == ['--custom', '-x']
+        spec('explicit').findOption('--custom').description().toList() == ['Explicit terminal wording.']
+        spec('longOnly').findOption('--label').names().toList() == ['--label']
+        ['--hidden', '--computed', '--arbitrary', '--received', '--metaClass'].every {
+            spec('inherited').findOption(it) == null
+        }
+    }
+
+    def 'inherited bundled options retain placement and match on both sides of the verb'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs(*args)
+        def sources = [:]
+
+        expect:
+        InvocationCli.inputs(parsed.commandSpec()).bind(parsed, [:], sources) == [tag: 'label', bundle: [output: 'chosen']]
+        sources == [tag: 'argv', output: 'argv']
+        cli.subcommands.notes.usageMessage.contains('Shared inputs')
+
+        where:
+        args << [['-t', 'label', '-o', 'chosen', 'notes'], ['notes', '--output', 'chosen', '--tag', 'label']]
+    }
+
+    def 'compiled typed virtual setter consumes a YAML mapping through FromStruct'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs('notes', '--note={text: hello}').subcommand()
+        def sources = [:]
+
+        when:
+        def body = InvocationCli.inputs(parsed.commandSpec()).bind(parsed, [:], sources)
+        def model = CliAuthoringFixture.Create.FromStruct(body)
+
+        then:
+        body == [noteInput: [text: 'hello']]
+        model.received == 'hello'
+        sources == [note: 'argv']
+        cli.subcommands.notes.usageMessage.contains('Apply a nested note.')
+        cli.subcommands.notes.usageMessage.contains('Note containing the text to apply.')
+        !cli.subcommands.notes.usageMessage.contains('--noteInput')
+    }
+
+    def 'CLI-only input rejects config presence before an argv override can replace it'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs('notes', *override).subcommand()
+
+        when:
+        InvocationCli.inputs(parsed.commandSpec()).bind(parsed, [noteInput: rejected], [:])
+
+        then:
+        def failure = thrown(InvocationCli.InputFailure)
+        failure.message == 'Config input is not allowed at /commands/notes/selected/noteInput'
+        failure.cause == null
+        !Arrays.toString(failure.stackTrace).contains('REJECTED_VALUE')
+
+        where:
+        override                          | rejected
+        []                                | [text: 'REJECTED_VALUE']
+        ['--note={text: allowed}']         | [text: 'REJECTED_VALUE']
+        ['--note={text: allowed}']         | false
+        []                                | null
+    }
+
+    def 'an ordinary CLI-only field rejects config before matching argv'() {
+        given:
+        def parsed = grammar(notes: CliAuthoringFixture).parseArgs('notes', '--localCode=chosen').subcommand()
+        def inputs = InvocationCli.inputs(parsed.commandSpec())
+        assert inputs.bind(parsed, [:], [:]) == [localCode: 'chosen']
+
+        when:
+        inputs.bind(parsed, [localCode: 'REJECTED_VALUE'], [:])
+
+        then:
+        def failure = thrown(InvocationCli.InputFailure)
+        failure.message.endsWith('/commands/notes/selected/localCode')
+        !failure.message.contains('REJECTED_VALUE')
+    }
+
+    def 'unsupported source declarations cannot leave a config restriction unenforced'() {
+        when:
+        grammar([notes: command])
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains(reason)
+        failure.message.contains(command.simpleName)
+
+        where:
+        command                     | reason
+        CliUnsupportedSource        | '@CliOnly requires an admitted CLI input'
+        CliBundleSource             | 'Declare @CliOnly on individual bundle inputs'
+        CliUnsupportedStructProfile | 'requires identity Struct naming'
+    }
+
+    def 'config eligibility is independent of visibility, and value presence survives argv binding'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs('notes', *argv).subcommand()
+
+        when:
+        def input = InvocationCli.inputs(parsed.commandSpec()).bind(parsed, config, [:])
+        def model = CliAuthoringFixture.Create.FromStruct(input)
+
+        then:
+        input == expected
+        model.confirmed == confirmed
+        model.hidden == expected.hidden
+
+        where:
+        argv                    | config                        | expected                      | confirmed
+        []                      | [:]                           | [:]                           | true
+        []                      | [confirmed: false, hidden: ''] | [confirmed: false, hidden: ''] | false
+        ['--confirmed=false']   | [confirmed: true]             | [confirmed: false]            | false
+        ['--confirmed=true']    | [confirmed: false]            | [confirmed: true]             | true
+    }
+
+    def 'invalid boolean and invalid mapping cannot fall back to config or schema defaults'() {
+        when:
+        grammar(notes: CliAuthoringFixture).parseArgs('notes', token)
+
+        then:
+        thrown(CommandLine.ParameterException)
+
+        where:
+        token << ['--confirmed=invalid', '--confirmed=', '--note=invalid', '--note={text: one, text: two}']
+    }
+
+    def 'conflicting grammar fails before parsing help and identifies the declarations'() {
+        when:
+        grammar([conflict: command], root).parseArgs('conflict', '--help')
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains(name)
+        failure.message.contains(first)
+        failure.message.contains(second)
+        failure.message.contains('conflict')
+
+        where:
+        command                 | root             | name         | first              | second
+        CliCollidingAliases     | CliAuthoringRoot | '-e'         | 'environment'      | 'endpoint'
+        CliCollidingBundle      | CliAuthoringRoot | '-o'         | 'output'           | 'other'
+        CliCollidingHelp        | CliAuthoringRoot | '--help'     | 'built-in --help'   | 'help'
+        CliCollidingDiagnostics | Invocation       | '--quiet'    | 'ToolScope.level'  | 'label'
+        CliCollidingProperties  | CliAuthoringRoot | 'noteInput'  | 'note'             | 'entry'
+    }
+}

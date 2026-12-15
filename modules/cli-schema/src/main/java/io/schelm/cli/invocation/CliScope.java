@@ -8,11 +8,13 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Marks a composed invocation Schema field as a shared CLI scope. The parser
- * inspects its type for grammar declarations, including options inherited by
- * subcommands. The containing Schema owns the field's Model lifecycle.
+ * Includes a composed Schema field as an option bundle with its own help
+ * section. Root bundles are shared by all subcommands.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.FIELD)
-public @interface CliScope {}
+public @interface CliScope {
+    /** @return heading of the bundle in terminal help */
+    String value();
+}

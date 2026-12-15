@@ -1,30 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli.invocation;
 
-import com.blackbuild.annodocimal.annotations.AnnoDoc;
-import com.blackbuild.klum.ast.Field;
 import com.blackbuild.klum.ast.Struct;
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException;
-import groovy.lang.Closure;
+import com.blackbuild.klum.ast.runtime.generated.GeneratedInput;
 import io.schelm.cli.ExitStatus;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.OptionSpec;
-import picocli.CommandLine.Model.PositionalParamSpec;
 
 import java.io.PrintWriter;
-import java.lang.reflect.AnnotatedElement;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+
+import static picocli.CommandLine.Model.UsageMessageSpec.SECTION_KEY_OPTION_LIST;
 
 /**
  * Builds a fresh picocli grammar for each call and constructs one validated
@@ -50,7 +46,7 @@ public final class InvocationCli {
     /** Completed Model and named input sources for the adapter's construction boundary. */
     record Completed(Invocation model, Map<String, String> sources) {}
 
-    private static final class InputFailure extends RuntimeException {
+    static final class InputFailure extends RuntimeException {
         InputFailure(String message) { super(message); }
     }
 
@@ -77,33 +73,26 @@ public final class InvocationCli {
 
     static Map<String, Class<? extends Operation>> alternatives() {
         try {
-            var rule = Invocation.class.getDeclaredField("commands").getAnnotation(Field.class);
-            var alternatives = (Closure<?>) rule.alternatives().getConstructor(Object.class, Object.class).newInstance(null, null);
-            Object result = alternatives.call();
-            if (!(result instanceof Map<?, ?> entries)) {
-                throw new IllegalStateException("Expected command alternatives from the invocation Schema");
+            var commands = CliInputs.builder(Invocation.class).getMethod("getCommands");
+            Map<String, Class<? extends Operation>> result = new LinkedHashMap<>();
+            var alternatives = commands.getAnnotation(GeneratedInput.LiteralAlternatives.class);
+            if (alternatives == null) {
+                var alternative = commands.getAnnotation(GeneratedInput.LiteralAlternative.class);
+                if (alternative == null) throw new IllegalStateException("Expected literal command alternatives");
+                registerAlternative(result, alternative);
+            } else {
+                for (var alternative : alternatives.value()) registerAlternative(result, alternative);
             }
-            Map<String, Class<? extends Operation>> commands = new LinkedHashMap<>();
-            entries.forEach((name, type) -> commands.put(String.class.cast(name), ((Class<?>) type).asSubclass(Operation.class)));
-            return commands;
+            return result;
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("Cannot read invocation Schema alternatives", failure);
         }
     }
 
-    /** Returns the authored instance fields in superclass-first order. */
-    static List<java.lang.reflect.Field> fields(Class<?> type) {
-        if (type == Object.class) return List.of();
-        var result = new ArrayList<>(fields(type.getSuperclass()));
-        Arrays.stream(type.getDeclaredFields())
-                .filter(field -> !field.isSynthetic() && !Modifier.isStatic(field.getModifiers()))
-                .forEach(result::add);
-        return result;
-    }
-
-    private static String documentation(AnnotatedElement element) {
-        AnnoDoc doc = element.getAnnotation(AnnoDoc.class);
-        return doc == null ? "" : doc.value().lines().findFirst().orElse("");
+    private static void registerAlternative(Map<String, Class<? extends Operation>> commands,
+                                            GeneratedInput.LiteralAlternative alternative) throws ClassNotFoundException {
+        var type = Class.forName(alternative.target(), false, Invocation.class.getClassLoader());
+        commands.put(alternative.alias(), type.asSubclass(Operation.class));
     }
 
     static String token(Enum<?> value) {
@@ -123,59 +112,49 @@ public final class InvocationCli {
         return tokens;
     }
 
-    private static CommandSpec node(String name) {
+    private static CommandSpec node(String name, CliInputs inputs) {
         var version = InvocationCli.class.getPackage().getImplementationVersion();
-        var spec = CommandSpec.create().name(name).mixinStandardHelpOptions(true)
+        var spec = CommandSpec.wrapWithoutInspection(inputs).name(name).mixinStandardHelpOptions(true)
                 .version("schelm " + Objects.requireNonNullElse(version, "development"));
         spec.usageMessage().width(100)
                 .footer("Exit status API: https://github.com/schelm-io/schelm/blob/main/docs/reference/exit-status.md");
+        spec.usageMessage().sectionMap().put(SECTION_KEY_OPTION_LIST, CliInputs::optionHelp);
         return spec;
     }
 
     static CommandLine grammar(PrintWriter out, PrintWriter err) {
-        var root = node("schelm");
-        fields(Invocation.class).stream().filter(field -> field.isAnnotationPresent(CliScope.class))
-                .forEach(scope -> addParameters(root, scope.getType(), true));
-        addDiagnosticOptions(root);
-        alternatives().forEach((alias, concrete) -> {
-            var child = node(alias);
-            String description = documentation(concrete);
+        return grammar(Invocation.class, alternatives(), out, err);
+    }
+
+    static CommandLine grammar(Class<?> rootSchema, Map<String, ? extends Class<?>> commands,
+                               PrintWriter out, PrintWriter err) {
+        var policy = CliInputs.Policy.DEFAULT.at(rootSchema);
+        var shared = CliInputs.discover(rootSchema, policy, "");
+        var root = node("schelm", shared);
+        shared.register(root, true);
+        if (rootSchema == Invocation.class) addDiagnosticOptions(root, shared);
+        commands.forEach((alias, concrete) -> {
+            var inputs = CliInputs.discover(concrete, policy.at(concrete), "/commands/" + alias + "/selected");
+            var child = node(alias, inputs);
+            String description = CliInputs.summary(concrete);
             if (!description.isEmpty()) child.usageMessage().description(description);
-            addParameters(child, concrete, false);
+            // Attach inherited options before checking the local scope for collisions.
             root.addSubcommand(alias, child);
+            inputs.register(child, false);
         });
         var cli = new CommandLine(root).setOut(out).setErr(err).setExpandAtFiles(false);
         cli.setColorScheme(CommandLine.Help.defaultColorScheme(CommandLine.Help.Ansi.OFF));
         return cli;
     }
 
-    private static void addParameters(CommandSpec spec, Class<?> schema, boolean inherited) {
-        for (var field : fields(schema)) {
-            var syntax = field.getAnnotation(CliSyntax.class);
-            if (syntax == null) continue;
-            boolean required = field.isAnnotationPresent(Struct.Required.class);
-            String label = "<" + field.getName() + ">";
-            String description = documentation(field);
-            if (syntax.position() >= 0) {
-                spec.addPositional(PositionalParamSpec.builder().index(Integer.toString(syntax.position()))
-                        .arity("1").type(String.class).required(required).paramLabel(label).description(description).build());
-            } else {
-                var option = OptionSpec.builder(syntax.options()).arity("1").type(String.class)
-                        .required(required).description(description).paramLabel(label);
-                if (inherited) option.scopeType(CommandLine.ScopeType.INHERIT);
-                spec.addOption(option.build());
-            }
-        }
+    static CliInputs inputs(CommandSpec command) {
+        return (CliInputs) command.userObject();
     }
 
-    private static void addDiagnosticOptions(CommandSpec root) {
-        String semantic;
-        try {
-            semantic = documentation(ToolScope.class.getDeclaredField("level"))
-                    + " Semantic default: " + token(ToolScope.DEFAULT_LEVEL) + ".";
-        } catch (NoSuchFieldException failure) {
-            throw new IllegalStateException("Cannot read diagnostic level documentation", failure);
-        }
+    private static void addDiagnosticOptions(CommandSpec root, CliInputs shared) {
+        var level = shared.inBundle("tool", "level");
+        var stacktrace = shared.inBundle("tool", "stacktrace");
+        String semantic = String.join(" ", level.help()) + " Semantic default: " + token(ToolScope.DEFAULT_LEVEL) + ".";
         // Picocli admits attached assignments even with arity 0.
         CommandLine.IParameterPreprocessor noValue = (args, command, argument, info) -> {
             if ("=".equals(info.get("separator"))) {
@@ -183,14 +162,14 @@ public final class InvocationCli {
             }
             return false; // Resume ordinary parsing, including -vv clusters.
         };
-        root.addOption(OptionSpec.builder("-v", "--verbose").type(boolean[].class).arity("0").preprocessor(noValue)
+        CliInputs.addOption(root, OptionSpec.builder("-v", "--verbose").userObject(level).type(boolean[].class).arity("0").preprocessor(noValue)
                 .scopeType(CommandLine.ScopeType.INHERIT)
                 .description("Increase detail: once DEBUG, twice or more TRACE; combines before/after the verb.",
                         semantic, "Without -v/-q, SCHELM_VERBOSITY accepts: " + String.join(", ", LEVEL_TOKENS.keySet())).build());
-        root.addOption(OptionSpec.builder("-st", "--stacktrace").type(boolean[].class).arity("0").preprocessor(noValue)
+        CliInputs.addOption(root, OptionSpec.builder("-st", "--stacktrace").userObject(stacktrace).type(boolean[].class).arity("0").preprocessor(noValue)
                 .scopeType(CommandLine.ScopeType.INHERIT)
                 .description("Show JVM technical details; credential-owned errors omit messages; automatic with DEBUG/TRACE.").build());
-        root.addOption(OptionSpec.builder("-q", "--quiet").type(boolean[].class).arity("0").preprocessor(noValue)
+        CliInputs.addOption(root, OptionSpec.builder("-q", "--quiet").userObject(level).type(boolean[].class).arity("0").preprocessor(noValue)
                 .scopeType(CommandLine.ScopeType.INHERIT)
                 .description("Use ERROR; conflicts with any -v/--verbose on the selected command path.").build());
     }
@@ -225,20 +204,13 @@ public final class InvocationCli {
             throw new InputFailure("Select resolve, render, schemas or promote; use --help");
         }
         String alias = selected.commandSpec().name();
-        Map<String, String> body = new LinkedHashMap<>();
-        Map<String, Object> tool = new LinkedHashMap<>();
         Map<String, String> sources = new LinkedHashMap<>();
-        for (var field : fields(alternatives().get(alias))) {
-            var syntax = field.getAnnotation(CliSyntax.class);
-            if (syntax == null) continue;
-            if (syntax.position() >= 0 && selected.hasMatchedPositional(syntax.position())) {
-                body.put(field.getName(), selected.matchedPositionalValue(syntax.position(), null));
-                sources.put(field.getName(), "argv");
-            } else if (syntax.options().length > 0 && selected.hasMatchedOption(syntax.options()[0])) {
-                body.put(field.getName(), selected.matchedOptionValue(syntax.options()[0], null));
-                sources.put(field.getName(), "argv");
-            }
-        }
+        var body = inputs(selected.commandSpec()).bind(selected, Map.of(), sources);
+        var shared = inputs(parsed.commandSpec());
+        var sharedInput = shared.bind(parsed, Map.of(), sources);
+        var tool = CliInputs.bundleInput(sharedInput, "tool");
+        var levelInput = shared.inBundle("tool", "level");
+        var traceInput = shared.inBundle("tool", "stacktrace");
 
         var flags = DiagnosticFlags.matched(parsed);
         if (flags.requested()) levelSelected.accept(ToolScope.DEFAULT_LEVEL, true);
@@ -246,27 +218,29 @@ public final class InvocationCli {
 
         DiagnosticLevel level = flags.level();
         if (flags.quiet() || flags.verbose() > 0) {
-            tool.put("level", token(level));
-            sources.put("level", "argv");
-        } else if (env.containsKey("SCHELM_VERBOSITY")) {
+            tool.put(levelInput.structuralName(), token(level));
+            sources.put(levelInput.member(), "argv");
+        } else if (!levelInput.cliOnly() && env.containsKey("SCHELM_VERBOSITY")) {
             // Do not read an overridden fallback.
             String value = env.get("SCHELM_VERBOSITY");
             level = LEVEL_TOKENS.get(value);
             if (level == null) {
                 throw new InputFailure("Invalid SCHELM_VERBOSITY; expected error, info, debug or trace (lowercase)");
             }
-            tool.put("level", value);
-            sources.put("level", "SCHELM_VERBOSITY");
+            tool.put(levelInput.structuralName(), value);
+            sources.put(levelInput.member(), "SCHELM_VERBOSITY");
         } else {
-            sources.put("level", "schema-default");
+            sources.put(levelInput.member(), "schema-default");
         }
 
         if (flags.requested()) {
-            tool.put("stacktrace", true);
-            sources.put("stacktrace", "argv");
+            tool.put(traceInput.structuralName(), true);
+            sources.put(traceInput.member(), "argv");
         }
         levelSelected.accept(level, flags.requested());
-        Invocation model = Invocation.Create.FromStruct(Map.of("tool", tool, "commands", Map.of(alias, Map.of("selected", body))), "invocation");
+        sharedInput.put("tool", tool);
+        sharedInput.put("commands", Map.of(alias, Map.of("selected", body)));
+        Invocation model = Invocation.Create.FromStruct(sharedInput, "invocation");
         constructed.accept(model);
         return new Completed(model, Map.copyOf(sources));
     }
@@ -320,8 +294,7 @@ public final class InvocationCli {
         } catch (InputFailure expected) {
             return report(expected.getMessage(), expected, err, ExitStatus.USAGE);
         } catch (KlumValidationException expected) {
-            var admitted = fields(alternatives().get(parsed.subcommand().commandSpec().name())).stream()
-                    .map(java.lang.reflect.Field::getName).toList();
+            var admitted = inputs(parsed.subcommand().commandSpec()).members();
             var members = expected.getValidationResults().stream().flatMap(result -> result.getIssues().stream())
                     .map(issue -> issue.getMember()).filter(admitted::contains).distinct().toList();
             String message = members.isEmpty()

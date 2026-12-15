@@ -8,13 +8,19 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Exposes a scalar Schema field as one CLI argument. Declare either option
- * aliases or a positional index. The Schema owns semantic validation.
+ * Overrides the derived CLI syntax for a Schema input. The Schema owns
+ * semantic validation and source eligibility.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)
-@Target(ElementType.FIELD)
+@Target({ElementType.FIELD, ElementType.METHOD})
 public @interface CliSyntax {
+    /** @return whether to suppress the ordinary CLI binding */
+    boolean hidden() default false;
+
+    /** @return whether to disable the derived short alias on an implicit option */
+    boolean noShortAlias() default false;
+
     /** @return option spellings including their dashes, empty for positional fields */
     String[] options() default {};
 

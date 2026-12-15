@@ -87,6 +87,27 @@ class CliContractExecutableSpec extends Specification {
         ['resolve', '-st', '--version']                          | 'schelm 0.1.0-SNAPSHOT'
     }
 
+    def 'shaded render help shows the authored descriptions and inherited diagnostics section'() {
+        when:
+        def result = invoke(['render', '--help'])
+
+        then:
+        result.code == 0
+        result.err.empty
+        result.out.contains('Render the named Environment from verified local Packages')
+        result.out.contains('GitOps checkout containing schelm.yaml.')
+        result.out.contains('-e, --environment=<environment>')
+        result.out.contains('Explicit Environment name; no ambient deployment selection.')
+        result.out.contains('-o, --output=<output>')
+        result.out.contains('Complete output directory; omission selects one YAML artifact on stdout.')
+        result.out.contains('Diagnostics' + System.lineSeparator() + 'Shared diagnostic inputs')
+        result.out.indexOf('Diagnostics') < result.out.indexOf('--stacktrace')
+        result.out.count('--stacktrace') == 1
+        !result.out.contains('--level')
+        invoke(['promote', '--help']).out.contains('--to-version=<targetVersion>')
+        !invoke(['promote', '--help']).out.contains('--targetVersion')
+    }
+
     def 'real resolve diagnostic selection #before #after overrides only supported fallback'() {
         when:
         def result = invoke(before + ['resolve', checkout.name] + after, env)

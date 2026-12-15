@@ -4,6 +4,63 @@ The CLI resolves and verifies Packages, renders from pinned local archives and
 exports packaged editor schemas. A Klum Schema supplies the Picocli CommandSpec.
 One FromStruct call constructs the selected invocation before the handler runs.
 
+## Authoring commands
+
+The private [CLI Schema](../cli-schema/src/main/groovy/io/schelm/cli/invocation/InvocationSchema.groovy)
+registers concrete operations and includes shared option bundles. Existing
+`CheckoutOperation.checkout` declares positional index zero for `render`.
+The rest of the concrete command is:
+
+```groovy
+/** Render the named Environment from verified local Packages to stdout or a complete output directory. */
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class RenderInvocation extends CheckoutOperation {
+    /** Explicit Environment name; no ambient deployment selection. */
+    @Struct.Required
+    @Validate({ it != null && !it.isBlank() })
+    String environment
+
+    /** Complete output directory; omission selects one YAML artifact on stdout. */
+    @Validate({ it == null || !it.isBlank() })
+    String output
+}
+```
+
+The root enables ordinary option discovery and leaves short aliases disabled.
+Each command inherits the effective settings and can override them
+independently. For an eligible scalar property, the generated long name keeps
+the authored spelling (`--environment`). Automatic short aliases use the
+first character (`-e`, `-o`). Explicit names and positionals replace generated
+syntax. For example, `promote` declares `--to-version` for `targetVersion`.
+Use `@CliSyntax(hidden = true)` to suppress the ordinary option, or
+`@CliSyntax(noShortAlias = true)` to keep just its generated long name. Duplicate
+names fail as the grammar is built, including during help. Collisions identify
+the affected command and both declarations.
+
+The adapter reads compiled Builder metadata for authored String, boolean and
+enum fields and admitted concrete typed virtual setters. Virtual setters take
+one YAML mapping argument and use ordinary `FromStruct` construction. CLI
+Schemas use identity Struct naming and can give an individual property a
+structural name with `@Struct.Name`. The
+first line of compiled documentation supplies the class and option summaries.
+`@CliHelp` supplies explicit terminal wording. An included `@CliScope` bundle
+gets a named help section with its documented context. Root bundle options
+remain available before or after a verb. The Diagnostics section uses the
+shared `ToolScope` and specialized verbosity and stacktrace bindings.
+
+`@CliOnly` rejects a supplied config member at its structural path before
+combining inputs. A later argv value cannot override that rejection. Visibility
+and source admission are independent. ScHelm currently supplies explicit
+`SCHELM_VERBOSITY` fallback and argv, with config admission exercised using
+a caller-provided mapping in the CLI tests.
+
+`java -jar /path/to/schelm-cli.jar render --help` shows the generated options and
+shared Diagnostics section. Help and version read the compiled declarations
+before request construction or service binding. The
+[Java host](src/main/java/io/schelm/cli/SchelmCli.java) binds the validated
+`RenderInvocation` to `RenderHandler` and its render and output services.
+
 Run the [full qualification](../../docs/agents/validation.md)
 with Java 21 to build `modules/cli/build/libs/schelm-cli.jar` and prepare the Order and Worker
 checkouts under `modules/cli/build/gitops`. To rebuild the executable and fixtures from this
