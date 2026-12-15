@@ -71,7 +71,7 @@ class CliAuthoringSpec extends Specification {
         InvocationCli.inputs(parsed.commandSpec()).bind(parsed, [noteInput: rejected], [:])
 
         then:
-        def failure = thrown(CliInputs.InputFailure)
+        def failure = thrown(InvocationCli.InputFailure)
         failure.message == 'Config input is not allowed at /commands/notes/selected/noteInput'
         failure.cause == null
         !Arrays.toString(failure.stackTrace).contains('REJECTED_VALUE')
@@ -94,7 +94,7 @@ class CliAuthoringSpec extends Specification {
         inputs.bind(parsed, [localCode: 'REJECTED_VALUE'], [:])
 
         then:
-        def failure = thrown(CliInputs.InputFailure)
+        def failure = thrown(InvocationCli.InputFailure)
         failure.message.endsWith('/commands/notes/selected/localCode')
         !failure.message.contains('REJECTED_VALUE')
     }

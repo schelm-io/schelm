@@ -19,6 +19,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import static io.schelm.cli.invocation.InvocationCli.InputFailure;
+
 final class CliInputs {
     record Policy(boolean options, boolean shortAliases) {
         static final Policy DEFAULT = new Policy(true, false);
@@ -74,10 +76,6 @@ final class CliInputs {
             return position >= 0 ? parsed.hasMatchedPositional(position)
                     : !options.isEmpty() && parsed.hasMatchedOption(options.getFirst());
         }
-    }
-
-    static final class InputFailure extends RuntimeException {
-        InputFailure(String message) { super(message); }
     }
 
     private final List<Binding> bindings = new ArrayList<>();

@@ -46,6 +46,10 @@ public final class InvocationCli {
     /** Completed Model and named input sources for the adapter's construction boundary. */
     record Completed(Invocation model, Map<String, String> sources) {}
 
+    static final class InputFailure extends RuntimeException {
+        InputFailure(String message) { super(message); }
+    }
+
     private final Function<Operation, Handler> handlers;
     private final Consumer<Invocation> constructed;
     private final BiConsumer<DiagnosticLevel, Boolean> levelSelected;
@@ -197,7 +201,7 @@ public final class InvocationCli {
         var selected = parsed.subcommand();
         if (selected == null) {
             selectRecognizedDiagnostics(parsed);
-            throw new CliInputs.InputFailure("Select resolve, render, schemas or promote; use --help");
+            throw new InputFailure("Select resolve, render, schemas or promote; use --help");
         }
         String alias = selected.commandSpec().name();
         Map<String, String> sources = new LinkedHashMap<>();
@@ -210,7 +214,7 @@ public final class InvocationCli {
 
         var flags = DiagnosticFlags.matched(parsed);
         if (flags.requested()) levelSelected.accept(ToolScope.DEFAULT_LEVEL, true);
-        if (flags.conflicting()) throw new CliInputs.InputFailure("Cannot combine quiet and verbose");
+        if (flags.conflicting()) throw new InputFailure("Cannot combine quiet and verbose");
 
         DiagnosticLevel level = flags.level();
         if (flags.quiet() || flags.verbose() > 0) {
@@ -221,7 +225,7 @@ public final class InvocationCli {
             String value = env.get("SCHELM_VERBOSITY");
             level = LEVEL_TOKENS.get(value);
             if (level == null) {
-                throw new CliInputs.InputFailure("Invalid SCHELM_VERBOSITY; expected error, info, debug or trace (lowercase)");
+                throw new InputFailure("Invalid SCHELM_VERBOSITY; expected error, info, debug or trace (lowercase)");
             }
             tool.put(levelInput.structuralName(), value);
             sources.put(levelInput.member(), "SCHELM_VERBOSITY");
@@ -287,7 +291,7 @@ public final class InvocationCli {
         Completed completed;
         try {
             completed = construct(parsed, env);
-        } catch (CliInputs.InputFailure expected) {
+        } catch (InputFailure expected) {
             return report(expected.getMessage(), expected, err, ExitStatus.USAGE);
         } catch (KlumValidationException expected) {
             var admitted = inputs(parsed.subcommand().commandSpec()).members();
