@@ -7,11 +7,11 @@
   <g transform="translate(-7.3 2.2) scale(.147)">
     <use href="#zipfel" fill="#D8A746"/>
     <path d="M 123,250 C 82,219 89,176 147,132 C 198,95 263,73 313,75 C 356,75 385,94 394,126 L 422,285 H 71 Z" fill="#54276D" clip-path="url(#silhouette)"/>
-    <rect x="377" y="122" width="32" height="32" rx="10" fill="#54276D"/>
+    <rect x="377" y="122" width="32" height="32" rx="10" fill="#D8A746"/>
     <g transform="rotate(180 232 231)">
       <use href="#zipfel" fill="#54276D"/>
       <path d="M 123,250 C 82,219 89,176 147,132 C 198,95 263,73 313,75 C 356,75 385,94 394,126 L 422,285 H 71 Z" fill="#D8A746" clip-path="url(#silhouette)"/>
-      <rect x="377" y="122" width="32" height="32" rx="10" fill="#54276D"/>
+      <rect x="377" y="122" width="32" height="32" rx="10" fill="#D8A746"/>
     </g>
   </g>
   <!-- Outlined Avenir Next Regular lettering. The c uses 85% of the Helm size. -->
