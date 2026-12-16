@@ -22,24 +22,30 @@ across applications and keep environment details in one place.
 
 ## One worker, two environments
 
-This example is a Kafka worker. Its application team defines the supported
-inputs and the jobs topic it consumes. Operations sets the application
-version in the [Worker deployment Model](examples/gitops/worker-model/models/application.acme-worker-application.yaml).
-Here is the version field from that Model.
+The Worker application consumes jobs from Kafka. Its
+[application schema](examples/worker/worker-schema/src/main/groovy/io/schelm/worker/WorkerApplication.groovy)
+declares `jobs` as a `ReadOnlyTopic` with two partitions by default.
+Operations can request three partitions by adding this excerpt to the
+[Worker deployment Model](examples/gitops/worker-model/models/application.acme-worker-application.yaml).
+The [executable Worker test](modules/cli/src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy)
+exercises this exact override.
 
 ```yaml
-version: '0.1.0'
+services:
+  messaging:
+    jobs:
+      partitions: 3
 ```
 
 The same Model uses a different Kafka endpoint depending on the selected
-environment. The renderer puts the selected Kafka endpoint and application
-version in the worker's ConfigMap. This excerpt shows the output for `test`.
+environment. In `test`, the worker's ConfigMap includes both the environment's
+endpoint and the requested partition count. The generated Strimzi KafkaTopic
+also has `spec.partitions: 3`.
 
 ```yaml
 data:
-  WORKER_APPLICATION_VERSION: "0.1.0"
-  WORKER_ENVIRONMENT: "test"
   KAFKA_BOOTSTRAP_SERVERS: "kafka-bootstrap.kafka-test.svc:9093"
+  KAFKA_JOBS_TOPIC_PARTITIONS: "3"
 kind: "ConfigMap"
 ```
 
@@ -69,7 +75,8 @@ That build needs a matching Manifests checkout and the validation tools listed
 in the guide. It builds the example Packages and prepares
 `modules/cli/build/gitops/worker`. Once that checkout exists, run this from
 the Engine repository root and repeat with `--environment prod` to compare
-the YAML.
+the YAML. To try the partition override, add the excerpt above to the prepared
+checkout's `models/application.acme-worker-application.yaml` and render again.
 
 ```sh
 java -jar modules/cli/build/libs/schelm-cli.jar render modules/cli/build/gitops/worker --environment test
