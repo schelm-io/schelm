@@ -109,3 +109,22 @@ class CliBundleSource {
 class CliUnsupportedStructProfile {
     @CliOnly String noteText
 }
+
+@DSL
+class CliUnsupportedOptionFixture {
+    @CliSyntax(options = ['--replicas'])
+    int replicas
+}
+
+@DSL
+class CliUnsupportedPositionalFixture {
+    @CliSyntax(position = 0)
+    int replicas
+}
+
+@DSL
+class CliUnsupportedOptOutFixture {
+    @CliSyntax(hidden = true, options = ['--replicas'])
+    int replicas
+    int port
+}
