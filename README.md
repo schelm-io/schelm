@@ -114,9 +114,11 @@ the resolved Packages.
 Operations supplies the Kafka and PostgreSQL endpoints through the
 [shared environment Model](examples/gitops/environment-model/models/environments.acme-platform-environments.groovy).
 The application team controls how those facts and the Order values become
-runtime settings. Here is a Spring Boot mapping a team could add for the
-same test inputs. Its renderer would put the contents of `application.yaml`
-in one ConfigMap key so the deployment can mount it as a file.
+runtime settings. The [Order configuration projection](examples/order/order-config-projection/src/main/groovy/io/schelm/consumer/OrderConfigEntriesProjection.groovy)
+renders Spring Boot configuration and puts the contents of `application.yaml`
+in one ConfigMap key so the deployment can mount it as a file. This excerpt
+shows the test endpoint and application settings; version, stage and topic
+settings are omitted.
 
 ```yaml
 apiVersion: v1
@@ -136,10 +138,9 @@ data:
         port: 5432
 ```
 
-The team supplies this YAML mapping, including its application-specific
-`order` properties and database wiring. The existing example's
-[rendered ConfigMap](modules/cli/src/test/resources/order/test.yaml) shows
-the same input values as individual keys.
+The application owns this YAML mapping, including its application-specific
+`order` properties and database wiring. See the [complete rendered ConfigMap](modules/cli/src/test/resources/order/test.yaml).
+Worker uses the same file-based approach for its own configuration.
 
 The [Kafka Supplier](libraries/reference-supplier/README.md) applies naming
 conventions and renders the KafkaTopic and KafkaUser resources. Two KafkaUser
@@ -172,9 +173,13 @@ The [author testing guide](docs/adopter-journey/author-testing.md) shows how
 to exercise the original render scripts and assert on the resulting
 configuration and resources without a Kubernetes cluster.
 
-For a Spring Boot PoC, use the same application-owned mapping to write
-`application.yaml` directly to a build directory with local database and
-Kafka inputs. Point your integration tests to that file with
+For local application tests, use the projection's `applicationYaml` method to
+write `application.yaml` to a build directory with local database and Kafka
+inputs. The [executable comparison](integration/reference-render/src/test/groovy/io/schelm/demo/ApplicationYamlRenderingSpec.groovy)
+checks that this file has the same bytes as the finished Package's ConfigMap
+entry. This repository comparison checks generated YAML and byte identity.
+Use your application tests to verify Spring Boot binding and startup.
+Point your Spring Boot integration tests to that file with
 `spring.config.additional-location`. For deployment, select the target
 environment, mount the ConfigMap as a file, and point Spring Boot at the
 mounted file. This lets the team exercise its configuration mapping with

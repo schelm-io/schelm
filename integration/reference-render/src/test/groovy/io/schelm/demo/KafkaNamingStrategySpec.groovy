@@ -256,12 +256,11 @@ class KafkaNamingStrategySpec extends Specification {
         List<Map> documents = yaml.split('(?m)^---$').findAll { !it.isBlank() }.collect {
             new YamlSlurper().parseText(it) as Map
         }
-        Map data = documents.find { it.kind == 'ConfigMap' }.data
+        Map data = new YamlSlurper().parseText(documents.find { it.kind == 'ConfigMap' }.data['application.yaml'])[applicationName].messaging
         Map<String, String> keys = applicationName == 'order'
-            ? [orderTopic: 'KAFKA_ORDER_TOPIC', resultTopic: 'KAFKA_RESULT_TOPIC',
-               cancellationTopic: 'KAFKA_CANCELLATION_TOPIC']
-            : [jobs: 'KAFKA_JOBS_TOPIC']
-        assert keys.every { logicalName, key -> data[key] == names[logicalName] }
+            ? [orderTopic: 'order-topic', resultTopic: 'result-topic', cancellationTopic: 'cancellation-topic']
+            : [jobs: 'jobs']
+        assert keys.every { logicalName, key -> data[key].name == names[logicalName] }
         List<Map> topics = documents.findAll { it.kind == 'KafkaTopic' }
         assert topics*.spec*.topicName.toSet() == names.values().toSet()
         assert topics.size() == names.size()

@@ -17,8 +17,8 @@ applications from loose model files without a root composite build.
    factory with its completed Environment LINK; and
 4. invoke the current Package renderer with selected context and require one YAML artifact for this demo.
 
-Order uses its Package-owned Scripts and maintained targets. Worker uses the
-shared current resource serializer. Both reuse the same naming, Kafka, ACL and
+Both Order and Worker use their Package-owned Scripts and maintained targets.
+Their application-owned projections render the embedded configuration file. Both reuse the same naming, Kafka, ACL and
 credential policies, and both return checked artifacts. Gradle supplies explicit
 Schema/renderer/target JAR paths and the Operations directory. The harness has no
 compiled Model JARs; local GitOps descriptor loading is exercised by the product
@@ -56,17 +56,23 @@ Both commands use the same test Environment. Replace `test` with `prod` for
 the production Environment.
 
 Physical topic names come from `KafkaFacts.topicNaming` or the Kafka Domain's
-`OPTIONAL_LINK` strategy override. The configuration projections expose them as
-`KAFKA_ORDER_TOPIC`, `KAFKA_RESULT_TOPIC`, `KAFKA_CANCELLATION_TOPIC`, and
-`KAFKA_JOBS_TOPIC`.
+`OPTIONAL_LINK` strategy override. The application-owned projections put one
+`application.yaml` document in each runtime ConfigMap. Physical names appear at
+`order.messaging.order-topic.name`, `order.messaging.result-topic.name`,
+`order.messaging.cancellation-topic.name` and `worker.messaging.jobs.name`.
+The same `applicationYaml` methods produce local application-test files;
+`ApplicationYamlRenderingSpec` compares their bytes to the finished Package's
+ConfigMap entry. Numeric settings remain YAML numbers.
 
 `environments.acme-order-environments.yaml` and `environments.acme-worker-environments.yaml` supply typed
 Operations values. `Environment.kafkaDeployments` contains user, consumer-group,
 Kubernetes resource, metadata and password Secret overrides keyed by Package
 identity. `KafkaRenderContext` is derived from those completed values. General
 Env-file layering and a schema-typed `--set` adapter are not implemented.
-Only the two-argument application/environment path is supported. Order uses its
-real Package Scripts/targets; Worker retains its current projection serializer.
+Only the two-argument application/environment path is supported. Both Order and
+Worker execute their finished Package Scripts and targets through
+`ScriptPackageRenderer`. Their application-owned projections supply the embedded
+configuration text; Supplier Scripts continue to author the Kubernetes resources.
 
 `OperationsInputSpec` checks both applications/stages through the actual entry
 point, default/explicit identities, Secret references, resource naming, source

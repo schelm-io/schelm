@@ -1,19 +1,30 @@
 ---
 apiVersion: "v1"
 data:
-  ORDER_APPLICATION_VERSION: "1.4.2"
-  ORDER_ENVIRONMENT: "prod"
-  ORDER_RESERVATION_TIMEOUT: "PT30S"
-  ORDER_MAXIMUM_SIZE: "100"
-  KAFKA_BOOTSTRAP_SERVERS: "kafka-bootstrap.kafka-prod.svc:9093"
-  KAFKA_ORDER_TOPIC: "order-service-orderTopic"
-  KAFKA_RESULT_TOPIC: "order-service-resultTopic"
-  KAFKA_CANCELLATION_TOPIC: "order-service-cancellationTopic"
-  KAFKA_ORDER_TOPIC_PARTITIONS: "8"
-  KAFKA_RESULT_TOPIC_PARTITIONS: "4"
-  KAFKA_CANCELLATION_TOPIC_PARTITIONS: "2"
-  DATABASE_HOST: "postgres-prod.database.svc"
-  DATABASE_PORT: "5432"
+  application.yaml: |
+    ---
+    spring:
+      kafka:
+        bootstrap-servers: "kafka-bootstrap.kafka-prod.svc:9093"
+    order:
+      application-version: "1.4.2"
+      environment: "prod"
+      reservation-timeout: "PT30S"
+      maximum-order-size: 100
+      database:
+        host: "postgres-prod.database.svc"
+        port: 5432
+      messaging:
+        order-topic:
+          name: "order-service-orderTopic"
+          partitions: 8
+        result-topic:
+          name: "order-service-resultTopic"
+          partitions: 4
+        cancellation-topic:
+          name: "order-service-cancellationTopic"
+          partitions: 2
+    ...
 kind: "ConfigMap"
 metadata:
   name: "order-service-runtime"

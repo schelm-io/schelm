@@ -38,7 +38,7 @@ class ExecutableJarSpec extends Specification {
                 'schelm.io/package-version': '0.1.0-SNAPSHOT',
                 'schelm.io/environment': environment]
         }
-        documents[0].data[application.toUpperCase(Locale.ROOT) + '_ENVIRONMENT'] == environment
+        new YamlSlurper().parseText(documents[0].data['application.yaml'])[application].environment == environment
 
         where:
         application | environment | topics
@@ -69,7 +69,8 @@ class ExecutableJarSpec extends Specification {
         then:
         assert result.exitCode == 0 : result.stderr
         def rendered = documents(result.stdout)
-        rendered.find { it.kind == 'ConfigMap' }.data.KAFKA_JOBS_TOPIC_PARTITIONS == '3'
+        new YamlSlurper().parseText(rendered.find { it.kind == 'ConfigMap' }.data['application.yaml'])
+            .worker.messaging.jobs.partitions == 3
         def topic = rendered.find { it.kind == 'KafkaTopic' }
         topic.spec.partitions == 3
         topic.spec.topicName == 'order-worker-jobs'
@@ -84,6 +85,9 @@ class ExecutableJarSpec extends Specification {
             .split('// Additional standalone fixture resources;')[0]
             .replace('String workloadName = model.name', "String workloadName = configName + '-workload'")
             .replace("String runtimeConfigName = workloadName + '-runtime'", 'String runtimeConfigName = configName')
+            .replace("key 'APP_MODE'; path 'mode'", "key 'application.yaml'; path 'application.yaml'")
+            .replace("entry { name 'APP_MODE'; value 'production' }",
+                "entry { name 'SPRING_CONFIG_ADDITIONAL_LOCATION'; value 'file:/etc/app/application.yaml' }")
         File checkout = localOrderInputs('3-kafka-user.render.groovy') { script ->
             script + '\nString configName = io.schelm.renderer.ConfigMapProjection.runtimeName(metadata.id)\n' + workload
         }
@@ -95,6 +99,11 @@ class ExecutableJarSpec extends Specification {
         rendered*.kind == ['ConfigMap','KafkaTopic','KafkaTopic','KafkaTopic','KafkaUser','Deployment','Service']
         def pod = rendered.find { it.kind == 'Deployment' }.spec.template.spec
         pod.volumes[0].configMap.name == rendered[0].metadata.name
+        pod.volumes[0].configMap.items == [[key: 'application.yaml', path: 'application.yaml']]
+        rendered[0].data.containsKey(pod.volumes[0].configMap.items[0].key)
+        pod.containers[0].volumeMounts.find { it.name == 'config' }.subMap(['mountPath', 'readOnly']) ==
+            [mountPath: '/etc/app', readOnly: true]
+        pod.containers[0].env.find { it.name == 'SPRING_CONFIG_ADDITIONAL_LOCATION' }.value == 'file:/etc/app/application.yaml'
         pod.containers[0].readinessProbe.httpGet.port == 'http'
         pod.containers[0].livenessProbe.tcpSocket.port == 8080
         rendered.find { it.kind == 'Service' }.spec.ports[0].targetPort == 'http'
