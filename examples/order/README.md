@@ -36,7 +36,8 @@ completed-model range of one through four. Existing Operations Models accept
 the default without edits. A complete Explicit naming strategy must include
 `cancellationTopic`; an old two-topic table produces a diagnostic. The Order
 configuration projection exposes the new name and partition count through
-`KAFKA_CANCELLATION_TOPIC` and `KAFKA_CANCELLATION_TOPIC_PARTITIONS`.
+`order.messaging.cancellation-topic.name` and
+`order.messaging.cancellation-topic.partitions` in `application.yaml`.
 
 Its Kafka Domain declares logical topics and their access direction. It does
 not select a Kafka cluster, physical topic or user names, a consumer group, or
@@ -69,8 +70,40 @@ through its ordinary Builder closure before the single root PostApply.
 base-Environment/host/port overload remains a Model-composition helper used by
 focused lifecycle/naming tests. The executable uses typed Operations Models. General input composition is tracked by
 [KlumAST #304](https://github.com/klum-dsl/klum-ast/issues/304).
-`OrderConfigEntriesProjection` then creates the
-configuration entries expected by the existing application process.
+`OrderConfigEntriesProjection.applicationYaml` then creates one application-owned
+Spring configuration document. Its `from` method embeds that same text under
+`ConfigMap.data['application.yaml']`. Endpoint values come from the selected
+Environment; `order` properties and physical topic names remain application
+configuration. Numbers stay numbers instead of becoming environment-variable
+Strings.
+
+### The same file in application tests
+
+After constructing the completed local Application Model and resolving topic
+names through the Supplier, write the projection directly to your test build
+directory:
+
+```groovy
+import io.schelm.consumer.OrderConfigEntriesProjection
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+
+String yaml = OrderConfigEntriesProjection.applicationYaml(application, topicNames)
+Path directory = Files.createDirectories(Path.of('build/generated-config'))
+Files.writeString(directory.resolve('application.yaml'), yaml, StandardCharsets.UTF_8)
+```
+
+Here `application` is the completed Order Model and `topicNames` is the
+Supplier-resolved name map used by the deployment renderer. The
+[complete executable example](../../integration/reference-render/src/test/groovy/io/schelm/demo/ApplicationYamlRenderingSpec.groovy)
+constructs both inputs and compares the local file to the actual Package
+render. This is a YAML and byte-identity check; use your application tests to
+verify Spring Boot binding and startup. Use `spring.config.additional-location=file:./build/generated-config/application.yaml`
+in the application test launch. This property selects an additional input file;
+it belongs in the launch environment or arguments, not inside the generated
+file. For deployment, mount the ConfigMap key at the selected file path.
+[Spring Boot externalized configuration](https://docs.spring.io/spring-boot/reference/features/external-config.html)
 
 ## Rough Helm counterpart
 
@@ -82,9 +115,10 @@ Schema and projection code. Release-specific `values-test.yaml` or
 Model.
 
 This boundary supports migration from Helm without modifying the application.
-The application can keep reading the same environment variables or mounted
-configuration. Direct Spring or other in-process consumers remain a later,
-optional integration.
+The application supplies the mapping for its mounted configuration. The Order
+example uses Spring's `spring.kafka` property and application-owned `order`
+properties. Framework-specific database credentials and connection wiring stay
+with the application; they are not inferred from host and port alone.
 
 ## Build and IDE use
 

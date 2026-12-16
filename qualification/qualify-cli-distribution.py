@@ -256,7 +256,9 @@ def qualify(archive, jar, repository, output):
     })
     documents = list(yaml.safe_load_all(result.stdout))
     assert {document["kind"] for document in documents} == {"ConfigMap", "KafkaTopic", "KafkaUser"}
-    assert any(document.get("data", {}).get("ORDER_ENVIRONMENT") == "test" for document in documents)
+    config = next(document for document in documents if document["kind"] == "ConfigMap")
+    application_config = yaml.safe_load(config["data"]["application.yaml"])
+    assert application_config["order"]["environment"] == "test"
     assert b"archive Groovy Model: java opts, schelm opts" in result.stderr
     assert b"archive Groovy Model" not in result.stdout
     direct = subprocess.run([java_home / "bin/java", "-jar", jar, *render], cwd=work, env=env,

@@ -82,7 +82,7 @@ def input = CompiledProjectionProducer.from(metadata, environment, model)
             .collect { new YamlSlurper().parseText(it) }
         then:
         documents*.kind == kinds
-        documents.first().data.ORDER_APPLICATION_VERSION == '1.4.2'
+        new YamlSlurper().parseText(documents.first().data['application.yaml']).order['application-version'] == '1.4.2'
         documents.every { it.metadata.annotations['schelm.io/deployment-id'] == 'acme-order' }
         where:
         selection                                             | kinds

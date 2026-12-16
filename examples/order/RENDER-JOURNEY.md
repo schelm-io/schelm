@@ -18,6 +18,10 @@ class renderer use the same current output contract. See the [PoC policy](../../
 `OrderEnvironments` roots, generated input schemas and Package metadata.
 `order-config-projection` contains the application assembler and compiled
 OrderConfigEntriesProjection. Order has no Package renderer or Journey class.
+Its `applicationYaml` method renders the same document for local application
+tests and `ConfigMap.data['application.yaml']`; only the Kubernetes wrapper
+belongs to the deployment render. The [application testing example](../../integration/reference-render/src/test/groovy/io/schelm/demo/ApplicationYamlRenderingSpec.groovy)
+compares both paths through finished Packages.
 `order-package` preserves the original Schema/projection/Supplier/target JARs and
 assembles authoritative text in the outer archive:
 

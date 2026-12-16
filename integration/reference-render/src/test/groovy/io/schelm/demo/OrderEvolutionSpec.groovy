@@ -22,7 +22,7 @@ class OrderEvolutionSpec extends Specification {
         OrderApplication application = materialize(selected)
         List<Map> documents = documents(application)
         String name = 'order-service-cancellationTopic'
-        Map config = documents.find { it.kind == 'ConfigMap' }.data
+        Map config = new YamlSlurper().parseText(documents.find { it.kind == 'ConfigMap' }.data['application.yaml'])
         Map topic = documents.find { it.kind == 'KafkaTopic' && it.spec.topicName == name }
 
         expect:
@@ -34,10 +34,10 @@ class OrderEvolutionSpec extends Specification {
         application.messaging.cancellationTopic instanceof WriteOnlyTopic
         application.messaging.cancellationTopic.partitions == 2
         application.messaging.topicNaming.is(application.messaging.facts.topicNaming)
-        config.KAFKA_ORDER_TOPIC == 'order-service-orderTopic'
-        config.KAFKA_RESULT_TOPIC == 'order-service-resultTopic'
-        config.KAFKA_CANCELLATION_TOPIC == name
-        config.KAFKA_CANCELLATION_TOPIC_PARTITIONS == '2'
+        config.order.messaging['order-topic'].name == 'order-service-orderTopic'
+        config.order.messaging['result-topic'].name == 'order-service-resultTopic'
+        config.order.messaging['cancellation-topic'].name == name
+        config.order.messaging['cancellation-topic'].partitions == 2
         topic.spec.partitions == 2
         topic.spec.replicas == selected.messaging.topicReplicas
         topic.metadata.labels['strimzi.io/cluster'] == selected.messaging.clusterName
@@ -64,16 +64,16 @@ class OrderEvolutionSpec extends Specification {
             }
         }
         List<Map> documents = documents(application)
-        Map config = documents.find { it.kind == 'ConfigMap' }.data
+        Map config = new YamlSlurper().parseText(documents.find { it.kind == 'ConfigMap' }.data['application.yaml'])
         Map topic = documents.find {
             it.kind == 'KafkaTopic' && it.spec.topicName == 'Existing.Cancellations'
         }
 
         expect:
-        config.KAFKA_ORDER_TOPIC == 'Existing.Orders'
-        config.KAFKA_RESULT_TOPIC == 'Existing.Results'
-        config.KAFKA_CANCELLATION_TOPIC == 'Existing.Cancellations'
-        config.KAFKA_CANCELLATION_TOPIC_PARTITIONS == '4'
+        config.order.messaging['order-topic'].name == 'Existing.Orders'
+        config.order.messaging['result-topic'].name == 'Existing.Results'
+        config.order.messaging['cancellation-topic'].name == 'Existing.Cancellations'
+        config.order.messaging['cancellation-topic'].partitions == 4
         topic.spec.partitions == 4
         topicAcl(documents, 'Existing.Cancellations').operations == ['Write', 'Describe']
         selected.messaging.topicNaming.template == '{application}-{topic}'

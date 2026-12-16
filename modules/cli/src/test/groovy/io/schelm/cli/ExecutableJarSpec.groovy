@@ -38,7 +38,7 @@ class ExecutableJarSpec extends Specification {
                 'schelm.io/package-version': '0.1.0-SNAPSHOT',
                 'schelm.io/environment': environment]
         }
-        documents[0].data[application.toUpperCase(Locale.ROOT) + '_ENVIRONMENT'] == environment
+        new YamlSlurper().parseText(documents[0].data['application.yaml'])[application].environment == environment
 
         where:
         application | environment | topics
@@ -69,7 +69,8 @@ class ExecutableJarSpec extends Specification {
         then:
         assert result.exitCode == 0 : result.stderr
         def rendered = documents(result.stdout)
-        rendered.find { it.kind == 'ConfigMap' }.data.KAFKA_JOBS_TOPIC_PARTITIONS == '3'
+        new YamlSlurper().parseText(rendered.find { it.kind == 'ConfigMap' }.data['application.yaml'])
+            .worker.messaging.jobs.partitions == 3
         def topic = rendered.find { it.kind == 'KafkaTopic' }
         topic.spec.partitions == 3
         topic.spec.topicName == 'order-worker-jobs'

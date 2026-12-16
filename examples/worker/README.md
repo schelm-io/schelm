@@ -94,3 +94,18 @@ Domain, including aliases exposed at different paths. Multi-Domain discovery
 supplies no Kafka client aggregation or Operations-input scoping policy; those
 remain separate work. The packaged CLI exercises this nested Provider with the
 same test/production output and a nested Topic configuration override.
+
+## Runtime configuration as a file
+
+The configuration projection renders `application.yaml` with
+`spring.kafka.bootstrap-servers` and application-owned `worker` settings.
+The runtime ConfigMap contains that exact text under its `application.yaml`
+key. Its `worker.messaging.jobs` section retains the Supplier-resolved name
+and numeric partition count.
+
+`WorkerConfigEntriesProjection.applicationYaml(application, topicNames)` also
+returns the same document for a local application test file. Supply a completed
+local Model and the resolved name map, then configure the application's test
+launch with `spring.config.additional-location`. The
+[executable local-file/ConfigMap comparison](../../integration/reference-render/src/test/groovy/io/schelm/demo/ApplicationYamlRenderingSpec.groovy)
+checks the actual finished Package render for test and prod.
