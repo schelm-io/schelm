@@ -1,27 +1,221 @@
 # ScHelm
 
-ScHelm renders deployment manifests from two versioned Packages and authored
-Models. An Application Package supplies the Application Schema and renderer.
-An Operator Package supplies the Environment Schema and platform contract.
-The CLI resolves and verifies both complete ZIPs, records their content pins
-in `schelm.lock`, and renders from the verified local cache. It can also
-export the packaged authoring schemas.
+**Model what your application needs. Reuse how your platform delivers it.**
+
+ScHelm is a domain-driven application configuration and deployment framework
+for teams that run many services. In a Spring Boot estate, the same database
+and Kafka settings can end up in local profiles, test fixtures and deployment
+templates. Platform conventions spread through copied examples, and a change
+to a service's dependencies can leave its configuration docs behind.
+
+ScHelm gives those decisions explicit owners. Application teams define typed
+requirements such as database access, topics and business settings. Operations
+supplies the infrastructure and values for each environment. Supplier authors
+encode platform conventions in reusable schemas and renderers. ScHelm combines
+those inputs into a validated model that can drive runtime configuration and
+deployment output. Kubernetes manifests are one use of that model.
+
+## Why ScHelm?
+
+- **Application developers and architects** work with PostgreSQL access,
+  Kafka read/write permissions and typed settings in the application schema.
+  Reuse Supplier types, get compiler feedback when composing schemas, and
+  catch invalid deployment inputs during model validation. Export JSON
+  Schemas to help people edit YAML and see which inputs are available. Test
+  the application's configuration mapping and render logic in its build.
+- **Operations teams** maintain shared infrastructure facts for each stage
+  across applications. A deployment file can focus on the version and
+  application-specific overrides while the shared environment supplies the
+  Kafka endpoint or database host. Review those settings with the generated
+  input schema and use validation diagnostics before producing manifests.
+- **Supplier authors** implement, test and version an integration with its
+  domain types, naming rules, permissions and renderers. Order and Worker,
+  for example, reuse the same Kafka rendering code. Building and maintaining
+  a Supplier takes upfront work. The payoff comes when several applications
+  can adopt a tested integration and its conventions through a dependency.
+
+## See it in action
+
+Order writes new orders to Kafka, reads processing results, and needs
+PostgreSQL access for migrations and runtime queries. These declarations
+and their Javadocs come from the [Order schema](examples/order/order-schema/src/main/groovy/io/schelm/order/OrderApplication.groovy).
+Imports and other declarations are omitted.
+
+```groovy
+/**
+ * Concrete application schema for the Order reference application.
+ * It declares semantic requirements and contains no Kubernetes resources,
+ * secret names, or resolved infrastructure coordinates.
+ */
+@DSL
+class OrderApplication extends Application {
+    /** Intrinsic Order runtime configuration, explicitly supplied by the Model. */
+    @Required
+    @Struct.Required
+    OrderConfig config
+
+    /** Kafka interaction contract. */
+    @FactBinding
+    OrderKafka messaging
+
+    /** Schema-fixed database access contract. */
+    @FactBinding
+    OrdersDatabase database
+}
+
+/** Intrinsic runtime configuration owned by the Order application. */
+@DSL
+class OrderConfig extends ApplicationDomain {
+    /** Maximum time for reserving an order before it is released. */
+    @Required
+    Duration reservationTimeout
+
+    /** Largest order accepted by the application. */
+    @Required
+    Integer maximumOrderSize
+}
+
+/** Messaging contract of the Order application. */
+@DSL
+class OrderKafka extends Kafka {
+    /** Topic to which new orders are written; access direction is encoded by type. */
+    @KafkaTopicDefaults(partitions = 8)
+    WriteOnlyTopic orderTopic
+
+    /** Topic from which processing results are read; present in every Order schema. */
+    @KafkaTopicDefaults(partitions = 4)
+    ReadOnlyTopic resultTopic
+}
+```
+
+Here is the complete [Order deployment values file](examples/gitops/order-model/models/application.acme-order-application.yaml).
+It selects an application version, a replica count and the two Order settings.
+
+```yaml
+# $schema: ../build/generated/schelm-json-schema/io.schelm.order.OrderApplication.schema.json
+version: '1.4.2'
+workload:
+  replicas: 2
+config:
+  reservationTimeout: PT30S
+  maximumOrderSize: 100
+```
+
+The build generates JSON Schemas from the typed input schemas, including
+descriptions drawn from their Javadocs. For example, the generated Order
+schema describes what `reservationTimeout` and `maximumOrderSize` mean
+alongside their input types and constraints. The `$schema` modeline lets a
+compatible YAML editor use that schema for completion, inline documentation
+and validation. The [Order authoring build](examples/gitops/order-model/README.md#yaml-schema-association)
+prepares the path shown above. The CLI can also
+[export editor schemas](docs/adopter-journey/build-cli.md#editor-schemas) from
+the resolved Packages.
+
+Operations supplies the Kafka and PostgreSQL endpoints through the
+[shared environment Model](examples/gitops/environment-model/models/environments.acme-platform-environments.groovy).
+The application team controls how those facts and the Order values become
+runtime settings. Here is a Spring Boot mapping a team could add for the
+same test inputs. Its renderer would put the contents of `application.yaml`
+in one ConfigMap key so the deployment can mount it as a file.
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: order-service-runtime
+data:
+  application.yaml: |
+    spring:
+      kafka:
+        bootstrap-servers: kafka-bootstrap.kafka-test.svc:9093
+    order:
+      reservation-timeout: PT30S
+      maximum-order-size: 100
+      database:
+        host: postgres-test.database.svc
+        port: 5432
+```
+
+The team supplies this YAML mapping, including its application-specific
+`order` properties and database wiring. The existing example's
+[rendered ConfigMap](modules/cli/src/test/resources/order/test.yaml) shows
+the same input values as individual keys.
+
+The [Kafka Supplier](libraries/reference-supplier/README.md) applies naming
+conventions and renders the KafkaTopic and KafkaUser resources. Two KafkaUser
+ACLs from the test output show how the topic types become permissions.
+The excerpt omits other ACLs and fields.
+
+```yaml
+kind: "KafkaUser"
+spec:
+  authorization:
+    acls:
+    - operations: ["Write", "Describe"]
+      resource:
+        name: "order-service-orderTopic"
+    - operations: ["Read", "Describe"]
+      resource:
+        name: "order-service-resultTopic"
+```
+
+Select `prod` for the same Order Model and the
+[generated configuration](modules/cli/src/test/resources/order/prod.yaml)
+uses production Kafka and PostgreSQL endpoints while keeping the reservation
+timeout. The [Order render walkthrough](examples/order/RENDER-JOURNEY.md) shows
+the complete fixture and its output.
+
+## Develop and test without a cluster
+
+Test model defaults, required settings, naming and permissions in the build.
+The [author testing guide](docs/adopter-journey/author-testing.md) shows how
+to exercise the original render scripts and assert on the resulting
+configuration and resources without a Kubernetes cluster.
+
+For a Spring Boot PoC, use the same application-owned mapping to write
+`application.yaml` directly to a build directory with local database and
+Kafka inputs. Point your integration tests to that file with
+`spring.config.additional-location`. For deployment, select the target
+environment, mount the ConfigMap as a file, and point Spring Boot at the
+mounted file. This lets the team exercise its configuration mapping with
+the application before testing the cluster deployment.
+[Spring Boot externalized configuration](https://docs.spring.io/spring-boot/reference/features/external-config.html)
+
+## How it works
+
+The **Application Package** defines the application's inputs and rendering.
+The **Operator Package** defines the shared platform contract and environment
+schema. A **Supplier** publishes reusable types and render code that an
+Application Package can include.
+
+```mermaid
+flowchart LR
+    A[Application schema and deployment values] --> C[Validated model]
+    B[Operations environment] --> C
+    C --> D[Application and Supplier rendering]
+    D --> E[Runtime settings and deployment resources]
+```
+
+The CLI records content pins for the Application and Operator Packages in
+`schelm.lock`. Review the lock alongside the deployment Model and inspect the
+output before your deployment tooling applies it. See the [CLI contract](modules/cli/README.md)
+and [domain vocabulary](CONTEXT.md).
 
 ## Build from source
 
-Use Java 21 and the checked-in Gradle Wrapper. Run `./gradlew build` for
-the engine build and its local checks. The renderer tests require
-checksum-verified kubeconform v0.7.0 on PATH.
+ScHelm is an experimental pre-release project. For a PoC, pick one service
+with a shared integration. Try switching environments, then see how much of
+the same integration a second service can reuse. Start by
+[rendering the Worker example from source](docs/adopter-journey/first-render.md).
+With Java 21, the guide takes you from the source checkouts to test and
+production YAML, then shows how changing the Model changes the output.
 
-```sh
-./gradlew :schelm-cli:shadowJar
-java -jar modules/cli/build/libs/schelm-cli.jar --help
-```
-
-[Build the CLI](docs/adopter-journey/build-cli.md) documents a first run and
-[package authoring](docs/adopter-journey/package-authoring.md) walks through an
-independent Package producer. The [validation guide](docs/agents/validation.md)
-shows how to build and exercise the full engine/manifests source pair.
+To build and run the CLI on its own, see the
+[local CLI build guide](docs/adopter-journey/build-cli.md). To build your own
+integration, follow [Package authoring](docs/adopter-journey/package-authoring.md)
+and [author testing](docs/adopter-journey/author-testing.md). For contributors,
+the [validation guide](docs/agents/validation.md) covers the Engine build
+and its checks.
 
 ## Repository layout
 
@@ -34,11 +228,13 @@ shows how to build and exercise the full engine/manifests source pair.
 | [integration](integration) | Independent Java consumers, producers and semantic controls |
 | [qualification](qualification) | Staged publication and executable checks |
 
-The root Gradle build owns the engine modules, tooling and reference platform
+The root Gradle build owns the Engine modules, tooling and reference platform
 Schema. The reference Supplier and example builds consume published JARs and
-plugin markers. The separately versioned
-[schelm-manifests](https://github.com/schelm-io/schelm-manifests) repository owns
-the curated Kubernetes/Strimzi Schema library and its provenance.
+plugin markers. This repository provides generic target support and YAML
+rendering. The separately versioned
+[schelm-manifests](https://github.com/schelm-io/schelm-manifests) repository
+provides curated typed Kubernetes and Strimzi targets and tracks their
+provenance.
 
 See the [CLI contract](modules/cli/README.md),
 [execution contract](modules/runtime/RENDER-EXECUTION.md),

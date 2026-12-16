@@ -3,7 +3,7 @@
 ScHelm renders deployment configuration from versioned Application and Operator
 Packages and checkout-authored Models. The product owns the `schelm.io/` Kubernetes
 annotation prefix and the `io.schelm` JVM and Maven namespace. See the [current
-repository layout](README.md) and [CLI contract](modules/cli/README.md).
+repository layout](README.md#repository-layout) and [CLI contract](modules/cli/README.md).
 
 ## Vocabulary and ownership
 
