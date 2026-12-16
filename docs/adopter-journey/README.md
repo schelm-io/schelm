@@ -1,5 +1,8 @@
 # First ScHelm adopter journey
 
+If you are new to ScHelm, [render the Worker example from source](first-render.md)
+before trying an integration of your own.
+
 Use a concrete, already built Helm Chart to try ScHelm with real configuration.
 Extract the reusable common-Chart behavior into a Supplier library and embed it
 in one Application Package. Compare the resulting manifests locally and feed
