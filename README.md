@@ -20,12 +20,17 @@ across applications and keep environment details in one place.
   the checkout's Models with those verified Packages and inspect the resulting
   manifests locally or in CI. Your deployment tooling applies the output.
 
+The Application Package defines the application's inputs and how to render
+them. The Operator Package defines the shared platform contract, including
+the schema for environment inputs.
+
 ## One worker, two environments
 
 The Worker application consumes jobs from Kafka. Its
 [application schema](examples/worker/worker-schema/src/main/groovy/io/schelm/worker/WorkerApplication.groovy)
-declares `jobs` as a `ReadOnlyTopic` with two partitions by default.
-Operations can request three partitions by adding this excerpt to the
+declares a managed `jobs` topic with two partitions by default. The
+`ReadOnlyTopic` type specifies that the Worker needs read access. Operations can configure
+the topic's partition count. To request three, add this excerpt to the
 [Worker deployment Model](examples/gitops/worker-model/models/application.acme-worker-application.yaml).
 The [executable Worker test](modules/cli/src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy)
 exercises this exact override.
