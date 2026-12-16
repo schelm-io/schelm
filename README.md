@@ -20,6 +20,11 @@ encode platform conventions in reusable schemas and renderers. ScHelm combines
 those inputs into a validated model that can drive runtime configuration and
 deployment output. Kubernetes manifests are one use of that model.
 
+ScHelm builds its Application and Environment models with
+[KlumAST](https://klum-dsl.github.io/klum-ast/). Typed schemas keep domain
+rules, defaults and documentation together. KlumAST supplies the Builders,
+validation and generated JSON Schemas used to author and check concrete Models.
+
 ## Why ScHelm?
 
 - **Application developers and architects** work with PostgreSQL access,
@@ -176,7 +181,10 @@ the complete fixture and its output.
 Test model defaults, required settings, naming and permissions in the build.
 The [author testing guide](docs/adopter-journey/author-testing.md) shows how
 to exercise the original render scripts and assert on the resulting
-configuration and resources without a Kubernetes cluster.
+configuration and resources without a Kubernetes cluster. This model-level
+testing is a central principle of the KlumSuite, explained in KlumAST's
+[Why \*aC is not enough](https://klum-dsl.github.io/klum-ast/4.2.1/Why-aC-is-not-enough/).
+It complements tests against the actual application and deployment target.
 
 For local application tests, use the projection's `applicationYaml` method to
 write `application.yaml` to a build directory with local database and Kafka
