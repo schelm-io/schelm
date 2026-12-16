@@ -9,6 +9,15 @@ class CliAuthoringSpec extends Specification {
         InvocationCli.grammar(root, commands, new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()))
     }
 
+    def 'supplied fields use structural input names and report their Schema members'() {
+        given:
+        def command = grammar(notes: CliAuthoringFixture).subcommands.notes.commandSpec
+
+        expect:
+        InvocationCli.inputs(command).suppliedMembers([noteInput: '']).contains('note')
+        InvocationCli.inputs(command).suppliedMembers([note: '']).empty
+    }
+
     def 'subcommands inherit independent automatic policies and explicit syntax wins'() {
         given:
         def cli = grammar(inherited: CliInheritedFixture, sibling: CliInheritedFixture,
@@ -72,7 +81,7 @@ class CliAuthoringSpec extends Specification {
 
         then:
         def failure = thrown(InvocationCli.InputFailure)
-        failure.message == 'Config input is not allowed at /commands/notes/selected/noteInput'
+        failure.message == 'Config input is not allowed at /notes/noteInput'
         failure.cause == null
         !Arrays.toString(failure.stackTrace).contains('REJECTED_VALUE')
 
@@ -95,7 +104,7 @@ class CliAuthoringSpec extends Specification {
 
         then:
         def failure = thrown(InvocationCli.InputFailure)
-        failure.message.endsWith('/commands/notes/selected/localCode')
+        failure.message.endsWith('/notes/localCode')
         !failure.message.contains('REJECTED_VALUE')
     }
 
@@ -123,7 +132,7 @@ class CliAuthoringSpec extends Specification {
         def failure = thrown(IllegalStateException)
         failure.message.contains('@CliSyntax')
         failure.message.contains("int ${command.name}.replicas")
-        failure.message.contains('/commands/notes/selected')
+        failure.message.contains('/notes')
 
         where:
         command << [CliUnsupportedOptionFixture, CliUnsupportedPositionalFixture]

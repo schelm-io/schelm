@@ -2,14 +2,15 @@
 
 The CLI resolves and verifies Packages, renders from pinned local archives and
 exports packaged editor schemas. A Klum Schema supplies the Picocli CommandSpec.
-One FromStruct call constructs the selected invocation before the handler runs.
+One FromStruct call constructs the command tree before the CLI verifies the selected request and binds its handler.
 
 ## Authoring commands
 
 The private [CLI Schema](../cli-schema/src/main/groovy/io/schelm/cli/invocation/InvocationSchema.groovy)
-registers concrete operations and includes shared option bundles. Existing
+declares each command on the root. The field `RenderInvocation render` registers
+the `render` verb and exposes its request through the command Cluster. Existing
 `CheckoutOperation.checkout` declares positional index zero for `render`.
-The rest of the concrete command is:
+The concrete command declares its remaining inputs.
 
 ```groovy
 /** Render the named Environment from verified local Packages to stdout or a complete output directory. */
@@ -435,12 +436,27 @@ The internal `schelm-cli-schema` module compiles the trusted Schemas and their
 KlumAST factories before the Java CLI compiles. The CLI reads their syntax and
 documentation metadata to build a fresh picocli grammar. Help and version use
 that grammar without constructing a Model or creating services. For a command,
-matched arguments and diagnostic inputs form one completed Invocation.
+matched arguments and diagnostics populate one command tree. The matched command
+name stays in the CLI and selects the corresponding typed request from the
+`commands` Cluster. For example, `schelm render ./checkout -e test` populates
+`Invocation.render` with checkout and environment and uses `Invocation.tool`
+for diagnostics. Each request retains its owner backlink to the same Invocation.
+
+The CLI defers automatic verification only during the synchronous factory call.
+Construction still runs Model validation and stores findings. Before binding a
+handler, the CLI verifies the selected subtree and checks root and shared
+constraints. Missing required inputs in dormant commands remain stored findings
+and do not prevent the selected command from running. A failing constraint on
+an explicitly supplied dormant field blocks dispatch. Current argv supplies
+command-specific values only for the matched command.
 
 ```mermaid
 classDiagram
     Invocation *-- ToolScope : tool
-    Invocation "1" *-- "1" Operation : commands[selected]
+    Invocation *-- ResolveInvocation : resolve
+    Invocation *-- RenderInvocation : render
+    Invocation *-- SchemasInvocation : schemas
+    Invocation *-- PromoteInvocation : promote
     Operation --> Invocation : owner backlink
     Operation <|-- CheckoutOperation
     Operation <|-- PromoteInvocation

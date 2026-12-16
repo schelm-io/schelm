@@ -2,20 +2,21 @@
 package io.schelm.cli.invocation
 
 import com.blackbuild.klum.ast.*
+import com.blackbuild.klum.ast.layer3.Cluster
 
-/** One invocation owns the shared ToolScope and exactly one selected, keyed operation. */
+/** Configured command tree with shared diagnostic inputs. */
 @DSL
 class Invocation {
-    /** Shared diagnostic inputs for the selected operation. */
-    @CliScope('Diagnostics') ToolScope tool
+    /** Shared diagnostic inputs for every command. */
+    @Required @CliScope('Diagnostics') ToolScope tool
 
-    /** Closed set of command alternatives. The CLI puts the selected alternative under the key {@code selected}. */
-    @Field(alternatives = { [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation] })
-    Map<String, Operation> commands
+    ResolveInvocation resolve
+    RenderInvocation render
+    SchemasInvocation schemas
+    PromoteInvocation promote
 
-    @Validate void exactlyOneCommand() {
-        assert commands.size() == 1 : 'Select exactly one command'
-    }
+    @Cluster(includeNulls = false)
+    Map<String, Operation> getCommands() { [:] }
 }
 
 /** Explicit diagnostic inputs and effective trace policy shared by all commands. */
@@ -26,7 +27,7 @@ class ToolScope {
 
     /** Diagnostic detail on stderr. It applies independently of deployment selection. */
     @CliSyntax(hidden = true)
-    DiagnosticLevel level = DEFAULT_LEVEL
+    @Required DiagnosticLevel level = DEFAULT_LEVEL
 
     /** Explicit request for technical exception details. Defaults to false. */
     @CliSyntax(hidden = true)
@@ -56,12 +57,9 @@ enum DiagnosticLevel {
     @Struct.Name('trace') TRACE
 }
 
-/** Base for a selected command. The key identifies its slot in the owning Invocation. */
+/** Base for the typed command requests. */
 @DSL
 abstract class Operation {
-    /** Key of this operation in the owner's commands map. */
-    @Key String name
-
     /** Backlink to the Invocation that owns this operation and its shared diagnostics. */
     @Owner Invocation invocation
 }

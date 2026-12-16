@@ -231,6 +231,11 @@ final class CliInputs {
         return bindings.stream().map(Binding::member).toList();
     }
 
+    List<String> suppliedMembers(Map<?, ?> input) {
+        return bindings.stream().filter(binding -> binding.bundle() == null && input.containsKey(binding.structuralName()))
+                .map(Binding::member).toList();
+    }
+
     void register(CommandSpec spec, boolean inherited) {
         for (var binding : bindings) {
             if (binding.position() >= 0) {

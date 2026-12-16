@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli.invocation
 
+import com.blackbuild.klum.ast.Validate
+import com.blackbuild.klum.ast.runtime.KlumConstruction
+import com.blackbuild.klum.ast.runtime.KlumModelException
+import com.blackbuild.klum.ast.runtime.KlumObjectSupport
+import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
 import groovy.json.JsonOutput
+import io.schelm.cli.GitOpsDescriptor
 import spock.lang.Specification
 import spock.lang.Unroll
 import picocli.CommandLine
@@ -27,9 +33,9 @@ class InvocationCliSpec extends Specification {
 
     int run(List<String> args, Map<String, String> env = [:]) { probe.run(args as String[], env, out, err) }
 
-    def 'schema alternatives own the command hierarchy and selected child has parent scope'() {
+    def 'concrete command declarations own the grammar and selected child has parent scope'() {
         expect:
-        InvocationCli.alternatives() == [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation]
+        InvocationCli.commandTypes() == [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation]
 
         when:
         def cli = InvocationCli.grammar(out, err)
@@ -38,8 +44,9 @@ class InvocationCliSpec extends Specification {
 
         then:
         handled.empty
-        completed.model.commands.keySet() == ['selected'] as Set
-        def child = completed.model.commands.selected
+        completed.model.commands.keySet() == ['resolve', 'render', 'schemas', 'promote'] as Set
+        def child = completed.model.commands.render
+        completed.selected.is(child)
         child instanceof RenderInvocation
         child.checkout == 'checkout with spaces'
         child.output == 'output with spaces'
@@ -51,7 +58,7 @@ class InvocationCliSpec extends Specification {
         probe.dispatch(completed, out, err)
 
         then:
-        handled == [child]
+        handled.first().is(child)
         contexts*.level == [DiagnosticLevel.DEBUG]
     }
 
@@ -194,16 +201,110 @@ class InvocationCliSpec extends Specification {
         !ToolScope.Create.With().stacktrace
     }
 
-    def 'resolve does not validate unselected render requirements'() {
+    def 'resolve dispatches with findings retained on incomplete dormant commands'() {
         expect:
         run(['resolve', 'work']) == 0
-        handled.first() instanceof ResolveInvocation
-        constructed.first().commands.size() == 1
+        handled.first().is(constructed.first().resolve)
+        def dormant = constructed.first().render
+        dormant.invocation.is(constructed.first())
+        (KlumObjectSupport.of(dormant).validation.result.issues*.member as Set) == ['checkout', 'environment'] as Set
     }
 
-    def 'only selected invocation constraints run before handler construction'() {
+    def 'a clean selected path passes even at the lowest configured failure threshold'() {
+        given:
+        def completed = InvocationCli.complete('resolve', [resolve: [checkout: 'active'], tool: [:]], [:])
+
+        when:
+        InvocationCli.verifySelected(completed.model, completed.selected, Validate.Level.NONE)
+
+        then:
+        noExceptionThrown()
+    }
+
+    def 'a supplied valid dormant field leaves its missing sibling finding nonfatal'() {
+        when:
+        def completed = InvocationCli.complete('resolve', [
+                tool: [:],
+                resolve: [checkout: 'active'],
+                render: [checkout: 'dormant']
+        ], [:])
+        probe.dispatch(completed, out, err)
+
+        then:
+        handled.first().is(completed.model.resolve)
+        completed.model.render.checkout == 'dormant'
+        KlumObjectSupport.of(completed.model.render).validation.result.issues*.member == ['environment']
+    }
+
+    def 'a supplied invalid dormant field blocks handler allocation'() {
+        when:
+        probe.dispatch(InvocationCli.complete('resolve', [
+                tool: [:],
+                resolve: [checkout: 'active'],
+                render: [checkout: 'dormant', output: ' ']
+        ], [:]), out, err)
+
+        then:
+        def failure = thrown(KlumValidationException)
+        (failure.validationResults*.issues.flatten()*.member as Set) == ['environment', 'output'] as Set
+        dependencies.empty
+    }
+
+    def 'a stored root constraint blocks dispatch before handler allocation'() {
+        when:
+        probe.dispatch(InvocationCli.complete('resolve', [resolve: [checkout: 'work']], [:]), out, err)
+
+        then:
+        def failure = thrown(KlumValidationException)
+        failure.validationResults*.issues.flatten()*.member == ['tool']
+        dependencies.empty
+    }
+
+    def 'explicit verification rejects a stored shared constraint'() {
+        given:
+        def model = KlumConstruction.withoutAutomaticVerification {
+            Invocation.Create.With {
+                tool { level null }
+                resolve { checkout 'work' }
+            }
+        }
+
+        when:
+        InvocationCli.verifySelected(model, model.resolve, Validate.Level.ERROR)
+
+        then:
+        def failure = thrown(KlumValidationException)
+        failure.validationResults*.issues.flatten()*.member == ['level']
+        failure.validationResults.first().is(KlumObjectSupport.of(model.tool).validation.result)
+    }
+
+    def 'ordinary verification runs after successful construction and after a factory failure'() {
+        given:
+        assert run(['resolve', 'work']) == 0
+
+        when:
+        GitOpsDescriptor.Create.With()
+
+        then:
+        thrown(KlumValidationException)
+
+        when:
+        InvocationCli.complete('resolve', [resolve: [unknown: 'work'], tool: [:]], [:])
+
+        then:
+        thrown(KlumModelException)
+
+        when:
+        GitOpsDescriptor.Create.With()
+
+        then:
+        thrown(KlumValidationException)
+    }
+
+    def 'selected invocation constraints block handler allocation'() {
         expect:
         run(['render', 'work', '--environment', 'test', '--output', ' ']) == 3
+        dependencies.empty
         handled.empty
         constructed.empty
         output.toString().empty
@@ -436,7 +537,9 @@ class InvocationCliSpec extends Specification {
         !constructed[0].is(constructed[1])
         handled*.class == [RenderInvocation, ResolveInvocation]
         contexts*.level == [DiagnosticLevel.TRACE, DiagnosticLevel.INFO]
-        constructed[1].commands.selected.checkout == 'b'
+        constructed[1].resolve.checkout == 'b'
+        !constructed[0].render.is(constructed[1].render)
+        constructed[1].render.environment == null
     }
 
     @Unroll
