@@ -36,7 +36,7 @@ tasks.named('processResources') {
 dependencies {
     api 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
     api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
-    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.3'
+    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

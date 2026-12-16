@@ -120,8 +120,8 @@ class GroovyScriptRendererSpec extends Specification {
         strategy             | argument | expected
         'SKIP_NULL'          | null     | ['description=seed', '{"seed":"value"}']
         'SKIP_NULL'          | ''       | ['description=', '{}']
-        'SKIP_NULL_OR_EMPTY' | null     | ['description=seed', '{"seed":"value"}']
-        'SKIP_NULL_OR_EMPTY' | ''       | ['description=seed', '{"seed":"value"}']
+        'SKIP_NULL_OR_NEUTRAL' | null     | ['description=seed', '{"seed":"value"}']
+        'SKIP_NULL_OR_NEUTRAL' | ''       | ['description=seed', '{"seed":"value"}']
         'SET'                | ''       | ['description=', '{}']
     }
 
@@ -132,7 +132,7 @@ class GroovyScriptRendererSpec extends Specification {
             render(AssignmentTarget) {
                 description 'seed'
                 annotations([seed: 'value'])
-                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_EMPTY) {
+                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_NEUTRAL) {
                     assert description('') == ''
                     annotations([:])
                 }
@@ -140,7 +140,7 @@ class GroovyScriptRendererSpec extends Specification {
             render(AssignmentTarget) {
                 description 'seed'
                 annotations([seed: 'value'])
-                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_EMPTY) {
+                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_NEUTRAL) {
                     description(AssignmentStrategy.SET, '')
                     annotations(AssignmentStrategy.SET, [:])
                 }
@@ -148,7 +148,7 @@ class GroovyScriptRendererSpec extends Specification {
             render(AssignmentTarget) {
                 description 'seed'
                 annotations([seed: 'value'])
-                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_EMPTY) {
+                withAssignmentPolicy(AssignmentStrategy.SKIP_NULL_OR_NEUTRAL) {
                     description ''
                     annotations([:])
                 }
