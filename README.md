@@ -1,4 +1,9 @@
-# ScHelm
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/schelm-wordmark-dark.svg">
+    <img src="docs/assets/brand/schelm-wordmark-light.svg" alt="ScHelm" width="226" height="73">
+  </picture>
+</h1>
 
 **Model what your application needs. Reuse how your platform delivers it.**
 
