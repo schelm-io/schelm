@@ -15,7 +15,7 @@ encode platform conventions in reusable schemas and renderers. ScHelm combines
 those inputs into a validated model that can drive runtime configuration and
 deployment output. Kubernetes manifests are one use of that model.
 
-## Why evaluate ScHelm?
+## Why ScHelm?
 
 - **Application developers and architects** work with PostgreSQL access,
   Kafka read/write permissions and typed settings in the application schema.
@@ -37,57 +37,109 @@ deployment output. Kubernetes manifests are one use of that model.
 ## See it in action
 
 Order writes new orders to Kafka, reads processing results, and needs
-PostgreSQL access for migrations and runtime queries. Its application team
-also defines a reservation timeout as a required `Duration`. Here are
-selected declarations from the
-[Order schema](examples/order/order-schema/src/main/groovy/io/schelm/order/OrderApplication.groovy),
-with other members omitted.
+PostgreSQL access for migrations and runtime queries. These declarations
+and their Javadocs come from the [Order schema](examples/order/order-schema/src/main/groovy/io/schelm/order/OrderApplication.groovy).
+Imports and other declarations are omitted.
 
 ```groovy
+/**
+ * Concrete application schema for the Order reference application.
+ * It declares semantic requirements and contains no Kubernetes resources,
+ * secret names, or resolved infrastructure coordinates.
+ */
 @DSL
 class OrderApplication extends Application {
+    /** Intrinsic Order runtime configuration, explicitly supplied by the Model. */
+    @Required
+    @Struct.Required
+    OrderConfig config
+
+    /** Kafka interaction contract. */
     @FactBinding
     OrderKafka messaging
 
+    /** Schema-fixed database access contract. */
     @FactBinding
     OrdersDatabase database
 }
 
+/** Intrinsic runtime configuration owned by the Order application. */
+@DSL
+class OrderConfig extends ApplicationDomain {
+    /** Maximum time for reserving an order before it is released. */
+    @Required
+    Duration reservationTimeout
+
+    /** Largest order accepted by the application. */
+    @Required
+    Integer maximumOrderSize
+}
+
+/** Messaging contract of the Order application. */
 @DSL
 class OrderKafka extends Kafka {
+    /** Topic to which new orders are written; access direction is encoded by type. */
     @KafkaTopicDefaults(partitions = 8)
     WriteOnlyTopic orderTopic
 
+    /** Topic from which processing results are read; present in every Order schema. */
     @KafkaTopicDefaults(partitions = 4)
     ReadOnlyTopic resultTopic
 }
 ```
 
-The deployment supplies the settings that can vary for a particular Order
-instance. This excerpt from the
-[Order deployment Model](examples/gitops/order-model/models/application.acme-order-application.yaml)
-sets two application parameters.
+Here is the complete [Order deployment values file](examples/gitops/order-model/models/application.acme-order-application.yaml).
+It selects an application version, a replica count and the two Order settings.
 
 ```yaml
+# $schema: ../build/generated/schelm-json-schema/io.schelm.order.OrderApplication.schema.json
+version: '1.4.2'
+workload:
+  replicas: 2
 config:
   reservationTimeout: PT30S
   maximumOrderSize: 100
 ```
 
+The build generates JSON Schemas from the typed input schemas, including
+descriptions drawn from their Javadocs. For example, the generated Order
+schema describes what `reservationTimeout` and `maximumOrderSize` mean
+alongside their input types and constraints. The `$schema` modeline lets a
+compatible YAML editor use that schema for completion, inline documentation
+and validation. The [Order authoring build](examples/gitops/order-model/README.md#yaml-schema-association)
+prepares the path shown above. The CLI can also
+[export editor schemas](docs/adopter-journey/build-cli.md#editor-schemas) from
+the resolved Packages.
+
 Operations supplies the Kafka and PostgreSQL endpoints through the
 [shared environment Model](examples/gitops/environment-model/models/environments.acme-platform-environments.groovy).
-The application selects how to expose those values as runtime settings. In
-`test`, its [generated ConfigMap](modules/cli/src/test/resources/order/test.yaml)
-includes these entries.
+The application team controls how those facts and the Order values become
+runtime settings. Here is a Spring Boot mapping a team could add for the
+same test inputs. Its renderer would put the contents of `application.yaml`
+in one ConfigMap key so the deployment can mount it as a file.
 
 ```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: order-service-runtime
 data:
-  ORDER_RESERVATION_TIMEOUT: "PT30S"
-  ORDER_MAXIMUM_SIZE: "100"
-  KAFKA_BOOTSTRAP_SERVERS: "kafka-bootstrap.kafka-test.svc:9093"
-  DATABASE_HOST: "postgres-test.database.svc"
-kind: "ConfigMap"
+  application.yaml: |
+    spring:
+      kafka:
+        bootstrap-servers: kafka-bootstrap.kafka-test.svc:9093
+    order:
+      reservation-timeout: PT30S
+      maximum-order-size: 100
+      database:
+        host: postgres-test.database.svc
+        port: 5432
 ```
+
+The team supplies this YAML mapping, including its application-specific
+`order` properties and database wiring. The existing example's
+[rendered ConfigMap](modules/cli/src/test/resources/order/test.yaml) shows
+the same input values as individual keys.
 
 The [Kafka Supplier](libraries/reference-supplier/README.md) applies naming
 conventions and renders the KafkaTopic and KafkaUser resources. Two KafkaUser
@@ -120,15 +172,14 @@ The [author testing guide](docs/adopter-journey/author-testing.md) shows how
 to exercise the original render scripts and assert on the resulting
 configuration and resources without a Kubernetes cluster.
 
-For a Spring Boot PoC, you could write a small configuration renderer that
-produces `application-develop.yaml` from the same model types and Supplier
-integrations. Give it local database and Kafka inputs in your build and load
-the generated settings in integration tests. A deployment render can select
-the target environment and map those same requirements into runtime settings
-and manifests. Your team provides the Spring configuration mapping and build
-wiring. The public Order example demonstrates the runtime mapping through a
-ConfigMap. Keep cluster-level tests for the behavior that depends on a live
-deployment.
+For a Spring Boot PoC, use the same application-owned mapping to write
+`application.yaml` directly to a build directory with local database and
+Kafka inputs. Point your integration tests to that file with
+`spring.config.additional-location`. For deployment, select the target
+environment, mount the ConfigMap as a file, and point Spring Boot at the
+mounted file. This lets the team exercise its configuration mapping with
+the application before testing the cluster deployment.
+[Spring Boot externalized configuration](https://docs.spring.io/spring-boot/reference/features/external-config.html)
 
 ## How it works
 
