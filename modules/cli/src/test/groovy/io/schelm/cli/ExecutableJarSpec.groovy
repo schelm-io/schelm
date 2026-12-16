@@ -39,6 +39,12 @@ class ExecutableJarSpec extends Specification {
                 'schelm.io/environment': environment]
         }
         documents[0].data[application.toUpperCase(Locale.ROOT) + '_ENVIRONMENT'] == environment
+        if (application == 'order') {
+            String expected = getClass().getResource("/order/${environment}.yaml").getText('UTF-8')
+            assert result.stdout == expected
+            assert writeRendered(environment, result.stdout)
+            assert noTemporaryInputCopies()
+        }
 
         where:
         application | environment | topics
@@ -243,22 +249,6 @@ class ExecutableJarSpec extends Specification {
             assert jar.getJarEntry('io/schelm/ops/OpsEnvironment.class') == null
             true
         }
-    }
-
-    def 'Order journey preserves every expected resource and value for #environment'() {
-        when:
-        def current = runJar(fixture('order'), environment)
-
-        then:
-        assert current.exitCode == 0 : current.stderr
-        String expected = getClass().getResource('/order/' + environment + '.yaml').getText('UTF-8')
-        current.stdout == expected
-        documents(current.stdout).size() == 5
-        writeRendered(environment, current.stdout)
-        noTemporaryInputCopies()
-
-        where:
-        environment << ['test', 'prod']
     }
 
     def 'directory output writes exact completed Order #environment artifact bytes and keeps stdout empty'() {
