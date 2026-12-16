@@ -19,8 +19,8 @@ walkthrough.
 ```sh
 git clone https://github.com/schelm-io/schelm.git
 git clone https://github.com/schelm-io/schelm-manifests.git
-git -C schelm checkout d18e733b22a05819c383f3b42c0ecc9dcdde123d
-git -C schelm-manifests checkout ab31f4850c86b7ee8b0b1ea51475aad382c36a36
+git -C schelm checkout 2f6a87464d7d011719691037d870d044d8f542ac
+git -C schelm-manifests checkout b34163bd2ad1d5aab7af01ba4c5ad176175e287f
 cd schelm
 ```
 
@@ -73,7 +73,8 @@ printf 'Rendered YAML is in %s\n' "$demo"
 ```
 
 Both outputs contain a ConfigMap, a KafkaTopic and a KafkaUser. Compare
-`KAFKA_BOOTSTRAP_SERVERS` in the ConfigMaps. It uses
+`spring.kafka.bootstrap-servers` inside each ConfigMap's
+`data['application.yaml']` document. It uses
 `kafka-bootstrap.kafka-test.svc:9093` in test and
 `kafka-bootstrap.kafka-prod.svc:9093` in production.
 
@@ -93,9 +94,12 @@ YAML
 java -jar "$cli" render "$checkout" --environment test > "$demo/test-three-partitions.yaml"
 ```
 
-The new ConfigMap has `KAFKA_JOBS_TOPIC_PARTITIONS: "3"` and the KafkaTopic
-has `spec.partitions: 3`. The Package pins still apply because only the
+The embedded `application.yaml` now has
+`worker.messaging.jobs.partitions: 3`, and the KafkaTopic has `spec.partitions: 3`. The Package pins still apply because only the
 checkout Model changed.
+
+The same application-owned projection can write the document directly for
+local Spring Boot tests; see [Worker's configuration-file example](../../examples/worker/README.md#runtime-configuration-as-a-file).
 
 For your own integration, continue with [Package authoring](package-authoring.md).
 If you rebuild a ZIP at the same path, begin with a new demo checkout or follow

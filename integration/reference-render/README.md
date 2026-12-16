@@ -17,8 +17,8 @@ applications from loose model files without a root composite build.
    factory with its completed Environment LINK; and
 4. invoke the current Package renderer with selected context and require one YAML artifact for this demo.
 
-Order uses its Package-owned Scripts and maintained targets. Worker uses the
-shared current resource serializer. Both reuse the same naming, Kafka, ACL and
+Both Order and Worker use their Package-owned Scripts and maintained targets.
+Their application-owned projections render the embedded configuration file. Both reuse the same naming, Kafka, ACL and
 credential policies, and both return checked artifacts. Gradle supplies explicit
 Schema/renderer/target JAR paths and the Operations directory. The harness has no
 compiled Model JARs; local GitOps descriptor loading is exercised by the product
