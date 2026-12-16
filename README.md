@@ -71,25 +71,15 @@ the Application and Operator Packages and the Model files are selected.
 
 ## Build from source
 
-ScHelm is an experimental pre-release project. To try the CLI, follow the
-[local build guide](docs/adopter-journey/build-cli.md) with Java 21.
+ScHelm is an experimental pre-release project. Start by
+[rendering the Worker example from source](docs/adopter-journey/first-render.md).
+With Java 21, the guide takes you from the source checkouts to test and
+production YAML, then shows how changing the Model changes the output.
 
-To render Worker, follow the
-[full source build and qualification](docs/agents/validation.md#one-complete-qualification-path).
-That build needs a matching Manifests checkout and the validation tools listed
-in the guide. It builds the example Packages and prepares
-`modules/cli/build/gitops/worker`. Once that checkout exists, run this from
-the Engine repository root and repeat with `--environment prod` to compare
-the YAML. To try the partition override, add the excerpt above to the prepared
-checkout's `models/application.acme-worker-application.yaml` and render again.
-
-```sh
-java -jar modules/cli/build/libs/schelm-cli.jar render modules/cli/build/gitops/worker --environment test
-```
-
-When you are ready to build your own integration, follow
-[Package authoring](docs/adopter-journey/package-authoring.md) and
-[author testing](docs/adopter-journey/author-testing.md). For contributors,
+To build and run the CLI on its own, see the
+[local CLI build guide](docs/adopter-journey/build-cli.md). To build your own
+integration, follow [Package authoring](docs/adopter-journey/package-authoring.md)
+and [author testing](docs/adopter-journey/author-testing.md). For contributors,
 the [validation guide](docs/agents/validation.md) covers the Engine build
 and its checks.
 
