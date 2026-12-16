@@ -1,77 +1,160 @@
 # ScHelm
 
-**Describe what your application needs. Render it for the environment where it runs.**
+**Model what your application needs. Reuse how your platform delivers it.**
 
-ScHelm helps application and platform teams turn deployment intent into
-reviewable YAML. Give an application a typed configuration model that speaks
-its language: a worker consumes a jobs topic, and Operations supplies the Kafka
-cluster and credentials policy for each environment. Reuse that integration
-across applications and keep environment details in one place.
+ScHelm is a domain-driven application configuration and deployment framework
+for teams that run many services. In a Spring Boot estate, the same database
+and Kafka settings can end up in local profiles, test fixtures and deployment
+templates. Platform conventions spread through copied examples, and a change
+to a service's dependencies can leave its configuration docs behind.
 
-- **Make deployment inputs easier to write and validate.** An application
-  defines which inputs it accepts. Export JSON Schemas for YAML editor
-  completion and feedback, and validate the completed Model before rendering.
-- **Reuse integration code across applications.** A Supplier library can
-  provide schemas and render scripts for common needs such as Kafka topics and
-  client access. Each application can compose those pieces with its own inputs
-  and rendering.
-- **Review what goes into a render and what comes out.** The CLI pins the
-  Application and Operator Packages by content in `schelm.lock`. Render
-  the checkout's Models with those verified Packages and inspect the resulting
-  manifests locally or in CI. Your deployment tooling applies the output.
+ScHelm gives those decisions explicit owners. Application teams define typed
+requirements such as database access, topics and business settings. Operations
+supplies the infrastructure and values for each environment. Supplier authors
+encode platform conventions in reusable schemas and renderers. ScHelm combines
+those inputs into a validated model that can drive runtime configuration and
+deployment output. Kubernetes manifests are one use of that model.
 
-The Application Package defines the application's inputs and how to render
-them. The Operator Package defines the shared platform contract, including
-the schema for environment inputs.
+## Why evaluate ScHelm?
 
-## One worker, two environments
+- **Application developers and architects** work with PostgreSQL access,
+  Kafka read/write permissions and typed settings in the application schema.
+  Reuse Supplier types, get compiler feedback when composing schemas, and
+  catch invalid deployment inputs during model validation. Export JSON
+  Schemas to help people edit YAML and see which inputs are available. Test
+  the application's configuration mapping and render logic in its build.
+- **Operations teams** maintain shared infrastructure facts for each stage
+  across applications. A deployment file can focus on the version and
+  application-specific overrides while the shared environment supplies the
+  Kafka endpoint or database host. Review those settings with the generated
+  input schema and use validation diagnostics before producing manifests.
+- **Supplier authors** implement, test and version an integration with its
+  domain types, naming rules, permissions and renderers. Order and Worker,
+  for example, reuse the same Kafka rendering code. Building and maintaining
+  a Supplier takes upfront work. The payoff comes when several applications
+  can adopt a tested integration and its conventions through a dependency.
 
-The Worker application consumes jobs from Kafka. Its
-[application schema](examples/worker/worker-schema/src/main/groovy/io/schelm/worker/WorkerApplication.groovy)
-declares a managed `jobs` topic with two partitions by default. The
-`ReadOnlyTopic` type specifies that the Worker needs read access. Operations can configure
-the topic's partition count. To request three, add this excerpt to the
-[Worker deployment Model](examples/gitops/worker-model/models/application.acme-worker-application.yaml).
-The [executable Worker test](modules/cli/src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy)
-exercises this exact override.
+## See it in action
 
-```yaml
-services:
-  messaging:
-    jobs:
-      partitions: 3
+Order writes new orders to Kafka, reads processing results, and needs
+PostgreSQL access for migrations and runtime queries. Its application team
+also defines a reservation timeout as a required `Duration`. Here are
+selected declarations from the
+[Order schema](examples/order/order-schema/src/main/groovy/io/schelm/order/OrderApplication.groovy),
+with other members omitted.
+
+```groovy
+@DSL
+class OrderApplication extends Application {
+    @FactBinding
+    OrderKafka messaging
+
+    @FactBinding
+    OrdersDatabase database
+}
+
+@DSL
+class OrderKafka extends Kafka {
+    @KafkaTopicDefaults(partitions = 8)
+    WriteOnlyTopic orderTopic
+
+    @KafkaTopicDefaults(partitions = 4)
+    ReadOnlyTopic resultTopic
+}
 ```
 
-The same Model uses a different Kafka endpoint depending on the selected
-environment. In `test`, the worker's ConfigMap includes both the environment's
-endpoint and the requested partition count. The generated Strimzi KafkaTopic
-also has `spec.partitions: 3`.
+The deployment supplies the settings that can vary for a particular Order
+instance. This excerpt from the
+[Order deployment Model](examples/gitops/order-model/models/application.acme-order-application.yaml)
+sets two application parameters.
+
+```yaml
+config:
+  reservationTimeout: PT30S
+  maximumOrderSize: 100
+```
+
+Operations supplies the Kafka and PostgreSQL endpoints through the
+[shared environment Model](examples/gitops/environment-model/models/environments.acme-platform-environments.groovy).
+The application selects how to expose those values as runtime settings. In
+`test`, its [generated ConfigMap](modules/cli/src/test/resources/order/test.yaml)
+includes these entries.
 
 ```yaml
 data:
+  ORDER_RESERVATION_TIMEOUT: "PT30S"
+  ORDER_MAXIMUM_SIZE: "100"
   KAFKA_BOOTSTRAP_SERVERS: "kafka-bootstrap.kafka-test.svc:9093"
-  KAFKA_JOBS_TOPIC_PARTITIONS: "3"
+  DATABASE_HOST: "postgres-test.database.svc"
 kind: "ConfigMap"
 ```
 
-Select `prod` and the endpoint becomes
-`kafka-bootstrap.kafka-prod.svc:9093`. The
-[shared environment Model](examples/gitops/environment-model/models/environments.acme-platform-environments.groovy)
-supplies both endpoints. The
-[Worker environment overrides](examples/gitops/worker-model/models/environments.acme-worker-environments.yaml)
-also point production at an existing credential Secret. The Worker example
-renders a ConfigMap, a Strimzi KafkaTopic and a KafkaUser.
+The [Kafka Supplier](libraries/reference-supplier/README.md) applies naming
+conventions and renders the KafkaTopic and KafkaUser resources. Two KafkaUser
+ACLs from the test output show how the topic types become permissions.
+The excerpt omits other ACLs and fields.
 
-The [Worker Application Package](examples/worker/README.md) combines the
-Worker's schema and ConfigMap projection with
-[Supplier code](libraries/reference-supplier/README.md) that
-[Order](examples/order/README.md) also uses. The
-[Worker checkout descriptor](modules/cli/fixtures/worker/schelm.yaml) shows how
-the Application and Operator Packages and the Model files are selected.
+```yaml
+kind: "KafkaUser"
+spec:
+  authorization:
+    acls:
+    - operations: ["Write", "Describe"]
+      resource:
+        name: "order-service-orderTopic"
+    - operations: ["Read", "Describe"]
+      resource:
+        name: "order-service-resultTopic"
+```
+
+Select `prod` for the same Order Model and the
+[generated configuration](modules/cli/src/test/resources/order/prod.yaml)
+uses production Kafka and PostgreSQL endpoints while keeping the reservation
+timeout. The [Order render walkthrough](examples/order/RENDER-JOURNEY.md) shows
+the complete fixture and its output.
+
+## Develop and test without a cluster
+
+Test model defaults, required settings, naming and permissions in the build.
+The [author testing guide](docs/adopter-journey/author-testing.md) shows how
+to exercise the original render scripts and assert on the resulting
+configuration and resources without a Kubernetes cluster.
+
+For a Spring Boot PoC, you could write a small configuration renderer that
+produces `application-develop.yaml` from the same model types and Supplier
+integrations. Give it local database and Kafka inputs in your build and load
+the generated settings in integration tests. A deployment render can select
+the target environment and map those same requirements into runtime settings
+and manifests. Your team provides the Spring configuration mapping and build
+wiring. The public Order example demonstrates the runtime mapping through a
+ConfigMap. Keep cluster-level tests for the behavior that depends on a live
+deployment.
+
+## How it works
+
+The **Application Package** defines the application's inputs and rendering.
+The **Operator Package** defines the shared platform contract and environment
+schema. A **Supplier** publishes reusable types and render code that an
+Application Package can include.
+
+```mermaid
+flowchart LR
+    A[Application schema and deployment values] --> C[Validated model]
+    B[Operations environment] --> C
+    C --> D[Application and Supplier rendering]
+    D --> E[Runtime settings and deployment resources]
+```
+
+The CLI records content pins for the Application and Operator Packages in
+`schelm.lock`. Review the lock alongside the deployment Model and inspect the
+output before your deployment tooling applies it. See the [CLI contract](modules/cli/README.md)
+and [domain vocabulary](CONTEXT.md).
 
 ## Build from source
 
-ScHelm is an experimental pre-release project. Start by
+ScHelm is an experimental pre-release project. For a PoC, pick one service
+with a shared integration. Try switching environments, then see how much of
+the same integration a second service can reuse. Start by
 [rendering the Worker example from source](docs/adopter-journey/first-render.md).
 With Java 21, the guide takes you from the source checkouts to test and
 production YAML, then shows how changing the Model changes the output.
