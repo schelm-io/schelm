@@ -118,8 +118,15 @@ final class CliInputs {
             } else if (admitted && scalar(field.getType())) {
                 add(policy, path, field.getName(), fact.rename(), field.getType(), field, fact.rawInputRequired(),
                         false, bundle);
-            } else if (field.isAnnotationPresent(CliOnly.class)) {
-                throw new IllegalStateException("@CliOnly requires an admitted CLI input: " + field);
+            } else {
+                if (field.isAnnotationPresent(CliOnly.class)) {
+                    throw new IllegalStateException("@CliOnly requires an admitted CLI input: " + field);
+                }
+                var syntax = field.getAnnotation(CliSyntax.class);
+                if (syntax != null && !syntax.hidden() && (syntax.options().length > 0 || syntax.position() >= 0)) {
+                    throw new IllegalStateException("@CliSyntax requires an admitted String, boolean, Boolean or enum field: "
+                            + field.toGenericString() + " at " + (path.isEmpty() ? "the root command" : path));
+                }
             }
         }
         for (var method : declared) {

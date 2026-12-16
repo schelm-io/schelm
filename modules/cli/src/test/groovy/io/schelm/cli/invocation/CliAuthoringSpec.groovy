@@ -115,6 +115,31 @@ class CliAuthoringSpec extends Specification {
         CliUnsupportedStructProfile | 'requires identity Struct naming'
     }
 
+    def 'explicit CLI syntax on an unsupported field fails during grammar creation'() {
+        when:
+        grammar([notes: command])
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains('@CliSyntax')
+        failure.message.contains("int ${command.name}.replicas")
+        failure.message.contains('/commands/notes/selected')
+
+        where:
+        command << [CliUnsupportedOptionFixture, CliUnsupportedPositionalFixture]
+    }
+
+    def 'hidden and unannotated unsupported fields are omitted from the grammar'() {
+        given:
+        def cli = grammar(notes: CliUnsupportedOptOutFixture)
+        def spec = cli.subcommands.notes.commandSpec
+
+        expect:
+        spec.findOption('--replicas') == null
+        spec.findOption('--port') == null
+        spec.positionalParameters().empty
+    }
+
     def 'config eligibility is independent of visibility, and value presence survives argv binding'() {
         given:
         def cli = grammar(notes: CliAuthoringFixture)

@@ -39,7 +39,9 @@ names fail as the grammar is built, including during help. Collisions identify
 the affected command and both declarations.
 
 The adapter reads compiled Builder metadata for authored String, boolean and
-enum fields and admitted concrete typed virtual setters. Virtual setters take
+enum fields and admitted concrete typed virtual setters. An explicit option
+name or positional index on an unsupported ordinary field fails during grammar
+creation unless the declaration is hidden. Virtual setters take
 one YAML mapping argument and use ordinary `FromStruct` construction. CLI
 Schemas use identity Struct naming and can give an individual property a
 structural name with `@Struct.Name`. The
