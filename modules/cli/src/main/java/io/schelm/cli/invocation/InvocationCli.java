@@ -2,8 +2,12 @@
 package io.schelm.cli.invocation;
 
 import com.blackbuild.klum.ast.Struct;
+import com.blackbuild.klum.ast.Validate;
+import com.blackbuild.klum.ast.runtime.KlumConstruction;
+import com.blackbuild.klum.ast.runtime.KlumObjectSupport;
+import com.blackbuild.klum.ast.runtime.KlumSchemaSupport;
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException;
-import com.blackbuild.klum.ast.runtime.generated.GeneratedInput;
+import com.blackbuild.klum.ast.runtime.validation.KlumValidationResult;
 import io.schelm.cli.ExitStatus;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
@@ -12,7 +16,9 @@ import picocli.CommandLine.Model.OptionSpec;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
@@ -44,7 +50,7 @@ public final class InvocationCli {
     public record Context(DiagnosticLevel level, PrintWriter out, PrintWriter err, boolean stacktrace) {}
 
     /** Completed Model and named input sources for the adapter's construction boundary. */
-    record Completed(Invocation model, Map<String, String> sources) {}
+    record Completed(Invocation model, Operation selected, Map<String, String> sources) {}
 
     static final class InputFailure extends RuntimeException {
         InputFailure(String message) { super(message); }
@@ -71,28 +77,17 @@ public final class InvocationCli {
         this.failureReported = failureReported;
     }
 
-    static Map<String, Class<? extends Operation>> alternatives() {
-        try {
-            var commands = CliInputs.builder(Invocation.class).getMethod("getCommands");
-            Map<String, Class<? extends Operation>> result = new LinkedHashMap<>();
-            var alternatives = commands.getAnnotation(GeneratedInput.LiteralAlternatives.class);
-            if (alternatives == null) {
-                var alternative = commands.getAnnotation(GeneratedInput.LiteralAlternative.class);
-                if (alternative == null) throw new IllegalStateException("Expected literal command alternatives");
-                registerAlternative(result, alternative);
-            } else {
-                for (var alternative : alternatives.value()) registerAlternative(result, alternative);
-            }
-            return result;
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("Cannot read invocation Schema alternatives", failure);
-        }
-    }
+    private static final Map<String, Class<? extends Operation>> COMMAND_TYPES = commandTypes();
 
-    private static void registerAlternative(Map<String, Class<? extends Operation>> commands,
-                                            GeneratedInput.LiteralAlternative alternative) throws ClassNotFoundException {
-        var type = Class.forName(alternative.target(), false, Invocation.class.getClassLoader());
-        commands.put(alternative.alias(), type.asSubclass(Operation.class));
+    static Map<String, Class<? extends Operation>> commandTypes() {
+        // The same concrete Operation declarations supply the Model Cluster.
+        Map<String, Class<? extends Operation>> commands = new LinkedHashMap<>();
+        for (var field : Invocation.class.getDeclaredFields()) {
+            if (Operation.class.isAssignableFrom(field.getType())) {
+                commands.put(field.getName(), field.getType().asSubclass(Operation.class));
+            }
+        }
+        return Collections.unmodifiableMap(commands);
     }
 
     static String token(Enum<?> value) {
@@ -123,7 +118,7 @@ public final class InvocationCli {
     }
 
     static CommandLine grammar(PrintWriter out, PrintWriter err) {
-        return grammar(Invocation.class, alternatives(), out, err);
+        return grammar(Invocation.class, COMMAND_TYPES, out, err);
     }
 
     static CommandLine grammar(Class<?> rootSchema, Map<String, ? extends Class<?>> commands,
@@ -134,7 +129,7 @@ public final class InvocationCli {
         shared.register(root, true);
         if (rootSchema == Invocation.class) addDiagnosticOptions(root, shared);
         commands.forEach((alias, concrete) -> {
-            var inputs = CliInputs.discover(concrete, policy.at(concrete), "/commands/" + alias + "/selected");
+            var inputs = CliInputs.discover(concrete, policy.at(concrete), "/" + alias);
             var child = node(alias, inputs);
             String description = CliInputs.summary(concrete);
             if (!description.isEmpty()) child.usageMessage().description(description);
@@ -239,10 +234,48 @@ public final class InvocationCli {
         }
         levelSelected.accept(level, flags.requested());
         sharedInput.put("tool", tool);
-        sharedInput.put("commands", Map.of(alias, Map.of("selected", body)));
-        Invocation model = Invocation.Create.FromStruct(sharedInput, "invocation");
-        constructed.accept(model);
-        return new Completed(model, Map.copyOf(sources));
+        sharedInput.put(alias, body);
+        var completed = complete(alias, sharedInput, sources);
+        constructed.accept(completed.model());
+        return completed;
+    }
+
+    static Completed complete(String command, Map<String, Object> input, Map<String, String> sources) {
+        Map<String, Object> tree = new LinkedHashMap<>();
+        COMMAND_TYPES.keySet().forEach(name -> tree.put(name, Map.of()));
+        tree.putAll(input);
+        Invocation model = KlumConstruction.withoutAutomaticVerification(
+                () -> Invocation.Create.FromStruct(tree, "invocation"));
+
+        var commands = model.getCommands();
+        var selected = Objects.requireNonNull(commands.get(command));
+        var failLevel = KlumSchemaSupport.getKlumValidation().getFailLevel();
+        verifySelected(model, selected, failLevel);
+        commands.forEach((name, request) -> {
+            if (request != selected && input.get(name) instanceof Map<?, ?> supplied && !supplied.isEmpty()) {
+                verifySuppliedDormantFields(name, request, supplied, failLevel);
+            }
+        });
+        return new Completed(model, selected, Map.copyOf(sources));
+    }
+
+    static void verifySelected(Invocation model, Operation selected, Validate.Level failLevel) {
+        var root = KlumObjectSupport.of(model).getValidation().getResult();
+        if (root != null) KlumValidationResult.throwOn(List.of(root), failLevel);
+        KlumObjectSupport.of(model.getTool()).getValidation().verify(failLevel);
+        KlumObjectSupport.of(selected).getValidation().verify(failLevel);
+    }
+
+    private static void verifySuppliedDormantFields(String name, Operation request,
+                                                     Map<?, ?> supplied, Validate.Level failLevel) {
+        var policy = CliInputs.Policy.DEFAULT.at(Invocation.class).at(request.getClass());
+        var suppliedMembers = CliInputs.discover(request.getClass(), policy, "/" + name).suppliedMembers(supplied);
+        // Keep findings on omitted fields in the original result, even when they are nonfatal.
+        var result = KlumObjectSupport.of(request).getValidation().getResult();
+        if (result != null && result.getIssues().stream().anyMatch(issue ->
+                suppliedMembers.contains(issue.getMember()) && issue.getLevel().equalOrWorseThen(failLevel))) {
+            throw new KlumValidationException(List.of(result));
+        }
     }
 
     /** Checks cooperative cancellation without clearing the thread interrupt flag. */
@@ -251,7 +284,7 @@ public final class InvocationCli {
     }
 
     void dispatch(Completed completed, PrintWriter out, PrintWriter err) throws Exception {
-        Operation selected = completed.model().getCommands().values().iterator().next();
+        Operation selected = completed.selected();
         checkCancellation();
         Handler handler = handlers.apply(selected);
         if (handler == null) throw new IllegalStateException("No explicitly bound handler");
@@ -294,7 +327,8 @@ public final class InvocationCli {
         } catch (InputFailure expected) {
             return report(expected.getMessage(), expected, err, ExitStatus.USAGE);
         } catch (KlumValidationException expected) {
-            var admitted = inputs(parsed.subcommand().commandSpec()).members();
+            var admitted = new ArrayList<>(inputs(parsed.commandSpec()).members());
+            admitted.addAll(inputs(parsed.subcommand().commandSpec()).members());
             var members = expected.getValidationResults().stream().flatMap(result -> result.getIssues().stream())
                     .map(issue -> issue.getMember()).filter(admitted::contains).distinct().toList();
             String message = members.isEmpty()

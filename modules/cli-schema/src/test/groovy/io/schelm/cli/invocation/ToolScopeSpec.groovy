@@ -4,6 +4,22 @@ package io.schelm.cli.invocation
 import spock.lang.Specification
 
 class ToolScopeSpec extends Specification {
+    def 'the command Cluster projects original concrete children with their owner'() {
+        given:
+        def invocation = Invocation.Create.FromStruct([
+                tool: [:],
+                resolve: [checkout: 'work'],
+                render: [checkout: 'work', environment: 'test']
+        ])
+
+        expect:
+        invocation.commands.keySet() == ['resolve', 'render'] as Set
+        invocation.commands.resolve.is(invocation.resolve)
+        invocation.commands.render.is(invocation.render)
+        invocation.resolve.invocation.is(invocation)
+        invocation.render.invocation.is(invocation)
+    }
+
     def 'omitted diagnostic inputs use the field initializers'() {
         when:
         def tool = ToolScope.Create.FromStruct([:])

@@ -17,8 +17,10 @@ class CallableInvocationSpec extends Specification {
                 .replace('packages/', fixture.absolutePath + '/packages/')
                 .replace('models/', fixture.absolutePath + '/models/')
         List<Invocation> models = []
+        List<Operation> requests = []
         List<InvocationCli.Handler> handlers = []
         def parser = new InvocationCli({ selected ->
+            requests << selected
             def handler = selected instanceof ResolveInvocation ? new ResolveHandler(selected, GitOpsRenderer::resolve)
                     : new RenderHandler(selected, GitOpsRenderer::render, new RenderOutputPolicy())
             handlers << handler
@@ -45,7 +47,10 @@ class CallableInvocationSpec extends Specification {
         prodYaml.startsWith('---\n') && prodYaml.contains('prod')
         testYaml != prodYaml
         models*.tool*.level == [DiagnosticLevel.INFO, DiagnosticLevel.DEBUG, DiagnosticLevel.INFO]
-        models.collect { it.commands.selected }.toSet().size() == 3
+        requests[0].is(models[0].resolve)
+        requests[1].is(models[1].render)
+        requests[2].is(models[2].render)
+        !requests[1].is(requests[2])
         handlers.collect { System.identityHashCode(it) }.toSet().size() == 3
         new File(checkout, 'schelm.lock').bytes == lock
         System.out.is(originalOut)
