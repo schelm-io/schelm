@@ -86,9 +86,13 @@ explains what the CLI can identify.
 
 ## Trace the application file and test its mapping
 
-The Supplier resolves the physical Kafka names and builds the topic and
-client-access projections from the completed Model. The Application retains
-ownership of Spring configuration. Its
+The Supplier's
+[preparation RenderScript](../../libraries/reference-supplier/src/main/render/prepare-kafka-inputs.render.groovy)
+calls [`SupplierKafkaProjection.resolve`](../../libraries/reference-supplier/src/main/groovy/io/schelm/supplier/SupplierKafkaProjection.groovy)
+once per render. It uses the completed Model and selected Environment to
+resolve physical Kafka topic names. Worker configuration, KafkaTopic and
+KafkaUser projections consume those same resolved inputs. The Application
+retains ownership of Spring configuration. Its
 [configuration projection](../../examples/worker/worker-config-projection/src/main/groovy/io/schelm/consumer/WorkerConfigEntriesProjection.groovy)
 maps the Kafka endpoint to `spring.kafka.bootstrap-servers` and the jobs
 name and count to `worker.messaging.jobs`.
@@ -158,7 +162,17 @@ worker:
       partitions: 3
 ```
 
-The KafkaTopic also has `spec.partitions: 3`. Render `prod` into a separate
+The rendered KafkaTopic uses the same physical topic name and partition
+count. This excerpt omits metadata and the replica count.
+
+```yaml
+kind: "KafkaTopic"
+spec:
+  partitions: 3
+  topicName: "order-worker-jobs"
+```
+
+Render `prod` into a separate
 directory to review its endpoint and credential reference before handing the
 bundle off. Package digests pin ZIP content, rather than a Pod's
 configuration. If the workload uses a config hash to trigger a rollout,
@@ -173,6 +187,12 @@ permissions. The target cluster needs the Strimzi resource definitions
 and a controller that reconciles them. Review the target namespace, the
 Kafka cluster placement and the production Secret reference in your own
 deployment context.
+
+The production KafkaUser references a Secret for Strimzi's user
+authentication. The workload author supplies Kafka client authentication
+and credentials separately, following the selected Environment's credential
+policy. The KafkaUser Secret reference does not configure Spring Boot.
+Keep credential values out of the generated `application.yaml`.
 
 Your workload definition needs a volume sourced from the rendered
 ConfigMap in the same namespace. Select its `application.yaml` key, mount it read-only at a path
