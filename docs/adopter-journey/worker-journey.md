@@ -124,6 +124,16 @@ against representative Models.
 
 ## Review the pinned render
 
+Engine and Manifests are separate products. Each has one repository, one
+release lifecycle and one product version. Modules, published JARs, Gradle
+plugin markers and the CLI archive share the product version of the repository
+that publishes them. An independently versioned product belongs in its own
+repository.
+
+The Worker Model's `version: '0.1.0'` identifies the application to deploy.
+It is an application input. The Application and Operator Package coordinates
+in the checkout identify the build artifacts used to render that input.
+
 The [checkout descriptor](../../modules/cli/fixtures/worker/schelm.yaml)
 selects the Worker and Operator ZIPs and the three Model files. Review
 `$checkout/schelm.lock` with the descriptor and Model changes. The lock
