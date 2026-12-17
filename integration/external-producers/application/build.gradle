@@ -9,8 +9,11 @@ plugins {
     id 'io.schelm.package' version '0.1.0-SNAPSHOT'
 }
 
+def inheritedTarget = providers.gradleProperty('inheritedTarget').present
+def sharedRun = inheritedTarget || providers.gradleProperty('sharedRun').present
+
 // Graph-change scenarios use their own declared fixture inputs.
-if (!providers.gradleProperty('sharedRun').present &&
+if (!sharedRun &&
         !providers.gradleProperty('supplierVersion').present &&
         !providers.gradleProperty('fixtureDependencyMutation').present) {
     dependencyLocking {
@@ -29,7 +32,6 @@ configurations {
         resolutionStrategy.deactivateDependencyLocking()
     }
 }
-def sharedRun = providers.gradleProperty('sharedRun').present
 def alphaConfig = 'alpha/2-config.render.groovy'
 def betaConfig = 'beta/2-config.render.groovy'
 def sharedEntries = ['main.render.groovy', betaConfig, alphaConfig]
@@ -44,7 +46,11 @@ dependencies {
     overridesOwner files(tasks.named('jar'))
     if (sharedRun) {
         bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
-        targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+        if (inheritedTarget) {
+            targetsOwner "example.schelm:example-supplier:${providers.gradleProperty('supplierVersion').getOrElse('5.1.0')}"
+        } else {
+            targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+        }
     } else {
         rendererOwner files(tasks.named('jar'))
     }
@@ -68,15 +74,15 @@ tasks.named('jar') {
     from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
 }
 schelmPackage {
-    artifactId = sharedRun ? 'example-shared-package' : 'example-application-package'
+    artifactId = inheritedTarget ? 'example-inherited-package' : (sharedRun ? 'example-shared-package' : 'example-application-package')
     packageVersion = providers.gradleProperty('packageVersion').orElse('1.2.0')
     def declaration = [kind: 'application', id: 'example-service',
         roots: [application: [type: 'example.app.ServiceApplication'], overrides: [type: 'example.app.Overrides']],
         renderer: sharedRun ? [script: [:]] : [type: 'example.app.ExampleRenderer'],
-        scripts: sharedRun ? [directory: 'render', entries: sharedEntries] :
+        scripts: sharedRun ? [directory: 'render', entries: inheritedTarget ? ['deployment.render.groovy'] : sharedEntries] :
             [directory: 'render', entries: ['main.render.groovy'], helpers: ['prefix.groovy', 'SupplierPrefix.groovy']],
         provided: [operator: [id: 'example-ops', version: providers.gradleProperty('requiredOperatorVersion').orElse('3.2.0').get()]]]
-    if (sharedRun) declaration.targets = [types: ['io.schelm.targets.pinned.ConfigMap']]
+    if (sharedRun) declaration.targets = [types: [inheritedTarget ? 'example.supplier.SupplierDeployment' : 'io.schelm.targets.pinned.ConfigMap']]
     descriptor = declaration
 }
 publishing { repositories { maven { name = 'qualification'; url = layout.buildDirectory.dir('repository') } } }
@@ -92,7 +98,10 @@ dependencies {
     if (sharedRun) compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
 }
 schelmRender {
-    if (sharedRun) {
+    if (inheritedTarget) {
+        sourceDirectory = layout.projectDirectory.dir('src/inherited/render')
+        ideGdsl = true
+    } else if (sharedRun) {
         sourceDirectory = layout.projectDirectory.dir('src/shared/render')
         fromSupplier(configurations.supplierScripts, alphaConfig)
         fromSupplier(configurations.leafScripts, betaConfig)

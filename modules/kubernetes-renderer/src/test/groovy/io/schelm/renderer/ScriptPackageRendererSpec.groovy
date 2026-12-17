@@ -52,6 +52,34 @@ class ScriptPackageRendererSpec extends Specification {
         KeyedTarget | 'unkeyed Create factory'
     }
 
+    def 'an inherited public Create factory does not construct its subclass'() {
+        given:
+        def loader = new GroovyClassLoader(getClass().classLoader)
+        Class<?> inherited = loader.parseClass(new GroovyCodeSource('''
+            package io.schelm.renderer
+            import com.blackbuild.klum.ast.runtime.generated.GeneratedMaterializationToken
+            import io.schelm.targets.TargetResource
+            @TargetResource(scope = TargetResource.Scope.CLUSTER, apiVersion = 'neutral.example/v1',
+                kind = 'Cluster', schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
+            class InheritedFactory extends ClusterV1 {
+                InheritedFactory(ClusterV1.Builder builder, GeneratedMaterializationToken token) {
+                    super(builder, token)
+                }
+            }
+        ''', 'InheritedFactory.groovy', owner(ClusterV1).toString()))
+        assert inherited.getField('Create').get(null).modelType == ClusterV1
+
+        when:
+        new ScriptPackageRenderer(descriptor([inherited]), owner(inherited), loader)
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains('exact public unkeyed Create factory')
+
+        cleanup:
+        loader.close()
+    }
+
     def 'target author must declare scope explicitly'() {
         when:
         new GroovyClassLoader(getClass().classLoader).withCloseable { loader ->

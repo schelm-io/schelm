@@ -9,7 +9,7 @@ External production/Plugin Portal publication remains a separate decision.
 
 | Build | Responsibility / versions |
 | --- | --- |
-| `supplier` | Ordinary reusable Klum Schema, Java helper and validated raw render text, with transitive Java `private-leaf`; thin artifacts `5.1.0`. No selected runtime Package role. |
+| `supplier` | Ordinary reusable Klum Schema, Java helper and validated raw render text, with transitive Java `private-leaf`; thin artifacts `5.1.0`. Defines the selected target in the inherited-target example. |
 | `operator` | Platform Schema thin JAR `2.4.0`, independently versioned Operator Package `3.2.0`. Generates full and Builder-body schemas. |
 | `application` | Application/typed override Schemas and Java renderer thin JAR `9.0.0`; complete Application Package `1.2.0`; consumes published Supplier and Operator compile contracts. |
 | `gitops` | Concrete Operations Models, late workload image identity, selected Package pair and normal CLI checkout. |
@@ -107,6 +107,36 @@ private Java library. The exported schemas include the explicit Application,
 Override and Operator resources, while the Supplier's undeclared private schema
 is not discovered. [`../qualify-gradle-plugin.py`](../../qualification/qualify-gradle-plugin.py)
 executes this artifact boundary plus cache/input/publication/negative controls.
+
+### Supplier target inheritance
+
+The [Deployment RenderScript](application/src/inherited/render/deployment.render.groovy)
+uses the Supplier's `matchWorkload` helper and its nested Builder's `startAtZero`
+helper. A specialization inherits selected wire slots through its class
+hierarchy. Their external names determine field order. Shadowing a selected Java
+slot or claiming the same external wire name twice fails, including declarations
+with identical metadata. Projection reads the public payload and presence getters
+on the concrete instance.
+
+The inherited-target Package selects the Supplier's exact root class and its
+defining JAR. The maintained Manifests JAR supplies the base classes and keeps
+its original bytes. The Supplier declares resource metadata and KlumAST supplies
+its exact public unkeyed factory.
+
+After publishing the Engine, Manifests, Supplier and Operator into the same
+repository, prepare the example with Java 21:
+
+```sh
+application/gradlew -p application -Dmaven.repo.local=/absolute/repository \
+  -PinheritedTarget verifyPackageAssembly prepareSchelmIde
+```
+
+With the [ScHelm RenderScript GDSL](../../tooling/gradle-plugin/README.md#intellij-renderscript-completion)
+active in IntelliJ, open the selected RenderScript and check completion for
+`matchWorkload` inside `render(SupplierDeployment)` and `startAtZero` inside
+`matchWorkload`. The automated qualification checks the generated GDSL,
+statically compiled Groovy, Java calls and execution of the packaged script.
+Native completion is a manual check.
 
 For the [metadata-only release journey](../../docs/contracts/package-promotion.md),
 `operator` accepts `-PoperatorPackageVersion=3.2.0-rc.1`; its thin JAR/version

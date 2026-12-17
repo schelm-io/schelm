@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 plugins {
     id 'java-library'
+    id 'groovy'
+    id 'com.blackbuild.convention.groovy'
     id 'maven-publish'
 }
 
@@ -15,5 +17,12 @@ publishing {
     }
 }
 
-dependencies { api libs.groovy.core; api libs.klum.runtime }
+groovyDependencies { groovyVersion = libs.versions.groovy.get() }
+
+dependencies {
+    api libs.groovy.core
+    api libs.klum.runtime
+    spock libs.spock.core
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
 
