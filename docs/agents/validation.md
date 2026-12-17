@@ -85,7 +85,7 @@ repository=/absolute/path/to/new-maven-repository
 
 ./gradlew "-Dmaven.repo.local=$repository" :schelm-cli:shadowDistTar publishToMavenLocal
 "$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$repository" \
-    :schelm-manifests-kubernetes-strimzi:publishToMavenLocal
+    publishToMavenLocal
 for producer in libraries/reference-supplier examples/reference-operator examples/order; do
     "$producer/gradlew" -p "$producer" "-Dmaven.repo.local=$repository" publishToMavenLocal
 done

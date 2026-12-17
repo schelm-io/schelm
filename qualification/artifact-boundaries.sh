@@ -22,7 +22,7 @@ bash "$root/integration/projection/verify.sh" --published "$repository" "$projec
     TIMEFORMAT='Published Maven consumer elapsed: %3R seconds'
     time bash "$root/qualification/check-published-maven.sh" "$repository"
 )
-build "$manifests" clean :schelm-manifests-kubernetes-strimzi:publishToMavenLocal check "$@"
+build "$manifests" clean publishToMavenLocal check "$@"
 
 # Reusable Supplier and fixtures are published before independent Package producers.
 build "$root/libraries/reference-supplier" clean check publishToMavenLocal "$@"

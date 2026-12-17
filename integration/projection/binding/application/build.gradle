@@ -21,7 +21,7 @@ dependencies {
     supplierScripts 'io.schelm.fixtures:projection-supplier:0.1.0'
     bundled files(tasks.named('jar'))
     applicationOwner files(tasks.named('jar'))
-    targetLibraries 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
     providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
 }
 configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)

@@ -13,14 +13,16 @@ Select a Java 21 JDK for both Gradle and the `java` command, then confirm
 how to set `JAVA_HOME` and select the same JDK for both.
 
 Clone the two repositories side by side from a directory where neither
-checkout already exists. The following commit pair was used to verify this
-walkthrough.
+checkout already exists. Set `SCHELM_ENGINE_REVISION` and
+`SCHELM_MANIFESTS_REVISION` to the exact source pair recorded by the
+[qualification run](../agents/validation.md#one-complete-qualification-path)
+for the Engine version you want to use.
 
 ```sh
 git clone https://github.com/schelm-io/schelm.git
 git clone https://github.com/schelm-io/schelm-manifests.git
-git -C schelm checkout 2f6a87464d7d011719691037d870d044d8f542ac
-git -C schelm-manifests checkout b34163bd2ad1d5aab7af01ba4c5ad176175e287f
+git -C schelm checkout "$SCHELM_ENGINE_REVISION"
+git -C schelm-manifests checkout "$SCHELM_MANIFESTS_REVISION"
 cd schelm
 ```
 
@@ -38,7 +40,7 @@ manifests=../schelm-manifests
 
 ./gradlew "$repo" publishToMavenLocal :schelm-cli:shadowJar
 "$manifests/gradlew" -p "$manifests" "$repo" \
-  :schelm-manifests-kubernetes-strimzi:publishToMavenLocal
+  publishToMavenLocal
 ./libraries/reference-supplier/gradlew -p libraries/reference-supplier "$repo" \
   publishToMavenLocal
 ./examples/reference-operator/gradlew -p examples/reference-operator "$repo" packageZip

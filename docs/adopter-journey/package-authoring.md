@@ -93,6 +93,50 @@ Start with these concrete references instead of inventing an extension API:
   typed Deployment/Topic construction, conditions and loops. Bind source data to
   local variables before entering delegate-only Model closures.
 
+## Select manifest target libraries
+
+Select the central artifacts that own the target roots your Scripts use. The
+modules share one Manifests version.
+
+```groovy
+dependencies {
+    targetLibraries "io.schelm:schelm-manifests-kubernetes:$manifestsVersion"
+    targetLibraries "io.schelm:schelm-manifests-strimzi:$manifestsVersion"
+    targetLibraries "example.schelm:example-supplier:$supplierVersion"
+}
+```
+
+A direct Script imports a maintained target such as
+`io.schelm.targets.pinned.Ingress` and supplies its explicit `apiVersion` and
+`kind`. See the [core resource example](https://github.com/schelm-io/schelm-manifests/blob/main/integration/examples/core-targets.render.groovy).
+
+For an Application-owned target in the Application JAR, enable
+`schelmPackage { ownTargetLibrary = true }`. A target in its own local project
+uses `targetLibraries project(':custom-targets')`. The
+[local target](../../integration/external-producers/application/src/targetLibraries/groovy/example/app/LocalDeployment.groovy)
+and [project target](../../integration/external-producers/application/custom-targets/src/main/groovy/example/targets/ProjectDeployment.groovy)
+derive from a maintained Deployment. A fully owned root uses its own Klum
+Schema, directly declares `@TargetResource` with its exact identity and scope,
+and exposes the matching generated factory and annotated wire fields. Use the
+[target support contract](../contracts/package-distribution.md#authoritative-outer-descriptor) to define
+the wire fields.
+
+A Supplier can publish the same kinds of own or derived targets in its
+ordinary JAR. The Application selects that dependency in `targetLibraries`
+and uses its class in a local Script or a Supplier-provided Script. The
+[Supplier specialization](../../integration/external-producers/supplier/src/main/groovy/example/supplier/SupplierDeployment.groovy)
+inherits wire fields and adds a typed Builder operation. Its
+[original Script](../../integration/external-producers/application/src/inherited/render/deployment.render.groovy)
+uses the exact Supplier type. When a central JAR supplies only base classes
+or helpers, include it as an ordinary bundled dependency. Its roots are
+contributed when the Application explicitly selects that artifact. Producer
+selection also supplies the generated GDSL; native IDE completion requires
+a separate IDE observation.
+
+An Application or Supplier owns the inner `application.yaml` document and
+any hash policy. After validation and serialization, pass the resulting
+String to the ConfigMap Builder with `dataEntry('application.yaml', text)`.
+
 ## Test the author contract
 
 Follow [Author testing](author-testing.md) for runnable Schema/Model, projection
@@ -118,7 +162,7 @@ the maintained concrete targets into the same isolated Maven repository:
 ./gradlew "-Dmaven.repo.local=$schelm_adopter_maven" publishToMavenLocal
 manifests=/absolute/schelm-manifests
 "$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$schelm_adopter_maven" \
-  :schelm-manifests-kubernetes-strimzi:publishToMavenLocal
+  publishToMavenLocal
 ```
 
 ### Minimal Operator producer

@@ -31,5 +31,6 @@ dependencies {
     providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
     applicationOwner project(':application')
     environmentsOwner project(':application')
-    targetLibraries 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+    targetLibraries 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT'
 }
