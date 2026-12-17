@@ -101,6 +101,10 @@ checkout Model changed.
 The same application-owned projection can write the document directly for
 local Spring Boot tests; see [Worker's configuration-file example](../../examples/worker/README.md#runtime-configuration-as-a-file).
 
+Continue with [Worker from Schema to deployment](worker-journey.md) to trace
+this edit through editor schemas, a validation failure, application
+configuration and the deployment handoff.
+
 For your own integration, continue with [Package authoring](package-authoring.md).
 If you rebuild a ZIP at the same path, begin with a new demo checkout or follow
 the [CLI guide for deliberately selecting new Package bytes](build-cli.md#use-the-cli-with-finished-packages).
