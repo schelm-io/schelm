@@ -8,23 +8,46 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 /** Presence-aware serialization of generated selected targets, using their public getters. */
 public final class TargetWire {
     private TargetWire() {}
 
+    /**
+     * Selects annotated slots on the class and its superclasses, ordered by wire name.
+     * Each wire name has one declaration. A selected Java field cannot be hidden
+     * by another declaration, including one without a descriptor.
+     */
     public static List<Field> fields(Class<?> type) {
-        List<Field> result = Arrays.stream(type.getDeclaredFields())
-                .filter(field -> field.isAnnotationPresent(TargetField.class))
-                .sorted(Comparator.comparing(field -> field.getAnnotation(TargetField.class).name()))
-                .toList();
-        if (result.isEmpty())
+        Map<String, Field> byJavaName = new HashMap<>();
+        Map<String, Field> byWireName = new TreeMap<>();
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            Field[] declared = current.getDeclaredFields();
+            Arrays.sort(declared, Comparator.comparing(Field::getName));
+            for (Field field : declared) {
+                TargetField meta = field.getAnnotation(TargetField.class);
+                Field sameSlot = byJavaName.putIfAbsent(field.getName(), field);
+                if (sameSlot != null && (meta != null || sameSlot.isAnnotationPresent(TargetField.class)))
+                    throw fieldConflict(type, "shadowed target field", sameSlot, field);
+                if (meta == null) continue;
+                Field sameWireName = byWireName.putIfAbsent(meta.name(), field);
+                if (sameWireName != null)
+                    throw fieldConflict(type, "duplicate wire name '" + meta.name() + "'", sameWireName, field);
+            }
+        }
+        if (byWireName.isEmpty())
             throw new IllegalArgumentException(type.getName() + ": not a generated selected target");
-        return result;
+        return List.copyOf(byWireName.values());
+    }
+
+    private static IllegalArgumentException fieldConflict(Class<?> type, String problem, Field first, Field second) {
+        return new IllegalArgumentException(type.getName() + ": " + problem + " (" + first + ", " + second + ")");
     }
 
     public static PresenceState presence(Object target, String external) {

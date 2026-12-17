@@ -310,6 +310,53 @@ def shared_order_controls(gradle, run, java, cli, checkout, repository, operator
                     'finalOrder': selected, 'originalTextAndCompleteJars': True})
 
 
+
+def inherited_target_control(gradle, run, java, cli, checkout, repository, operator, output, results):
+    application = checkout / 'application'
+    product = application / 'build/distributions/example-inherited-package-1.2.0.zip'
+    source = application / 'src/inherited/render/deployment.render.groovy'
+    target = 'example.supplier.SupplierDeployment'
+    supplier = repository / 'example/schelm/example-supplier/5.1.0/example-supplier-5.1.0.jar'
+    manifests = repository / ('io/schelm/schelm-manifests-kubernetes-strimzi/0.1.0-SNAPSHOT/'
+                              'schelm-manifests-kubernetes-strimzi-0.1.0-SNAPSHOT.jar')
+    gradle('application', 'inherited-target-assembly', 'verifyPackageAssembly', 'prepareSchelmIde',
+           '-PinheritedTarget')
+    with ZipFile(product) as package:
+        descriptor = yaml.safe_load(package.read('package.yaml'))
+        assert descriptor['targets'] == {'jar': f'lib/{supplier.name}', 'types': [target]}
+        assert descriptor['scripts']['entries'] == [source.name]
+        assert package.read(f'render/{source.name}') == source.read_bytes()
+        for jar in [supplier, manifests]:
+            assert package.read(f'lib/{jar.name}') == jar.read_bytes()
+
+    gdsl = (application / 'build/idea/schelm-render-gdsl/schelm-render.gdsl').read_text()
+    assert f"def targetTypes = ['{target}']" in gdsl
+    assert f"def entryPaths = ['{source.as_posix()}']" in gdsl
+
+    gitops = output / 'inherited-target-gitops'
+    shutil.copytree(checkout / 'gitops/models', gitops / 'models')
+    (gitops / 'packages').mkdir()
+    for artifact in [product, operator]:
+        shutil.copy2(artifact, gitops / 'packages' / artifact.name)
+    definition = (checkout / 'gitops/schelm.yaml').read_text().replace(
+        'example-application-package-', 'example-inherited-package-')
+    (gitops / 'schelm.yaml').write_text(definition)
+    run('inherited-target-resolve', [java, '-jar', cli, 'resolve', gitops])
+    rendered = run('inherited-target-render', [java, '-jar', cli, 'render', gitops, '--environment', 'test'])
+    document, = yaml.safe_load_all(rendered)
+    assert document['apiVersion'] == 'apps/v1' and document['kind'] == 'Deployment'
+    assert document['metadata']['name'] == 'inventory'
+    assert document['spec'] == {
+        'paused': False, 'replicas': 0, 'selector': {'matchLabels': {'app': 'inventory'}},
+        'template': {'metadata': {'labels': {'app': 'inventory'}},
+                     'spec': {'containers': [{'name': 'app', 'image': 'example/inventory:1'}]}},
+    }
+    run('inherited-target-java', [java, '-cp', os.pathsep.join(map(str, (cli, supplier, manifests))),
+                                  application / 'src/inherited/InheritedTargetJavaProbe.java'])
+    results.append({'check': 'inherited-target-libraries-and-package',
+                    'sha256': {artifact.name: digest(artifact) for artifact in (product, cli, supplier, manifests)}})
+
+
 def main():
     if len(sys.argv) != 4:
         raise SystemExit('Usage: qualify-gradle-plugin.py <isolated-maven-repository> <cli.jar> <new-evidence-directory>')
@@ -606,6 +653,7 @@ public final class Contract {
                     'payloadAndLifecycleNoPartialOutput': True, 'completeOutputPreserved': True})
     results.append({'check': 'normal-cli-resolve-render-replay-directory-schemas', 'typedOverride': 'west', 'privateSupplierSchemaExported': False})
     shared_order_controls(gradle, run, java, cli, checkout, repository, operator, output, results)
+    inherited_target_control(gradle, run, java, cli, checkout, repository, operator, output, results)
 
     main_entry = app / 'src/main/render/main.render.groovy'
     original_main = main_entry.read_text()
