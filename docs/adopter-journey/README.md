@@ -1,7 +1,9 @@
 # First ScHelm adopter journey
 
 If you are new to ScHelm, [render the Worker example from source](first-render.md)
-before trying an integration of your own.
+before trying an integration of your own. Then [follow Worker from Schema to deployment](worker-journey.md)
+to see how application and environment inputs become runtime configuration
+and deployment resources.
 
 Use a concrete, already built Helm Chart to try ScHelm with real configuration.
 Extract the reusable common-Chart behavior into a Supplier library and embed it
