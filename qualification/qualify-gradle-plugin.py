@@ -356,6 +356,13 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
     }
     run('inherited-target-java', [java, '-cp', os.pathsep.join(map(str, (cli, supplier, manifests))),
                                   application / 'src/inherited/InheritedTargetJavaProbe.java'])
+    author = application / 'src/inherited/author'
+    support = repository / ('io/schelm/schelm-test-support/0.1.0-SNAPSHOT/'
+                            'schelm-test-support-0.1.0-SNAPSHOT.jar')
+    run('inherited-target-author-fixture', [
+        java, '-cp', os.pathsep.join(map(str, (cli, support, supplier, manifests))),
+        'groovy.ui.GroovyMain', author / 'AuthorTargetLibrariesProbe.groovy', supplier, manifests,
+    ])
     results.append({'check': 'inherited-target-libraries-and-package',
                     'sha256': {artifact.name: digest(artifact) for artifact in (product, cli, supplier, manifests)}})
 

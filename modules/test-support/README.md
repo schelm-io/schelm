@@ -8,9 +8,10 @@ an assignment-owned Maven repository and publish API/runtime/target-yaml first.
 The authoritative qualification runner publishes this artifact before the
 separately built standard Supplier tests consume its coordinates.
 
-- `ScriptRenderTest(loader, ownersByClass)` owns an immutable
-  single-artifact fixture catalog. It invokes public unkeyed factories and the
-  production target backend, preserving artifact/type identity checks.
+- `ScriptRenderTest(loader, ownersByClass)` owns an immutable fixture catalog.
+  Map each selected target Class to the path of its exact defining JAR. The
+  catalog can use multiple JARs. It checks each target's artifact and loader
+  identity, then invokes its public unkeyed factory and the production backend.
 - `prepare(inputRoot, entries, helpers)` captures original selected source through
   `RenderPlanner`/`GroovyScriptRenderer`. The returned immutable `PreparedRender`
   handle privately pairs the production `PreparedPlan` with the same catalog's
