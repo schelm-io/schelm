@@ -33,7 +33,10 @@ public class RuntimeRendererConsumer {
         if (applicationProduct.role("rendererJar") != null || !applicationProduct.descriptor().scriptRenderer())
             throw new AssertionError("Order must use the platform Script renderer without a renderer artifact");
         File operator = operatorProduct.role("environmentJar").toFile();
-        File targets = applicationProduct.role("targetsJar").toFile();
+        var targets = applicationProduct.targetOwners();
+        var wrongTargets = new java.util.HashMap<>(targets);
+        String configMap = "io.schelm.targets.pinned.ConfigMap";
+        wrongTargets.put(configMap, operator.toPath());
         PackageMetadata applicationPackage = applicationProduct.metadata();
         PackageMetadata operatorPackage = operatorProduct.metadata();
         File base = new File(checkout, "models/environments.acme-platform-environments.groovy");
@@ -63,11 +66,11 @@ public class RuntimeRendererConsumer {
                     """;
             List<File> artifacts = new ArrayList<>(applicationProduct.jars());
             artifacts.addAll(operatorProduct.jars());
-            var context = new PackageRenderContext(null, targets.toPath(), applicationProduct.scriptDirectory(),
+            var context = new PackageRenderContext(null, targets, applicationProduct.scriptDirectory(),
                     applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null);
             // Mismatched selected renderer bytes must fail before model or Script execution.
             try {
-                var mismatch = new PackageRenderContext(operator.toPath(), targets.toPath(), applicationProduct.scriptDirectory(),
+                var mismatch = new PackageRenderContext(operator.toPath(), targets, applicationProduct.scriptDirectory(),
                         applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null);
                 RenderRuntime.render(applicationProduct, operatorProduct, base, overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "test", mismatch, List.of(), List.of());
                 throw new AssertionError("Mismatched selected renderer artifact accepted");
@@ -83,7 +86,7 @@ public class RuntimeRendererConsumer {
             // Counterfeit defining-artifact ownership must fail before Model evaluation.
             var forgedValues = applicationProduct.descriptor().toStruct();
             ((Map<String, Object>) ((Map<String, Object>) forgedValues.get("roots")).get("overrides"))
-                    .put("jar", applicationProduct.descriptor().roleJar("targetsJar"));
+                    .put("jar", applicationProduct.descriptor().targetOwners().get(configMap));
             var forgedDescriptor = ProductDescriptor.fromStruct(forgedValues, "counterfeit test fixture");
             var counterfeit = new PreparedProduct(forgedDescriptor, applicationProduct.directory(), applicationProduct.source());
             try {
@@ -96,14 +99,14 @@ public class RuntimeRendererConsumer {
             }
             restored(previous);
             try {
-                var mismatch = new PackageRenderContext(null, operator.toPath(), applicationProduct.scriptDirectory(),
+                var mismatch = new PackageRenderContext(null, wrongTargets, applicationProduct.scriptDirectory(),
                         applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null);
                 RenderRuntime.render(applicationProduct, operatorProduct, forbiddenModel.toFile(), overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "test", mismatch, List.of(), List.of());
                 throw new AssertionError("Mismatched selected target artifact accepted before Model evaluation");
             } catch (ModelRenderFailure failure) {
                 requireStage(failure, ModelRenderFailure.Stage.PACKAGE_LOADING);
                 var expected = cause(failure, IllegalArgumentException.class);
-                if (!expected.getMessage().contains("explicitly selected artifact") || expected.getMessage().contains("MODEL_EXECUTED")) throw expected;
+                if (!expected.getMessage().contains("Wrong selected target artifact") || expected.getMessage().contains("MODEL_EXECUTED")) throw expected;
             }
             restored(previous);
             Files.writeString(entry, script + "\nthis is invalid Groovy !!!!\n");
@@ -191,12 +194,12 @@ public class RuntimeRendererConsumer {
                 }
                 var adapter = io.schelm.runtime.PackageRendererLoader.loadScript(applicationProduct, loader);
                 try {
-                    var wrongArtifact = new PackageRenderContext(null, operator.toPath(), applicationProduct.scriptDirectory(),
+                    var wrongArtifact = new PackageRenderContext(null, wrongTargets, applicationProduct.scriptDirectory(),
                             applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", loader);
                     adapter.render(applicationPackage, environment, model, wrongArtifact);
                     throw new AssertionError("Wrong selected target artifact accepted");
                 } catch (IllegalArgumentException expected) {
-                    if (!expected.getMessage().contains("selected Package loader and targets artifact")) throw expected;
+                    if (!expected.getMessage().contains("Wrong selected target artifact")) throw expected;
                 }
             }
         } finally {

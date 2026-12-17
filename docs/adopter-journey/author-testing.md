@@ -225,12 +225,14 @@ decoding and LINK admission remain the [typed input contract](../contracts/typed
 
 [RenderFixture](../../libraries/reference-supplier/src/test/groovy/io/schelm/supplier/RenderFixture.groovy)
 now contains only Supplier-owned target selections, source entries/helpers, metadata,
-namespace and explicit postprocessor choices. `ScriptRenderTest` registers the exact
-public unkeyed factories from one explicit defining artifact, checks class identity,
-captures original source/helpers through the planner and executes the production
-renderer, finalizer and required duplicate check. The fixture selects no Operations
-or Schelm ownership postprocessors. It makes no claim of completed Package/root
-ownership admission. Application Package tests should use their real descriptor's
+namespace and explicit postprocessor choices. With `ScriptRenderTest`, map each
+selected target Class to its exact defining JAR. Targets may come from multiple
+JARs. The fixture checks each target's artifact and loader identity, registers its
+public unkeyed factory, captures the original entries and helpers through the
+planner, and executes the production renderer, finalizer and required duplicate
+check. The fixture selects no Operations or Schelm ownership postprocessors.
+Completed Package ownership and admission are checked separately.
+Application Package tests should use their real descriptor's
 declarations through `ScriptPackageRenderer`, rather than repeating the target list
 in a Supplier catalog.
 

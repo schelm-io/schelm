@@ -14,9 +14,6 @@ def productDescriptor = [
             environment: [type: 'io.schelm.environment.OrderEnvironment'],
             overrides: [type: 'io.schelm.environment.OrderEnvironments']],
     renderer: [script: [:]],
-    targets: [types: ['io.schelm.targets.pinned.ConfigMap',
-                     'io.schelm.targets.pinned.KafkaTopic', 'io.schelm.targets.pinned.KafkaUser',
-                     'io.schelm.targets.pinned.Deployment', 'io.schelm.targets.pinned.Service']],
     scripts: [directory: 'render', entries: kafkaPreparation + ['10-order.render.groovy'] + kafkaResources, helpers: ['OrderViews.groovy', 'SupplierRender.groovy']],
     provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
 ]
@@ -33,12 +30,11 @@ schelmPackage {
 dependencies {
     supplierScripts 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
     bundled project(':order-config-projection')
-    bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
     providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
     applicationOwner project(':order-schema')
     overridesOwner project(':order-schema')
     environmentOwner project(':order-schema')
-    targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    targetLibraries 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation 'org.apache.groovy:groovy-json'
 }

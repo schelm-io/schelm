@@ -17,20 +17,20 @@ class ScriptPackageRendererSpec extends Specification {
         ProductDescriptor.fromStruct([format: '1', representation: 'compiled', runtime: '1',
             kind: 'application', id: 'neutral', version: '1', jars: ['lib/targets.jar'],
             roots: [application: [type: 'neutral.Application', jar: 'lib/targets.jar']], renderer: [script: [:]],
-            targets: [jar: 'lib/targets.jar', types: selected*.name],
+            targets: [[jar: 'lib/targets.jar', types: selected*.name]],
             scripts: [directory: 'render', entries: ['10-neutral.render.groovy']]], 'trusted test declaration')
     }
     static Path owner(Class type) { Path.of(type.protectionDomain.codeSource.location.toURI()) }
 
     def 'GVK versions may share one explicit scope but conflicting scope authority fails'() {
         when:
-        new ScriptPackageRenderer(descriptor([ClusterV1, ClusterV2]), owner(ClusterV1), getClass().classLoader)
+        new ScriptPackageRenderer(descriptor([ClusterV1, ClusterV2]), [(ClusterV1.name): owner(ClusterV1), (ClusterV2.name): owner(ClusterV2)], getClass().classLoader)
 
         then:
         noExceptionThrown()
 
         when:
-        new ScriptPackageRenderer(descriptor([ClusterV1, NamespacedV3]), owner(ClusterV1), getClass().classLoader)
+        new ScriptPackageRenderer(descriptor([ClusterV1, NamespacedV3]), [(ClusterV1.name): owner(ClusterV1), (NamespacedV3.name): owner(NamespacedV3)], getClass().classLoader)
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -39,7 +39,7 @@ class ScriptPackageRendererSpec extends Specification {
 
     def 'declared target needs exact defining source and public unkeyed metadata contract'() {
         when:
-        new ScriptPackageRenderer(descriptor([target]), owner(target), getClass().classLoader)
+        new ScriptPackageRenderer(descriptor([target]), [(target.name): owner(target)], getClass().classLoader)
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -70,7 +70,7 @@ class ScriptPackageRendererSpec extends Specification {
         assert inherited.getField('Create').get(null).modelType == ClusterV1
 
         when:
-        new ScriptPackageRenderer(descriptor([inherited]), owner(inherited), loader)
+        new ScriptPackageRenderer(descriptor([inherited]), [(inherited.name): owner(inherited)], loader)
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -97,11 +97,11 @@ class ScriptPackageRendererSpec extends Specification {
 
     def 'same target binary name does not authorize another defining artifact'() {
         when:
-        new ScriptPackageRenderer(descriptor([ClusterV1]), temporary, getClass().classLoader)
+        new ScriptPackageRenderer(descriptor([ClusterV1]), [(ClusterV1.name): temporary], getClass().classLoader)
 
         then:
         def failure = thrown(IllegalArgumentException)
-        failure.message.contains('explicitly declared targetsJar')
+        failure.message.contains('explicitly declared target owner')
     }
 }
 

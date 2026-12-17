@@ -20,9 +20,8 @@ dependencies {
     compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
     supplierScripts 'io.schelm.fixtures:projection-supplier:0.1.0'
     bundled files(tasks.named('jar'))
-    bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
     applicationOwner files(tasks.named('jar'))
-    targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    targetLibraries 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
     providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
 }
 configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
@@ -42,7 +41,6 @@ schelmPackage {
     descriptor = [kind: 'application', id: 'projection-application',
         roots: [application: [type: 'bindingfixture.application.Service']],
         renderer: [script: [:]],
-        targets: [types: ['io.schelm.targets.pinned.ConfigMap']],
         scripts: [directory: 'render', entries: selected],
         provided: [operator: [id: 'reference-ops', version: '0.1.0-SNAPSHOT']]]
 }

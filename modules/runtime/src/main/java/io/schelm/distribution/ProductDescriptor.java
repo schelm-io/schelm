@@ -143,7 +143,12 @@ public record ProductDescriptor(PackageSchema schema) {
     public String renderEntryPoint() { return schema.getRenderer() == null ? null : schema.getRenderer().getType(); }
     public String operatorId() { return schema.getProvided() == null ? null : schema.getProvided().getOperator().getId(); }
     public String operatorVersion() { return schema.getProvided() == null ? null : schema.getProvided().getOperator().getVersion(); }
-    public List<String> targetTypes() { return schema.getTargets() == null ? List.of() : schema.getTargets().getTypes(); }
+    public Map<String, String> targetOwners() {
+        var owners = new LinkedHashMap<String, String>();
+        for (var group : schema.getTargets())
+            for (var type : group.getTypes()) owners.put(type, group.getJar());
+        return Collections.unmodifiableMap(owners);
+    }
     public String scriptDirectory() { return schema.getScripts() == null ? null : schema.getScripts().getDirectory(); }
     public List<String> scriptEntries() { return schema.getScripts() == null ? List.of() : schema.getScripts().getEntries(); }
     public List<String> scriptHelpers() { return schema.getScripts() == null ? List.of() : schema.getScripts().getHelpers(); }
@@ -154,7 +159,6 @@ public record ProductDescriptor(PackageSchema schema) {
             case "environmentsJar" -> schema.getRoots().getEnvironments() == null ? null : schema.getRoots().getEnvironments().getJar();
             case "overridesJar" -> schema.getRoots().getOverrides() == null ? null : schema.getRoots().getOverrides().getJar();
             case "rendererJar" -> schema.getRenderer() == null ? null : schema.getRenderer().getJar();
-            case "targetsJar" -> schema.getTargets() == null ? null : schema.getTargets().getJar();
             default -> throw new IllegalArgumentException("Unknown product JAR role: " + role);
         };
     }

@@ -29,7 +29,7 @@ class SharedNeutralRenderSpec extends Specification {
 
     def setup() {
         renderer = new ScriptRenderTest(getClass().classLoader,
-            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap, Deployment, Service, KafkaTopic, KafkaUser])
+            [ConfigMap, Deployment, Service, KafkaTopic, KafkaUser].collectEntries { [(it): Path.of(it.protectionDomain.codeSource.location.toURI())] })
         Path original = Path.of(System.getProperty('schelm.renderSources'))
         (RenderFixture.KAFKA_PREPARATION + RenderFixture.KAFKA_RESOURCES +
             ['10-neutral.render.groovy', 'SupplierRender.groovy']).each {

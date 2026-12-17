@@ -14,8 +14,7 @@ def productDescriptor = [kind: 'operator', id: 'fixture', roots: [environment: [
 if (providers.gradleProperty('operatorMismatch').isPresent()) {
     productDescriptor.provided = [operator: [id: 'wrong-ops', version: '0.1.0-SNAPSHOT']]
 }
-if (providers.gradleProperty('wrongTarget').isPresent()) productDescriptor.targets = [types: ['fixture.Root']]
-if (providers.gradleProperty('operatorMismatch').isPresent() || providers.gradleProperty('wrongTarget').isPresent()) {
+if (providers.gradleProperty('operatorMismatch').isPresent()) {
     productDescriptor.kind = 'application'
     productDescriptor.roots.application = [type: 'fixture.Root']
     productDescriptor.renderer = [type: 'fixture.Root']
@@ -59,7 +58,6 @@ dependencies {
         bundled 'ordinary:private-library:1:auxiliary'
     }
     if (providers.gradleProperty('nameCollision').isPresent()) bundled files('collision/helper-1.jar')
-    if (providers.gradleProperty('wrongTarget').isPresent()) targetsOwner 'ordinary:helper:1'
     if (providers.gradleProperty('provideHelper').isPresent()) providedRuntime 'ordinary:helper:1'
     if (providers.gradleProperty('providedClassifier').isPresent()) providedRuntime 'ordinary:private-library:1:auxiliary'
     if (providers.gradleProperty('providedArtifactType').isPresent()) providedRuntime 'ordinary:private-library:1@zip'
@@ -72,7 +70,7 @@ dependencies {
         providedRuntime 'ordinary:helper:1'
     }
     if (providers.gradleProperty('operatorMismatch').isPresent()) providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
-    if (providers.gradleProperty('operatorMismatch').isPresent() || providers.gradleProperty('wrongTarget').isPresent()) {
+    if (providers.gradleProperty('operatorMismatch').isPresent()) {
         applicationOwner 'ordinary:private-library:1'
         rendererOwner 'ordinary:private-library:1'
     }

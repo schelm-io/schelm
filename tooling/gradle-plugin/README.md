@@ -150,7 +150,7 @@ claimed.
 
 Declare `bundled`, `providedRuntime`, `providedOperator` and exact nontransitive
 `applicationOwner`, `environmentOwner`, `environmentsOwner`, `overridesOwner`,
-`rendererOwner`, `targetsOwner` dependencies as applicable. The plugin subtracts
+`rendererOwner` dependencies as applicable. The plugin subtracts
 provided modules and rejects selected-version conflicts. It adds the current
 host Runtime/renderer/backend requirements to its own `providedRuntime`
 configuration. Their versions come from build-time plugin metadata, independently
@@ -158,6 +158,48 @@ of consumer Package/thin-JAR versions. It does not change `implementation`, `run
 workload configurations. A combined thin-Schema/Package project explicitly adds
 its own `jar` and extends `bundled` from its intended library graph, as the
 example shows.
+
+### Select target libraries
+
+Target libraries configure the Script renderer. In the [external Application fixture](../../integration/external-producers/application),
+the inherited-target mode selects the published Supplier JAR. The build also bundles
+the Manifests dependency so the Supplier target can inherit the original
+Deployment class.
+
+```groovy
+dependencies {
+    targetLibraries 'example.schelm:example-supplier:5.1.0'
+}
+```
+
+With the finished engine, Manifests, Operator and Supplier publications in an
+isolated Maven repository, run from that Application directory:
+
+```sh
+./gradlew -Dmaven.repo.local=/absolute/repository -PinheritedTarget \
+    verifyPackageAssembly prepareSchelmIde
+```
+
+Use `targetLibraries project(':custom-targets')` for a project in the same build.
+Set `schelmPackage { ownTargetLibrary = true }` to select the Application's
+own `jar` task output. That setting adds the JAR to `bundled`. It can also serve
+as the existing `applicationOwner`. Use the usual Gradle compile dependencies
+where Application Schema code imports types from these libraries.
+
+Each selected JAR contributes every class directly marked `@TargetResource`.
+A selected JAR with no markers contributes zero roots. Bundled transitives
+supply classes to the Package classloader and contribute roots only if also
+selected. Gradle's bundled graph supplies the actual artifact after dependency
+constraints and conflict resolution. The Producer reads bounded class metadata
+from those exact original JARs without loading classes. The scan limits archive entries and expanded class bytes per JAR and across the selection. The same scan supplies
+the deterministic descriptor declarations and the optional RenderScript GDSL.
+
+The Runtime admits every declared root eagerly, including roots the Scripts
+never use. Each root must pass the exact defining JAR, classloader, Klum Schema,
+public unkeyed factory and resource scope checks. The outer descriptor is the
+authoritative root selection. Other Producers can write those concrete
+declarations directly. See the [Package contract](../../docs/contracts/package-distribution.md)
+and [Script renderer contract](../../docs/contracts/script-package-renderer.md).
 
 For an Operator whose `environmentOwner` is this project's own `jar`, the plugin
 generates the existing `META-INF/schelm/package.properties` from the authoritative

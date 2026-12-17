@@ -121,7 +121,6 @@ def input = CompiledProjectionProducer.from(metadata, environment, model)
 
     private def render(def application, String entry, boolean kafka = true) {
         def loader = getClass().classLoader
-        Path targets = Path.of(System.getProperty('schelm.targets'))
         Path scripts = Files.createTempDirectory(temporary, 'scripts')
         Files.writeString(scripts.resolve('projection.render.groovy'), '''
 import io.schelm.renderscript.Provides
@@ -147,6 +146,7 @@ SupplierRender.renderConfig(this, input)
         def descriptor = new ZipFile(System.getProperty('schelm.product.order')).withCloseable { zip ->
             ProductDescriptor.read(zip.getInputStream(zip.getEntry('package.yaml')).bytes, 'projection experiment')
         }
+        def targets = ReferenceInputs.targetOwners(descriptor)
         def context = new PackageRenderContext(null, targets, scripts,
             entries, ['SupplierRender.groovy'], 'projection-experiment', null,
             'order-workloads', loader)

@@ -21,26 +21,28 @@ import java.util.stream.IntStream;
 public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ScriptPackageRenderer.class);
     private final ProductDescriptor descriptor;
-    private final Path owner;
+    private final Map<String, Path> owners;
     private final ClassLoader loader;
     private final List<TargetCatalog.Registration<?>> registrations;
     private final TargetYamlBackend backend = new TargetYamlBackend();
     private final Map<KubernetesDuplicateCheck.GroupKind, KubernetesDuplicateCheck.Scope> scopes;
 
-    public ScriptPackageRenderer(ProductDescriptor descriptor, Path owner, ClassLoader loader) {
+    public ScriptPackageRenderer(ProductDescriptor descriptor, Map<String, Path> owners, ClassLoader loader) {
         this.descriptor = Objects.requireNonNull(descriptor);
-        this.owner = Objects.requireNonNull(owner, "declared targets artifact");
+        this.owners = Map.copyOf(owners);
         this.loader = Objects.requireNonNull(loader);
         if (!descriptor.scriptRenderer()) throw new IllegalArgumentException("Script renderer was not selected");
+        if (!descriptor.targetOwners().keySet().equals(this.owners.keySet()))
+            throw new IllegalArgumentException("Selected target types differ from Package declarations");
         List<TargetCatalog.Registration<?>> registrations = new ArrayList<>();
         var declaredScopes = new LinkedHashMap<KubernetesDuplicateCheck.GroupKind, KubernetesDuplicateCheck.Scope>();
-        for (String name : descriptor.targetTypes()) {
+        for (String name : new TreeSet<>(descriptor.targetOwners().keySet())) {
             try {
                 Class<?> type = Class.forName(name, false, loader);
-                PackageRendererLoader.requireRootSource(type, owner, "targetsJar");
+                PackageRendererLoader.requireRootSource(type, this.owners.get(name), "target owner");
                 if (type.getAnnotation(DSL.class) == null || Modifier.isAbstract(type.getModifiers()) || type.isInterface())
                     throw new IllegalArgumentException("Declared Script target must be a concrete Klum Schema: " + name);
-                TargetResource resource = type.getAnnotation(TargetResource.class);
+                TargetResource resource = type.getDeclaredAnnotation(TargetResource.class);
                 if (resource == null) throw new IllegalArgumentException("Declared Script target needs TargetResource GVK metadata: " + name);
                 if (!resource.apiVersion().matches("(?:[a-z0-9.-]+/)?[A-Za-z0-9]+") || resource.kind().isBlank())
                     throw new IllegalArgumentException("Invalid TargetResource GVK metadata: " + name);
@@ -70,12 +72,13 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
                                          PackageRenderContext context) {
         LOG.debug("Rendering application package");
         try {
-            if (context.classLoader() != loader || !Files.isSameFile(owner, context.targetArtifact()))
-                throw new IllegalArgumentException("Script renderer must use the selected Package loader and targets artifact");
+            if (context.classLoader() != loader)
+                throw new IllegalArgumentException("Script renderer must use the selected Package loader");
+            PackageRendererLoader.requireTargetSelection(owners, context.targetOwners());
             for (Class<?> type : List.of(application.getClass(), environment.getClass(), RenderScript.class))
                 if (Class.forName(type.getName(), false, loader) != type)
                     throw new IllegalArgumentException("Package/target class identity mismatch: " + type.getName());
-        } catch (ReflectiveOperationException | java.io.IOException failure) {
+        } catch (ReflectiveOperationException failure) {
             throw new IllegalArgumentException("Cannot verify selected Script renderer identities", failure);
         }
         // Scopes of resources written as trees are declared by their Scripts; they join the target-owned ones.

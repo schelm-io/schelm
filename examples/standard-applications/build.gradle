@@ -29,8 +29,6 @@ subprojects {
                 environment: [type: 'io.schelm.supplier.SupplierEnvironment'],
                 environments: [type: 'io.schelm.supplier.SupplierEnvironments']],
         renderer: [script: project.name == 'api-service' ? [bundle: 'manifests/resources.yml'] : [:]],
-        targets: [types: ['io.schelm.targets.pinned.ConfigMap',
-                         'io.schelm.targets.pinned.KafkaTopic', 'io.schelm.targets.pinned.KafkaUser']],
         scripts: [directory: 'render', entries: selectedEntries, helpers: ['SupplierRender.groovy']],
         provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
     ]
@@ -48,12 +46,11 @@ subprojects {
     }
     dependencies {
         bundled 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
-        bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
         providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
         applicationOwner 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
         environmentOwner 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
         environmentsOwner 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
-        targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+        targetLibraries 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
     }
 }
 

@@ -18,16 +18,16 @@ class RenderSupportSpec extends Specification {
     def 'Supplier catalog rejects a wrong defining artifact'() {
         when:
         new ScriptRenderTest(getClass().classLoader,
-            Path.of(RenderFixture.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+            [(ConfigMap): Path.of(RenderFixture.protectionDomain.codeSource.location.toURI())])
         then:
         def failure = thrown(IllegalArgumentException)
-        failure.message.contains('fixture targets')
+        failure.message.contains('fixture target owner')
     }
 
     def 'original entry cannot render an undeclared target through the support seam'() {
         given:
         def renderer = new ScriptRenderTest(getClass().classLoader,
-            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+            [(ConfigMap): Path.of(ConfigMap.protectionDomain.codeSource.location.toURI())])
         def prepared = renderer.prepare(new InputRoot('supplier', Path.of(System.getProperty('schelm.renderSources'))),
             RenderFixture.ENTRIES, ['SupplierRender.groovy'])
         def application = AuthorModels.application()
@@ -45,7 +45,7 @@ class RenderSupportSpec extends Specification {
     def 'prepared handle cannot be executed through an unrelated target configuration'() {
         given:
         def unrelated = new ScriptRenderTest(getClass().classLoader,
-            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+            [(ConfigMap): Path.of(ConfigMap.protectionDomain.codeSource.location.toURI())])
         def prepared = RenderFixture.prepare()
         def application = AuthorModels.application()
         def bindings = [metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application]
@@ -73,7 +73,7 @@ class RenderSupportSpec extends Specification {
             }
         """)
         def renderer = new ScriptRenderTest(getClass().classLoader,
-            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+            [(ConfigMap): Path.of(ConfigMap.protectionDomain.codeSource.location.toURI())])
         def prepared = renderer.prepare(new InputRoot('tree', sources), ['10-secret.render.groovy'], [])
         def application = AuthorModels.application()
 
@@ -99,7 +99,7 @@ class RenderSupportSpec extends Specification {
             }
         """)
         def renderer = new ScriptRenderTest(getClass().classLoader,
-            Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap])
+            [(ConfigMap): Path.of(ConfigMap.protectionDomain.codeSource.location.toURI())])
         def prepared = renderer.prepare(new InputRoot('tree', sources), ['10-secret.render.groovy'], [])
         def application = AuthorModels.application()
         def bindings = { List scopeNames ->

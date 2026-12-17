@@ -12,7 +12,7 @@ public final class RenderSelectionResolver {
         Path directory = inputs == null ? null : descriptor.getParent().resolve(inputs).normalize();
         if (directory != null && (!Files.isDirectory(directory) || !Files.isReadable(directory)))
             throw new IllegalArgumentException(descriptor + ": render.inputs is not a directory: " + directory);
-        return new PackageRenderContext(product.role("rendererJar"), product.role("targetsJar"), product.scriptDirectory(),
+        return new PackageRenderContext(product.role("rendererJar"), product.targetOwners(), product.scriptDirectory(),
                 product.scriptEntries(), product.scriptHelpers(), product.source(), directory, namespace, null);
     }
 }

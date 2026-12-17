@@ -538,19 +538,19 @@ class PackageResolverSpec extends Specification {
 
     def 'target types must be present in the exact declared target member before Package execution'() {
         given:
-        app = product('application', ['targets.jar': 'lib/private.jar', 'targets.types': ['example.Target']],
+        app = product('application', [renderer: [script: [:]], targets: [[jar: 'lib/private.jar', types: ['example.Target']]]],
             ['lib/private.jar': jar(['example/Target.class': [0, 1] as byte[]])])
 
         when:
         def resolved = resolve()
 
         then:
-        resolved.application().role('targetsJar').fileName.toString() == 'private.jar'
+        resolved.application().targetOwners()['example.Target'].fileName.toString() == 'private.jar'
     }
 
     def 'a declared target member cannot borrow a type from a different product member'() {
         given:
-        app = product('application', ['targets.jar': 'lib/renderer.jar', 'targets.types': ['example.Target']],
+        app = product('application', [renderer: [script: [:]], targets: [[jar: 'lib/renderer.jar', types: ['example.Target']]]],
             ['lib/private.jar': jar(['example/Target.class': [0, 1] as byte[]])])
 
         when:

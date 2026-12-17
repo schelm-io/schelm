@@ -39,7 +39,7 @@ class PackageScriptInputsSpec extends Specification {
             out.write("throw new AssertionError('hidden fallback executed')".bytes)
             out.closeEntry()
         }
-        def context = new PackageRenderContext(jar, null, scripts, ['10-main.render.groovy'], [],
+        def context = new PackageRenderContext(jar, [:], scripts, ['10-main.render.groovy'], [],
             'file:///product.zip#digest', null, null, getClass().classLoader)
 
         when:
@@ -75,7 +75,7 @@ class PackageScriptInputsSpec extends Specification {
         Path outside = temporary.resolve('outside.render.groovy')
         Files.writeString(outside, 'outside')
         Files.writeString(override.resolve('10-main.render.groovy'), "throw new IllegalStateException('override-marker')")
-        def context = new PackageRenderContext(temporary.resolve('renderer.jar'), null, scripts,
+        def context = new PackageRenderContext(temporary.resolve('renderer.jar'), [:], scripts,
             ['10-main.render.groovy'], [], 'file:///product.zip#digest', override, null, getClass().classLoader)
 
         when:
@@ -100,7 +100,7 @@ class PackageScriptInputsSpec extends Specification {
     }
 
     private PackageRenderContext context(Path scripts, List<String> entries, List<String> helpers) {
-        new PackageRenderContext(temporary.resolve('renderer.jar'), null, scripts, entries, helpers,
+        new PackageRenderContext(temporary.resolve('renderer.jar'), [:], scripts, entries, helpers,
             'file:///product.zip#reviewed-digest', null, 'ops-namespace', getClass().classLoader)
     }
     private static List<Throwable> failureChain(Throwable failure) {

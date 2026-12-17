@@ -36,27 +36,29 @@ public final class PackageRendererLoader {
                 + "declared " + declared + "; selected " + selected);
     }
 
-    /** Validate the exact target role before any renderer construction or Model evaluation. */
-    public static void requireTargetSelection(PreparedProduct product, Path selected) {
-        Path declared = product.role("targetsJar");
+    public static void requireTargetSelection(java.util.Map<String, Path> declared, java.util.Map<String, Path> selected) {
         try {
-            if (declared == null && selected == null) return;
-            if (declared != null && selected != null && Files.isSameFile(declared, selected)) return;
+            if (declared.keySet().equals(selected.keySet())) {
+                for (var root : declared.entrySet()) {
+                    if (!Files.isSameFile(root.getValue(), selected.get(root.getKey())))
+                        throw new IllegalArgumentException("Wrong selected target artifact for " + root.getKey());
+                }
+                return;
+            }
         } catch (IOException failure) {
-            throw new IllegalArgumentException("Cannot verify explicitly selected target artifact: " + selected, failure);
+            throw new IllegalArgumentException("Cannot verify selected target artifacts", failure);
         }
-        throw new IllegalArgumentException("Targets must come from explicitly selected artifact declared by Package: "
-                + "declared " + declared + "; selected " + selected);
+        throw new IllegalArgumentException("Selected target types differ from Package declarations");
     }
 
     public static void requireTargetSources(PreparedProduct product, ClassLoader loader) {
-        for (String name : product.descriptor().targetTypes()) {
+        product.targetOwners().forEach((name, owner) -> {
             try {
-                requireRootSource(Class.forName(name, false, loader), product.role("targetsJar"), "targetsJar");
+                requireRootSource(Class.forName(name, false, loader), owner, "target owner");
             } catch (ClassNotFoundException | LinkageError failure) {
-                throw new IllegalArgumentException("Cannot load declared target '" + name + "' from " + product.role("targetsJar"), failure);
+                throw new IllegalArgumentException("Cannot load declared target '" + name + "' from " + owner, failure);
             }
-        }
+        });
     }
 
     public static ApplicationPackageRenderer loadScript(PreparedProduct product, ClassLoader loader) {
@@ -64,8 +66,8 @@ public final class PackageRendererLoader {
             Class<?> implementation = Class.forName("io.schelm.renderer.ScriptPackageRenderer", true,
                     PackageRendererLoader.class.getClassLoader());
             return (ApplicationPackageRenderer) implementation.getConstructor(
-                    io.schelm.distribution.ProductDescriptor.class, Path.class, ClassLoader.class)
-                    .newInstance(product.descriptor(), product.role("targetsJar"), loader);
+                    io.schelm.distribution.ProductDescriptor.class, java.util.Map.class, ClassLoader.class)
+                    .newInstance(product.descriptor(), product.targetOwners(), loader);
         } catch (java.lang.reflect.InvocationTargetException failure) {
             Throwable cause = failure.getCause();
             if (cause instanceof RuntimeException runtime) throw runtime;

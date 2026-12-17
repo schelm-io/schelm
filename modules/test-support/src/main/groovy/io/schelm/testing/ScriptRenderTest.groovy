@@ -15,18 +15,18 @@ import io.schelm.targets.yaml.*
 
 import java.nio.file.Path
 
-/** Explicit single-artifact Supplier catalog. No completed Package/root admission is claimed. */
+/** Explicit defining-artifact Supplier catalog. No completed Package/root admission is claimed. */
 final class ScriptRenderTest {
     private final ClassLoader loader
     private final TargetCatalog targets
     private final Map scopes
 
-    ScriptRenderTest(ClassLoader loader, Path targetArtifact, List<Class<?>> types) {
+    ScriptRenderTest(ClassLoader loader, Map<Class<?>, Path> owners) {
         this.loader = Objects.requireNonNull(loader)
         def backend = new TargetYamlBackend()
         def declaredScopes = [:]
-        def registrations = List.copyOf(types).collect { type ->
-            PackageRendererLoader.requireRootSource(type, targetArtifact, 'fixture targets')
+        def registrations = Map.copyOf(owners).collect { type, owner ->
+            PackageRendererLoader.requireRootSource(type, owner, 'fixture target owner')
             if (!Class.forName(type.name, false, loader).is(type))
                 throw new IllegalArgumentException("Target class identity mismatch: ${type.name}")
             def factory = type.getField('Create').get(null)

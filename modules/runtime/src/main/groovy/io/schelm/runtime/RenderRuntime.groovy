@@ -53,7 +53,7 @@ final class RenderRuntime {
                 PackageRendererLoader.requireRootSource(environmentType,
                     environmentPackage.is(applicationPackage) ? applicationProduct.role('environmentJar') : operatorProduct.role('environmentJar'), 'environmentJar')
                 PackageRendererLoader.requireRootSource(operatorType, operatorProduct.role('environmentJar'), 'environmentJar')
-                PackageRendererLoader.requireTargetSelection(applicationProduct, renderContext.targetArtifact())
+                PackageRendererLoader.requireTargetSelection(applicationProduct.targetOwners(), renderContext.targetOwners())
                 PackageRendererLoader.requireTargetSources(applicationProduct, loader)
 
                 def definitionProduct = applicationPackage.modelClasses.containsKey('environments') ? applicationProduct : operatorProduct

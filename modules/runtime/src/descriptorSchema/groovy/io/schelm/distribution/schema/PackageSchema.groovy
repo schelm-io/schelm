@@ -4,6 +4,7 @@ package io.schelm.distribution.schema
 import io.schelm.distribution.DescriptorPaths
 import com.blackbuild.klum.ast.DSL
 import com.fasterxml.jackson.annotation.JsonPropertyOrder
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.Struct
 import com.blackbuild.klum.ast.Validate
@@ -35,12 +36,13 @@ class PackageSchema {
     /** Concrete Model roots and their exact defining JARs. */
     @Required @Struct.Required RootDeclarations roots
     /** Named standalone checkout data; Application-only. */
-    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     Map<String, InputDeclaration> inputs
     /** Application renderer implementation and exact defining JAR. */
     RendererDeclaration renderer
-    /** Optional compiled target types and their shared exact defining JAR. */
-    TargetDeclaration targets
+    /** Optional target class names mapped to their defining members. */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    List<TargetDeclaration> targets
     /** Optional externally provided Operator contract. */
     ProvidedRequirements provided
     /** Authoritative outer renderer text, ordered independently of ZIP order. */
@@ -55,15 +57,22 @@ class PackageSchema {
         if (kind == PackageKind.APPLICATION) {
             assert roots.application != null && renderer != null: 'Application requires application root and renderer'
             if (renderer.script != null) {
-                assert targets != null && !targets.types.isEmpty(): 'Script renderer requires declared targets'
+                assert !targets.isEmpty(): 'Script renderer requires declared targets'
                 assert scripts != null && !scripts.entries.isEmpty(): 'Script renderer requires declared Scripts'
+            } else {
+                assert targets.isEmpty(): 'Targets require the Script renderer'
             }
         } else {
             assert roots.environment != null: 'Operator requires environment root'
-            assert inputs.isEmpty() && roots.application == null && roots.overrides == null && renderer == null && targets == null && provided == null && scripts == null:
+            assert inputs.isEmpty() && roots.application == null && roots.overrides == null && renderer == null && targets.isEmpty() && provided == null && scripts == null:
                 'Operator cannot declare Application/renderer/target/provided/Script roles'
         }
-        ([roots.application?.jar, roots.environment?.jar, roots.environments?.jar, roots.overrides?.jar, renderer?.jar, targets?.jar] + inputs.values()*.jar).findAll { it != null }.each {
+        def types = targets.collectMany { it.types }
+        assert types.size() == types.toSet().size(): 'Duplicate target types across groups'
+        def owners = targets*.jar
+        assert owners.size() == owners.toSet().size(): 'Duplicate target owner group'
+        owners.each { assert jars.contains(it): 'Target owner is not a declared member: ' + it }
+        ([roots.application?.jar, roots.environment?.jar, roots.environments?.jar, roots.overrides?.jar, renderer?.jar] + inputs.values()*.jar).findAll { it != null }.each {
             assert jars.contains(it): 'Role jar is not a declared member: ' + it
         }
     }

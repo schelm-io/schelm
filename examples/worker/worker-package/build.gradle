@@ -13,8 +13,6 @@ def productDescriptor = [
             environments: [type: 'io.schelm.supplier.SupplierEnvironments'],
             overrides: [type: 'io.schelm.worker.WorkerEnvironments']],
     renderer: [script: [:]],
-    targets: [types: ['io.schelm.targets.pinned.ConfigMap',
-                     'io.schelm.targets.pinned.KafkaTopic', 'io.schelm.targets.pinned.KafkaUser']],
     scripts: [directory: 'render', entries: kafkaPreparation + ['10-worker.render.groovy'] + kafkaResources, helpers: ['SupplierRender.groovy']],
     provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
 ]
@@ -31,8 +29,7 @@ schelmPackage {
 dependencies {
     supplierScripts 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
     bundled project(':worker-config-projection')
-    bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
-    targetsOwner 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    targetLibraries 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
     providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
     applicationOwner project(':worker-schema')
     environmentsOwner 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'

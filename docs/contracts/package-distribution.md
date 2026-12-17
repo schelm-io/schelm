@@ -268,6 +268,20 @@ renderer and target class must occur in its declared defining JAR. Thin descript
 remain incidental compile resources and cannot override any outer field. Only
 explicit member JARs become ordinary file URLs in one parent-first loader, in App
 then Operator descriptor order. The extraction directory itself is never a load URL.
+The Script renderer’s `targets` sequence groups fully qualified target types by original
+`lib/` member. Each owner and each type occurs once across the sequence.
+
+```yaml
+targets:
+  - jar: lib/example-supplier-5.1.0.jar
+    types:
+      - example.supplier.SupplierDeployment
+```
+
+The Gradle Producer generates these groups from explicit artifact selection.
+The outer descriptor supplies the complete declared selection for Runtime
+admission. Custom Producers can supply the groups directly.
+
 Actual root/renderer/target class CodeSource and types are checked before renderer
 construction or Model evaluation; Order keeps its additional exact identity checks.
 

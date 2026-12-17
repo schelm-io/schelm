@@ -6,6 +6,8 @@ plugins {
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 dependencies {
     implementation localGroovy()
+    implementation 'org.ow2.asm:asm:9.9.1'
+    testImplementation 'junit:junit:4.13.2'
     // Used only by the isolated validation launcher, never Gradle's plugin classloader.
     compileOnly libs.groovy.core
 }

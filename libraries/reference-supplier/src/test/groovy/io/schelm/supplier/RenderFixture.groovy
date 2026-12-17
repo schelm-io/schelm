@@ -16,7 +16,7 @@ final class RenderFixture {
     static final List<String> ENTRIES = (KAFKA_PREPARATION + ['prepare-neutral.render.groovy',
         '10-neutral.render.groovy'] + KAFKA_RESOURCES + '20-options.render.groovy').asImmutable()
     static final ScriptRenderTest RENDERER = new ScriptRenderTest(RenderFixture.classLoader,
-        Path.of(ConfigMap.protectionDomain.codeSource.location.toURI()), [ConfigMap, KafkaTopic, KafkaUser])
+        [ConfigMap, KafkaTopic, KafkaUser].collectEntries { [(it): Path.of(it.protectionDomain.codeSource.location.toURI())] })
 
     static ScriptRenderTest.PreparedRender prepare(Path sources = Path.of(System.getProperty('schelm.renderSources'))) {
         RENDERER.prepare(new InputRoot('standard-supplier', sources), ENTRIES, ['SupplierRender.groovy'])

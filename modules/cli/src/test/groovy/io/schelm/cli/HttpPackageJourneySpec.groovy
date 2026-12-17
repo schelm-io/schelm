@@ -659,7 +659,7 @@ class HttpPackageJourneySpec extends Specification {
         } else if (problem == 'wrong overrides member') {
             rewriteProduct(root, [:], ['package.yaml': { text ->
                 def data = new groovy.yaml.YamlSlurper().parseText(text)
-                data.roots.overrides.jar = data.targets.jar
+                data.roots.overrides.jar = data.targets[0].jar
                 groovy.json.JsonOutput.toJson(data)
             }])
         } else if (problem == 'missing packaged text') {

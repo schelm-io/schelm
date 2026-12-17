@@ -37,7 +37,6 @@ final class SchelmRenderSources {
                 task.setGroup("schelm");
                 task.setDescription("Refreshes local IntelliJ metadata for the selected RenderScripts.");
                 task.getEntries().set(extension.getEntries());
-                task.getTargetTypes().convention(List.of());
                 task.getSourceDirectory().set(extension.getSourceDirectory());
                 task.getImportedDirectory().set(project.getLayout().dir(imported.map(Sync::getDestinationDir)));
                 task.getSourceFiles().from(task.getSourceDirectory(), task.getImportedDirectory());
