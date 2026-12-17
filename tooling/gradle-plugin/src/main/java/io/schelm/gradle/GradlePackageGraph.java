@@ -6,6 +6,9 @@ import org.gradle.api.GradleException;
 import org.gradle.api.artifacts.*;
 import org.gradle.api.artifacts.component.ComponentIdentifier;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
+import org.gradle.api.artifacts.component.ModuleComponentSelector;
+import org.gradle.api.artifacts.component.ProjectComponentSelector;
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.result.*;
 import org.gradle.maven.MavenModule;
@@ -51,6 +54,52 @@ final class GradlePackageGraph {
             if (!file.getName().matches("[A-Za-z0-9][A-Za-z0-9._+-]*\\.jar") || !names.add(file.getName().toLowerCase(Locale.ROOT)))
                 throw new GradleException("Ambiguous or unsupported bundled JAR filename: " + file);
         return selected.stream().sorted(Comparator.comparing(File::getName)).toList();
+    }
+
+    static Set<File> targetArtifacts(Configuration declarations, Configuration bundled, List<File> selected, File ownJar) {
+        Set<File> targets = new HashSet<>();
+        if (ownJar != null) {
+            if (!selected.contains(ownJar))
+                throw new GradleException("The selected own target JAR must be a bundled member: " + ownJar);
+            targets.add(ownJar);
+        }
+        if (declarations.getDependencies().isEmpty()) return targets;
+        var root = bundled.getIncoming().getResolutionResult().getRootComponent().get();
+        String buildPath = ((ProjectComponentIdentifier) root.getId()).getBuild().getBuildPath();
+        var artifacts = bundled.getResolvedConfiguration().getResolvedArtifacts();
+        for (var declaration : declarations.getDependencies()) {
+            Set<ComponentIdentifier> components = new HashSet<>();
+            for (var edge : root.getDependencies()) {
+                if (!edge.isConstraint() && requested(declaration, edge, buildPath))
+                    components.add(resolved(edge).getSelected().getId());
+            }
+            var matches = artifacts.stream()
+                .filter(artifact -> components.contains(artifact.getId().getComponentIdentifier()))
+                .map(ResolvedArtifact::getFile).distinct().toList();
+            if (components.size() != 1 || matches.size() != 1 || !selected.contains(matches.getFirst()))
+                throw new GradleException("Target library must resolve to one original bundled JAR: " + declaration
+                    + "; resolved components: " + components + "; resolved files: " + matches);
+            targets.add(matches.getFirst());
+        }
+        return targets;
+    }
+
+    private static boolean requested(Dependency declaration, DependencyResult edge, String buildPath) {
+        return switch (edge.getRequested()) {
+            case ProjectComponentSelector project -> declaration instanceof ProjectDependency dependency
+                && project.getBuildPath().equals(buildPath) && project.getProjectPath().equals(dependency.getPath());
+            case ModuleComponentSelector module -> declaration instanceof ExternalModuleDependency dependency
+                && module.getGroup().equals(dependency.getGroup()) && module.getModule().equals(dependency.getName())
+                && sameVersionRequest(module.getVersionConstraint(), dependency.getVersionConstraint());
+            default -> false;
+        };
+    }
+
+    private static boolean sameVersionRequest(VersionConstraint first, VersionConstraint second) {
+        return first.getRequiredVersion().equals(second.getRequiredVersion())
+            && first.getPreferredVersion().equals(second.getPreferredVersion())
+            && first.getStrictVersion().equals(second.getStrictVersion())
+            && first.getRejectedVersions().equals(second.getRejectedVersions());
     }
 
     private static boolean sameArtifact(ResolvedArtifact first, ResolvedArtifact second) {

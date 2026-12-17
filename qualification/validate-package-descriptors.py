@@ -51,7 +51,7 @@ def main():
     controls = {
         "unknown-root": lambda d: d.update(unknown=True),
         "unknown-role": lambda d: d["renderer"].update(unknown=True),
-        "application-scope-authority": lambda d: d["targets"].update(scopes={d["targets"]["types"][0]: "namespaced"}),
+        "application-scope-authority": lambda d: d["targets"][0].update(scopes={d["targets"][0]["types"][0]: "namespaced"}),
         "missing-version": lambda d: d.pop("version"),
         "wrong-kind": lambda d: d.update(kind="library"),
         "wrong-format": lambda d: d.update(format="99"),

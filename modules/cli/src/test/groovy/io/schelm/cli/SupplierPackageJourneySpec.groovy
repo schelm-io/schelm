@@ -90,7 +90,7 @@ class SupplierPackageJourneySpec extends Specification {
                 def descriptor = new YamlSlurper().parseText(product.getInputStream(product.getEntry('package.yaml')).getText('UTF-8'))
                 assert descriptor.renderer.script != null
                 assert !descriptor.renderer.containsKey('jar')
-                assert !descriptor.targets.containsKey('scopes')
+                assert !descriptor.targets[0].containsKey('scopes')
                 String prep = application == 'sync-service' ? 'main.render.groovy' : 'prepare-neutral.render.groovy'
                 def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy',
                                         'prepare-kafka-user.render.groovy']
@@ -310,7 +310,7 @@ class SupplierPackageJourneySpec extends Specification {
             archive.entries().toList().findAll { !it.directory }.each { entry -> entries[entry.name] = archive.getInputStream(entry).bytes }
         }
         Map descriptor = new YamlSlurper().parseText(new String(entries['package.yaml'], 'UTF-8'))
-        descriptor.roots.environments.jar = descriptor.targets.jar
+        descriptor.roots.environments.jar = descriptor.targets[0].jar
         entries['package.yaml'] = yaml(descriptor).getBytes('UTF-8')
         new ZipOutputStream(Files.newOutputStream(product)).withCloseable { zip ->
             entries.each { name, bytes -> zip.putNextEntry(new ZipEntry(name)); zip.write(bytes); zip.closeEntry() }

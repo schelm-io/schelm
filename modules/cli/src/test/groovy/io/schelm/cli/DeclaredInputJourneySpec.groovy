@@ -294,7 +294,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
     def 'data classes must be in their exact declared defining JAR before Model loading'() {
         given:
         Path checkout = copyCheckout()
-        changeProduct(checkout) { it.inputs.topicCatalog.jar=it.targets.jar }
+        changeProduct(checkout) { it.inputs.topicCatalog.jar=it.targets[0].jar }
         when:
         def result = invokeAt(temporary, ['resolve', checkout.toString()])
         then:

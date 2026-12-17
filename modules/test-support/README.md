@@ -8,7 +8,7 @@ an assignment-owned Maven repository and publish API/runtime/target-yaml first.
 The authoritative qualification runner publishes this artifact before the
 separately built standard Supplier tests consume its coordinates.
 
-- `ScriptRenderTest(loader, targetArtifact, explicitTypes)` owns an immutable
+- `ScriptRenderTest(loader, ownersByClass)` owns an immutable
   single-artifact fixture catalog. It invokes public unkeyed factories and the
   production target backend, preserving artifact/type identity checks.
 - `prepare(inputRoot, entries, helpers)` captures original selected source through

@@ -8,7 +8,8 @@ implementation class, fictitious renderer JAR, scanning, service registry or thi
 runtime Package role. Class rendering remains useful for native integrations such
 as Keycloak.
 
-The Script form requires nonempty `targets.types` and `scripts.entries`.
+The Script form requires nonempty `targets` and `scripts.entries`. Each target
+group declares its original Package JAR and the fully qualified names it owns.
 Each selected target declares its required `TargetResource.scope` (`NAMESPACED`
 or `CLUSTER`). Targets retain one explicit original defining JAR. Registration
 verifies the selected loader, defining artifact, concrete Klum Schema,

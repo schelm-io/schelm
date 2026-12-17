@@ -283,9 +283,14 @@ public final class ProductArchive {
             if (type != null && !Objects.equals(owner, classes.get(type.replace('.', '/') + ".class")))
                 throw invalid("Missing " + role[0] + " in its declared " + role[1], String.valueOf(owner));
         }
-        for (String target : descriptor.targetTypes())
-            if (!Objects.equals(descriptor.roleJar("targetsJar"), classes.get(target.replace('.', '/') + ".class")))
-                throw invalid("Missing targetTypes class in its declared targetsJar", target);
+        for (var target : descriptor.targetOwners().entrySet()) {
+            String actual = classes.get(target.getKey().replace('.', '/') + ".class");
+            if (actual == null)
+                throw invalid("Missing declared target class", target.getKey());
+            if (!target.getValue().equals(actual))
+                throw invalid("Wrong defining JAR for target " + target.getKey(),
+                        "declared " + target.getValue() + ", actual " + actual);
+        }
         for (var input : descriptor.inputs().values())
             if (!Objects.equals(input.getJar(), classes.get(input.getType().replace('.', '/') + ".class")))
                 throw invalid("Missing input type in its declared defining JAR", input.getName());

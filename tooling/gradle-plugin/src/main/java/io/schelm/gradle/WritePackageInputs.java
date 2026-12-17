@@ -26,6 +26,7 @@ public abstract class WritePackageInputs extends DefaultTask {
     @Input public abstract MapProperty<String, List<String>> getOwnerPaths();
     @InputFiles @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getComponentFiles();
+    @InputFile @PathSensitive(PathSensitivity.NONE) public abstract RegularFileProperty getTargetDeclarations();
     @OutputFile public abstract RegularFileProperty getDescriptorInput();
     @OutputFile public abstract RegularFileProperty getEvidenceFile();
 
@@ -33,14 +34,16 @@ public abstract class WritePackageInputs extends DefaultTask {
     @TaskAction public void write() throws Exception {
         Map<String, Object> evidence = (Map<String, Object>) new JsonSlurper().parseText(getResolutionEvidence().get());
         Map<String, Object> descriptor = (Map<String, Object>) new JsonSlurper().parseText(JsonOutput.toJson(getDescriptor().get()));
-        for (String reserved : List.of("format", "representation", "runtime", "version", "jars"))
-            if (descriptor.containsKey(reserved)) throw new GradleException("Use packageVersion; '" + reserved + "' is supplied by the plugin");
+        for (String reserved : List.of("format", "representation", "runtime", "version", "jars", "targets"))
+            if (descriptor.containsKey(reserved)) throw new GradleException("Descriptor field '" + reserved + "' is supplied by the plugin");
         descriptor.putAll(Map.of("format", "1", "representation", "compiled", "runtime", "1", "version", getPackageVersion().get()));
         List<Map<String, Object>> artifacts = (List<Map<String, Object>>) evidence.get("artifacts");
         Map<String, File> selected = new TreeMap<>();
         for (var artifact : artifacts) if (artifact.get("location") != null)
             selected.put((String) artifact.get("location"), new File((String) artifact.get("file")));
         descriptor.put("jars", new ArrayList<>(selected.keySet()));
+        var targets = (List<?>) new JsonSlurper().parse(getTargetDeclarations().get().getAsFile());
+        if (!targets.isEmpty()) descriptor.put("targets", targets);
         for (var owner : getOwnerPaths().get().entrySet()) {
             if (owner.getValue().isEmpty()) continue;
             File file = new File(owner.getValue().getFirst());

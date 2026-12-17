@@ -8,4 +8,5 @@ com.blackbuild.klum-ast-schema:com.blackbuild.klum-ast-schema.gradle.plugin:4.3.
 com.blackbuild.klum.ast:klum-ast-gradle-plugin:4.3.0-m.4=classpath
 io.schelm.package:io.schelm.package.gradle.plugin:0.1.0-SNAPSHOT=classpath
 io.schelm:schelm-gradle-plugin:0.1.0-SNAPSHOT=classpath
+org.ow2.asm:asm:9.9.1=classpath
 empty=

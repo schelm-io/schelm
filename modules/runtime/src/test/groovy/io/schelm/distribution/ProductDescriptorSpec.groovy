@@ -16,8 +16,8 @@ class ProductDescriptorSpec extends Specification {
         [format: '1', representation: 'compiled', runtime: '1', kind: 'application', id: 'example', version: '1',
          jars: ['lib/schema.jar', 'lib/renderer.jar'],
          roots: [application: [type: 'not.loaded.Application', jar: 'lib/schema.jar', schemas: []]],
-         renderer: [type: 'not.loaded.Renderer', jar: 'lib/renderer.jar'],
-         targets: [jar: 'lib/schema.jar', types: ['not.loaded.SecondTarget', 'not.loaded.FirstTarget']],
+         renderer: [script: [bundle: 'application.yaml']],
+         targets: [[jar: 'lib/schema.jar', types: ['not.loaded.SecondTarget', 'not.loaded.FirstTarget']]],
          scripts: [directory: 'render', entries: ['20-second.render.groovy', '10-first.render.groovy'],
                    helpers: ['Second.groovy', 'First.groovy']]]
     }
@@ -88,7 +88,7 @@ class ProductDescriptorSpec extends Specification {
         repeated.yaml() == bytes
         repeated.scriptEntries() == ['20-second.render.groovy', '10-first.render.groovy']
         repeated.scriptHelpers() == ['Second.groovy', 'First.groovy']
-        repeated.targetTypes() == ['not.loaded.SecondTarget', 'not.loaded.FirstTarget']
+        repeated.targetOwners() == ['not.loaded.SecondTarget': 'lib/schema.jar', 'not.loaded.FirstTarget': 'lib/schema.jar']
     }
 
     static Map scriptContract() {
@@ -111,7 +111,7 @@ class ProductDescriptorSpec extends Specification {
         repeated.renderEntryPoint() == null
         repeated.roleJar('rendererJar') == null
         repeated.scriptBundle() == (bundle ?: 'application.yaml')
-        !repeated.toStruct().targets.containsKey('scopes')
+        !repeated.toStruct().targets[0].containsKey('scopes')
 
         where:
         bundle << [null, 'manifests/resources.yml']
@@ -131,9 +131,10 @@ class ProductDescriptorSpec extends Specification {
         where:
         problem | mutation
         'mixed class' | { it.renderer.type = 'not.loaded.Renderer'; it.renderer.jar = 'lib/renderer.jar' }
+        'native renderer with targets' | { it.renderer = [type: 'not.loaded.Renderer', jar: 'lib/renderer.jar'] }
         'missing targets' | { it.remove('targets') }
         'missing Scripts' | { it.remove('scripts') }
-        'removed scope authority' | { it.targets.scopes = ['not.loaded.FirstTarget': 'namespaced'] }
+        'removed scope authority' | { it.targets[0].scopes = ['not.loaded.FirstTarget': 'namespaced'] }
         'absolute bundle' | { it.renderer.script.bundle = '/out.yaml' }
         'traversal bundle' | { it.renderer.script.bundle = '../out.yaml' }
         'case empty segment' | { it.renderer.script.bundle = 'a//out.yaml' }
@@ -196,7 +197,7 @@ class ProductDescriptorSpec extends Specification {
         emitted.operatorId() == scalar
         emitted.operatorVersion() == scalar
         emitted.scriptEntries() == expected.scripts.entries
-        emitted.targetTypes() == expected.targets.types
+        emitted.targetOwners().keySet() == expected.targets[0].types.toSet()
 
         where:
         label             | scalar
@@ -311,13 +312,19 @@ class ProductDescriptorSpec extends Specification {
         'application root'      | { it.roots.remove('application') }
         'renderer required'     | { it.remove('renderer') }
         'empty jars'            | { it.jars = [] }
-        'empty targets'         | { it.targets.types = [] }
-        'duplicate targets'     | { it.targets.types = ['example.Type', 'example.Type'] }
-        'invalid target'        | { it.targets.types = ['invalid/path'] }
+        'empty targets'         | { it.targets[0].types = [] }
+        'duplicate targets'     | { it.targets[0].types = ['example.Type', 'example.Type'] }
+        'invalid target'        | { it.targets[0].types = ['invalid/path'] }
+        'undeclared owner'      | { it.targets[0].jar = 'lib/missing.jar' }
+        'repeated owner'        | { it.targets << [jar: 'lib/schema.jar', types: ['example.Other']] }
+        'repeated cross-owner type' | {
+            it.jars << 'lib/other.jar'
+            it.targets << [jar: 'lib/other.jar', types: [it.targets[0].types.first()]]
+        }
         'schema traversal'      | { it.roots.application.schemas = ['../outside.schema.json'] }
         'schema case alias'     | { it.roots.application.schemas = ['App.schema.json', 'APP.schema.json'] }
         'blank schema'          | { it.roots.application.schemas = [''] }
-        'undeclared jar'        | { it.renderer.jar = 'lib/absent.jar' }
+        'undeclared jar'        | { it.roots.application.jar = 'lib/absent.jar' }
         'duplicate jars'        | { it.jars += ['lib/schema.jar'] }
         'case alias jars'       | { it.jars += ['lib/SCHEMA.jar'] }
         'empty scripts'         | { it.scripts.entries = [] }

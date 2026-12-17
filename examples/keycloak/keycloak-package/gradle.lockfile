@@ -54,4 +54,4 @@ org.snakeyaml:snakeyaml-engine:3.2=bundled,packageSbomTooling,providedRuntime,re
 org.spockframework:spock-bom:2.4-groovy-5.0=spock,testCompileClasspath,testRuntimeClasspath
 org.spockframework:spock-core:2.4-groovy-5.0=spock,testCompileClasspath,testRuntimeClasspath
 org.yaml:snakeyaml:2.5=bundled,packageSbomTooling,providedRuntime,renderCompiler
-empty=annotationProcessor,applicationOwner,environmentOwner,environmentsOwner,overridesOwner,providedOperator,renderAnnotationProcessor,renderCompileClasspath,renderRuntimeClasspath,rendererOwner,targetsOwner,testAnnotationProcessor
+empty=annotationProcessor,applicationOwner,environmentOwner,environmentsOwner,overridesOwner,providedOperator,renderAnnotationProcessor,renderCompileClasspath,renderRuntimeClasspath,rendererOwner,testAnnotationProcessor

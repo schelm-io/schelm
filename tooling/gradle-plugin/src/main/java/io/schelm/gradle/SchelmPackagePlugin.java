@@ -24,7 +24,7 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
     private static final Map<String, String> OWNERS = Map.of(
         "roots.application", "applicationOwner", "roots.environment", "environmentOwner",
         "roots.environments", "environmentsOwner", "roots.overrides", "overridesOwner",
-        "renderer", "rendererOwner", "targets", "targetsOwner");
+        "renderer", "rendererOwner");
 
     @Override public void apply(Project project) {
         project.getPluginManager().apply("base");
@@ -45,7 +45,10 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         String toolingVersion = toolingVersion();
         extension.getArtifactId().convention(project.getName() + "-package");
         extension.getDescriptor().convention(Map.of());
+        extension.getOwnTargetLibrary().convention(false);
         var bundled = configuration(project, "bundled", true);
+        var targetLibraries = project.getConfigurations().dependencyScope("targetLibraries").get();
+        bundled.extendsFrom(targetLibraries);
         var runtime = configuration(project, "providedRuntime", true);
         var operator = configuration(project, "providedOperator", true);
         Map<String, Configuration> owners = new TreeMap<>();
@@ -74,6 +77,8 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
             }
             if (p.getTasks().findByName("jar") instanceof Jar jar) {
                 ownJar.set(jar.getArchiveFile());
+                if (extension.getOwnTargetLibrary().get())
+                    p.getDependencies().add(bundled.getName(), p.files(jar.getArchiveFile()));
                 Map<String, Object> identity = new LinkedHashMap<>();
                 identity.put("group", p.getGroup().toString()); identity.put("name", p.getName());
                 identity.put("version", p.getVersion().toString());
@@ -105,10 +110,20 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
             GradlePackageGraph.identity(extension.getGroupId().get(), extension.getArtifactId().get(), extension.getPackageVersion().get(), null, "zip"),
             ownJar.isPresent() ? ownJar.get().getAsFile() : null, publishedIdentity(publishing, publication,
                 ownJar.isPresent() ? ownJar.get().getAsFile() : null, ownIdentity.getOrElse(Map.of()))));
+        var targetRoots = project.getTasks().register("scanTargetLibraries", ScanTargetLibraries.class, task -> {
+            task.setGroup("schelm");
+            task.dependsOn(project.provider(() -> bundlePrerequisites(project, bundled, task, extension.getOwnTargetLibrary().get())));
+            task.getArtifacts().from(project.provider(() -> GradlePackageGraph.targetArtifacts(
+                targetLibraries, bundled, selected.get(),
+                extension.getOwnTargetLibrary().get() ? ownJar.get().getAsFile() : null)));
+            task.getDeclarations().set(project.getLayout().getBuildDirectory().file("package-input/targets.json"));
+        });
+        var targets = targetRoots.flatMap(ScanTargetLibraries::getDeclarations);
         var inputs = project.getTasks().register("writePackageInputs", WritePackageInputs.class, task -> {
             task.getDescriptor().set(extension.getDescriptor());
             task.getPackageVersion().set(extension.getPackageVersion());
             task.getResolutionEvidence().set(evidence);
+            task.getTargetDeclarations().set(targets);
             task.dependsOn(bundled, runtime, operator);
             task.getComponentFiles().from(bundled, runtime, operator);
             owners.forEach((role, config) -> {
@@ -146,13 +161,12 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
             task.getEnvironmentType().set(declaration.map(value -> descriptorString(value, "roots", "environment", "type")));
             task.getOperatorId().set(declaration.map(value -> descriptorString(value, "provided", "operator", "id")));
             task.getOperatorVersion().set(declaration.map(value -> descriptorString(value, "provided", "operator", "version")));
-            task.getTargetTypes().set(declaration.map(value -> descriptorList(value, "targets", "types")));
+            task.getTargetDeclarations().set(targets);
             task.getOperatorLibraries().from(operator);
         });
         validateRender.configure(task -> {
             task.getSourceDirectory().set(extension.getRenderDirectory());
-            task.dependsOn(project.provider(() -> bundled.getBuildDependencies().getDependencies(task).stream()
-                .filter(dependency -> !dependency.getName().equals("jar") || !dependency.getProject().equals(project)).toList()));
+            task.dependsOn(project.provider(() -> bundlePrerequisites(project, bundled, task, false)));
         });
         var product = archive(project, "packageZip", "distributions", extension, descriptor, bom, selected, writeDescriptor, generate, bundled);
         product.configure(task -> task.dependsOn(validateRender));
@@ -181,6 +195,12 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         project.getTasks().named(LifecycleBasePlugin.ASSEMBLE_TASK_NAME).configure(task -> task.dependsOn(product));
         project.getTasks().named(LifecycleBasePlugin.CHECK_TASK_NAME).configure(task -> task.dependsOn(verify));
         publication.artifact(product, artifact -> artifact.builtBy(verify));
+    }
+
+    private static List<? extends Task> bundlePrerequisites(Project project, Configuration bundled, Task task, boolean ownJar) {
+        return bundled.getBuildDependencies().getDependencies(task).stream()
+            .filter(dependency -> ownJar || !dependency.getName().equals("jar") || !dependency.getProject().equals(project))
+            .toList();
     }
 
     static String toolingVersion() {

@@ -243,7 +243,10 @@ afterEvaluate {
     text = descriptor.read_text()
     assert "def modelType = 'example.app.ServiceApplication'" in text
     assert "def environmentType = 'example.ops.Platform'" in text
-    assert "def targetTypes = ['io.schelm.targets.pinned.ConfigMap']" in text
+    target_line = next(line for line in text.splitlines() if line.startswith('def targetTypes = '))
+    assert ast.literal_eval(target_line.split(' = ', 1)[1]) == [
+        f'io.schelm.targets.pinned.{name}' for name in ('ConfigMap', 'Deployment', 'KafkaTopic', 'KafkaUser', 'Service')
+    ]
     selected = next(line for line in text.splitlines() if line.startswith('def entryPaths = '))
     assert set(ast.literal_eval(selected.split(' = ', 1)[1])) == {
         (probe / 'src/shared/render/main.render.groovy').as_posix(),
@@ -323,7 +326,7 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
            '-PinheritedTarget')
     with ZipFile(product) as package:
         descriptor = yaml.safe_load(package.read('package.yaml'))
-        assert descriptor['targets'] == {'jar': f'lib/{supplier.name}', 'types': [target]}
+        assert descriptor['targets'] == [{'jar': f'lib/{supplier.name}', 'types': [target]}]
         assert descriptor['scripts']['entries'] == [source.name]
         assert package.read(f'render/{source.name}') == source.read_bytes()
         for jar in [supplier, manifests]:
@@ -355,6 +358,147 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
                                   application / 'src/inherited/InheritedTargetJavaProbe.java'])
     results.append({'check': 'inherited-target-libraries-and-package',
                     'sha256': {artifact.name: digest(artifact) for artifact in (product, cli, supplier, manifests)}})
+
+
+def local_target_libraries_control(gradle, run, java, cli, checkout, repository, operator, output, results):
+    application = checkout / 'application'
+    tasks = ('verifyPackageAssembly', 'prepareSchelmIde', '-PlocalTargetLibraries',
+             '-PsupplierVersion=5.1.1', '-PpackageVersion=1.2.0-rc.1')
+    candidate = application / 'build/distributions/example-inherited-package-1.2.0-rc.1.zip'
+    project_source = application / 'custom-targets/src/main/groovy/example/targets/ProjectDeployment.groovy'
+    own_source = application / 'src/targetLibraries/groovy/example/app/LocalDeployment.groovy'
+    script = application / 'src/inherited/render/deployment.render.groovy'
+    original_script = script.read_text()
+    multi_target_script = original_script + """
+render(example.app.LocalDeployment) {
+    apiVersion 'apps/v1'
+    kind 'Deployment'
+    metadata { name 'local-inventory' }
+    spec {
+        replicas 0
+        selector { matchLabels identity }
+        template {
+            metadata { labels identity }
+            spec { containers { container { name 'app'; image 'example/inventory:1' } } }
+        }
+    }
+}
+render(example.targets.ProjectDeployment) {
+    apiVersion 'apps/v1'
+    kind 'Deployment'
+    metadata { name 'project-inventory' }
+    spec {
+        replicas 0
+        selector { matchLabels identity }
+        template {
+            metadata { labels identity }
+            spec { containers { container { name 'app'; image 'example/inventory:1' } } }
+        }
+    }
+}
+"""
+    script.write_text(multi_target_script)
+    gradle('application', 'local-target-libraries', *tasks, coverage=True)
+    original_sha = digest(candidate)
+    reused = gradle('application', 'local-target-libraries-cache', *tasks, coverage=True)
+    assert 'Configuration cache entry reused' in reused
+    assert ':scanTargetLibraries UP-TO-DATE' in reused and ':generateRenderGdsl UP-TO-DATE' in reused
+    assert digest(candidate) == original_sha
+
+    supplier = repository / 'example/schelm/example-supplier/5.1.1/example-supplier-5.1.1.jar'
+    project = application / 'custom-targets/build/libs/custom-targets-1.0.0.jar'
+    own = application / 'build/libs/example-application-9.0.0.jar'
+    selected = [(project, 'example.targets.ProjectDeployment'), (own, 'example.app.LocalDeployment'),
+                (supplier, 'example.supplier.SupplierDeployment')]
+    expected = [{'jar': f'lib/{jar.name}', 'types': [name]} for jar, name in selected]
+    gdsl = application / 'build/idea/schelm-render-gdsl/schelm-render.gdsl'
+    original_gdsl = gdsl.read_bytes()
+    assert f'def targetTypes = {sorted(name for _, name in selected)}' in original_gdsl.decode()
+    with ZipFile(candidate) as package:
+        descriptor = yaml.safe_load(package.read('package.yaml'))
+        assert descriptor['targets'] == expected
+        assert 'lib/private-leaf-5.1.1.jar' in descriptor['jars']
+        assert 'lib/schelm-manifests-kubernetes-strimzi-0.1.0-SNAPSHOT.jar' in descriptor['jars']
+        assert 'lib/example-supplier-5.1.0.jar' not in descriptor['jars']
+        assert package.read('render/deployment.render.groovy') == script.read_bytes()
+        components = {component['bom-ref']: component
+                      for component in json.loads(package.read('metadata/sbom.cdx.json'))['components']}
+        for jar, _ in selected:
+            member = f'lib/{jar.name}'
+            assert package.read(member) == jar.read_bytes()
+            assert {'alg': 'SHA-256', 'content': digest(jar)} in components[member]['hashes']
+        supplier_member = f'lib/{supplier.name}'
+        assert components[supplier_member]['purl'] == 'pkg:maven/example.schelm/example-supplier@5.1.1'
+
+    gitops = output / 'local-target-libraries-gitops'
+    shutil.copytree(checkout / 'gitops/models', gitops / 'models')
+    (gitops / 'packages').mkdir()
+    shutil.copy2(operator, gitops / 'packages' / operator.name)
+    promoted = gitops / 'packages/example-inherited-package-1.2.0.zip'
+    run('local-target-libraries-promote', [java, '-jar', cli, 'promote', candidate,
+                                          '--to-version', '1.2.0', '--output', promoted])
+    with ZipFile(candidate) as before, ZipFile(promoted) as after:
+        assert yaml.safe_load(after.read('package.yaml'))['targets'] == expected
+        for member in descriptor['jars'] + ['render/deployment.render.groovy']:
+            assert after.read(member) == before.read(member)
+    definition = (checkout / 'gitops/schelm.yaml').read_text().replace(
+        'example-application-package-', 'example-inherited-package-')
+    (gitops / 'schelm.yaml').write_text(definition)
+    publication = output / 'local-target-libraries-rendered'
+    run('local-target-libraries-resolve', [java, '-jar', cli, 'resolve', gitops])
+    render = [java, '-jar', cli, 'render', gitops, '--environment', 'test', '--output', publication]
+    run('local-target-libraries-render', render)
+    previous = {p.relative_to(publication): p.read_bytes() for p in publication.rglob('*') if p.is_file()}
+    documents = list(yaml.safe_load_all(previous[Path('application.yaml')]))
+    assert all(document['kind'] == 'Deployment' for document in documents)
+    assert {document['metadata']['name'] for document in documents} == {
+        'inventory', 'local-inventory', 'project-inventory',
+    }
+
+    def resolve_candidate(label):
+        shutil.copy2(candidate, gitops / 'packages' / candidate.name)
+        (gitops / 'schelm.yaml').write_text(definition.replace('1.2.0', '1.2.0-rc.1'))
+        (gitops / 'schelm.lock').unlink()
+        run(label, [java, '-jar', cli, 'resolve', gitops])
+
+    project_text = project_source.read_text()
+    own_text = own_source.read_text()
+    invalid = own_source.with_name('UnusedInvalidDeployment.groovy')
+    try:
+        script.write_text(multi_target_script.replace("name 'local-inventory'", "name 'inventory'"))
+        gradle('application', 'local-target-libraries-duplicate-assembly', *tasks)
+        resolve_candidate('local-target-libraries-duplicate-resolve')
+        run('local-target-libraries-duplicate-render', render, expected='DUPLICATE_RESOURCE', expected_code=10)
+        assert previous == {p.relative_to(publication): p.read_bytes() for p in publication.rglob('*') if p.is_file()}
+        script.write_text(original_script)
+        # Keep project classes bundled while removing their direct marker.
+        project_source.write_text(project_text.split('@TargetResource', 1)[0] + 'class ProjectDeployment extends Deployment {}\n')
+        invalid.write_text(own_text.replace('@DSL\n', '').replace(
+            'class LocalDeployment extends Deployment {}', 'class UnusedInvalidDeployment {}'))
+        changed = gradle('application', 'local-target-libraries-changed-inputs', *tasks, coverage=True)
+        assert 'Configuration cache entry reused' in changed
+        assert '> Task :scanTargetLibraries\n' in changed and '> Task :generateRenderGdsl\n' in changed
+        assert 'ProjectDeployment' not in gdsl.read_text() and 'UnusedInvalidDeployment' in gdsl.read_text()
+        with ZipFile(candidate) as package:
+            changed_targets = yaml.safe_load(package.read('package.yaml'))['targets']
+        assert changed_targets == [
+            {'jar': f'lib/{own.name}', 'types': ['example.app.LocalDeployment', 'example.app.UnusedInvalidDeployment']},
+            expected[-1],
+        ]
+        resolve_candidate('unused-invalid-target-resolve')
+        run('unused-invalid-target-render', [*render[:3], '--stacktrace', *render[3:]],
+            expected='Declared Script target must be a concrete Klum Schema: example.app.UnusedInvalidDeployment',
+            expected_code=6)
+        assert previous == {p.relative_to(publication): p.read_bytes() for p in publication.rglob('*') if p.is_file()}
+    finally:
+        project_source.write_text(project_text)
+        invalid.unlink(missing_ok=True)
+        script.write_text(multi_target_script)
+    gradle('application', 'local-target-libraries-restored', *tasks)
+    assert gdsl.read_bytes() == original_gdsl and digest(candidate) == original_sha
+    script.write_text(original_script)
+    results.append({'check': 'project-own-and-conflict-selected-targets', 'targets': expected,
+                    'candidateSha256': original_sha, 'promotedSha256': digest(promoted)})
 
 
 def main():
@@ -749,6 +893,8 @@ public final class Contract {
     gradle('application', 'dependency-graph-restored', *producer_tasks)
     assert digest(product) == before
     results.append({'check': 'private-jar-bytes-and-real-dependency-graph-change', 'passed': True})
+
+    local_target_libraries_control(gradle, run, java, cli, checkout, repository, operator, output, results)
 
     build_file = app / 'build.gradle'
     original_build = build_file.read_text()

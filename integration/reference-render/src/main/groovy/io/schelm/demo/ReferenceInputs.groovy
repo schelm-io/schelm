@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.demo
 
+import java.nio.file.Path
+
 import io.schelm.api.Application
 import io.schelm.api.Environment
 import io.schelm.api.EnvironmentProvider
@@ -61,12 +63,20 @@ final class ReferenceInputs {
         ModelFileLoader.load(applicationType, applicationSource(name), [environment: selected]) as Application
     }
 
+    static Map<String, Path> targetOwners(ProductDescriptor descriptor) {
+        Path artifact = configuredFile('schelm.targets').toPath()
+        descriptor.targetOwners().collectEntries { type, member ->
+            assert Path.of(member).fileName == artifact.fileName
+            [(type): artifact]
+        }
+    }
+
     static String rendered(String name, Application application) {
         def descriptor = new ZipFile(configuredFile("schelm.product.$name")).withCloseable { zip ->
             ProductDescriptor.read(zip.getInputStream(zip.getEntry('package.yaml')).bytes, 'reference product ' + name)
         }
         def loader = ReferenceInputs.class.classLoader
-        def targets = configuredFile('schelm.targets').toPath()
+        def targets = targetOwners(descriptor)
         def renderer = new ScriptPackageRenderer(descriptor, targets, loader)
         def context = new PackageRenderContext(null, targets,
             new File(configuredFile('schelm.renderSources'), name + '/render').toPath(),

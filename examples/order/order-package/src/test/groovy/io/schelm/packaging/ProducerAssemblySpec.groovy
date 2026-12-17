@@ -301,7 +301,6 @@ class ProducerAssemblySpec extends Specification {
         property               | message
         '-PnameCollision=true' | 'Ambiguous or unsupported bundled JAR filename'
         '-PwrongRole=true'     | 'Missing environmentType in its declared environmentJar'
-        '-PwrongTarget=true'   | 'Missing targetTypes class in its declared targetsJar'
     }
 
     def 'provided Operator id matches the actually resolved compile contract'() {
