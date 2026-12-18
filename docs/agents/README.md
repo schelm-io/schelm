@@ -8,3 +8,6 @@ for resolve, render, schema export and exit status.
 Use the [feature stack workflow](feature-stacks.md) for explicitly authorized
 multi-slice features. It defines worker reviews, Driver coordination and Hive
 landing.
+
+Use the [Documentary Test policy](testing.md) for executable authoring examples,
+documentation backlinks and Standards review of drift.

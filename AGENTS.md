@@ -11,3 +11,6 @@ ScHelm is an experimental PoC. Update current consumers directly when a contract
 changes. Preserve original Package and Script execution, type identity and
 meaningful regression checks. Independent producer and consumer checks use
 finished publications in a fresh isolated Maven repository.
+
+Follow the [Documentary Test policy](docs/agents/testing.md) for user-visible
+authoring features and their maintained executable examples.
