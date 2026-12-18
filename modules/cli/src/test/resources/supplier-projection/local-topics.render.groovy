@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import io.schelm.renderscript.Requires
 import io.schelm.supplier.KafkaTopics
-import io.schelm.targets.pinned.KafkaTopic
+import io.schelm.manifests.strimzi.KafkaTopic
 
 assert KafkaTopics.protectionDomain.codeSource.location.path.endsWith('/schelm-reference-supplier-0.1.0-SNAPSHOT.jar')
 

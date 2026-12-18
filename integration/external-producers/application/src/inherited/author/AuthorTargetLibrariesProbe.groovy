@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import example.supplier.SupplierDeployment
 import io.schelm.renderplan.InputRoot
-import io.schelm.targets.pinned.ConfigMap
+import io.schelm.manifests.kubernetes.ConfigMap
 import io.schelm.testing.ScriptRenderTest
 import io.schelm.testing.YamlDocuments
 

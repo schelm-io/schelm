@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import io.schelm.targets.pinned.ConfigMap
+import io.schelm.manifests.kubernetes.ConfigMap
 
 render(ConfigMap) {
     apiVersion 'v1'

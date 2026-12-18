@@ -84,7 +84,7 @@ For example, with the maintained ConfigMap target registered and
 `extraSettings` a map supplied by the caller:
 
 ```groovy
-import io.schelm.targets.pinned.ConfigMap
+import io.schelm.manifests.kubernetes.ConfigMap
 
 renderIf(extraSettings, ConfigMap) {
     apiVersion 'v1'

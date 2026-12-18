@@ -248,7 +248,7 @@ class ExecutableJarSpec extends Specification {
             assert jar.getJarEntry('io/schelm/runtime/RenderRuntime.class') != null
             assert jar.getJarEntry('io/schelm/targets/yaml/TargetYamlBackend.class') != null
             assert jar.getJarEntry('io/schelm/order/OrderApplication.class') == null
-            assert jar.getJarEntry('io/schelm/targets/pinned/ConfigMap.class') == null
+            assert jar.getJarEntry('io/schelm/manifests/kubernetes/ConfigMap.class') == null
             assert jar.getJarEntry('io/schelm/ops/OpsEnvironment.class') == null
             true
         }
@@ -504,7 +504,7 @@ class ExecutableJarSpec extends Specification {
         File published = previousPublication(fixture('order'), 'prod')
         def previous = published.bytes
         File checkout = localOrderInputs('3-kafka-user.render.groovy') { script ->
-            'import io.schelm.targets.pinned.ConfigMap\n' + script + suffix
+            'import io.schelm.manifests.kubernetes.ConfigMap\n' + script + suffix
         }
 
         when:

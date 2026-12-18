@@ -83,7 +83,7 @@ class RenderSpec extends Specification {
         (RenderFixture.ENTRIES + 'SupplierRender.groovy').each { Files.copy(original.resolve(it), temporary.resolve(it)) }
         Files.writeString(temporary.resolve('20-options.render.groovy'), '''
 import groovy.transform.CompileStatic
-import io.schelm.targets.pinned.ConfigMap
+import io.schelm.manifests.kubernetes.ConfigMap
 
 @CompileStatic
 Map<String, String> renderOptional(Map<String, String> extraSettings, Closure<?> body) {
@@ -171,7 +171,7 @@ class EntryNamespace { }
         assert parseDocuments(accepted)*.kind == ['ConfigMap', 'KafkaTopic', 'KafkaUser']
         Path second = temporary.resolve('20-options.render.groovy')
         Files.writeString(second, Files.readString(second) + '''
-render(io.schelm.targets.pinned.ConfigMap) {
+render(io.schelm.manifests.kubernetes.ConfigMap) {
     apiVersion 'v1'; kind 'ConfigMap'
     metadata { name 'neutral-runtime' }
     data([DUPLICATE: 'emitted'])

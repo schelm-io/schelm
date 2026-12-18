@@ -6,7 +6,8 @@ import io.schelm.postprocess.ContributionProcessor
 import io.schelm.renderexec.ContributionContent
 import io.schelm.renderexec.RenderExecutionException
 import io.schelm.renderplan.InputRoot
-import io.schelm.targets.pinned.*
+import io.schelm.manifests.kubernetes.*
+import io.schelm.manifests.strimzi.*
 import io.schelm.testing.ModelFixtures
 import io.schelm.testing.ScriptRenderTest
 import io.schelm.testing.YamlDocuments

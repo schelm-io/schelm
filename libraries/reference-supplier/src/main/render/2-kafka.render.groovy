@@ -3,7 +3,7 @@ import io.schelm.renderscript.Requires
 import io.schelm.supplier.KafkaResourceMetadata
 import io.schelm.supplier.KafkaTopicView
 import io.schelm.supplier.KafkaTopics
-import io.schelm.targets.pinned.KafkaTopic
+import io.schelm.manifests.strimzi.KafkaTopic
 
 @Requires('standard-supplier/kafka-topics') KafkaTopics projection
 for (KafkaTopicView view : projection.rows) {

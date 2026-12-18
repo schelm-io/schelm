@@ -15,10 +15,10 @@ import yaml
 
 
 KUBERNETES_TARGET_ROOTS = [
-    f'io.schelm.targets.pinned.{kind}'
+    f'io.schelm.manifests.kubernetes.{kind}'
     for kind in ('ConfigMap', 'Deployment', 'Ingress', 'Role', 'RoleBinding', 'Service', 'ServiceAccount')
 ]
-STRIMZI_TARGET_ROOTS = ['io.schelm.targets.pinned.KafkaTopic', 'io.schelm.targets.pinned.KafkaUser']
+STRIMZI_TARGET_ROOTS = ['io.schelm.manifests.strimzi.KafkaTopic', 'io.schelm.manifests.strimzi.KafkaUser']
 
 
 def digest(path):
@@ -410,7 +410,7 @@ render(example.targets.ProjectDeployment) {
 }
 """
     multi_target_script += """
-render(io.schelm.targets.pinned.Ingress) {
+render(io.schelm.manifests.kubernetes.Ingress) {
     apiVersion 'networking.k8s.io/v1'
     kind 'Ingress'
     metadata { name 'inventory' }
@@ -428,7 +428,7 @@ render(io.schelm.targets.pinned.Ingress) {
         } }
     }
 }
-render(io.schelm.targets.pinned.KafkaTopic) {
+render(io.schelm.manifests.strimzi.KafkaTopic) {
     apiVersion 'kafka.strimzi.io/v1'
     kind 'KafkaTopic'
     metadata { name 'inventory-events' }

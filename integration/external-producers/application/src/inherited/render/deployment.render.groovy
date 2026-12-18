@@ -3,7 +3,7 @@ import groovy.transform.CompileStatic
 import example.supplier.SupplierDeployment
 import example.supplier.SupplierDeploymentSpec
 import io.schelm.targets.TargetWire
-import io.schelm.targets.pinned.Deployment
+import io.schelm.manifests.kubernetes.Deployment
 
 Map<String, String> identity = [app: 'inventory']
 SupplierDeployment target = render(SupplierDeployment) {
