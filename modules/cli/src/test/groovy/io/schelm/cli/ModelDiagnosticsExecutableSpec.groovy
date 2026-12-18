@@ -44,7 +44,7 @@ class ModelDiagnosticsExecutableSpec extends Specification {
         descriptor.scripts.entries = ['diagnostic.render.groovy']
         descriptor.scripts.helpers = []
         entries.keySet().removeIf { it.startsWith('render/') }
-        entries['render/diagnostic.render.groovy'] = '''import io.schelm.manifests.kubernetes.ConfigMap
+        entries['render/diagnostic.render.groovy'] = '''import io.schelm.manifests.kubernetes.configuration.ConfigMap
 render(ConfigMap) {
     apiVersion 'v1'; kind 'ConfigMap'
     metadata { name 'neutral-diagnostics' }

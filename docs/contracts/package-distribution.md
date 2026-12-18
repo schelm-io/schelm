@@ -30,6 +30,7 @@ JARs, independently of classpath order or filename guesses.
 package.yaml
 lib/order-schema-0.1.0-SNAPSHOT.jar
 lib/order-config-projection-0.1.0-SNAPSHOT.jar
+lib/schelm-manifests-base-0.1.0-SNAPSHOT.jar
 lib/schelm-manifests-kubernetes-0.1.0-SNAPSHOT.jar
 lib/schelm-manifests-strimzi-0.1.0-SNAPSHOT.jar
 render/10-order.render.groovy

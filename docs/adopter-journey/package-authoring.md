@@ -107,7 +107,7 @@ dependencies {
 ```
 
 A direct Script imports a maintained target such as
-`io.schelm.manifests.kubernetes.Ingress` and supplies its explicit `apiVersion` and
+`io.schelm.manifests.kubernetes.networking.Ingress` and supplies its explicit `apiVersion` and
 `kind`. See the [core resource example](https://github.com/schelm-io/schelm-manifests/blob/main/integration/examples/core-targets.render.groovy).
 
 For an Application-owned target in the Application JAR, enable
@@ -127,11 +127,12 @@ and uses its class in a local Script or a Supplier-provided Script. The
 [Supplier specialization](../../integration/external-producers/supplier/src/main/groovy/example/supplier/SupplierDeployment.groovy)
 inherits wire fields and adds a typed Builder operation. Its
 [original Script](../../integration/external-producers/application/src/inherited/render/deployment.render.groovy)
-uses the exact Supplier type. When a central JAR supplies only base classes
-or helpers, include it as an ordinary bundled dependency. Its roots are
-contributed when the Application explicitly selects that artifact. Producer
-selection also supplies the generated GDSL; native IDE completion requires
-a separate IDE observation.
+uses the exact Supplier type. The [combined Package example](../../integration/external-producers/application/build.gradle)
+selects maintained Kubernetes and Strimzi roots alongside Supplier and
+project roots. Their same-version `schelm-manifests-base` arrives as an
+ordinary dependency and contributes zero roots, even if explicitly selected.
+Each selected defining JAR contributes its own roots to the Package descriptor
+and generated GDSL. Native IDE completion requires a separate observation.
 
 An Application or Supplier owns the inner `application.yaml` document and
 any hash policy. After validation and serialization, pass the resulting

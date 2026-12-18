@@ -6,7 +6,7 @@ import io.schelm.projection.CanvasConstructor
 import io.schelm.renderexec.RunKey
 import io.schelm.renderscript.FromBinding
 import io.schelm.renderscript.Requires
-import io.schelm.manifests.kubernetes.ConfigMap
+import io.schelm.manifests.kubernetes.configuration.ConfigMap
 
 @Requires RenderView view
 assert view.class.is(RenderView)

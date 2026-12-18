@@ -15,10 +15,15 @@ import yaml
 
 
 KUBERNETES_TARGET_ROOTS = [
-    f'io.schelm.manifests.kubernetes.{kind}'
-    for kind in ('ConfigMap', 'Deployment', 'Ingress', 'Role', 'RoleBinding', 'Service', 'ServiceAccount')
+    'io.schelm.manifests.kubernetes.configuration.ConfigMap',
+    'io.schelm.manifests.kubernetes.networking.Ingress',
+    'io.schelm.manifests.kubernetes.networking.Service',
+    'io.schelm.manifests.kubernetes.rbac.Role',
+    'io.schelm.manifests.kubernetes.rbac.RoleBinding',
+    'io.schelm.manifests.kubernetes.rbac.ServiceAccount',
+    'io.schelm.manifests.kubernetes.workload.Deployment',
 ]
-STRIMZI_TARGET_ROOTS = ['io.schelm.manifests.strimzi.KafkaTopic', 'io.schelm.manifests.strimzi.KafkaUser']
+STRIMZI_TARGET_ROOTS = ['io.schelm.manifests.strimzi.topic.KafkaTopic', 'io.schelm.manifests.strimzi.user.KafkaUser']
 
 
 def digest(path):
@@ -325,8 +330,8 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
     source = application / 'src/inherited/render/deployment.render.groovy'
     target = 'example.supplier.SupplierDeployment'
     supplier = repository / 'example/schelm/example-supplier/5.1.0/example-supplier-5.1.0.jar'
-    manifests = repository / ('io/schelm/schelm-manifests-kubernetes/0.1.0-SNAPSHOT/'
-                              'schelm-manifests-kubernetes-0.1.0-SNAPSHOT.jar')
+    manifests = manifests_jar(repository, 'kubernetes')
+    base = manifests_jar(repository, 'base')
     gradle('application', 'inherited-target-assembly', 'verifyPackageAssembly', 'prepareSchelmIde',
            '-PinheritedTarget')
     with ZipFile(product) as package:
@@ -334,8 +339,11 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
         assert descriptor['targets'] == [{'jar': f'lib/{supplier.name}', 'types': [target]}]
         assert descriptor['scripts']['entries'] == [source.name]
         assert package.read(f'render/{source.name}') == source.read_bytes()
-        for jar in [supplier, manifests]:
-            assert package.read(f'lib/{jar.name}') == jar.read_bytes()
+        for jar in [supplier, manifests, base]:
+            member = f'lib/{jar.name}'
+            assert descriptor['jars'].count(member) == 1
+            assert package.namelist().count(member) == 1
+            assert package.read(member) == jar.read_bytes()
 
     gdsl = (application / 'build/idea/schelm-render-gdsl/schelm-render.gdsl').read_text()
     assert f"def targetTypes = ['{target}']" in gdsl
@@ -359,17 +367,22 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
         'template': {'metadata': {'labels': {'app': 'inventory'}},
                      'spec': {'containers': [{'name': 'app', 'image': 'example/inventory:1'}]}},
     }
-    run('inherited-target-java', [java, '-cp', os.pathsep.join(map(str, (cli, supplier, manifests))),
+    run('inherited-target-java', [java, '-cp', os.pathsep.join(map(str, (cli, supplier, manifests, base))),
                                   application / 'src/inherited/InheritedTargetJavaProbe.java'])
     author = application / 'src/inherited/author'
     support = repository / ('io/schelm/schelm-test-support/0.1.0-SNAPSHOT/'
                             'schelm-test-support-0.1.0-SNAPSHOT.jar')
     run('inherited-target-author-fixture', [
-        java, '-cp', os.pathsep.join(map(str, (cli, support, supplier, manifests))),
+        java, '-cp', os.pathsep.join(map(str, (cli, support, supplier, manifests, base))),
         'groovy.ui.GroovyMain', author / 'AuthorTargetLibrariesProbe.groovy', supplier, manifests,
     ])
     results.append({'check': 'inherited-target-libraries-and-package',
-                    'sha256': {artifact.name: digest(artifact) for artifact in (product, cli, supplier, manifests)}})
+                    'sha256': {artifact.name: digest(artifact) for artifact in (product, cli, supplier, manifests, base)}})
+
+
+def manifests_jar(repository, module):
+    return (repository / 'io/schelm' / f'schelm-manifests-{module}' / '0.1.0-SNAPSHOT' /
+            f'schelm-manifests-{module}-0.1.0-SNAPSHOT.jar')
 
 
 def local_target_libraries_control(gradle, run, java, cli, checkout, repository, operator, output, results):
@@ -410,7 +423,7 @@ render(example.targets.ProjectDeployment) {
 }
 """
     multi_target_script += """
-render(io.schelm.manifests.kubernetes.Ingress) {
+render(io.schelm.manifests.kubernetes.networking.Ingress) {
     apiVersion 'networking.k8s.io/v1'
     kind 'Ingress'
     metadata { name 'inventory' }
@@ -428,12 +441,13 @@ render(io.schelm.manifests.kubernetes.Ingress) {
         } }
     }
 }
-render(io.schelm.manifests.strimzi.KafkaTopic) {
+def topic = render(io.schelm.manifests.strimzi.topic.KafkaTopic) {
     apiVersion 'kafka.strimzi.io/v1'
     kind 'KafkaTopic'
     metadata { name 'inventory-events' }
     spec { partitions 1 }
 }
+assert topic.metadata.class.is(ObjectMeta)
 """
     script.write_text(multi_target_script)
     gradle('application', 'local-target-libraries', *tasks, coverage=True)
@@ -451,11 +465,9 @@ render(io.schelm.manifests.strimzi.KafkaTopic) {
     supplier = repository / 'example/schelm/example-supplier/5.1.1/example-supplier-5.1.1.jar'
     project = application / 'custom-targets/build/libs/custom-targets-1.0.0.jar'
     own = application / 'build/libs/example-application-9.0.0.jar'
-    central = {
-        module: repository / 'io/schelm' / f'schelm-manifests-{module}' / '0.1.0-SNAPSHOT' /
-        f'schelm-manifests-{module}-0.1.0-SNAPSHOT.jar'
-        for module in ('kubernetes', 'strimzi')
-    }
+    central = {module: manifests_jar(repository, module) for module in ('kubernetes', 'strimzi')}
+    base = manifests_jar(repository, 'base')
+    base_member = f'lib/{base.name}'
     selected = {
         project: ['example.targets.ProjectDeployment'],
         own: ['example.app.LocalDeployment'],
@@ -477,12 +489,24 @@ render(io.schelm.manifests.strimzi.KafkaTopic) {
         assert package.read('render/deployment.render.groovy') == script.read_bytes()
         components = {component['bom-ref']: component
                       for component in json.loads(package.read('metadata/sbom.cdx.json'))['components']}
-        for jar in selected:
+        assert descriptor['jars'].count(base_member) == 1
+        assert package.namelist().count(base_member) == 1
+        assert 'io.schelm.manifests.base.metadata.ObjectMeta' not in original_gdsl.decode()
+        for jar in [*selected, base]:
             member = f'lib/{jar.name}'
             assert package.read(member) == jar.read_bytes()
             assert {'alg': 'SHA-256', 'content': digest(jar)} in components[member]['hashes']
         supplier_member = f'lib/{supplier.name}'
         assert components[supplier_member]['purl'] == 'pkg:maven/example.schelm/example-supplier@5.1.1'
+
+    gradle('application', 'local-target-libraries-rootless-base', *tasks, '-PselectRootlessBase')
+    with ZipFile(candidate) as package:
+        rootless_descriptor = yaml.safe_load(package.read('package.yaml'))
+        assert rootless_descriptor['targets'] == expected
+        assert rootless_descriptor['jars'].count(base_member) == 1
+        assert package.namelist().count(base_member) == 1
+        assert package.read(base_member) == base.read_bytes()
+        assert gdsl.read_bytes() == original_gdsl
 
     gitops = output / 'local-target-libraries-gitops'
     shutil.copytree(checkout / 'gitops/models', gitops / 'models')

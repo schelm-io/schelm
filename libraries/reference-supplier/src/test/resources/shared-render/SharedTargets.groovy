@@ -3,8 +3,8 @@ package example.render
 
 import io.schelm.renderscript.RenderScript
 import io.schelm.supplier.NeutralRenderValues
-import io.schelm.manifests.kubernetes.Deployment
-import io.schelm.manifests.kubernetes.Service
+import io.schelm.manifests.kubernetes.workload.Deployment
+import io.schelm.manifests.kubernetes.networking.Service
 
 final class SharedTargets {
 

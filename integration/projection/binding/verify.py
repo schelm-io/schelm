@@ -23,6 +23,7 @@ SUPPLIER = f'projection-supplier-{FIXTURE_VERSION}.jar'
 APPLICATION = f'projection-application-package-{FIXTURE_VERSION}.zip'
 OPERATOR = f'ops-package-{ENGINE_VERSION}.zip'
 TARGET = f'schelm-manifests-kubernetes-{ENGINE_VERSION}.jar'
+BASE = f'schelm-manifests-base-{ENGINE_VERSION}.jar'
 VIEW = 'bindingfixture/supplier/RenderView.class'
 MARKER = 'io/schelm/projection/CanvasConstructor.class'
 COMPILER = 'io/schelm/projection/compiler/'
@@ -68,10 +69,11 @@ def check_archive(jar, validation):
                    for name in jar.namelist()), jar.filename
 
 
-def inspect_package(product, supplier_jar, target_jar, application, validation):
+def inspect_package(product, supplier_jar, target_jar, base_jar, application, validation):
     with ZipFile(product) as package, ZipFile(supplier_jar) as supplier:
         assert package.read(f'lib/{SUPPLIER}') == supplier_jar.read_bytes()
         assert package.read(f'lib/{TARGET}') == target_jar.read_bytes()
+        assert package.read(f'lib/{BASE}') == base_jar.read_bytes()
         application_jar = application / 'build/libs/projection-application-0.1.0.jar'
         assert package.read(f'lib/{application_jar.name}') == application_jar.read_bytes()
         assert package.read(f'render/{FACTS}') == supplier.read(f'META-INF/schelm/supplier/{FACTS}')
@@ -83,7 +85,7 @@ def inspect_package(product, supplier_jar, target_jar, application, validation):
         assert [line.strip() for line in descriptor.splitlines() if '.render.groovy"' in line] == [
             f'- "{entry}"' for entry in (FACTS, PROJECT, OUTPUT)]
         jars = [name for name in package.namelist() if name.endswith('.jar')]
-        assert set(jars) == {f'lib/{name}' for name in (SUPPLIER, TARGET, application_jar.name)}
+        assert sorted(jars) == sorted(f'lib/{name}' for name in (SUPPLIER, TARGET, BASE, application_jar.name))
         for jar in jars:
             with ZipFile(io.BytesIO(package.read(jar))) as library:
                 check_archive(library, validation)
@@ -169,6 +171,14 @@ def main():
     app_zip = fixtures / 'projection-application-package' / FIXTURE_VERSION / APPLICATION
     ops_zip = repository / 'io/schelm/ops-package' / ENGINE_VERSION / OPERATOR
     target_jar = repository / 'io/schelm/schelm-manifests-kubernetes' / ENGINE_VERSION / TARGET
+    base_jar = repository / 'io/schelm/schelm-manifests-base' / ENGINE_VERSION / BASE
+    base_coordinate = ('io.schelm', 'schelm-manifests-base', ENGINE_VERSION)
+    for module in ('kubernetes', 'strimzi'):
+        artifact = f'schelm-manifests-{module}'
+        publication = repository / 'io/schelm' / artifact / ENGINE_VERSION / f'{artifact}-{ENGINE_VERSION}'
+        maven, gradle_metadata = dependencies(publication)
+        assert (*base_coordinate, 'compile') in maven
+        assert all(base_coordinate in gradle_metadata[variant] for variant in ('apiElements', 'runtimeElements'))
     inspect_publications(repository, supplier_publication)
     validation = set()
     for build in [supplier, application]:
@@ -179,7 +189,7 @@ def main():
     with ZipFile(cli) as archive:
         assert MARKER in archive.namelist()
         check_archive(archive, validation)
-    inspect_package(app_zip, supplier_jar, target_jar, application, validation)
+    inspect_package(app_zip, supplier_jar, target_jar, base_jar, application, validation)
 
     # Revalidate the very same selected text after an authored member is added.
     project_source = application / 'src/main/render' / PROJECT

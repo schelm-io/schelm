@@ -54,6 +54,9 @@ dependencies {
             targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
             targetLibraries 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT'
             targetLibraries project(':custom-targets')
+            if (providers.gradleProperty('selectRootlessBase').isPresent()) {
+                targetLibraries 'io.schelm:schelm-manifests-base:0.1.0-SNAPSHOT'
+            }
         } else if (inheritedTarget) {
             bundled 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
             targetLibraries "example.schelm:example-supplier:${providers.gradleProperty('supplierVersion').getOrElse('5.1.0')}"

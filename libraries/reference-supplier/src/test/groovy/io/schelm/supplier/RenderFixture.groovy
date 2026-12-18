@@ -3,8 +3,9 @@ package io.schelm.supplier
 
 import io.schelm.api.PackageMetadata
 import io.schelm.renderplan.InputRoot
-import io.schelm.manifests.kubernetes.*
-import io.schelm.manifests.strimzi.*
+import io.schelm.manifests.kubernetes.configuration.ConfigMap
+import io.schelm.manifests.strimzi.topic.KafkaTopic
+import io.schelm.manifests.strimzi.user.KafkaUser
 import io.schelm.testing.ScriptRenderTest
 
 import java.nio.file.Path
