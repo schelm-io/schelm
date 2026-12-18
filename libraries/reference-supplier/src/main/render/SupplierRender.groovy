@@ -3,10 +3,10 @@ package supplier.render
 
 import io.schelm.renderer.StrimziKafkaUser
 import io.schelm.renderer.StrimziKafkaAcl
-import io.schelm.targets.pinned.ConfigMap
-import io.schelm.targets.pinned.KafkaTopic
-import io.schelm.targets.pinned.KafkaUser
-import io.schelm.targets.pinned.KafkaUserAclOperation
+import io.schelm.manifests.kubernetes.ConfigMap
+import io.schelm.manifests.strimzi.KafkaTopic
+import io.schelm.manifests.strimzi.KafkaUser
+import io.schelm.manifests.strimzi.KafkaUserAclOperation
 
 import io.schelm.renderscript.RenderScript
 import io.schelm.supplier.KafkaResourceMetadata

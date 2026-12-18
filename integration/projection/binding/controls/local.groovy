@@ -3,7 +3,7 @@ import bindingfixture.supplier.Message
 import bindingfixture.supplier.RenderView
 import io.schelm.projection.Project
 import io.schelm.renderscript.Requires
-import io.schelm.targets.pinned.ConfigMap
+import io.schelm.manifests.kubernetes.ConfigMap
 
 @Project RenderView view
 @Project RenderView second

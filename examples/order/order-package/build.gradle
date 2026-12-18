@@ -34,7 +34,8 @@ dependencies {
     applicationOwner project(':order-schema')
     overridesOwner project(':order-schema')
     environmentOwner project(':order-schema')
-    targetLibraries 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+    targetLibraries 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation 'org.apache.groovy:groovy-json'
 }

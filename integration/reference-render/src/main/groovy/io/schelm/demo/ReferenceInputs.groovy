@@ -64,9 +64,13 @@ final class ReferenceInputs {
     }
 
     static Map<String, Path> targetOwners(ProductDescriptor descriptor) {
-        Path artifact = configuredFile('schelm.targets').toPath()
+        def artifacts = ['kubernetes', 'strimzi'].collectEntries { module ->
+            Path artifact = configuredFile("schelm.targets.${module}").toPath()
+            [(artifact.fileName): artifact]
+        }
         descriptor.targetOwners().collectEntries { type, member ->
-            assert Path.of(member).fileName == artifact.fileName
+            Path artifact = artifacts[Path.of(member).fileName]
+            assert artifact != null : "No maintained artifact for $member"
             [(type): artifact]
         }
     }

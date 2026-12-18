@@ -6,7 +6,7 @@ import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.DelegatesToBuilder
 import io.schelm.targets.PresenceState
 import io.schelm.targets.TargetResource
-import io.schelm.targets.pinned.Deployment
+import io.schelm.manifests.kubernetes.Deployment
 
 @DSL
 @TargetResource(scope = TargetResource.Scope.NAMESPACED, apiVersion = 'apps/v1', kind = 'Deployment',

@@ -22,7 +22,7 @@ FACTS, PROJECT, OUTPUT = ('10-facts.render.groovy', '20-project.render.groovy', 
 SUPPLIER = f'projection-supplier-{FIXTURE_VERSION}.jar'
 APPLICATION = f'projection-application-package-{FIXTURE_VERSION}.zip'
 OPERATOR = f'ops-package-{ENGINE_VERSION}.zip'
-TARGET = f'schelm-manifests-kubernetes-strimzi-{ENGINE_VERSION}.jar'
+TARGET = f'schelm-manifests-kubernetes-{ENGINE_VERSION}.jar'
 VIEW = 'bindingfixture/supplier/RenderView.class'
 MARKER = 'io/schelm/projection/CanvasConstructor.class'
 COMPILER = 'io/schelm/projection/compiler/'
@@ -168,7 +168,7 @@ def main():
     supplier_jar = supplier_publication / SUPPLIER
     app_zip = fixtures / 'projection-application-package' / FIXTURE_VERSION / APPLICATION
     ops_zip = repository / 'io/schelm/ops-package' / ENGINE_VERSION / OPERATOR
-    target_jar = repository / 'io/schelm/schelm-manifests-kubernetes-strimzi' / ENGINE_VERSION / TARGET
+    target_jar = repository / 'io/schelm/schelm-manifests-kubernetes' / ENGINE_VERSION / TARGET
     inspect_publications(repository, supplier_publication)
     validation = set()
     for build in [supplier, application]:

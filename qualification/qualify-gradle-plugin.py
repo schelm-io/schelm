@@ -14,6 +14,13 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import yaml
 
 
+KUBERNETES_TARGET_ROOTS = [
+    f'io.schelm.manifests.kubernetes.{kind}'
+    for kind in ('ConfigMap', 'Deployment', 'Ingress', 'Role', 'RoleBinding', 'Service', 'ServiceAccount')
+]
+STRIMZI_TARGET_ROOTS = ['io.schelm.manifests.strimzi.KafkaTopic', 'io.schelm.manifests.strimzi.KafkaUser']
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -244,9 +251,7 @@ afterEvaluate {
     assert "def modelType = 'example.app.ServiceApplication'" in text
     assert "def environmentType = 'example.ops.Platform'" in text
     target_line = next(line for line in text.splitlines() if line.startswith('def targetTypes = '))
-    assert ast.literal_eval(target_line.split(' = ', 1)[1]) == [
-        f'io.schelm.targets.pinned.{name}' for name in ('ConfigMap', 'Deployment', 'KafkaTopic', 'KafkaUser', 'Service')
-    ]
+    assert ast.literal_eval(target_line.split(' = ', 1)[1]) == KUBERNETES_TARGET_ROOTS
     selected = next(line for line in text.splitlines() if line.startswith('def entryPaths = '))
     assert set(ast.literal_eval(selected.split(' = ', 1)[1])) == {
         (probe / 'src/shared/render/main.render.groovy').as_posix(),
@@ -320,8 +325,8 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
     source = application / 'src/inherited/render/deployment.render.groovy'
     target = 'example.supplier.SupplierDeployment'
     supplier = repository / 'example/schelm/example-supplier/5.1.0/example-supplier-5.1.0.jar'
-    manifests = repository / ('io/schelm/schelm-manifests-kubernetes-strimzi/0.1.0-SNAPSHOT/'
-                              'schelm-manifests-kubernetes-strimzi-0.1.0-SNAPSHOT.jar')
+    manifests = repository / ('io/schelm/schelm-manifests-kubernetes/0.1.0-SNAPSHOT/'
+                              'schelm-manifests-kubernetes-0.1.0-SNAPSHOT.jar')
     gradle('application', 'inherited-target-assembly', 'verifyPackageAssembly', 'prepareSchelmIde',
            '-PinheritedTarget')
     with ZipFile(product) as package:
@@ -404,6 +409,32 @@ render(example.targets.ProjectDeployment) {
     }
 }
 """
+    multi_target_script += """
+render(io.schelm.manifests.kubernetes.Ingress) {
+    apiVersion 'networking.k8s.io/v1'
+    kind 'Ingress'
+    metadata { name 'inventory' }
+    spec {
+        ingressClassName 'internal'
+        rules { rule {
+            host 'inventory.example.test'
+            http { paths {
+                path {
+                    path '/'
+                    pathType 'Prefix'
+                    backend { service { name 'inventory'; port { name 'http' } } }
+                }
+            } }
+        } }
+    }
+}
+render(io.schelm.manifests.strimzi.KafkaTopic) {
+    apiVersion 'kafka.strimzi.io/v1'
+    kind 'KafkaTopic'
+    metadata { name 'inventory-events' }
+    spec { partitions 1 }
+}
+"""
     script.write_text(multi_target_script)
     gradle('application', 'local-target-libraries', *tasks, coverage=True)
     original_sha = digest(candidate)
@@ -412,25 +443,41 @@ render(example.targets.ProjectDeployment) {
     assert ':scanTargetLibraries UP-TO-DATE' in reused and ':generateRenderGdsl UP-TO-DATE' in reused
     assert digest(candidate) == original_sha
 
+    gradle('application', 'local-target-libraries-publication', 'publishCompletePackagePublicationToMavenLocal', *tasks[2:])
+    published = (repository / 'example/schelm/example-inherited-package/1.2.0-rc.1' /
+                 'example-inherited-package-1.2.0-rc.1.zip')
+    assert digest(published) == original_sha == digest(candidate)
+
     supplier = repository / 'example/schelm/example-supplier/5.1.1/example-supplier-5.1.1.jar'
     project = application / 'custom-targets/build/libs/custom-targets-1.0.0.jar'
     own = application / 'build/libs/example-application-9.0.0.jar'
-    selected = [(project, 'example.targets.ProjectDeployment'), (own, 'example.app.LocalDeployment'),
-                (supplier, 'example.supplier.SupplierDeployment')]
-    expected = [{'jar': f'lib/{jar.name}', 'types': [name]} for jar, name in selected]
+    central = {
+        module: repository / 'io/schelm' / f'schelm-manifests-{module}' / '0.1.0-SNAPSHOT' /
+        f'schelm-manifests-{module}-0.1.0-SNAPSHOT.jar'
+        for module in ('kubernetes', 'strimzi')
+    }
+    selected = {
+        project: ['example.targets.ProjectDeployment'],
+        own: ['example.app.LocalDeployment'],
+        supplier: ['example.supplier.SupplierDeployment'],
+        central['kubernetes']: KUBERNETES_TARGET_ROOTS,
+        central['strimzi']: STRIMZI_TARGET_ROOTS,
+    }
+    expected = [{'jar': f'lib/{jar.name}', 'types': types}
+                for jar, types in sorted(selected.items(), key=lambda item: item[0].name)]
     gdsl = application / 'build/idea/schelm-render-gdsl/schelm-render.gdsl'
     original_gdsl = gdsl.read_bytes()
-    assert f'def targetTypes = {sorted(name for _, name in selected)}' in original_gdsl.decode()
+    assert f'def targetTypes = {sorted(name for types in selected.values() for name in types)}' in original_gdsl.decode()
     with ZipFile(candidate) as package:
         descriptor = yaml.safe_load(package.read('package.yaml'))
         assert descriptor['targets'] == expected
         assert 'lib/private-leaf-5.1.1.jar' in descriptor['jars']
-        assert 'lib/schelm-manifests-kubernetes-strimzi-0.1.0-SNAPSHOT.jar' in descriptor['jars']
+        assert 'lib/schelm-manifests-kubernetes-0.1.0-SNAPSHOT.jar' in descriptor['jars']
         assert 'lib/example-supplier-5.1.0.jar' not in descriptor['jars']
         assert package.read('render/deployment.render.groovy') == script.read_bytes()
         components = {component['bom-ref']: component
                       for component in json.loads(package.read('metadata/sbom.cdx.json'))['components']}
-        for jar, _ in selected:
+        for jar in selected:
             member = f'lib/{jar.name}'
             assert package.read(member) == jar.read_bytes()
             assert {'alg': 'SHA-256', 'content': digest(jar)} in components[member]['hashes']
@@ -442,7 +489,7 @@ render(example.targets.ProjectDeployment) {
     (gitops / 'packages').mkdir()
     shutil.copy2(operator, gitops / 'packages' / operator.name)
     promoted = gitops / 'packages/example-inherited-package-1.2.0.zip'
-    run('local-target-libraries-promote', [java, '-jar', cli, 'promote', candidate,
+    run('local-target-libraries-promote', [java, '-jar', cli, 'promote', published,
                                           '--to-version', '1.2.0', '--output', promoted])
     with ZipFile(candidate) as before, ZipFile(promoted) as after:
         assert yaml.safe_load(after.read('package.yaml'))['targets'] == expected
@@ -457,9 +504,15 @@ render(example.targets.ProjectDeployment) {
     run('local-target-libraries-render', render)
     previous = {p.relative_to(publication): p.read_bytes() for p in publication.rglob('*') if p.is_file()}
     documents = list(yaml.safe_load_all(previous[Path('application.yaml')]))
-    assert all(document['kind'] == 'Deployment' for document in documents)
-    assert {document['metadata']['name'] for document in documents} == {
-        'inventory', 'local-inventory', 'project-inventory',
+    assert [(document['kind'], document['metadata']['name']) for document in documents] == [
+        ('Deployment', 'inventory'), ('Deployment', 'local-inventory'), ('Deployment', 'project-inventory'),
+        ('Ingress', 'inventory'), ('KafkaTopic', 'inventory-events'),
+    ]
+
+    route = documents[3]
+    assert route['apiVersion'] == 'networking.k8s.io/v1'
+    assert route['spec']['rules'][0]['http']['paths'][0]['backend'] == {
+        'service': {'name': 'inventory', 'port': {'name': 'http'}},
     }
 
     def resolve_candidate(label):
@@ -489,8 +542,9 @@ render(example.targets.ProjectDeployment) {
         with ZipFile(candidate) as package:
             changed_targets = yaml.safe_load(package.read('package.yaml'))['targets']
         assert changed_targets == [
-            {'jar': f'lib/{own.name}', 'types': ['example.app.LocalDeployment', 'example.app.UnusedInvalidDeployment']},
-            expected[-1],
+            ({'jar': f'lib/{own.name}', 'types': ['example.app.LocalDeployment', 'example.app.UnusedInvalidDeployment']}
+             if entry['jar'] == f'lib/{own.name}' else entry)
+            for entry in expected if entry['jar'] != f'lib/{project.name}'
         ]
         resolve_candidate('unused-invalid-target-resolve')
         run('unused-invalid-target-render', [*render[:3], '--stacktrace', *render[3:]],

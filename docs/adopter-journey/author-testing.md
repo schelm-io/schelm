@@ -39,7 +39,7 @@ no Schelm publications, publish in this order (normal Gradle caches are fine):
 ./gradlew -Dmaven.repo.local="$SCHELM_TEST_REPO" publishToMavenLocal
 manifests=/absolute/schelm-manifests
 "$manifests/gradlew" -p "$manifests" -Dmaven.repo.local="$SCHELM_TEST_REPO" \
-  :schelm-manifests-kubernetes-strimzi:publishToMavenLocal
+  publishToMavenLocal
 ```
 
 Then the smallest Schema feedback command is:
@@ -88,7 +88,7 @@ schelmAuthorTesting {
 }
 dependencies {
     // Author-owned target selection, not a universal fixture or target catalog.
-    testImplementation 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    testImplementation 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
 }
 ```
 

@@ -3,7 +3,7 @@ package example.targets
 
 import com.blackbuild.klum.ast.DSL
 import io.schelm.targets.TargetResource
-import io.schelm.targets.pinned.Deployment
+import io.schelm.manifests.kubernetes.Deployment
 
 @DSL
 @TargetResource(scope = TargetResource.Scope.NAMESPACED, apiVersion = 'apps/v1', kind = 'Deployment',

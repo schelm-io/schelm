@@ -105,7 +105,7 @@ separate binary superclass constructor-metadata check.
 
 Use Java 21 and a new isolated Maven repository. Publish the Engine with the
 Wrapper and assemble `:schelm-cli:shadowJar`. Into that same repository, publish
-`:schelm-manifests-kubernetes-strimzi:publishToMavenLocal` from the exact
+`publishToMavenLocal` from the exact
 manifests checkout and `publishToMavenLocal` from
 [`examples/reference-operator`](../../examples/reference-operator).
 Use `-Dmaven.repo.local=/absolute/maven-repository` on every Wrapper command.

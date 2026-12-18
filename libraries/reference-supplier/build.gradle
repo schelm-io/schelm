@@ -30,7 +30,8 @@ dependencies {
     implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
     // Public fixture signatures expose the Supplier projection's resolved value types.
     testFixturesApi 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
-    testImplementation 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    testImplementation 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+    testImplementation 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT'
 }
 klumSchema.jsonSchema {
     rootTypes.add('io.schelm.supplier.SupplierEnvironments')
@@ -47,7 +48,8 @@ schelmRender {
     entries = neutralEntries
     helpers = ['SupplierRender.groovy']
 }
-dependencies { renderCompiler 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT' }
+dependencies { renderCompiler 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT' }
+dependencies { renderCompiler 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT' }
 
 schelmAuthorTesting { testSupport = true }
 apply from: '../../gradle/reference-supplier-license.gradle'

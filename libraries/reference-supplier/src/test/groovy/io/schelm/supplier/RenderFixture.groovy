@@ -3,7 +3,8 @@ package io.schelm.supplier
 
 import io.schelm.api.PackageMetadata
 import io.schelm.renderplan.InputRoot
-import io.schelm.targets.pinned.*
+import io.schelm.manifests.kubernetes.*
+import io.schelm.manifests.strimzi.*
 import io.schelm.testing.ScriptRenderTest
 
 import java.nio.file.Path

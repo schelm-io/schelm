@@ -50,13 +50,15 @@ dependencies {
             // The API request for 5.1.1 wins over the explicit target selection's 5.1.0.
             targetLibraries 'example.schelm:example-supplier:5.1.0'
             targetLibraries 'example.schelm:private-leaf:5.1.1'
-            compileOnly 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+            compileOnly 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+            targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+            targetLibraries 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT'
             targetLibraries project(':custom-targets')
         } else if (inheritedTarget) {
-            bundled 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+            bundled 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
             targetLibraries "example.schelm:example-supplier:${providers.gradleProperty('supplierVersion').getOrElse('5.1.0')}"
         } else {
-            targetLibraries 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+            targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
         }
     } else {
         rendererOwner files(tasks.named('jar'))

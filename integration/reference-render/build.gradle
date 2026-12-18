@@ -32,7 +32,8 @@ dependencies {
     implementation 'io.schelm:worker-schema:0.1.0-SNAPSHOT'
     implementation 'io.schelm:worker-config-projection:0.1.0-SNAPSHOT'
     implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
-    runtimeOnly 'io.schelm:schelm-manifests-kubernetes-strimzi:0.1.0-SNAPSHOT'
+    runtimeOnly 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+    runtimeOnly 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT'
     testImplementation(testFixtures('io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'))
     testImplementation 'org.apache.groovy:groovy-yaml'
     testImplementation 'org.apache.groovy:groovy-json'
@@ -73,9 +74,11 @@ def renderSources = tasks.register('prepareProductRenderSources', Sync) {
             ['order', 'worker'].each { name ->
                 systemProperty "schelm.product.$name", configurations.productPackages.files.find { it.name.startsWith(name + '-package-') }.absolutePath
             }
-            def targets = artifacts.findAll { it.name == 'schelm-manifests-kubernetes-strimzi' }
-            if (targets.size() != 1) throw new GradleException('Expected one maintained target JAR')
-            systemProperty 'schelm.targets', targets.first().file.absolutePath
+            ['kubernetes', 'strimzi'].each { module ->
+                def target = artifacts.findAll { it.moduleVersion.id.group == 'io.schelm' && it.name == "schelm-manifests-${module}" }
+                if (target.size() != 1) throw new GradleException("Expected one maintained ${module} target JAR")
+                systemProperty "schelm.targets.${module}", target.first().file.absolutePath
+            }
         }
     }
 }
