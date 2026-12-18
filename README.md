@@ -258,3 +258,11 @@ See the [CLI contract](modules/cli/README.md),
 [execution contract](modules/runtime/RENDER-EXECUTION.md),
 [domain vocabulary](CONTEXT.md) and [contribution guide](CONTRIBUTING.md).
 First-party source is licensed under [Apache License 2.0](LICENSE).
+
+
+## The name
+
+ScHelm is pronounced like the German word
+[*Schelm*](https://www.duden.de/rechtschreibung/Schelm): **[ʃɛlm]**,
+roughly “shelm” (rhyming with “helm”). A *Schelm* is a playful rascal or
+mischievous trickster.
