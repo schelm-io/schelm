@@ -6,8 +6,12 @@ import io.schelm.postprocess.ContributionProcessor
 import io.schelm.renderexec.ContributionContent
 import io.schelm.renderexec.RenderExecutionException
 import io.schelm.renderplan.InputRoot
-import io.schelm.manifests.kubernetes.*
-import io.schelm.manifests.strimzi.*
+import io.schelm.manifests.kubernetes.configuration.ConfigMap
+import io.schelm.manifests.kubernetes.networking.Service
+import io.schelm.manifests.kubernetes.workload.Deployment
+import io.schelm.manifests.kubernetes.workload.Probe
+import io.schelm.manifests.strimzi.topic.KafkaTopic
+import io.schelm.manifests.strimzi.user.KafkaUser
 import io.schelm.testing.ModelFixtures
 import io.schelm.testing.ScriptRenderTest
 import io.schelm.testing.YamlDocuments

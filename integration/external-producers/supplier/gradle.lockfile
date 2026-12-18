@@ -26,6 +26,7 @@ commons-codec:commons-codec:1.19.0=renderCompiler,testRuntimeClasspath
 commons-io:commons-io:2.20.0=renderCompiler,testRuntimeClasspath
 io.leangen.geantyref:geantyref:1.3.16=schelmAuthorSpock,testRuntimeClasspath
 io.schelm:schelm-api:0.1.0-SNAPSHOT=compileClasspath,renderCompiler,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+io.schelm:schelm-manifests-base:0.1.0-SNAPSHOT=compileClasspath,renderCompiler
 io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT=compileClasspath,renderCompiler
 io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=compileClasspath,renderCompiler,testCompileClasspath,testRuntimeClasspath
 io.schelm:schelm-runtime:0.1.0-SNAPSHOT=compileClasspath,renderCompiler,testCompileClasspath,testRuntimeClasspath

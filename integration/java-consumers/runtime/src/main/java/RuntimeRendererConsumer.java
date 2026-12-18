@@ -35,7 +35,7 @@ public class RuntimeRendererConsumer {
         File operator = operatorProduct.role("environmentJar").toFile();
         var targets = applicationProduct.targetOwners();
         var wrongTargets = new java.util.HashMap<>(targets);
-        String configMap = "io.schelm.manifests.kubernetes.ConfigMap";
+        String configMap = "io.schelm.manifests.kubernetes.configuration.ConfigMap";
         wrongTargets.put(configMap, operator.toPath());
         PackageMetadata applicationPackage = applicationProduct.metadata();
         PackageMetadata operatorPackage = operatorProduct.metadata();
@@ -52,7 +52,7 @@ public class RuntimeRendererConsumer {
             for (String path : applicationProduct.scriptHelpers())
                 Files.copy(applicationProduct.scriptDirectory().resolve(path), inputs.resolve(path));
             Path entry = inputs.resolve("10-order.render.groovy");
-            script = "import io.schelm.manifests.kubernetes.ConfigMap\n" + Files.readString(entry);
+            script = "import io.schelm.manifests.kubernetes.configuration.ConfigMap\n" + Files.readString(entry);
             String probe = """
                     assert model.environment.is(environment)
                     assert environment.class.classLoader.getResource('io/schelm/order/OrderApplication.class') != null

@@ -3,7 +3,7 @@ package example.supplier
 
 import com.blackbuild.klum.ast.Builder
 import com.blackbuild.klum.ast.DSL
-import io.schelm.manifests.kubernetes.DeploymentSpec
+import io.schelm.manifests.kubernetes.workload.DeploymentSpec
 
 @DSL
 class SupplierDeploymentSpec extends DeploymentSpec {
