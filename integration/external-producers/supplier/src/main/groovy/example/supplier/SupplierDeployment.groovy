@@ -4,7 +4,6 @@ package example.supplier
 import com.blackbuild.klum.ast.Builder
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.DelegatesToBuilder
-import io.schelm.targets.PresenceState
 import io.schelm.targets.TargetResource
 import io.schelm.manifests.kubernetes.workload.Deployment
 
@@ -18,6 +17,5 @@ class SupplierDeployment extends Deployment {
         def workload = specSlot(SupplierDeploymentSpec, body)
         workload.selector { matchLabels identity }
         workload.template { metadata { labels identity } }
-        specPresence = PresenceState.VALUE
     }
 }

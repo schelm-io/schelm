@@ -43,9 +43,36 @@ class InheritedTargetJavaProbe {
             throw new AssertionError("Wrong shared ObjectMeta class or wire values");
         }
         if (target.getClass() != SupplierDeployment.class || target.getSpec().getClass() != SupplierDeploymentSpec.class
+                || TargetWire.presence(target, "spec") != PresenceState.VALUE
                 || TargetWire.presence(target.getSpec(), "paused") != PresenceState.VALUE
                 || !Boolean.FALSE.equals(wire.get("paused")) || !Integer.valueOf(0).equals(wire.get("replicas"))) {
             throw new AssertionError("Wrong Supplier target, nested target or inherited wire values");
+        }
+
+        SupplierDeployment partial = SupplierDeployment.Create.With(new Closure<Void>(null) {
+            public Void doCall() {
+                var builder = (SupplierDeployment.Builder<?>) getDelegate();
+                try {
+                    builder.matchWorkload(null, new Closure<Void>(null) {
+                        public Void doCall() {
+                            ((SupplierDeploymentSpec.Builder<?>) getDelegate()).startAtZero();
+                            return null;
+                        }
+                    });
+                    throw new AssertionError("Expected selector assignment to reject null");
+                } catch (IllegalArgumentException expected) {
+                    if (!expected.getMessage().contains("matchLabels") || !expected.getMessage().contains("field is not nullable")) {
+                        throw expected;
+                    }
+                }
+                return null;
+            }
+        });
+        if (!(partial.getSpec() instanceof SupplierDeploymentSpec spec)
+                || TargetWire.presence(partial, "spec") != PresenceState.VALUE
+                || spec.getReplicas() != 0
+                || spec.getSelector() != null) {
+            throw new AssertionError("Caught selector failure changed the attached Supplier spec");
         }
     }
 }
