@@ -367,6 +367,27 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
         'template': {'metadata': {'labels': {'app': 'inventory'}},
                      'spec': {'containers': [{'name': 'app', 'image': 'example/inventory:1'}]}},
     }
+    publication = output / 'inherited-target-rendered'
+    render_to_directory = [java, '-jar', cli, 'render', gitops, '--environment', 'test', '--output', publication]
+    run('inherited-target-publish', render_to_directory)
+    bundle = publication / 'application.yaml'
+    previous = bundle.read_bytes()
+
+    render_inputs = gitops / 'inputs'
+    render_inputs.mkdir()
+    original_script = source.read_text()
+    invalid_script = original_script.replace('matchWorkload(identity)', 'matchWorkload(null)', 1)
+    assert invalid_script != original_script
+    (render_inputs / source.name).write_text(invalid_script)
+    (gitops / 'schelm.yaml').write_text(definition + '  inputs: inputs\n')
+    stdout = run('inherited-target-composite-failure', render_to_directory + ['--stacktrace'],
+                 expected='field is not nullable', expected_code=9)
+    diagnostic = (output / 'inherited-target-composite-failure.stderr').read_text()
+    assert not stdout
+    assert 'phase=FACTORY; source role=render inputs; entry=0; root=0' in diagnostic
+    assert 'matchLabels' in diagnostic
+    assert list(publication.iterdir()) == [bundle] and bundle.read_bytes() == previous
+
     run('inherited-target-java', [java, '-cp', os.pathsep.join(map(str, (cli, supplier, manifests, base))),
                                   application / 'src/inherited/InheritedTargetJavaProbe.java'])
     author = application / 'src/inherited/author'
