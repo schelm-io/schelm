@@ -28,6 +28,24 @@ class RunValuesSpec extends Specification {
 
     private static RunKey<String> stringKey(String name = 'test/text') { new RunKey<>(name, String) }
 
+    def 'a shared value name requires multiple nonempty ASCII segments'() {
+        expect:
+        RunKey.isQualifiedName(name) == accepted
+
+        where:
+        name                       | accepted
+        'Team-1/model.v2/item_3'    | true
+        '1/2'                      | true
+        'Team-1'                   | false
+        '/model'                   | false
+        'Team/model/'              | false
+        'Team//model'              | false
+        'Team/.model'              | false
+        'Team/modél'               | false
+        'Team/model '              | false
+        null                       | false
+    }
+
     def 'a reused prepared plan constructs values per run and observes earlier registration and mutation by identity'() {
         given:
         def events = []
