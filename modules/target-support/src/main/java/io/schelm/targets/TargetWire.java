@@ -19,12 +19,56 @@ import java.util.TreeMap;
 public final class TargetWire {
     private TargetWire() {}
 
+    /** Validates a selected root's wire declaration without materializing its payload. */
+    public static TargetResource requireResource(Class<?> type) {
+        TargetResource resource = resourceDeclaration(type, true);
+        fields(type, true);
+        return resource;
+    }
+
+    private static TargetResource resourceDeclaration(Class<?> type, boolean required) {
+        TargetResource resource = type.getDeclaredAnnotation(TargetResource.class);
+        if (resource == null && required) throw missingResource(type);
+        if (resource != null) {
+            if (!resource.apiVersion().matches("(?:[a-z0-9.-]+/)?[A-Za-z0-9]+") || resource.kind().isBlank())
+                throw new IllegalArgumentException("Invalid TargetResource GVK metadata: " + type.getName());
+            if (!resource.schemaSha256().matches("[0-9a-f]{64}"))
+                throw new IllegalArgumentException("Invalid TargetResource schemaSha256: " + type.getName());
+        }
+        for (Class<?> parent = type.getSuperclass(); parent != null; parent = parent.getSuperclass()) {
+            TargetResource ancestor = parent.getDeclaredAnnotation(TargetResource.class);
+            if (ancestor == null) continue;
+            if (resource == null) throw missingResource(type);
+            if (!resource.apiVersion().equals(ancestor.apiVersion()) || !resource.kind().equals(ancestor.kind()))
+                throw ancestryConflict(type, parent, "GVK");
+            if (resource.scope() != ancestor.scope())
+                throw ancestryConflict(type, parent, "scope");
+            // Stage 1 specializations keep the same original file provenance.
+            if (!resource.schemaSha256().equals(ancestor.schemaSha256()))
+                throw ancestryConflict(type, parent, "schemaSha256");
+        }
+        return resource;
+    }
+
+    private static IllegalArgumentException missingResource(Class<?> type) {
+        return new IllegalArgumentException(type.getName() + ": typed root must directly declare @TargetResource");
+    }
+
+    private static IllegalArgumentException ancestryConflict(Class<?> type, Class<?> ancestor, String attribute) {
+        return new IllegalArgumentException(type.getName() + ": TargetResource " + attribute
+                + " differs from annotated ancestor " + ancestor.getName());
+    }
+
     /**
      * Selects annotated slots on the class and its superclasses, ordered by wire name.
      * Each wire name has one declaration. A selected Java field cannot be hidden
      * by another declaration, including one without a descriptor.
      */
     public static List<Field> fields(Class<?> type) {
+        return fields(type, type.isAnnotationPresent(TargetResource.class));
+    }
+
+    private static List<Field> fields(Class<?> type, boolean resource) {
         Map<String, Field> byJavaName = new HashMap<>();
         Map<String, Field> byWireName = new TreeMap<>();
         for (Class<?> current = type; current != null; current = current.getSuperclass()) {
@@ -36,12 +80,15 @@ public final class TargetWire {
                 if (sameSlot != null && (meta != null || sameSlot.isAnnotationPresent(TargetField.class)))
                     throw fieldConflict(type, "shadowed target field", sameSlot, field);
                 if (meta == null) continue;
+                if (resource && ("apiVersion".equals(meta.name()) || "kind".equals(meta.name())))
+                    throw new IllegalArgumentException(type.getName() + ": reserved wire name '" + meta.name()
+                            + "' (" + field + ")");
                 Field sameWireName = byWireName.putIfAbsent(meta.name(), field);
                 if (sameWireName != null)
                     throw fieldConflict(type, "duplicate wire name '" + meta.name() + "'", sameWireName, field);
             }
         }
-        if (byWireName.isEmpty())
+        if (byWireName.isEmpty() && !resource)
             throw new IllegalArgumentException(type.getName() + ": not a generated selected target");
         return List.copyOf(byWireName.values());
     }
@@ -62,9 +109,24 @@ public final class TargetWire {
     public static Map<String, Object> document(Object target) { return document(target, ""); }
 
     public static Map<String, Object> document(Object target, String path) {
+        return document(target, path, false);
+    }
+
+    /** Projects a concrete resource root. Payload-only types can be projected via document. */
+    public static Map<String, Object> resourceDocument(Object target) {
+        return document(target, "", true);
+    }
+
+    private static Map<String, Object> document(Object target, String path, boolean requireResource) {
         if (target == null) throw new IllegalArgumentException(path + ": target must not be null");
-        Map<String, Object> result = new LinkedHashMap<>();
-        for (Field field : fields(target.getClass())) {
+        Class<?> type = target.getClass();
+        TargetResource resource = resourceDeclaration(type, requireResource);
+        Map<String, Object> result = new TreeMap<>();
+        if (resource != null) {
+            result.put("apiVersion", resource.apiVersion());
+            result.put("kind", resource.kind());
+        }
+        for (Field field : fields(type, resource != null)) {
             TargetField meta = field.getAnnotation(TargetField.class);
             String location = TargetValues.pointer(path, meta.name());
             switch (state(target, meta, location)) {
@@ -88,11 +150,6 @@ public final class TargetWire {
                 }
             }
         }
-        TargetResource resource = target.getClass().getAnnotation(TargetResource.class);
-        if (resource != null && (!resource.apiVersion().equals(result.get("apiVersion"))
-                || !resource.kind().equals(result.get("kind"))))
-            throw new IllegalArgumentException(path + ": expected GVK " + resource.apiVersion() + "/"
-                    + resource.kind() + ", got " + result.get("apiVersion") + "/" + result.get("kind"));
         return Collections.unmodifiableMap(result);
     }
 

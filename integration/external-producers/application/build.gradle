@@ -58,13 +58,18 @@ dependencies {
                 targetLibraries 'io.schelm:schelm-manifests-base:0.1.0-SNAPSHOT'
             }
         } else if (inheritedTarget) {
-            bundled 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+            targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
             targetLibraries "example.schelm:example-supplier:${providers.gradleProperty('supplierVersion').getOrElse('5.1.0')}"
         } else {
             targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
         }
     } else {
         rendererOwner files(tasks.named('jar'))
+    }
+    if (inheritedTarget && !localTargetLibraries) {
+        testImplementation 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+        testImplementation 'io.schelm:schelm-test-support:0.1.0-SNAPSHOT'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }
     providedOperator 'example.schelm:example-operator:2.4.0'
 }
@@ -86,6 +91,14 @@ tasks.named('jar') {
     from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
 }
 if (localTargetLibraries) sourceSets.main.groovy.srcDir('src/targetLibraries/groovy')
+if (inheritedTarget && !localTargetLibraries) {
+    sourceSets.test.groovy.srcDir('src/inherited/test')
+    tasks.named('test', Test) {
+        useJUnitPlatform()
+        inputs.dir layout.projectDirectory.dir('src/inherited/render')
+    }
+}
+def inheritedEntries = ['deployment.render.groovy', 'config-map.render.groovy']
 schelmPackage {
     ownTargetLibrary = localTargetLibraries
     artifactId = inheritedTarget ? 'example-inherited-package' : (sharedRun ? 'example-shared-package' : 'example-application-package')
@@ -93,7 +106,7 @@ schelmPackage {
     def declaration = [kind: 'application', id: 'example-service',
         roots: [application: [type: 'example.app.ServiceApplication'], overrides: [type: 'example.app.Overrides']],
         renderer: sharedRun ? [script: [:]] : [type: 'example.app.ExampleRenderer'],
-        scripts: sharedRun ? [directory: 'render', entries: inheritedTarget ? ['deployment.render.groovy'] : sharedEntries] :
+        scripts: sharedRun ? [directory: 'render', entries: inheritedTarget ? inheritedEntries : sharedEntries] :
             [directory: 'render', entries: ['main.render.groovy'], helpers: ['prefix.groovy', 'SupplierPrefix.groovy']],
         provided: [operator: [id: 'example-ops', version: providers.gradleProperty('requiredOperatorVersion').orElse('3.2.0').get()]]]
     descriptor = declaration

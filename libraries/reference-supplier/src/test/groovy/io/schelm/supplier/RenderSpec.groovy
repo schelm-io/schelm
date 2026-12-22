@@ -93,8 +93,6 @@ Map<String, String> renderOptional(Map<String, String> extraSettings, Closure<?>
 assert renderOptional([:]) { throw new AssertionError('Skipped body ran') } == null
 Map<String, String> extraSettings = [MESSAGE: 'extra']
 assert renderOptional(extraSettings) {
-    apiVersion 'v1'
-    kind 'ConfigMap'
     metadata { name 'optional-settings' }
     data(extraSettings)
 } == extraSettings
@@ -172,7 +170,6 @@ class EntryNamespace { }
         Path second = temporary.resolve('20-options.render.groovy')
         Files.writeString(second, Files.readString(second) + '''
 render(io.schelm.manifests.kubernetes.configuration.ConfigMap) {
-    apiVersion 'v1'; kind 'ConfigMap'
     metadata { name 'neutral-runtime' }
     data([DUPLICATE: 'emitted'])
 }

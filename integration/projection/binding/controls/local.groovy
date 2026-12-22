@@ -17,7 +17,6 @@ assert view.message.is(primary)
 @Requires('fixture/alternate') Message alternate
 assert view.alternate.is(alternate)
 render(ConfigMap) {
-    apiVersion 'v1'; kind 'ConfigMap'
     metadata { name 'projected' }
     data([message: view.text])
 }

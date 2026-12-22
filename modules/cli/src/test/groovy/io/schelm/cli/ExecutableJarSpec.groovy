@@ -531,11 +531,11 @@ class ExecutableJarSpec extends Specification {
         'interrupt' | "\nthrow new java.util.concurrent.CancellationException('SECRET_CANCEL_SENTINEL')\n" | 'Invocation interrupted'
         'prepare' | "\nthis is invalid Groovy !!!!\n"                                                                                        | 'PREPARATION'
         'script'  | "\nthrow new IllegalStateException('late-script-failure')\n"                                                               | 'phase=SCRIPT'
-        'backend' | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'Wrong'; metadata { name 'later' } }\n"                                        | 'phase=BACKEND'
-        'uncheckable' | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap' }\n"                                                        | 'MISSING_IDENTITY'
-        'postprocess' | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap'; metadata { name 'later'; annotations(['schelm.io/deployment-id':'other']) } }\n" | 'phase=POSTPROCESS'
-        'roundtrip' | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap'; metadata { name 'later' }; data(['VALUE':'a' + ((char) 0) + 'b']) }\n" | 'phase=POSTPROCESS'
-        'check'   | "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap'; metadata { name 'order-service-runtime' } }\n"                    | 'DUPLICATE_RESOURCE'
+        'backend' | "\nrender(ConfigMap) { data([wrong: 0]); metadata { name 'later' } }\n"                                        | 'phase=BACKEND'
+        'uncheckable' | "\nrender(ConfigMap) { }\n"                                                        | 'MISSING_IDENTITY'
+        'postprocess' | "\nrender(ConfigMap) { metadata { name 'later'; annotations(['schelm.io/deployment-id':'other']) } }\n" | 'phase=POSTPROCESS'
+        'roundtrip' | "\nrender(ConfigMap) { metadata { name 'later' }; data(['VALUE':'a' + ((char) 0) + 'b']) }\n" | 'phase=POSTPROCESS'
+        'check'   | "\nrender(ConfigMap) { metadata { name 'order-service-runtime' } }\n"                    | 'DUPLICATE_RESOURCE'
     }
 
     def 'missing declared #path fails before output without temporary input copies'() {

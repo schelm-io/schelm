@@ -8,8 +8,6 @@ import io.schelm.manifests.kubernetes.workload.Deployment
 
 Map<String, String> identity = [app: 'inventory']
 SupplierDeployment target = render(SupplierDeployment) {
-    apiVersion 'apps/v1'
-    kind 'Deployment'
     metadata { name 'inventory'; emptyAnnotations() }
     matchWorkload(identity) {
         startAtZero()
@@ -26,8 +24,6 @@ assert SupplierDeployment.Create.modelType.is(SupplierDeployment)
 assert target.class.protectionDomain.codeSource.location != Deployment.protectionDomain.codeSource.location
 
 Deployment base = Deployment.Create.With {
-    apiVersion 'apps/v1'
-    kind 'Deployment'
     metadata { name 'inventory'; emptyAnnotations() }
     spec {
         replicas 0

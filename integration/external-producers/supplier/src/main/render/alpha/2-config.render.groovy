@@ -7,7 +7,6 @@ import example.supplier.SharedMessage
 assert message.class.is(SharedMessage)
 assert new File(message.class.protectionDomain.codeSource.location.toURI()).name.startsWith('example-supplier-')
 render(ConfigMap) {
-    apiVersion 'v1'; kind 'ConfigMap'
     metadata { name 'alpha' }
     data([message: message.text()])
 }

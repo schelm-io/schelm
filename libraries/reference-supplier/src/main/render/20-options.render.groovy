@@ -7,7 +7,6 @@ if (model.optionalOutput?.enabled) {
         throw new IllegalArgumentException('Enabled Supplier optional output requires value')
     String resourceName = metadata.id + '-optional'
     render(ConfigMap) {
-        apiVersion 'v1'; kind 'ConfigMap'
         metadata { name resourceName }
         data([OPTIONAL_VALUE: value])
     }

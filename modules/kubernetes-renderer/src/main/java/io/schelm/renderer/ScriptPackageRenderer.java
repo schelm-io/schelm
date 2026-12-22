@@ -10,7 +10,7 @@ import io.schelm.artifact.*;
 import io.schelm.distribution.ProductDescriptor;
 import io.schelm.renderscript.*;
 import io.schelm.runtime.PackageRendererLoader;
-import io.schelm.targets.TargetResource;
+import io.schelm.targets.TargetWire;
 import io.schelm.targets.yaml.*;
 import java.lang.reflect.Modifier;
 import java.nio.file.*;
@@ -42,10 +42,7 @@ public final class ScriptPackageRenderer implements ApplicationPackageRenderer {
                 PackageRendererLoader.requireRootSource(type, this.owners.get(name), "target owner");
                 if (type.getAnnotation(DSL.class) == null || Modifier.isAbstract(type.getModifiers()) || type.isInterface())
                     throw new IllegalArgumentException("Declared Script target must be a concrete Klum Schema: " + name);
-                TargetResource resource = type.getDeclaredAnnotation(TargetResource.class);
-                if (resource == null) throw new IllegalArgumentException("Declared Script target needs TargetResource GVK metadata: " + name);
-                if (!resource.apiVersion().matches("(?:[a-z0-9.-]+/)?[A-Za-z0-9]+") || resource.kind().isBlank())
-                    throw new IllegalArgumentException("Invalid TargetResource GVK metadata: " + name);
+                var resource = TargetWire.requireResource(type);
                 Object factory = type.getField("Create").get(null);
                 if (!(factory instanceof KlumFactory.Unkeyed<?> unkeyed) || unkeyed.getModelType() != type)
                     throw new IllegalArgumentException("Declared Script target needs its exact public unkeyed Create factory: " + name);

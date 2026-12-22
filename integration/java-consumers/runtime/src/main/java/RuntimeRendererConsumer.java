@@ -135,9 +135,9 @@ public class RuntimeRendererConsumer {
             for (String mode : List.of("test", "script-failure", "prod", "backend-failure", "check-failure", "uncheckable-failure", "test")) {
                 String suffix = switch (mode) {
                     case "script-failure" -> "\nthrow new IllegalStateException('late-runtime-failure')\n";
-                    case "backend-failure" -> "\nrender(ConfigMap) { apiVersion 'v1'; kind 'Wrong' }\n";
-                    case "uncheckable-failure" -> "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap' }\n";
-                    case "check-failure" -> "\nrender(ConfigMap) { apiVersion 'v1'; kind 'ConfigMap'; metadata { name 'order-service-runtime' } }\n";
+                    case "backend-failure" -> "\nrender(ConfigMap) { data([wrong: 0]) }\n";
+                    case "uncheckable-failure" -> "\nrender(ConfigMap) { }\n";
+                    case "check-failure" -> "\nrender(ConfigMap) { metadata { name 'order-service-runtime' } }\n";
                     default -> "";
                 };
                 String unchanged = """
@@ -215,7 +215,7 @@ public class RuntimeRendererConsumer {
             case "script-failure", "backend-failure" -> {
                 var expected = cause(failure, RenderExecutionException.class);
                 var phase = mode.equals("script-failure") ? RenderExecutionException.Phase.SCRIPT : RenderExecutionException.Phase.BACKEND;
-                String diagnostic = mode.equals("script-failure") ? "late-runtime-failure" : "expected GVK";
+                String diagnostic = mode.equals("script-failure") ? "late-runtime-failure" : "expected String";
                 if (expected.phase() != phase || !expected.getCause().getMessage().contains(diagnostic)) throw failure;
             }
             case "check-failure", "uncheckable-failure" -> {

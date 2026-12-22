@@ -9,7 +9,7 @@ import java.util.List;
 /** Serializes only the generated selected wire contract into finished contributions. */
 public final class TargetYamlBackend {
     public List<ContributionContent> render(Object target) throws IOException {
-        return List.of(new ContributionContent(ManifestYaml.dump(TargetWire.document(target)), "application/yaml"));
+        return List.of(new ContributionContent(ManifestYaml.dump(TargetWire.resourceDocument(target)), "application/yaml"));
     }
 
     /** Serializes a tree built without a target class; the same emitter and media type as typed targets. */

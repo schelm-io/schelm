@@ -107,8 +107,9 @@ dependencies {
 ```
 
 A direct Script imports a maintained target such as
-`io.schelm.manifests.kubernetes.networking.Ingress` and supplies its explicit `apiVersion` and
-`kind`. See the [core resource example](https://github.com/schelm-io/schelm-manifests/blob/main/integration/examples/core-targets.render.groovy).
+`io.schelm.manifests.kubernetes.networking.Ingress` and authors its payload in
+`render(Ingress)`. The directly declared `@TargetResource` supplies the emitted
+`apiVersion` and `kind`. See the [core resource example](https://github.com/schelm-io/schelm-manifests/blob/main/integration/examples/core-targets.render.groovy).
 
 For an Application-owned target in the Application JAR, enable
 `schelmPackage { ownTargetLibrary = true }`. A target in its own local project
