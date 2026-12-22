@@ -49,6 +49,7 @@ class ScriptPackageRendererSpec extends Specification {
 
         where:
         target | diagnostic
+        NonDslTarget | 'must be a concrete Klum Schema'
         MissingMetadata | 'TargetResource'
         MalformedMetadata | 'Invalid TargetResource GVK'
         KeyedTarget | 'unkeyed Create factory'
@@ -142,3 +143,7 @@ class ReservedWireTarget {
         shape = FieldShape.SCALAR, valueType = String)
     String alias
 }
+
+@TargetResource(scope = TargetResource.Scope.CLUSTER, apiVersion = 'neutral.example/v1', kind = 'NonDsl',
+    schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
+class NonDslTarget {}
