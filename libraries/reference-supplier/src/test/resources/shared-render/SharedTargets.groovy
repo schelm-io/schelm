@@ -11,7 +11,6 @@ final class SharedTargets {
     static void workload(RenderScript script, NeutralRenderValues config, int replicaCount, String imageName) {
         String resourceName = config.configMapName + '-app'
         script.render(Deployment) {
-            apiVersion 'apps/v1'; kind 'Deployment'
             metadata { name resourceName }
             spec {
                 replicas replicaCount
@@ -35,7 +34,7 @@ final class SharedTargets {
     static void network(RenderScript script, NeutralRenderValues config) {
         String resourceName = config.configMapName + '-app'
         script.render(Service) {
-            apiVersion 'v1'; kind 'Service'; metadata { name resourceName }
+            metadata { name resourceName }
             spec {
                 selectorEntry 'app', resourceName
                 ports { port { name 'http'; port 80; targetPort 8080 } }

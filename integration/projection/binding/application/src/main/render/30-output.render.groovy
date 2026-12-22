@@ -44,7 +44,6 @@ assert RenderView.getDeclaredField('message').isAnnotationPresent(Deprecated)
 assert !constructor.parameters[2].isAnnotationPresent(Deprecated)
 
 render(ConfigMap) {
-    apiVersion 'v1'; kind 'ConfigMap'
     metadata { name 'projected' }
     data([message: view.text])
 }

@@ -18,7 +18,6 @@ final class SupplierRender {
         if (configName == null || configName.isBlank() || entries == null)
             throw new IllegalArgumentException('Supplier ConfigMap needs a name and configEntries')
         script.render(ConfigMap) {
-            apiVersion 'v1'; kind 'ConfigMap'
             metadata { name configName }
             data entries
         }
@@ -27,7 +26,6 @@ final class SupplierRender {
     static void renderUser(RenderScript script, StrimziKafkaUser user) {
         def resolved = new KafkaResourceMetadata(user.labels, user.annotations, user.clusterName)
         script.render(KafkaUser) {
-            apiVersion 'kafka.strimzi.io/v1'; kind 'KafkaUser'
             metadata {
                 name user.resourceName
                 labels resolved.labels

@@ -13,8 +13,12 @@ group declares its original Package JAR and the fully qualified names it owns.
 Each selected target declares its required `TargetResource.scope` (`NAMESPACED`
 or `CLUSTER`). Targets retain one explicit original defining JAR. Registration
 verifies the selected loader, defining artifact, concrete Klum Schema,
-`TargetResource` GVK annotation and exact public unkeyed `Create` factory. Factory
-construction runs the ordinary Klum lifecycle. Keyed root inference is excluded.
+directly declared `@TargetResource` and exact public unkeyed `Create` factory.
+The root annotation supplies the output `apiVersion` and `kind`. Registration
+rejects payload fields mapped to either key, including inherited aliases, and
+requires matching GVK, scope and original-file digest across annotated
+ancestors. Factory construction runs the ordinary Klum lifecycle. Keyed root
+inference is excluded.
 
 ## Scope authority
 

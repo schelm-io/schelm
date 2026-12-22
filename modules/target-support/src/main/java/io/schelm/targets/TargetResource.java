@@ -12,6 +12,7 @@ import java.lang.annotation.Target;
 public @interface TargetResource {
     String apiVersion();
     String kind();
+    /** SHA-256 of the entire pinned original schema file. */
     String schemaSha256();
     /** Required explicit authority from the target library; never inferred from a rendered resource. */
     Scope scope();

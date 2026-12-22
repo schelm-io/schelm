@@ -11,6 +11,7 @@ import io.schelm.renderplan.*
 import io.schelm.renderscript.*
 import io.schelm.runtime.PackageRendererLoader
 import io.schelm.targets.TargetResource
+import io.schelm.targets.TargetWire
 import io.schelm.targets.yaml.*
 
 import java.nio.file.Path
@@ -32,9 +33,7 @@ final class ScriptRenderTest {
             def factory = type.getField('Create').get(null)
             if (!(factory instanceof KlumFactory.Unkeyed) || !factory.modelType.is(type))
                 throw new IllegalArgumentException("Target needs its exact public unkeyed factory: ${type.name}")
-            def resource = type.getAnnotation(TargetResource)
-            if (resource == null)
-                throw new IllegalArgumentException("Target needs TargetResource metadata: ${type.name}")
+            def resource = TargetWire.requireResource(type)
             String group = resource.apiVersion().contains('/') ? resource.apiVersion().split('/')[0] : ''
             def gk = new KubernetesDuplicateCheck.GroupKind(group, resource.kind())
             def scope = KubernetesDuplicateCheck.Scope.valueOf(resource.scope().name())

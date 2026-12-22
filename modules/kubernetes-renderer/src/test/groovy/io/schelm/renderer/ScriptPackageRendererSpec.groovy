@@ -4,6 +4,8 @@ package io.schelm.renderer
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Key
 import io.schelm.distribution.ProductDescriptor
+import io.schelm.targets.FieldShape
+import io.schelm.targets.TargetField
 import io.schelm.targets.TargetResource
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -50,6 +52,19 @@ class ScriptPackageRendererSpec extends Specification {
         MissingMetadata | 'TargetResource'
         MalformedMetadata | 'Invalid TargetResource GVK'
         KeyedTarget | 'unkeyed Create factory'
+    }
+
+    def 'an invalid selected target fails registration even if the Script never renders it'() {
+        given:
+        def owners = [(ClusterV1.name): owner(ClusterV1), (ReservedWireTarget.name): owner(ReservedWireTarget)]
+
+        when:
+        new ScriptPackageRenderer(descriptor([ClusterV1, ReservedWireTarget]), owners, getClass().classLoader)
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains(ReservedWireTarget.name)
+        failure.message.contains("reserved wire name 'kind'")
     }
 
     def 'an inherited public Create factory does not construct its subclass'() {
@@ -118,3 +133,12 @@ class MalformedMetadata {}
 
 @DSL @TargetResource(scope = TargetResource.Scope.NAMESPACED, apiVersion = 'neutral.example/v3', kind = 'Cluster', schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
 class NamespacedV3 {}
+
+@DSL
+@TargetResource(scope = TargetResource.Scope.CLUSTER, apiVersion = 'neutral.example/v1', kind = 'Reserved',
+    schemaSha256 = '0000000000000000000000000000000000000000000000000000000000000000')
+class ReservedWireTarget {
+    @TargetField(name = 'kind', operation = 'alias', presence = 'unused', schemaPath = '/kind',
+        shape = FieldShape.SCALAR, valueType = String)
+    String alias
+}

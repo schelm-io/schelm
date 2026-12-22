@@ -328,26 +328,35 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
     application = checkout / 'application'
     product = application / 'build/distributions/example-inherited-package-1.2.0.zip'
     source = application / 'src/inherited/render/deployment.render.groovy'
+    config_script = source.with_name('config-map.render.groovy')
     target = 'example.supplier.SupplierDeployment'
     supplier = repository / 'example/schelm/example-supplier/5.1.0/example-supplier-5.1.0.jar'
     manifests = manifests_jar(repository, 'kubernetes')
     base = manifests_jar(repository, 'base')
-    gradle('application', 'inherited-target-assembly', 'verifyPackageAssembly', 'prepareSchelmIde',
+    gradle('application', 'inherited-target-assembly', 'test', 'verifyPackageAssembly', 'prepareSchelmIde',
            '-PinheritedTarget')
+    entries = [source.name, config_script.name]
     with ZipFile(product) as package:
         descriptor = yaml.safe_load(package.read('package.yaml'))
-        assert descriptor['targets'] == [{'jar': f'lib/{supplier.name}', 'types': [target]}]
-        assert descriptor['scripts']['entries'] == [source.name]
-        assert package.read(f'render/{source.name}') == source.read_bytes()
+        assert descriptor['targets'] == [
+            {'jar': f'lib/{supplier.name}', 'types': [target]},
+            {'jar': f'lib/{manifests.name}', 'types': KUBERNETES_TARGET_ROOTS},
+        ]
+        assert descriptor['scripts']['entries'] == entries
+        for script in [source, config_script]:
+            assert package.read(f'render/{script.name}') == script.read_bytes()
+        components = {component['bom-ref']: component
+                      for component in json.loads(package.read('metadata/sbom.cdx.json'))['components']}
         for jar in [supplier, manifests, base]:
             member = f'lib/{jar.name}'
             assert descriptor['jars'].count(member) == 1
             assert package.namelist().count(member) == 1
             assert package.read(member) == jar.read_bytes()
+            assert {'alg': 'SHA-256', 'content': digest(jar)} in components[member]['hashes']
 
     gdsl = (application / 'build/idea/schelm-render-gdsl/schelm-render.gdsl').read_text()
-    assert f"def targetTypes = ['{target}']" in gdsl
-    assert f"def entryPaths = ['{source.as_posix()}']" in gdsl
+    assert f'def targetTypes = {sorted([target, *KUBERNETES_TARGET_ROOTS])}' in gdsl
+    assert f'def entryPaths = {sorted(script.as_posix() for script in (source, config_script))}' in gdsl
 
     gitops = output / 'inherited-target-gitops'
     shutil.copytree(checkout / 'gitops/models', gitops / 'models')
@@ -359,7 +368,7 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
     (gitops / 'schelm.yaml').write_text(definition)
     run('inherited-target-resolve', [java, '-jar', cli, 'resolve', gitops])
     rendered = run('inherited-target-render', [java, '-jar', cli, 'render', gitops, '--environment', 'test'])
-    document, = yaml.safe_load_all(rendered)
+    document, config = yaml.safe_load_all(rendered)
     assert document['apiVersion'] == 'apps/v1' and document['kind'] == 'Deployment'
     assert document['metadata']['name'] == 'inventory'
     assert document['spec'] == {
@@ -367,6 +376,31 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
         'template': {'metadata': {'labels': {'app': 'inventory'}},
                      'spec': {'containers': [{'name': 'app', 'image': 'example/inventory:1'}]}},
     }
+    assert config['apiVersion'] == 'v1' and config['kind'] == 'ConfigMap'
+    assert config['metadata']['name'] == 'author-settings' and config['data'] == {'mode': 'test'}
+    annotations = {
+        'schelm.io/deployment-id': 'external-gradle-example',
+        'schelm.io/managed-by': 'schelm',
+        'schelm.io/package': 'example-service',
+        'schelm.io/package-version': '1.2.0',
+        'schelm.io/environment': 'test',
+    }
+    assert all(item['metadata']['annotations'] == annotations for item in (document, config))
+
+    # Qualify the emitted documents against the maintained selections and exact originals.
+    from jsonschema import Draft4Validator
+    with ZipFile(manifests) as jar:
+        prefix = 'META-INF/schelm/targets/'
+        contract = json.loads(jar.read(prefix + 'contract.json'))
+        resources = {resource['kind']: resource for resource in contract['selection']['resources']}
+        pins = {pin['file']: pin['sha256'] for pin in contract['sources']}
+        for item in (document, config):
+            selection = resources[item['kind']]
+            original = jar.read(prefix + selection['source'])
+            assert hashlib.sha256(original).hexdigest() == pins[selection['source']]
+            assert item['apiVersion'] == selection['apiVersion']
+            Draft4Validator({'$ref': '#' + selection['pointer'],
+                             'definitions': json.loads(original)['definitions']}).validate(item)
     publication = output / 'inherited-target-rendered'
     render_to_directory = [java, '-jar', cli, 'render', gitops, '--environment', 'test', '--output', publication]
     run('inherited-target-publish', render_to_directory)
@@ -379,6 +413,7 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
     invalid_script = original_script.replace('matchWorkload(identity)', 'matchWorkload(null)', 1)
     assert invalid_script != original_script
     (render_inputs / source.name).write_text(invalid_script)
+    shutil.copy2(config_script, render_inputs / config_script.name)
     (gitops / 'schelm.yaml').write_text(definition + '  inputs: inputs\n')
     stdout = run('inherited-target-composite-failure', render_to_directory + ['--stacktrace'],
                  expected='field is not nullable', expected_code=9)
@@ -388,15 +423,34 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
     assert 'matchLabels' in diagnostic
     assert list(publication.iterdir()) == [bundle] and bundle.read_bytes() == previous
 
-    run('inherited-target-java', [java, '-cp', os.pathsep.join(map(str, (cli, supplier, manifests, base))),
+    classpath = os.pathsep.join(map(str, (cli, supplier, manifests, base)))
+    run('inherited-target-java', [java, '-cp', classpath,
                                   application / 'src/inherited/InheritedTargetJavaProbe.java'])
-    author = application / 'src/inherited/author'
-    support = repository / ('io/schelm/schelm-test-support/0.1.0-SNAPSHOT/'
-                            'schelm-test-support-0.1.0-SNAPSHOT.jar')
-    run('inherited-target-author-fixture', [
-        java, '-cp', os.pathsep.join(map(str, (cli, support, supplier, manifests, base))),
-        'groovy.ui.GroovyMain', author / 'AuthorTargetLibrariesProbe.groovy', supplier, manifests,
-    ])
+    removed_operations = ("apiVersion", "nullApiVersion", "omitApiVersion", "kind", "nullKind", "omitKind")
+    removed_getters = ("getApiVersion", "getKind", "getApiVersionPresence", "getKindPresence")
+    operations = [f'target.{method}({argument});' for method, argument in
+                  zip(removed_operations, ('"apps/v1"', '', '', '"Deployment"', '', ''))]
+    getters = [f'model.{method}();' for method in removed_getters]
+    calls = '\n        '.join(operations + getters)
+    declaration = f"""import example.supplier.SupplierDeployment;
+class RemovedIdentity {{
+    static void update(SupplierDeployment.Builder<?> target, SupplierDeployment model) {{
+        {calls}
+    }}
+}}
+"""
+    java_negative = output / 'RemovedIdentity.java'
+    java_negative.write_text(declaration)
+    groovy_negative = output / 'RemovedIdentity.groovy'
+    groovy_negative.write_text(declaration.replace('class RemovedIdentity', '@groovy.transform.CompileStatic\nclass RemovedIdentity'))
+    for language, command in [
+        ('java', [java, '-cp', classpath, java_negative]),
+        ('static-groovy', [java, '-cp', classpath, 'groovy.ui.GroovyMain', groovy_negative]),
+    ]:
+        label = f'inherited-target-removed-identity-{language}'
+        run(label, command, expected='getApiVersion', expected_code=1)
+        diagnostics = (output / (label + '.stderr')).read_text()
+        assert all(method in diagnostics for method in removed_operations + removed_getters)
     results.append({'check': 'inherited-target-libraries-and-package',
                     'sha256': {artifact.name: digest(artifact) for artifact in (product, cli, supplier, manifests, base)}})
 
@@ -417,8 +471,6 @@ def local_target_libraries_control(gradle, run, java, cli, checkout, repository,
     original_script = script.read_text()
     multi_target_script = original_script + """
 render(example.app.LocalDeployment) {
-    apiVersion 'apps/v1'
-    kind 'Deployment'
     metadata { name 'local-inventory' }
     spec {
         replicas 0
@@ -430,8 +482,6 @@ render(example.app.LocalDeployment) {
     }
 }
 render(example.targets.ProjectDeployment) {
-    apiVersion 'apps/v1'
-    kind 'Deployment'
     metadata { name 'project-inventory' }
     spec {
         replicas 0
@@ -445,8 +495,6 @@ render(example.targets.ProjectDeployment) {
 """
     multi_target_script += """
 render(io.schelm.manifests.kubernetes.networking.Ingress) {
-    apiVersion 'networking.k8s.io/v1'
-    kind 'Ingress'
     metadata { name 'inventory' }
     spec {
         ingressClassName 'internal'
@@ -463,8 +511,6 @@ render(io.schelm.manifests.kubernetes.networking.Ingress) {
     }
 }
 def topic = render(io.schelm.manifests.strimzi.topic.KafkaTopic) {
-    apiVersion 'kafka.strimzi.io/v1'
-    kind 'KafkaTopic'
     metadata { name 'inventory-events' }
     spec { partitions 1 }
 }
@@ -507,7 +553,8 @@ assert topic.metadata.class.is(ObjectMeta)
         assert 'lib/private-leaf-5.1.1.jar' in descriptor['jars']
         assert 'lib/schelm-manifests-kubernetes-0.1.0-SNAPSHOT.jar' in descriptor['jars']
         assert 'lib/example-supplier-5.1.0.jar' not in descriptor['jars']
-        assert package.read('render/deployment.render.groovy') == script.read_bytes()
+        for entry in [script, script.with_name('config-map.render.groovy')]:
+            assert package.read(f'render/{entry.name}') == entry.read_bytes()
         components = {component['bom-ref']: component
                       for component in json.loads(package.read('metadata/sbom.cdx.json'))['components']}
         assert descriptor['jars'].count(base_member) == 1
@@ -538,7 +585,7 @@ assert topic.metadata.class.is(ObjectMeta)
                                           '--to-version', '1.2.0', '--output', promoted])
     with ZipFile(candidate) as before, ZipFile(promoted) as after:
         assert yaml.safe_load(after.read('package.yaml'))['targets'] == expected
-        for member in descriptor['jars'] + ['render/deployment.render.groovy']:
+        for member in descriptor['jars'] + ['render/deployment.render.groovy', 'render/config-map.render.groovy']:
             assert after.read(member) == before.read(member)
     definition = (checkout / 'gitops/schelm.yaml').read_text().replace(
         'example-application-package-', 'example-inherited-package-')
@@ -551,8 +598,9 @@ assert topic.metadata.class.is(ObjectMeta)
     documents = list(yaml.safe_load_all(previous[Path('application.yaml')]))
     assert [(document['kind'], document['metadata']['name']) for document in documents] == [
         ('Deployment', 'inventory'), ('Deployment', 'local-inventory'), ('Deployment', 'project-inventory'),
-        ('Ingress', 'inventory'), ('KafkaTopic', 'inventory-events'),
+        ('Ingress', 'inventory'), ('KafkaTopic', 'inventory-events'), ('ConfigMap', 'author-settings'),
     ]
+    assert documents[-1]['data'] == {'mode': 'test'}
 
     route = documents[3]
     assert route['apiVersion'] == 'networking.k8s.io/v1'
@@ -570,7 +618,8 @@ assert topic.metadata.class.is(ObjectMeta)
     own_text = own_source.read_text()
     invalid = own_source.with_name('UnusedInvalidDeployment.groovy')
     try:
-        script.write_text(multi_target_script.replace("name 'local-inventory'", "name 'inventory'"))
+        duplicate_script = multi_target_script.replace('render(example.app.LocalDeployment)', 'render(Deployment)')
+        script.write_text(duplicate_script.replace("name 'local-inventory'", "name 'inventory'"))
         gradle('application', 'local-target-libraries-duplicate-assembly', *tasks)
         resolve_candidate('local-target-libraries-duplicate-resolve')
         run('local-target-libraries-duplicate-render', render, expected='DUPLICATE_RESOURCE', expected_code=10)
@@ -578,8 +627,12 @@ assert topic.metadata.class.is(ObjectMeta)
         script.write_text(original_script)
         # Keep project classes bundled while removing their direct marker.
         project_source.write_text(project_text.split('@TargetResource', 1)[0] + 'class ProjectDeployment extends Deployment {}\n')
-        invalid.write_text(own_text.replace('@DSL\n', '').replace(
-            'class LocalDeployment extends Deployment {}', 'class UnusedInvalidDeployment {}'))
+        invalid.write_text(own_text.replace('class LocalDeployment extends Deployment {}', '''class UnusedInvalidDeployment extends Deployment {
+    @io.schelm.targets.TargetField(name = 'kind', operation = 'alias', presence = 'unused',
+        schemaPath = '/kind', shape = io.schelm.targets.FieldShape.SCALAR, valueType = String)
+    String alias
+}
+'''))
         changed = gradle('application', 'local-target-libraries-changed-inputs', *tasks, coverage=True)
         assert 'Configuration cache entry reused' in changed
         assert '> Task :scanTargetLibraries\n' in changed and '> Task :generateRenderGdsl\n' in changed
@@ -593,7 +646,7 @@ assert topic.metadata.class.is(ObjectMeta)
         ]
         resolve_candidate('unused-invalid-target-resolve')
         run('unused-invalid-target-render', [*render[:3], '--stacktrace', *render[3:]],
-            expected='Declared Script target must be a concrete Klum Schema: example.app.UnusedInvalidDeployment',
+            expected="example.app.UnusedInvalidDeployment: reserved wire name 'kind'",
             expected_code=6)
         assert previous == {p.relative_to(publication): p.read_bytes() for p in publication.rglob('*') if p.is_file()}
     finally:

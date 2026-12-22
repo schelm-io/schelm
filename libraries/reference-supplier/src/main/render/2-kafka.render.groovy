@@ -9,7 +9,6 @@ import io.schelm.manifests.strimzi.topic.KafkaTopic
 for (KafkaTopicView view : projection.rows) {
     def resolved = new KafkaResourceMetadata(view.labels, view.annotations, view.clusterName)
     render(KafkaTopic) {
-        apiVersion 'kafka.strimzi.io/v1'; kind 'KafkaTopic'
         metadata {
             name view.resourceName
             labels resolved.labels

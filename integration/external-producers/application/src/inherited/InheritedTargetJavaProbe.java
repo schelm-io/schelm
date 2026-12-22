@@ -13,8 +13,6 @@ class InheritedTargetJavaProbe {
         SupplierDeployment target = SupplierDeployment.Create.With(new Closure<Void>(null) {
             public Void doCall() {
                 var builder = (SupplierDeployment.Builder<?>) getDelegate();
-                builder.apiVersion("apps/v1");
-                builder.kind("Deployment");
                 builder.metadata(new Closure<Void>(null) {
                     public Void doCall() {
                         var metadata = (ObjectMeta.Builder<?>) getDelegate();

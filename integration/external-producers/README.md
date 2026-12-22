@@ -112,23 +112,52 @@ executes this artifact boundary plus cache/input/publication/negative controls.
 
 The [Deployment RenderScript](application/src/inherited/render/deployment.render.groovy)
 uses the Supplier's `matchWorkload` helper and its nested Builder's `startAtZero`
-helper. A specialization inherits selected wire slots through its class
-hierarchy. Their external names determine field order. Shadowing a selected Java
-slot or claiming the same external wire name twice fails, including declarations
-with identical metadata. Projection reads the public payload and presence getters
-on the concrete instance.
+helper. The [ConfigMap RenderScript](application/src/inherited/render/config-map.render.groovy)
+uses the maintained ConfigMap directly. Both calls author payload and derive
+their root identity from the concrete type's `@TargetResource`.
 
-The inherited-target Package selects the Supplier's exact root class and its
-defining JAR. The maintained Manifests JAR supplies the base classes and keeps
-its original bytes. The Supplier declares resource metadata and KlumAST supplies
-its exact public unkeyed factory.
+```groovy
+Map<String, String> identity = [app: 'inventory']
+render(SupplierDeployment) {
+    metadata { name 'inventory'; emptyAnnotations() }
+    matchWorkload(identity) {
+        startAtZero()
+        paused false
+        template {
+            spec { containers { container { name 'app'; image 'example/inventory:1' } } }
+        }
+    }
+}
+
+render(ConfigMap) {
+    metadata { name 'author-settings' }
+    data([mode: 'test'])
+}
+```
+
+The first document is an `apps/v1` Deployment named `inventory`, with
+`spec.replicas: 0`, `spec.paused: false`, and matching selector and Pod template
+labels. The second is a `v1` ConfigMap named `author-settings`, with
+`data.mode` equal to the String `test`. The
+[derive the identity of a Supplier Deployment and a maintained ConfigMap](application/src/inherited/test/example/app/TypedResourceIdentitySpec.groovy)
+documentary test executes both scripts and asserts the complete documents.
+Package qualification also checks deployment ownership and the pinned original
+schemas, and rejects a duplicate rendered through the base Deployment.
+
+The Package selects the Supplier and maintained roots from their defining
+JARs. Each root supplies its exact public unkeyed factory. A specialization
+inherits selected payload slots and must directly declare the same GVK,
+scope and original-file digest as each annotated ancestor. An aliased or
+inherited payload field claiming `apiVersion` or `kind` fails registration.
+External names determine lexical wire order. Java field shadowing and duplicate
+wire names also fail registration.
 
 After publishing the Engine, Manifests, Supplier and Operator into the same
 repository, prepare the example with Java 21:
 
 ```sh
 application/gradlew -p application -Dmaven.repo.local=/absolute/repository \
-  -PinheritedTarget verifyPackageAssembly prepareSchelmIde
+  -PinheritedTarget test verifyPackageAssembly prepareSchelmIde
 ```
 
 With the [ScHelm RenderScript GDSL](../../tooling/gradle-plugin/README.md#intellij-renderscript-completion)

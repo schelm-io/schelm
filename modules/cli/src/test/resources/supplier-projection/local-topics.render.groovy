@@ -8,8 +8,6 @@ assert KafkaTopics.protectionDomain.codeSource.location.path.endsWith('/schelm-r
 @Requires('standard-supplier/kafka-topics') KafkaTopics projection
 for (view in projection.rows) {
     render(KafkaTopic) {
-        apiVersion 'kafka.strimzi.io/v1'
-        kind 'KafkaTopic'
         metadata {
             name view.resourceName
             labels 'strimzi.io/cluster': view.clusterName

@@ -87,8 +87,6 @@ For example, with the maintained ConfigMap target registered and
 import io.schelm.manifests.kubernetes.configuration.ConfigMap
 
 renderIf(extraSettings, ConfigMap) {
-    apiVersion 'v1'
-    kind 'ConfigMap'
     metadata {
         name 'optional-settings'
         namespace 'demo'

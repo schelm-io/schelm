@@ -162,13 +162,13 @@ example shows.
 ### Select target libraries
 
 Target libraries configure the Script renderer. In the [external Application fixture](../../integration/external-producers/application),
-the inherited-target mode selects the published Supplier JAR. The build also bundles
-the Manifests dependency so the Supplier target can inherit the original
-Deployment class.
+the inherited-target mode selects the published Supplier and Kubernetes target
+JARs. The latter provides maintained roots and the base Deployment class.
 
 ```groovy
 dependencies {
     targetLibraries 'example.schelm:example-supplier:5.1.0'
+    targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
 }
 ```
 
