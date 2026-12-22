@@ -374,7 +374,20 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
     assert document['spec'] == {
         'paused': False, 'replicas': 0, 'selector': {'matchLabels': {'app': 'inventory'}},
         'template': {'metadata': {'labels': {'app': 'inventory'}},
-                     'spec': {'containers': [{'name': 'app', 'image': 'example/inventory:1'}]}},
+                     'spec': {
+                         'containers': [
+                             {'name': 'gateway', 'image': 'example/inventory-gateway:1',
+                              'volumeMounts': [{'name': 'shared-truststore', 'mountPath': '/etc/ssl/certs'}]},
+                             {'name': 'worker', 'image': 'example/inventory-worker:1', 'volumeMounts': [
+                                 {'name': 'shared-truststore', 'mountPath': '/opt/app/truststore'},
+                                 {'name': 'worker-credentials', 'mountPath': '/opt/app/credentials', 'readOnly': True},
+                             ]},
+                         ],
+                         'volumes': [
+                             {'name': 'shared-truststore', 'configMap': {'name': 'platform-ca'}},
+                             {'name': 'worker-credentials', 'secret': {'secretName': 'inventory-worker'}},
+                         ],
+                     }},
     }
     assert config['apiVersion'] == 'v1' and config['kind'] == 'ConfigMap'
     assert config['metadata']['name'] == 'author-settings' and config['data'] == {'mode': 'test'}
