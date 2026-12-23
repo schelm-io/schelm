@@ -217,6 +217,7 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
         var constructor = owner.addConstructor(
                 Modifier.PUBLIC, donors.values().toArray(Parameter[]::new), ClassNode.EMPTY_ARRAY, body);
         constructor.addAnnotation(new AnnotationNode(make(CanvasConstructor.class)));
+        ConstructorMetadata.apply(source, owner, constructor);
 
         if (!closureSelectors.isEmpty()) {
             var scopes = new VariableScopeVisitor(source);
