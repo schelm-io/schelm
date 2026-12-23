@@ -18,7 +18,8 @@ import java.nio.file.Path
 class TypedResourceIdentitySpec extends Specification {
     @Tag("documentary")
     @See("https://github.com/schelm-io/schelm/blob/main/integration/external-producers/README.md#supplier-target-inheritance")
-    @Issue("https://github.com/schelm-io/schelm/issues/86")
+    @Issue(["https://github.com/schelm-io/schelm/issues/86",
+            "https://github.com/schelm-io/schelm-manifests/issues/22"])
     def 'derive the identity of a Supplier Deployment and a maintained ConfigMap'() {
         given:
         Path supplierJar = owner(SupplierDeployment)
@@ -42,7 +43,17 @@ class TypedResourceIdentitySpec extends Specification {
             metadata: [name: 'inventory', annotations: [:]],
             spec: [replicas: 0, paused: false, selector: [matchLabels: [app: 'inventory']],
                 template: [metadata: [labels: [app: 'inventory']],
-                    spec: [containers: [[name: 'app', image: 'example/inventory:1']]]]]]
+                    spec: [
+                        containers: [
+                            [name: 'gateway', image: 'example/inventory-gateway:1',
+                             volumeMounts: [[name: 'shared-truststore', mountPath: '/etc/ssl/certs']]],
+                            [name: 'worker', image: 'example/inventory-worker:1',
+                             volumeMounts: [[name: 'shared-truststore', mountPath: '/opt/app/truststore'],
+                                            [name: 'worker-credentials', mountPath: '/opt/app/credentials', readOnly: true]]]
+                        ],
+                        volumes: [[name: 'shared-truststore', configMap: [name: 'platform-ca']],
+                                  [name: 'worker-credentials', secret: [secretName: 'inventory-worker']]]
+                    ]]]]
         documents[1] == [apiVersion: 'v1', kind: 'ConfigMap',
             metadata: [name: 'author-settings'], data: [mode: 'test']]
     }

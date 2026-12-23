@@ -505,11 +505,13 @@ class ExecutableJarSpec extends Specification {
         File published = previousPublication(fixture('order'), 'prod')
         def previous = published.bytes
         File checkout = localOrderInputs('3-kafka-user.render.groovy') { script ->
-            'import io.schelm.manifests.kubernetes.configuration.ConfigMap\n' + script + suffix
+            '''import io.schelm.manifests.kubernetes.configuration.ConfigMap
+               import io.schelm.manifests.kubernetes.workload.Deployment
+            ''' + script + suffix
         }
 
         when:
-        def stdoutResult = runJar(checkout, 'test')
+        def stdoutResult = runJar(checkout, 'test', phase.startsWith('pod conflict') ? ['--stacktrace'] : [])
         def result = runJar(checkout, 'test', ['--output', 'rendered'])
 
         then:
@@ -520,7 +522,12 @@ class ExecutableJarSpec extends Specification {
         result.stdout.empty
         result.stderr.contains(message)
         published.bytes == previous
-        if (phase in ['prepare', 'script', 'backend']) {
+        if (phase.startsWith('pod conflict')) {
+            assert stdoutResult.stderr.contains("/spec/template/spec: volume 'config' differs at /configMap/optional between volumes[0] and volumes[1]")
+            assert result.stderr =~ /entry=[1-9]\d*; root=1/
+            assert published.parentFile.list().toList() == ['application.yaml']
+        }
+        if (phase in ['prepare', 'script', 'backend'] || phase.startsWith('pod conflict')) {
             assert result.stderr.contains('source role=render inputs')
             assert !result.stderr.contains(new File(checkout, 'inputs').absolutePath)
         }
@@ -532,10 +539,36 @@ class ExecutableJarSpec extends Specification {
         'prepare' | "\nthis is invalid Groovy !!!!\n"                                                                                        | 'PREPARATION'
         'script'  | "\nthrow new IllegalStateException('late-script-failure')\n"                                                               | 'phase=SCRIPT'
         'backend' | "\nrender(ConfigMap) { data([wrong: 0]); metadata { name 'later' } }\n"                                        | 'phase=BACKEND'
+        'pod conflict' | conflictingPod(false)                                                           | 'phase=BACKEND'
+        'pod conflict caught by script' | conflictingPod(true)                                            | 'phase=BACKEND'
         'uncheckable' | "\nrender(ConfigMap) { }\n"                                                        | 'MISSING_IDENTITY'
         'postprocess' | "\nrender(ConfigMap) { metadata { name 'later'; annotations(['schelm.io/deployment-id':'other']) } }\n" | 'phase=POSTPROCESS'
         'roundtrip' | "\nrender(ConfigMap) { metadata { name 'later' }; data(['VALUE':'a' + ((char) 0) + 'b']) }\n" | 'phase=POSTPROCESS'
         'check'   | "\nrender(ConfigMap) { metadata { name 'order-service-runtime' } }\n"                    | 'DUPLICATE_RESOURCE'
+    }
+
+    private static String conflictingPod(boolean caught) {
+        String render = '''
+            render(Deployment) {
+                metadata { name 'conflicting-pod' }
+                spec {
+                    matchPodLabels([app: 'conflicting-pod'])
+                    template {
+                        spec {
+                            emptyContainers()
+                            volumes {
+                                volume { name 'config'; configMap { name 'runtime' } }
+                                volume { name 'config'; configMap { name 'runtime'; optional false } }
+                            }
+                        }
+                    }
+                }
+            }
+        '''
+        if (caught) {
+            return "\ntry { $render } catch (Exception ignored) {}\n"
+        }
+        return "\n$render\n"
     }
 
     def 'missing declared #path fails before output without temporary input copies'() {

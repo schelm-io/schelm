@@ -115,6 +115,7 @@ uses the Supplier's `matchWorkload` helper and its nested Builder's `startAtZero
 helper. The [ConfigMap RenderScript](application/src/inherited/render/config-map.render.groovy)
 uses the maintained ConfigMap directly. Both calls author payload and derive
 their root identity from the concrete type's `@TargetResource`.
+The excerpt uses the `pod` closure defined in the Deployment script.
 
 ```groovy
 Map<String, String> identity = [app: 'inventory']
@@ -124,7 +125,7 @@ render(SupplierDeployment) {
         startAtZero()
         paused false
         template {
-            spec { containers { container { name 'app'; image 'example/inventory:1' } } }
+            spec(pod)
         }
     }
 }
@@ -137,7 +138,11 @@ render(ConfigMap) {
 
 The first document is an `apps/v1` Deployment named `inventory`, with
 `spec.replicas: 0`, `spec.paused: false`, and matching selector and Pod template
-labels. The second is a `v1` ConfigMap named `author-settings`, with
+labels. The script's shared Pod closure authors two equivalent truststore
+volumes and one credentials volume. The Deployment emits one truststore
+with the gateway and worker mounts at their authored paths, plus the
+credentials volume and worker mount. The second document is a `v1` ConfigMap
+named `author-settings`, with
 `data.mode` equal to the String `test`. The
 [derive the identity of a Supplier Deployment and a maintained ConfigMap](application/src/inherited/test/example/app/TypedResourceIdentitySpec.groovy)
 documentary test executes both scripts and asserts the complete documents.

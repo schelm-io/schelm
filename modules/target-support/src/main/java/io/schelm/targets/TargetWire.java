@@ -106,8 +106,14 @@ public final class TargetWire {
         throw new IllegalArgumentException("Unknown selected field " + external);
     }
 
+    /** Projects a detached document from the root with an empty JSON Pointer. */
     public static Map<String, Object> document(Object target) { return document(target, ""); }
 
+    /**
+     * Projects a detached document starting at the supplied JSON Pointer.
+     * Child entry selection runs under a declared resource root. A document
+     * rooted at an unannotated payload preserves authored entries throughout.
+     */
     public static Map<String, Object> document(Object target, String path) {
         return document(target, path, false);
     }
@@ -119,14 +125,29 @@ public final class TargetWire {
 
     private static Map<String, Object> document(Object target, String path, boolean requireResource) {
         if (target == null) throw new IllegalArgumentException(path + ": target must not be null");
-        Class<?> type = target.getClass();
-        TargetResource resource = resourceDeclaration(type, requireResource);
+        TargetResource resource = resourceDeclaration(target.getClass(), requireResource);
+        return project(target, path, resource, fields(target.getClass(), resource != null), resource != null);
+    }
+
+    private static Map<String, Object> childDocument(Object child, String path, boolean selectChildren) {
+        TargetResource resource = resourceDeclaration(child.getClass(), false);
+        List<Field> fields = fields(child.getClass(), resource != null);
+        Map<String, Object> projected = project(child, path, resource, fields, selectChildren);
+        if (selectChildren && resource == null && child instanceof TargetWireProjection selector) {
+            var selection = selector.selectEntries(projected, path);
+            if (selection != null) return selectEntries(projected, fields, path, selection);
+        }
+        return projected;
+    }
+
+    private static Map<String, Object> project(Object target, String path, TargetResource resource,
+                                               List<Field> fields, boolean selectChildren) {
         Map<String, Object> result = new TreeMap<>();
         if (resource != null) {
             result.put("apiVersion", resource.apiVersion());
             result.put("kind", resource.kind());
         }
-        for (Field field : fields(type, resource != null)) {
+        for (Field field : fields) {
             TargetField meta = field.getAnnotation(TargetField.class);
             String location = TargetValues.pointer(path, meta.name());
             switch (state(target, meta, location)) {
@@ -141,8 +162,9 @@ public final class TargetWire {
                     Object value = getter(target, field.getName(), location);
                     if (value == null) throw failure(location, meta, "VALUE state has no payload");
                     Object wire = switch (meta.shape()) {
-                        case OBJECT -> document(requireType(meta.valueType(), value, location), location);
-                        case OBJECT_LIST, SCALAR_LIST -> list(meta, value, location);
+                        case OBJECT -> childDocument(requireType(meta.valueType(), value, location), location,
+                                selectChildren);
+                        case OBJECT_LIST, SCALAR_LIST -> list(meta, value, location, selectChildren);
                         case MAP -> map(meta, value, location);
                         case SCALAR -> scalar(meta.valueType(), value, location);
                     };
@@ -153,7 +175,41 @@ public final class TargetWire {
         return Collections.unmodifiableMap(result);
     }
 
-    private static List<Object> list(TargetField meta, Object group, String path) {
+    private static Map<String, Object> selectEntries(Map<String, Object> projected, List<Field> fields, String path,
+                                                     TargetWireProjection.EntrySelection selection) {
+        String name = selection.field();
+        TargetField meta = fields.stream().map(field -> field.getAnnotation(TargetField.class))
+                .filter(field -> field.name().equals(name)).findFirst().orElseThrow(() ->
+                        new IllegalArgumentException(path + ": unknown selected wire field '" + name + "'"));
+        String location = TargetValues.pointer(path, name);
+        if (meta.shape() != FieldShape.OBJECT_LIST)
+            throw failure(location, meta, "entry selection requires an OBJECT_LIST field");
+        if (!(projected.get(name) instanceof List<?> original))
+            throw failure(location, meta, "entry selection requires a present object list");
+
+        List<?> positions;
+        try {
+            positions = List.copyOf(selection.positions());
+        } catch (NullPointerException exception) {
+            throw failure(location, meta, "entry selection requires non-null positions");
+        }
+
+        List<Object> retained = new ArrayList<>(positions.size());
+        int previous = -1;
+        for (Object value : positions) {
+            if (!(value instanceof Integer position) || position < 0 || position >= original.size()
+                    || position <= previous)
+                throw failure(location, meta, "entry positions must be integers in range and strictly increasing");
+            retained.add(original.get(position));
+            previous = position;
+        }
+
+        Map<String, Object> result = new TreeMap<>(projected);
+        result.put(name, List.copyOf(retained));
+        return Collections.unmodifiableMap(result);
+    }
+
+    private static List<Object> list(TargetField meta, Object group, String path, boolean selectChildren) {
         Object elements = getter(group, "elements", path);
         if (!(elements instanceof List<?> values))
             throw failure(path, meta, "list group has no List elements");
@@ -162,7 +218,7 @@ public final class TargetWire {
             String location = TargetValues.pointer(path, i);
             Object value = values.get(i);
             result.add(meta.shape() == FieldShape.OBJECT_LIST
-                    ? document(requireType(meta.valueType(), value, location), location)
+                    ? childDocument(requireType(meta.valueType(), value, location), location, selectChildren)
                     : scalar(meta.valueType(), value, location));
         }
         return Collections.unmodifiableList(result);
