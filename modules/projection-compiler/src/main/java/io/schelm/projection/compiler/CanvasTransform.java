@@ -60,6 +60,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static org.codehaus.groovy.ast.ClassHelper.isPrimitiveType;
 import static org.codehaus.groovy.ast.ClassHelper.make;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.args;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.assignS;
@@ -68,8 +69,11 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.classX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.constX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.ctorX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.fieldX;
+import static org.codehaus.groovy.ast.tools.GeneralUtils.ifS;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.propX;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.returnS;
+import static org.codehaus.groovy.ast.tools.GeneralUtils.sameX;
+import static org.codehaus.groovy.ast.tools.GeneralUtils.throwS;
 import static org.codehaus.groovy.ast.tools.GeneralUtils.varX;
 import static org.codehaus.groovy.transform.stc.StaticTypeCheckingSupport.implementsInterfaceOrIsSubclassOf;
 
@@ -179,6 +183,11 @@ public final class CanvasTransform extends AbstractASTTransformation implements 
                 Parameter parameter = new Parameter(field.getOriginType(), field.getName());
                 copyDonorMetadata(field, parameter);
                 donors.put(field.getName(), parameter);
+                if (!isPrimitiveType(parameter.getOriginType())) {
+                    String message = "Canvas " + owner.getName() + " requires non-null donor '" + parameter.getName() + "'";
+                    body.addStatement(ifS(sameX(varX(parameter), ConstantExpression.NULL),
+                            throwS(ctorX(make(IllegalArgumentException.class), args(constX(message))))));
+                }
                 body.addStatement(assignS(fieldX(field), varX(parameter)));
                 initialized.add(field);
             } else if (contributed) {

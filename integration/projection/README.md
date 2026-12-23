@@ -101,6 +101,34 @@ inheritance and overrides, inherited projections and Wrap behavior,
 field ownership and overriding, hooks across class boundaries, and a
 separate binary superclass constructor-metadata check.
 
+### Required donors
+
+Every reference donor must be non-null, including donors declared through
+composed annotations and donors that no selector reads. The constructor
+checks its donor arguments in declaration order before running any derived
+selector, nested projection or contribution hook.
+
+```groovy
+package example
+
+@Canvas
+class DeliveryView {
+    @Donor DeliveryInput input
+    @Donor String region
+    // Derived and contributed fields omitted.
+}
+
+new DeliveryView(input, 'west')  // Keeps the original donor references
+new DeliveryView(input, null)    // IllegalArgumentException
+```
+
+With a valid `input`, the second call throws an `IllegalArgumentException`
+with the message
+`Canvas example.DeliveryView requires non-null donor 'region'`.
+See [CanvasCompilerSpec](../../modules/projection-compiler/src/test/groovy/io/schelm/projection/compiler/CanvasCompilerSpec.groovy)
+for the scenario “a later null donor is rejected before projection work even
+when unused”.
+
 ## Finished Supplier and Application binding check
 
 Use Java 21 and a new isolated Maven repository. Publish the Engine with the

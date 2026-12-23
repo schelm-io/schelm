@@ -6,8 +6,12 @@ import io.schelm.projection.CanvasConstructor
 import io.schelm.projection.Donor
 import org.codehaus.groovy.control.MultipleCompilationErrorsException
 import org.codehaus.groovy.control.messages.SyntaxErrorMessage
+import spock.lang.See
 import spock.lang.Specification
+import spock.lang.Tag
 
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Modifier
 import java.lang.reflect.ParameterizedType
 
 class CanvasCompilerSpec extends Specification {
@@ -67,6 +71,80 @@ class CanvasCompilerSpec extends Specification {
         summary.label == 'events@west'
         summary.details.service.is(service)
         summary.details.value == 'EVENTS'
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/integration/projection/README.md#required-donors')
+    def 'a later null donor is rejected before projection work even when unused'() {
+        given:
+        def caller = loader.parseClass('''\
+            package example
+
+            import groovy.transform.CompileStatic
+            import io.schelm.projection.*
+
+            @CompileStatic
+            class Caller {
+                static DeliveryView create(DeliveryInput input, String region) {
+                    new DeliveryView(input, region)
+                }
+            }
+
+            @Canvas
+            class DeliveryView {
+                @Donor DeliveryInput input
+                @Donor String region
+                @From({ input.record('selector') }) String label
+                @From({ input }) @Project EndpointView endpoint
+                @Role(Role.Type.CONTRIBUTED) String note
+                String localNote
+
+                @Contribute
+                private void contribute() {
+                    note = input.record('contribution')
+                }
+            }
+
+            @Canvas
+            class EndpointView {
+                @Donor DeliveryInput input
+                @From({ input.record('nested') }) String host
+            }
+
+            class DeliveryInput {
+                final List<String> steps = []
+
+                String record(String step) {
+                    steps.add(step)
+                    null
+                }
+            }
+            '''.stripIndent(), 'Caller.groovy')
+        def input = loader.loadClass('example.DeliveryInput').getDeclaredConstructor().newInstance()
+        def region = new String('west')
+
+        when:
+        def view = caller.create(input, region)
+
+        then:
+        view.input.is(input)
+        view.region.is(region)
+        view.endpoint.input.is(input)
+        Modifier.isFinal(view.class.getDeclaredField('region').modifiers)
+        view.label == null
+        view.endpoint.host == null
+        view.note == null
+        view.localNote == null
+        input.steps == ['selector', 'nested', 'contribution']
+
+        when:
+        input.steps.clear()
+        caller.create(input, null)
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message == "Canvas example.DeliveryView requires non-null donor 'region'"
+        input.steps.empty
     }
 
     def 'generic Project retains field operations and does not lower ordinary Groovy locals'() {
@@ -194,6 +272,14 @@ class CanvasCompilerSpec extends Specification {
         view.name == 'events'
         view.views.size() == 1
         view.views.first().member.is(service)
+
+        when:
+        constructor.newInstance(service, null)
+
+        then:
+        def failure = thrown(InvocationTargetException)
+        failure.cause instanceof IllegalArgumentException
+        failure.cause.message == "Canvas ServiceView requires non-null donor 'members'"
     }
 
     def 'direct Donor misuse reports #diagnostic at the authored field'() {

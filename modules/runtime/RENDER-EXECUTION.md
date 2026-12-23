@@ -176,7 +176,8 @@ order with the original references. Each declaration constructs a fresh
 instance. The local is mutable unless declared `final` or combined with
 `@Provides`. Use `@Project @Provides SupplierView view` to publish the view
 after the entry succeeds. `@Project` on a RenderScript local takes no members.
-Use a typed constructor or factory to supply donors explicitly.
+Use a typed constructor or factory to supply donors explicitly. The
+[Canvas constructor requires non-null reference donors](../../integration/projection/README.md#required-donors).
 
 ## Factory and backend adapters
 
