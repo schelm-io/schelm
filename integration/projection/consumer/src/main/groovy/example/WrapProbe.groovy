@@ -69,9 +69,6 @@ class WrapProbe {
         assert failForwarding('example.WrappedDelivery.getHost') { wrapped.host }.message == 'path segment endpoint is null'
         model.route = null
         assert failForwarding('example.WrappedDelivery.getHost') { wrapped.host }.message == 'path segment route is null'
-
-        def nullRoot = new RootDeliveryView(null)
-        assert failForwarding('example.RootDeliveryView.getLabel') { nullRoot.label }.message == "root donor 'donor' is null"
     }
 
     private static Throwable failForwarding(String member, Closure<?> access) {

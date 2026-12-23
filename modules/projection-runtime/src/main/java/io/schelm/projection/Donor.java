@@ -8,7 +8,11 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** Declares a Canvas constructor input or marks an annotation that implies one. */
+/**
+ * Declares a required Canvas constructor input or marks an annotation that implies one.
+ * The generated constructor throws {@link IllegalArgumentException} for a null
+ * reference donor before evaluating derived slots or running contributions.
+ */
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.FIELD, ElementType.ANNOTATION_TYPE})
 @GroovyASTTransformationClass("io.schelm.projection.compiler.DonorUseTransform")

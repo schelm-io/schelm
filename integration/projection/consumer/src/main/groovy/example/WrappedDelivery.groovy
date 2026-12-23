@@ -24,12 +24,6 @@ class EndpointSnapshot {
     @From({ endpoint.host }) String host
 }
 
-@Canvas
-class RootDeliveryView {
-    @Donor DeliveryModel donor
-    @From({ donor }) @Wrap(members = ['label']) private DeliveryModel root
-}
-
 class DeliveryModel {
     String label
     DeliveryRoute route

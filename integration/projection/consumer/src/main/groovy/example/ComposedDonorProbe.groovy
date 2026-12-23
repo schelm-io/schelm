@@ -49,6 +49,12 @@ class ComposedDonorProbe {
         def published = PublishedDonorView.getConstructor(TopicDonor)
         assert published.isAnnotationPresent(CanvasConstructor)
         assert published.parameters[0].getAnnotation(PublishedDonorMarkers.Input).tags().toList() == ['published']
+        try {
+            new PublishedDonorView(null)
+            throw new AssertionError('expected the published constructor to reject a null donor')
+        } catch (IllegalArgumentException failure) {
+            assert failure.message == "Canvas childmodel.PublishedDonorView requires non-null donor 'topic'"
+        }
         assert new OrdinaryMarkerUser().task() == 'work'
     }
 }
