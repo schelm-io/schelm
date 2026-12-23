@@ -34,6 +34,22 @@ dependencies {
 }
 
 def launcher = javaToolchains.launcherFor(java.toolchain)
+def canvasGdsl = providers.gradleProperty('canvasGdsl').map { it.toBoolean() }.getOrElse(false)
+def descriptor = layout.buildDirectory.file('idea/schelm-canvas-gdsl/schelm-canvas.gdsl')
+
+tasks.named('compileCanvasGroovy') {
+    groovyOptions.parameters = canvasGdsl
+}
+
+def generateCanvasGdsl = tasks.register('generateCanvasGdsl', JavaExec) {
+    onlyIf { canvasGdsl }
+    javaLauncher = launcher
+    classpath = files(canvasJar) + configurations.canvasCompileClasspath
+    mainClass = 'io.schelm.projection.compiler.GenerateCanvasGdsl'
+    args descriptor.get().asFile, 'example.LedgerSummary'
+    outputs.file(descriptor)
+}
+
 def javaCaller = tasks.register('runJavaCaller', JavaExec) {
     javaLauncher = launcher
     classpath = sourceSets.caller.runtimeClasspath
@@ -43,6 +59,10 @@ def groovyCaller = tasks.register('runGroovyCaller', JavaExec) {
     javaLauncher = launcher
     classpath = sourceSets.caller.runtimeClasspath
     mainClass = 'example.GroovyCaller'
+    if (canvasGdsl) {
+        dependsOn generateCanvasGdsl
+        args descriptor.get().asFile
+    }
 }
 
 def verifyBytecode = tasks.register('verifyConstructorBytecode', Exec) {

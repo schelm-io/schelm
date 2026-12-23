@@ -34,6 +34,8 @@ if [[ "$published" = false ]]; then
         :schelm-target-support:publishToMavenLocal :schelm-runtime:publishToMavenLocal 2>&1 | tee "$results/publish.log"
 fi
 run -p "$probe/constructor-annotations" clean check 2>&1 | tee "$results/constructor-annotations.log"
+test ! -e "$probe/constructor-annotations/build/idea/schelm-canvas-gdsl/schelm-canvas.gdsl"
+run -p "$probe/constructor-annotations" -PcanvasGdsl=true runGroovyCaller 2>&1 | tee "$results/constructor-gdsl.log"
 run -p "$probe/binary-child" clean publishToMavenLocal printCompilePath 2>&1 | tee "$results/child-publish.log"
 run -p "$probe/consumer" clean sourcesJar verifyProjection verifyPlayground verifyBindingPlayground printClasspaths \
     2>&1 | tee "$results/consumer.log"

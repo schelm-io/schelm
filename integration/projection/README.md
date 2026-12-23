@@ -101,6 +101,75 @@ inheritance and overrides, inherited projections and Wrap behavior,
 field ownership and overriding, hooks across class boundaries, and a
 separate binary superclass constructor-metadata check.
 
+### IntelliJ Canvas constructor parameters
+
+Generate an IntelliJ descriptor for selected Canvas classes when you want
+parameter information in source-authored Groovy. For a Canvas with two donors,
+the positional call and its result look like this:
+
+```groovy
+package example
+
+import io.schelm.projection.*
+
+@Canvas
+class WorkloadView {
+    @Donor ApplicationInput model
+    @EnvironmentDonor EnvironmentInput environment
+    @From({ model.name }) String name
+}
+
+// With model.name == 'orders' and a non-null environment:
+assert new WorkloadView(model, environment).name == 'orders'
+```
+
+Here `@EnvironmentDonor` is a runtime-retained field annotation composed from
+`@Donor`. The contributed constructor is
+`WorkloadView(ApplicationInput model, EnvironmentInput environment)`.
+[CanvasGdslSpec's WorkloadView scenario](../../modules/projection-compiler/src/test/groovy/io/schelm/projection/compiler/CanvasGdslSpec.groovy)
+checks both the construction result and the generated descriptor.
+
+To opt in, add this to the Groovy project that already compiles the Canvas
+against `schelm-projection-compiler`. List the binary names of the Canvas
+classes to include. For a nested class, use a literal `$` in its binary name.
+
+```groovy
+apply plugin: 'idea'
+
+def canvasGdslDir = layout.buildDirectory.dir('idea/schelm-canvas-gdsl')
+def canvasGdsl = canvasGdslDir.map { it.file('schelm-canvas.gdsl') }
+
+tasks.named('compileGroovy') {
+    groovyOptions.parameters = true
+}
+
+tasks.register('generateCanvasGdsl', JavaExec) {
+    classpath = sourceSets.main.output + sourceSets.main.compileClasspath
+    mainClass = 'io.schelm.projection.compiler.GenerateCanvasGdsl'
+    args canvasGdsl.get().asFile, 'example.WorkloadView'
+    outputs.file(canvasGdsl)
+}
+
+idea.module {
+    resourceDirs += canvasGdslDir.get().asFile
+    generatedSourceDirs += canvasGdslDir.get().asFile
+}
+```
+
+Run `./gradlew generateCanvasGdsl` with Java 21, sync the Gradle project in
+IntelliJ, and open the generated `schelm-canvas.gdsl`. Use **Activate**
+if the editor offers it. For a Groovy call to `new WorkloadView(...)`, invoke
+**Parameter Info** inside the parentheses. Run the same task after changing
+donor declarations or the selected class list. It replaces the descriptor.
+To disable generation, remove the opt-in block, delete
+`build/idea/schelm-canvas-gdsl/schelm-canvas.gdsl` (or run `clean`), and sync
+the project again.
+
+The task reads the marked constructor from the compiled classes on its
+classpath. Groovy's `parameters` option retains the authored names there.
+Generation does not initialize the Canvas or donors. The descriptor lives
+under the build directory and is an IDEA resource root only.
+
 ### Required donors
 
 Every reference donor must be non-null, including donors declared through
