@@ -1,0 +1,22 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :dependencies --write-locks
+aopalliance:aopalliance:1.0=callerCompileClasspath,callerRuntimeClasspath
+com.blackbuild.klum.cast:klum-cast-annotations:0.5.0=canvasCompileClasspath
+com.blackbuild.klum.cast:klum-cast-compile:0.5.0=canvasCompileClasspath
+com.blackbuild.klum.cast:klum-cast-spi:0.5.0=canvasCompileClasspath
+com.google.code.findbugs:jsr305:3.0.2=callerCompileClasspath,callerRuntimeClasspath
+com.google.errorprone:error_prone_annotations:2.7.1=callerCompileClasspath,callerRuntimeClasspath
+com.google.guava:failureaccess:1.0.1=callerCompileClasspath,callerRuntimeClasspath
+com.google.guava:guava:31.0.1-jre=callerCompileClasspath,callerRuntimeClasspath
+com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava=callerCompileClasspath,callerRuntimeClasspath
+com.google.inject:guice:7.0.0=callerCompileClasspath,callerRuntimeClasspath
+com.google.j2objc:j2objc-annotations:1.3=callerCompileClasspath,callerRuntimeClasspath
+io.schelm:schelm-projection-compiler:0.1.0-SNAPSHOT=canvasCompileClasspath
+io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT=callerCompileClasspath,callerRuntimeClasspath,canvasCompileClasspath,compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+jakarta.inject:jakarta.inject-api:2.0.1=callerCompileClasspath,callerRuntimeClasspath,canvasCompileClasspath,compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.apache.groovy:groovy-bom:5.1.3=callerCompileClasspath,callerRuntimeClasspath,canvasCompileClasspath,compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.apache.groovy:groovy:5.1.3=callerCompileClasspath,callerRuntimeClasspath,canvasCompileClasspath,compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.checkerframework:checker-qual:3.12.0=callerCompileClasspath,callerRuntimeClasspath
+empty=annotationProcessor,callerAnnotationProcessor,canvasAnnotationProcessor

@@ -1,7 +1,7 @@
 # Independent projection check
 
-Run with a Java 21 JDK, Python 3 and the Engine Wrapper's Gradle dependencies
-already cached. Pass a new absolute results directory.
+Run with a Java 21 JDK, Python 3 and the Engine and fixture Gradle
+dependencies already cached, including Guice and Jakarta Inject. Pass a new absolute results directory.
 
 ```sh
 bash integration/projection/verify.sh /absolute/new-results
@@ -128,6 +128,100 @@ with the message
 See [CanvasCompilerSpec](../../modules/projection-compiler/src/test/groovy/io/schelm/projection/compiler/CanvasCompilerSpec.groovy)
 for the scenario “a later null donor is rejected before projection work even
 when unused”.
+
+### Constructor annotations
+
+Use `@ConstructorAnnotations([Audited])` alongside a direct `@Canvas` to
+add constructor declaration metadata. A convention annotation can carry the
+same request and other conventions can compose it. Use runtime retention on
+convention annotations so their metadata is available across separate
+compilations. A direct `@Canvas` activates the local Groovy transform.
+The transform then reads constructor metadata from that class and its
+conventions.
+
+```groovy
+import groovy.transform.CompileStatic
+import io.schelm.projection.*
+import java.lang.annotation.*
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.CONSTRUCTOR)
+@interface Audited {
+    String category() default 'ledger'
+}
+
+@ConstructorAnnotations([Audited])
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.ANNOTATION_TYPE)
+@interface LedgerConstructor {}
+
+@LedgerConstructor
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.TYPE)
+@interface LedgerView {}
+
+@Canvas
+@LedgerView
+class Summary {
+    @Donor String region
+    @From({ 'ledger@' + region }) String label
+}
+
+@CompileStatic
+class Example {
+    static void verify() {
+        String input = new String('west')
+        Summary summary = new Summary(input)
+        assert summary.region.is(input)
+        assert summary.label == 'ledger@west'
+        def constructor = Summary.getConstructor(String)
+        assert constructor.isAnnotationPresent(CanvasConstructor)
+        assert constructor.getAnnotation(Audited).category() == 'ledger'
+    }
+}
+```
+
+Replacing `@LedgerView` with `@ConstructorAnnotations([Audited])`
+requests the same constructor annotation directly. Each requested type is
+added once as a declaration annotation, including when several paths in a convention reach the same
+request. The intrinsic `@CanvasConstructor` is emitted first, followed by
+direct requests and then depth-first convention requests. Convention
+annotations at each step are visited by fully qualified name, and a request
+list keeps its written order. A cycle that can reach a constructor metadata
+declaration is a compile error at the applied convention.
+
+A request supplies annotation class literals. Each annotation must allow
+constructor declarations and provide defaults for all its members. An explicit
+`@Target` must include `CONSTRUCTOR`. A `SOURCE` marker is discarded during
+compilation, a `CLASS` marker is recorded in the class file, and a `RUNTIME`
+marker is also visible through reflection. Frameworks decide which runtime
+markers they recognize and whether different marker types can be used together.
+
+For Guice 7, a convention can request `jakarta.inject.Inject` for constructor
+selection. A qualifier such as `@PrimaryRegion` goes on the donor field and
+uses `@CopyToDonorParameter` to reach its constructor parameter. Callers can
+still use the ordinary typed constructor from Groovy or Java. A Guice module
+can also bind an unmarked constructor explicitly with
+`bind(ExplicitLedger.class).toConstructor(ExplicitLedger.class.getConstructor(Service.class, Region.class))`.
+Look up the constructor during module setup and handle or declare
+`NoSuchMethodException` there.
+
+See [CanvasCompilerSpec](../../modules/projection-compiler/src/test/groovy/io/schelm/projection/compiler/CanvasCompilerSpec.groovy)
+for the documentary scenario “a Canvas adds runtime constructor metadata supplied
+by a convention”. The [finished-JAR consumer](constructor-annotations) compiles
+the convention, Canvas and callers in separate stages and exercises the
+Java, Groovy and Guice construction routes. The check covers compiler and
+runtime behavior. Native IDE behavior requires separate verification.
+
+To run just that consumer, use Java 21 and publish the Canvas artifacts into a
+new isolated Maven repository.
+
+```sh
+repo=$(mktemp -d)
+./gradlew "-Dmaven.repo.local=$repo" \
+    :schelm-projection-runtime:publishToMavenLocal :schelm-projection-compiler:publishToMavenLocal
+./gradlew -p integration/projection/constructor-annotations "-Dmaven.repo.local=$repo" clean check
+```
 
 ## Finished Supplier and Application binding check
 

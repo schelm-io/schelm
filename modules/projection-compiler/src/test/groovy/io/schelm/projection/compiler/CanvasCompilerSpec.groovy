@@ -6,6 +6,7 @@ import io.schelm.projection.CanvasConstructor
 import io.schelm.projection.Donor
 import org.codehaus.groovy.control.MultipleCompilationErrorsException
 import org.codehaus.groovy.control.messages.SyntaxErrorMessage
+import spock.lang.Issue
 import spock.lang.See
 import spock.lang.Specification
 import spock.lang.Tag
@@ -376,6 +377,240 @@ class CanvasCompilerSpec extends Specification {
         'assignment coercion'       | '@From({ input }) String name'         | 'new View(input)'  || 8    | 'Projection selector type Input is not assignable to java.lang.String'
         'unknown selector property' | '@From({ input.missing }) String name' | 'new View(input)'  || 8    | 'No such property: missing for class: Input'
         'wrong constructor type'    | '@From({ input.label }) String name'   | "new View('text')" || 13   | 'Cannot find matching constructor View(java.lang.String)'
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/integration/projection/README.md#constructor-annotations')
+    @Issue('https://github.com/schelm-io/schelm/issues/101')
+    def 'a Canvas adds runtime constructor metadata supplied by a convention'() {
+        when:
+        loader.parseClass('''\
+            import groovy.transform.CompileStatic
+            import io.schelm.projection.*
+            import java.lang.annotation.*
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @Target(ElementType.CONSTRUCTOR)
+            @interface Audited {
+                String category() default 'ledger'
+            }
+
+            @ConstructorAnnotations([Audited])
+            @Retention(RetentionPolicy.RUNTIME)
+            @Target(ElementType.ANNOTATION_TYPE)
+            @interface LedgerConstructor {}
+
+            @LedgerConstructor
+            @Retention(RetentionPolicy.RUNTIME)
+            @Target(ElementType.TYPE)
+            @interface LedgerView {}
+
+            @CompileStatic
+            class Example {
+                static void verify() {
+                    String input = new String('west')
+                    Summary summary = new Summary(input)
+                    assert summary.region.is(input)
+                    assert summary.label == 'ledger@west'
+                    def constructor = Summary.getConstructor(String)
+                    assert constructor.isAnnotationPresent(CanvasConstructor)
+                    assert constructor.getAnnotation(Audited).category() == 'ledger'
+                }
+            }
+
+            @Canvas
+            @LedgerView
+            class Summary {
+                @Donor String region
+                @From({ 'ledger@' + region }) String label
+            }
+            '''.stripIndent(), 'Example.groovy')
+
+        loader.loadClass('Example').verify()
+
+        then:
+        noExceptionThrown()
+    }
+
+    def 'direct and composed requests emit each constructor annotation once in discovery order'() {
+        given:
+        loader.parseClass('''\
+            import io.schelm.projection.*
+            import java.lang.annotation.*
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @Target(ElementType.CONSTRUCTOR)
+            @interface DirectMark {}
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @interface LeftMark {}
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @Target(ElementType.CONSTRUCTOR)
+            @interface RightMark {}
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @Target(ElementType.CONSTRUCTOR)
+            @interface RootMark {}
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @ConstructorAnnotations([RootMark, CanvasConstructor])
+            @interface Root {}
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @ConstructorAnnotations(LeftMark)
+            @Root
+            @interface Left {}
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @ConstructorAnnotations([RightMark])
+            @Root
+            @interface Right {}
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @Right @Left
+            @interface Diamond {}
+            '''.stripIndent(), 'Diamond.groovy')
+
+        when:
+        def view = loader.parseClass('''\
+            import io.schelm.projection.*
+
+            @Diamond
+            @Canvas
+            @ConstructorAnnotations([DirectMark, RightMark, DirectMark, CanvasConstructor])
+            class AnnotatedView {
+                @Donor String source
+            }
+            '''.stripIndent(), 'AnnotatedView.groovy')
+
+        then:
+        view.getConstructor(String).declaredAnnotations*.annotationType()*.simpleName ==
+                ['CanvasConstructor', 'DirectMark', 'RightMark', 'LeftMark', 'RootMark']
+    }
+
+    def 'direct and composed metadata do not activate the transform'() {
+        when:
+        loader.parseClass('''\
+            import io.schelm.projection.*
+
+            @ConstructorAnnotations([CanvasConstructor])
+            @interface Convention {}
+
+            @Convention
+            @ConstructorAnnotations([CanvasConstructor])
+            class InactiveView {}
+            '''.stripIndent(), 'InactiveView.groovy')
+
+        then:
+        !loader.loadClass('InactiveView').getConstructor().isAnnotationPresent(CanvasConstructor)
+    }
+
+    def 'a constructor annotation request rejects #request at its authored site'() {
+        when:
+        loader.parseClass("""\
+            import io.schelm.projection.*
+            import java.lang.annotation.*
+
+            @Target(ElementType.FIELD) @interface FieldOnly {}
+            @Target(ElementType.TYPE_USE) @interface TypeUseOnly {}
+            @Target(ElementType.CONSTRUCTOR) @interface Required { String name() }
+            @Target(ElementType.CONSTRUCTOR) @interface SpecialName { String dataVariableNames() }
+
+            @Canvas
+            @ConstructorAnnotations([$request])
+            class Invalid { @Donor String source }
+            """.stripIndent(), 'Invalid.groovy')
+
+        then:
+        def failure = thrown(MultipleCompilationErrorsException)
+        hasDiagnostic(failure, diagnostic, 10)
+
+        where:
+        request       | diagnostic
+        'String'      | 'java.lang.String is not an annotation'
+        'FieldOnly'   | 'Annotation @FieldOnly is not allowed on element CONSTRUCTOR'
+        'TypeUseOnly' | 'Annotation @TypeUseOnly is not allowed on element CONSTRUCTOR'
+        'Required'    | "Constructor annotation @Required requires a default for member 'name'"
+        'SpecialName' | "Constructor annotation @SpecialName requires a default for member 'dataVariableNames'"
+        '{ 1 }'       | 'ConstructorAnnotations requires annotation class literals'
+    }
+
+    def 'an invalid binary convention with #problem reports the authored convention use'() {
+        given:
+        loader.parseClass('''\
+            import io.schelm.projection.*
+            import java.lang.annotation.*
+
+            @Target(ElementType.FIELD) @interface FieldOnly {}
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @ConstructorAnnotations(FieldOnly)
+            @interface FieldConvention {}
+
+            @Target(ElementType.CONSTRUCTOR) @interface Required { String name() }
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @ConstructorAnnotations(Required)
+            @interface RequiredConvention {}
+            '''.stripIndent(), 'FieldConvention.groovy')
+
+        when:
+        loader.parseClass("""\
+            import io.schelm.projection.*
+
+            @Canvas
+            @$convention
+            class Invalid { @Donor String source }
+            """.stripIndent(), 'Invalid.groovy')
+
+        then:
+        def failure = thrown(MultipleCompilationErrorsException)
+        hasDiagnostic(failure, diagnostic, 4)
+
+        where:
+        problem           | convention           | diagnostic
+        'a field target'  | 'FieldConvention'    | 'Annotation @FieldOnly is not allowed on element CONSTRUCTOR'
+        'a required name' | 'RequiredConvention' | "Constructor annotation @Required requires a default for member 'name'"
+    }
+
+    def 'a relevant constructor convention cycle reports the chain on the annotation that uses it'() {
+        when:
+        loader.parseClass('''\
+            import io.schelm.projection.*
+
+            @Nested @ConstructorAnnotations(CanvasConstructor)
+            @interface Root {}
+
+            @Root
+            @interface Nested {}
+
+            @Canvas
+            @Nested
+            class Invalid { @Donor String source }
+            '''.stripIndent(), 'Invalid.groovy')
+
+        then:
+        def failure = thrown(MultipleCompilationErrorsException)
+        hasDiagnostic(failure, 'Cyclic Canvas constructor annotation composition: Nested -> Root -> Nested', 10)
+    }
+
+    def 'annotation cycles unrelated to constructor metadata do not fail Canvas compilation'() {
+        when:
+        loader.parseClass('''\
+            import io.schelm.projection.*
+
+            @Nested @interface Root {}
+            @Root @interface Nested {}
+
+            @Canvas
+            @Nested
+            @ConstructorAnnotations(CanvasConstructor)
+            class Valid { @Donor String source }
+            '''.stripIndent(), 'Valid.groovy')
+
+        then:
+        loader.loadClass('Valid').getConstructor(String).declaredAnnotations*.annotationType() == [CanvasConstructor]
     }
 
     private static boolean hasDiagnostic(MultipleCompilationErrorsException failure, String message, int line) {

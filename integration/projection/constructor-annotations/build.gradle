@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+plugins {
+    id 'groovy'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets {
+    canvas
+    caller
+}
+
+configurations {
+    canvasImplementation.extendsFrom implementation
+    callerImplementation.extendsFrom implementation
+}
+
+def conventionJar = tasks.named('jar')
+def canvasJar = tasks.register('canvasJar', Jar) {
+    archiveClassifier = 'canvas'
+    from sourceSets.canvas.output
+}
+
+dependencies {
+    implementation libs.groovy.core
+    implementation 'io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT'
+    implementation 'jakarta.inject:jakarta.inject-api:2.0.1'
+
+    canvasImplementation files(conventionJar)
+    canvasCompileOnly 'io.schelm:schelm-projection-compiler:0.1.0-SNAPSHOT'
+
+    callerImplementation files(conventionJar, canvasJar)
+    callerImplementation 'com.google.inject:guice:7.0.0'
+}
+
+def launcher = javaToolchains.launcherFor(java.toolchain)
+def javaCaller = tasks.register('runJavaCaller', JavaExec) {
+    javaLauncher = launcher
+    classpath = sourceSets.caller.runtimeClasspath
+    mainClass = 'example.JavaCaller'
+}
+def groovyCaller = tasks.register('runGroovyCaller', JavaExec) {
+    javaLauncher = launcher
+    classpath = sourceSets.caller.runtimeClasspath
+    mainClass = 'example.GroovyCaller'
+}
+
+def verifyBytecode = tasks.register('verifyConstructorBytecode', Exec) {
+    dependsOn canvasJar
+    def output = new ByteArrayOutputStream()
+    standardOutput = output
+    doFirst {
+        def javap = launcher.get().metadata.installationPath.file('bin/javap')
+        commandLine javap.asFile, '-v', '-classpath', canvasJar.get().archiveFile.get().asFile, 'example.LedgerSummary'
+    }
+    doLast {
+        def bytecode = output.toString('UTF-8')
+        def constructor = bytecode.readLines()
+                .dropWhile { !it.startsWith('  public example.LedgerSummary(') }
+                .takeWhile { !it.isBlank() }
+        def invisibleAnnotations = constructor
+                .dropWhile { it != '    RuntimeInvisibleAnnotations:' }
+                .drop(1)
+                .takeWhile { it.startsWith('      ') }
+        assert invisibleAnnotations.any { it.trim() == 'example.Conventions$ClassMarker' }
+        assert !bytecode.contains('Conventions$SourceMarker')
+        logger.lifecycle('JAR bytecode has a CLASS marker under RuntimeInvisibleAnnotations and omits the SOURCE marker')
+    }
+}
+
+tasks.named('check') {
+    dependsOn javaCaller, groovyCaller, verifyBytecode
+}
