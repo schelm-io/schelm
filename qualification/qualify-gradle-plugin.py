@@ -272,7 +272,6 @@ afterEvaluate {
     # The same independent Package producers can opt in under the IDE-only root
     # lifecycle. The direct invocations above exercise the build without Takt.
     original_build = build.read_text()
-    original_settings = settings.read_text()
     script_lock = probe / 'buildscript-gradle.lockfile'
     original_lock = script_lock.read_text()
     original_operator = operator_build.read_text()
@@ -284,7 +283,6 @@ tasks.named('prepareIde') {
 }
 assert version == '9.0.0'
 """)
-    settings.write_text(original_settings.replace('        gradlePluginPortal()', '        mavenCentral()\n        gradlePluginPortal()', 1))
     script_lock.write_text(original_lock.replace('empty=', 'com.blackbuild.takt.ide:com.blackbuild.takt.ide.gradle.plugin:0.1.1=classpath\n'
                                                  'com.blackbuild.takt:takt-ide:0.1.1=classpath\nempty='))
     operator_build.write_text(original_operator + """
@@ -305,7 +303,6 @@ schelmRender.ideGdsl = providers.gradleProperty('fixtureEditor').present
         assert 'prepareSchelmIde' not in ordinary and 'generateRenderGdsl' not in ordinary
     finally:
         build.write_text(original_build)
-        settings.write_text(original_settings)
         script_lock.write_text(original_lock)
         operator_build.write_text(original_operator)
 

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 buildscript {
+    dependencyLocking {
+        ignoredDependencies.addAll('io.schelm.package:io.schelm.package.gradle.plugin',
+            'io.schelm:schelm-gradle-plugin')
+    }
     configurations.classpath.resolutionStrategy.activateDependencyLocking()
 }
 

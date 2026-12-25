@@ -300,9 +300,9 @@ plugins {
 }
 ```
 
-Include `mavenCentral()` before `gradlePluginPortal()` in the
-`pluginManagement.repositories` block. Run `./gradlew :prepareIde` from the
-root. Each root or subproject with `schelmRender.ideGdsl = true` contributes
+Resolve the plugin through the Gradle Plugin Portal. If your settings declare
+`pluginManagement.repositories`, include `gradlePluginPortal()`. Run
+`./gradlew :prepareIde` from the root. Each root or subproject with `schelmRender.ideGdsl = true` contributes
 its own `prepareSchelmIde` task. Builds can use this lifecycle with their
 existing version policy. The [published-plugin test](../../qualification/qualify-gradle-plugin.py)
 runs the `takt-ide-opt-in` case against both kinds of producer and checks the

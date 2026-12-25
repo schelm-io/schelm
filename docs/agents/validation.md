@@ -6,7 +6,7 @@ See the [dependency policy and lock update procedure](dependencies.md).
 
 ## Product versions and IDE preparation
 
-The root builds use the independent Takt 0.1.1 plugins from Maven Central.
+The root builds use the independent Takt 0.1.1 plugins from the Gradle Plugin Portal.
 Run `./gradlew -q :printVersion` in each repository to read the version for
 its own Git context. Engine modules, plugin markers and the CLI distribution
 share the Engine value. The three Manifests libraries share their own value.
