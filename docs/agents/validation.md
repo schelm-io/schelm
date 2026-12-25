@@ -4,6 +4,25 @@ Use Java 21 and the Gradle Wrapper for the affected build. The current build
 pins Groovy 5.1.3, KlumAST 4.3.0-m.5 and Spock 2.4-groovy-5.0.
 See the [dependency policy and lock update procedure](dependencies.md).
 
+## Product versions and IDE preparation
+
+The root builds use the independent Takt 0.1.1 plugins from Maven Central.
+Run `./gradlew -q :printVersion` in each repository to read the version for
+its own Git context. Engine modules, plugin markers and the CLI distribution
+share the Engine value. The three Manifests libraries share their own value.
+
+Use full Git history, tags and named branch refs. Clean development builds
+include the commit, and dirty development versions contain `.uncommitted`.
+For a detached checkout, pass `-PreferenceBranch=<local-branch>` when the
+commit is on that branch's first-parent history. Takt can also identify an
+admitted tag directly. `./gradlew -q :canRelease -Pversion.stage=final`
+checks release prerequisites and reports a proposed version.
+
+`:prepareIde` runs the existing KlumAST source mirror and JSON Schema tasks.
+The separate Manifests root runs the compiler tasks that produce its typed
+models and Builders. Standalone [RenderScript producers](../../tooling/gradle-plugin/README.md#local-renderscript-editor-metadata)
+can opt in to the lifecycle and keep their direct commands.
+
 ## One complete qualification path
 
 Check out exact engine and manifests revisions. The published Java consumer
@@ -37,7 +56,20 @@ from hosted qualification, which runs through the same engine entry point.
 
 The engine CI workflow takes an exact manifests Git revision from
 `SCHELM_MANIFESTS_REVISION`. The manifests workflow takes an exact engine Git
-revision from `SCHELM_ENGINE_REVISION`.
+revision from `SCHELM_ENGINE_REVISION`. Both check out full Git history.
+For a companion revision outside the first-parent history of `main`, CI takes
+the corresponding full branch ref from `SCHELM_MANIFESTS_QUALIFICATION_REF`
+or `SCHELM_ENGINE_QUALIFICATION_REF`. The current PR uses its actual
+synthetic merge commit and ref. The local paired runner accepts
+`SCHELM_ENGINE_REFERENCE_BRANCH` and `SCHELM_MANIFESTS_REFERENCE_BRANCH`
+for admitted detached checkouts.
+
+The runner passes each value reported by Takt to dependent builds as
+`schelmEngineVersion` and `schelmManifestsVersion` Gradle properties. The
+finished Manifests POM records the Engine support library used to compile it.
+Keep the exact Engine and Manifests source, version and artifact receipts
+together. An isolated rerun with a different Engine compile input can produce
+different Manifests publication bytes for the same Manifests source version.
 
 See [engine coverage and SonarQube Cloud](coverage.md) for the optional
 analysis and the coverage boundary in hosted CI.
@@ -83,6 +115,8 @@ export JAVA_HOME=/absolute/path/to/jdk-21/Contents/Home
 manifests=/absolute/path/to/schelm-manifests
 repository=/absolute/path/to/new-maven-repository
 
+export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q :printVersion)"
+export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q :printVersion)"
 ./gradlew "-Dmaven.repo.local=$repository" :schelm-cli:shadowDistTar publishToMavenLocal
 "$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$repository" \
     publishToMavenLocal
@@ -116,7 +150,7 @@ jre=/absolute/path/to/jdk-21.0.13.1+2-jre/Contents/Home
 test ! -e "$jre/bin/javac"
 
 JAVA_HOME="$jre" "$SCHELM_TARGETS_PYTHON" qualification/qualify-cli-distribution.py \
-    modules/cli/build/distributions/schelm-0.1.0-SNAPSHOT.tar.gz \
+    "modules/cli/build/distributions/schelm-$ORG_GRADLE_PROJECT_schelmEngineVersion.tar.gz" \
     modules/cli/build/libs/schelm-cli.jar "$repository" /absolute/path/to/new-archive-results
 ```
 

@@ -27,9 +27,9 @@ def main():
     shutil.copytree(skeleton / 'integration/external-producers/author-tests', consumer, ignore=ignore)
     results = []
 
-    def gradle(build, name, *tasks, expected=None):
+    def gradle(build, name, *tasks, expected=None, maven_repository=repository):
         command = [str(build / 'gradlew'), '-p', str(build), *tasks, '--offline', '--configuration-cache',
-                   '--console=plain', '--max-workers=2', '-Dmaven.repo.local=' + str(repository)]
+                   '--console=plain', '--max-workers=2', '-Dmaven.repo.local=' + str(maven_repository)]
         invocation_started = time.monotonic()
         process = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         duration = time.monotonic() - invocation_started
@@ -53,16 +53,17 @@ def main():
     assert 'Configuration cache entry reused' in replay
     assert len((probe / 'build/inherited-defaults.txt').read_text().splitlines()) == 9
 
-    supplier_jar = repository / 'io/schelm/schelm-reference-supplier/0.1.0-SNAPSHOT/schelm-reference-supplier-0.1.0-SNAPSHOT-test-fixtures.jar'
+    engine_version = os.environ['ORG_GRADLE_PROJECT_schelmEngineVersion']
+    supplier_jar = repository / f'io/schelm/schelm-reference-supplier/{engine_version}/schelm-reference-supplier-{engine_version}-test-fixtures.jar'
     operator_jar = repository / 'example/schelm/example-operator/2.4.0/example-operator-2.4.0-test-fixtures.jar'
     for archive in [supplier_jar, operator_jar]:
         assert archive.is_file(), archive
     with ZipFile(supplier_jar) as archive:
         assert 'io/schelm/supplier/AuthorModels.class' in archive.namelist()
         assert archive.read('author/application.yaml').decode('utf-8').find('Grüße') >= 0
-    module = json.loads(supplier_jar.with_name('schelm-reference-supplier-0.1.0-SNAPSHOT.module').read_text())
+    module = json.loads(supplier_jar.with_name(f'schelm-reference-supplier-{engine_version}.module').read_text())
     assert {'testFixturesApiElements', 'testFixturesRuntimeElements'} <= {v['name'] for v in module['variants']}
-    assert all(c['version'] == '0.1.0-SNAPSHOT' for v in module['variants'] if v['name'].startswith('testFixtures') for c in v['capabilities'])
+    assert all(c['version'] == engine_version for v in module['variants'] if v['name'].startswith('testFixtures') for c in v['capabilities'])
 
     # One normal project lane, then actual relocation (old source directory is removed).
     gradle(supplier, 'normal-author-tests', ':test')
@@ -89,7 +90,7 @@ def main():
     changed = gradle(supplier, 'original-helper-rejected', ':test', expected='RenderSpec')
     assert 'Configuration cache entry reused' in changed
     helper.write_text(helper_original)
-    gradle(supplier, 'source-restored-and-fixtures-published', ':test', ':publishMavenJavaPublicationToMavenLocal')
+    gradle(supplier, 'source-restored', ':test')
 
     first = gradle(consumer, 'external-published-classes-and-resources', 'test', 'authorGraphs')
     replay = gradle(consumer, 'external-cache-replay', 'test', 'authorGraphs')
@@ -97,30 +98,39 @@ def main():
     runtime, tests, compiler, execution = (consumer / 'build/author-graphs.txt').read_text().splitlines()
     for token in ['test-fixtures', 'schelm-test-support', 'spock', 'junit-platform-launcher', 'klum-ast-4.3.0-m.5']:
         assert token not in runtime, (token, runtime)
-    for token in ['schelm-reference-supplier-0.1.0-SNAPSHOT-test-fixtures.jar', 'example-operator-2.4.0-test-fixtures.jar',
+    for token in [supplier_jar.name, 'example-operator-2.4.0-test-fixtures.jar',
                   'schelm-test-support', 'spock-core-2.4-groovy-5.0', 'junit-platform-launcher']:
         assert token in tests, (token, tests)
     assert 'klum-ast-4.3.0-m.5.jar' in compiler and 'klum-ast-4.3.0-m.5.jar' not in tests
     assert 'groovy-5.1.3.jar' in tests and 'groovy-5.1' not in tests.replace('groovy-5.1.3.jar', '')
     assert 'validation-classes' not in execution and 'classes/groovy/render' not in execution and 'classes/java/render' not in execution
 
-    # Resource publication and downstream invalidation use the same immutable prerequisite setup.
+    # Publish changed fixture resources under a second exact coordinate in a disposable copy.
+    mutation_repository = output / 'fixture-maven'
+    shutil.copytree(repository, mutation_repository)
+    mutation_version = '0.1.0-fixture-resource-change'
     resource = supplier / 'src/testFixtures/resources/author/application.yaml'
-    original_resource = resource.read_text()
-    resource.write_text(original_resource.replace('Grüße', 'published-change'))
-    changed = gradle(supplier, 'fixture-resource-republication', ':publishMavenJavaPublicationToMavenLocal')
-    changed = gradle(consumer, 'published-resource-invalidates-consumer', 'test', 'authorGraphs', expected='PublishedFixturesSpec')
-    assert '> Task :test FAILED' in changed
-    assert '.module' in changed and 'has changed' in changed
-    replay = gradle(consumer, 'changed-publication-cache-replay', 'test', 'authorGraphs', expected='PublishedFixturesSpec')
-    assert 'Configuration cache entry reused' in replay
-    assert 'published-change' in (consumer / 'build/test-results/test/TEST-example.author.PublishedFixturesSpec.xml').read_text()
-    resource.write_text(original_resource)
-    gradle(supplier, 'fixture-resource-restored', ':publishMavenJavaPublicationToMavenLocal')
-    gradle(consumer, 'published-resource-restored', 'test', 'authorGraphs')
+    resource.write_text(resource.read_text().replace('Grüße', 'published-change'))
+    build.write_text(build.read_text() + f"\nversion = '{mutation_version}'\n")
+    gradle(supplier, 'publish-changed-fixture-resources', ':publishMavenJavaPublicationToMavenLocal',
+           maven_repository=mutation_repository)
 
     consumer_build = consumer / 'build.gradle'
     original_build = consumer_build.read_text()
+    original_coordinate = 'io.schelm:schelm-reference-supplier:${schelmEngineVersion}'
+    assert original_build.count(original_coordinate) == 2
+    consumer_build.write_text(original_build.replace(
+        original_coordinate, f'io.schelm:schelm-reference-supplier:{mutation_version}'))
+    changed = gradle(consumer, 'changed-fixture-resources-reach-consumer', 'test', 'authorGraphs',
+                     expected='PublishedFixturesSpec', maven_repository=mutation_repository)
+    assert '> Task :test FAILED' in changed
+    replay = gradle(consumer, 'changed-publication-cache-replay', 'test', 'authorGraphs',
+                    expected='PublishedFixturesSpec', maven_repository=mutation_repository)
+    assert 'Configuration cache entry reused' in replay
+    assert 'published-change' in (consumer / 'build/test-results/test/TEST-example.author.PublishedFixturesSpec.xml').read_text()
+    consumer_build.write_text(original_build)
+    gradle(consumer, 'original-fixture-resources-reselected', 'test', 'authorGraphs')
+
     consumer_build.write_text(original_build + "\napply plugin: 'io.schelm.package'\n")
     gradle(consumer, 'schema-tests-without-render-directory', 'test', 'authorGraphs', '-PfixtureDependencyMutation')
     consumer_build.write_text(original_build)
@@ -128,7 +138,7 @@ def main():
     gradle(consumer, 'explicit-qualified-author-overrides', 'test', 'authorGraphs')
     consumer_build.write_text(original_build)
     cases = [
-        ('missing-fixture-variant', "\ndependencies { testImplementation(testFixtures('io.schelm:schelm-api:0.1.0-SNAPSHOT')) }\n", 'test-fixtures'),
+        ('missing-fixture-variant', "\ndependencies { testImplementation(testFixtures(\"io.schelm:schelm-api:${schelmEngineVersion}\")) }\n", 'test-fixtures'),
         ('conflicting-fixture-version', "\ndependencies { testImplementation('io.schelm:schelm-reference-supplier') { version { strictly 'unavailable-fixture-version' } } }\n", 'unavailable-fixture-version'),
         ('missing-test-compiler', "\nschelmAuthorTesting.dslSourceSets = []\n", 'Could not find class for Transformation Processor'),
         ('explicit-conflicting-compiler', "\ndependencies { testCompileOnly('com.blackbuild.klum.ast:klum-ast') { version { strictly 'unavailable-compiler' } } }\n", 'unavailable-compiler'),

@@ -10,7 +10,7 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation 'io.schelm:schelm-api:0.1.0-SNAPSHOT'
+    implementation "io.schelm:schelm-api:${schelmEngineVersion}"
     compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.5'
 }
 java {

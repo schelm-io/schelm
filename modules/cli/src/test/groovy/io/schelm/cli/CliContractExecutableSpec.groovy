@@ -37,7 +37,7 @@ class CliContractExecutableSpec extends Specification {
             assert jar.manifest.mainAttributes.getValue('Main-Class') == SchelmCli.name
             assert jar.manifest.mainAttributes.getValue('Implementation-Version') == null
             ['io/schelm/cli/', 'io/schelm/cli/invocation/'].each { path ->
-                assert jar.manifest.getAttributes(path).getValue('Implementation-Version') == '0.1.0-SNAPSHOT'
+                assert jar.manifest.getAttributes(path).getValue('Implementation-Version') == System.getProperty('schelm.cli.version')
             }
             assert jar.manifest.getAttributes('org/hibernate/validator/internal/util/').getValue('Implementation-Version') ==
                     System.getProperty('schelm.cli.validator.version')
@@ -78,13 +78,13 @@ class CliContractExecutableSpec extends Specification {
         where:
         args                                                    | expected
         ['-h']                                                  | 'resolve'
-        ['-V']                                                  | 'schelm 0.1.0-SNAPSHOT'
+        ['-V']                                                  | "schelm ${System.getProperty('schelm.cli.version')}"
         ['resolve', 'missing checkout', '--help']                 | '<checkout>'
         ['render', 'missing checkout', '--help']                  | '--environment'
-        ['render', '--version']                                  | 'schelm 0.1.0-SNAPSHOT'
+        ['render', '--version']                                  | "schelm ${System.getProperty('schelm.cli.version')}"
         ['-q', 'render', '-vv', '-h']                             | '--output'
         ['-st', 'render', 'missing checkout', '--help']            | '--stacktrace'
-        ['resolve', '-st', '--version']                          | 'schelm 0.1.0-SNAPSHOT'
+        ['resolve', '-st', '--version']                          | "schelm ${System.getProperty('schelm.cli.version')}"
     }
 
     def 'shaded render help shows the authored descriptions and inherited diagnostics section'() {
@@ -323,7 +323,7 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
             assert result.err.contains('INFO JUL input validation completed\n')
             assert !result.err.contains('example.package.inputs')
             assert result.err.contains('HV000001: Hibernate Validator ' + System.getProperty('schelm.cli.validator.version'))
-            assert !result.err.contains('Hibernate Validator 0.1.0-SNAPSHOT')
+            assert !result.err.contains("Hibernate Validator ${System.getProperty('schelm.cli.version')}")
         }
         (result.err =~ /(?m)^TRACE .+RenderRuntime - Selected application Model completed$/).find() == (flags == ['-vv'])
 

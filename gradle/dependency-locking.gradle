@@ -3,6 +3,14 @@ gradle.lifecycle.beforeProject {
     dependencyLocking {
         lockAllConfigurations()
         lockMode = LockMode.STRICT
+        // Finished Engine and Manifests inputs select these exact coordinates.
+        ignoredDependencies.add('io.schelm:schelm-*')
+    }
+    buildscript.dependencyLocking {
+        ignoredDependencies.addAll('io.schelm:schelm-gradle-plugin',
+            'io.schelm.package:io.schelm.package.gradle.plugin',
+            'io.schelm.supplier:io.schelm.supplier.gradle.plugin',
+            'io.schelm.author-testing:io.schelm.author-testing.gradle.plugin')
     }
     buildscript.configurations.classpath.resolutionStrategy.activateDependencyLocking()
 }

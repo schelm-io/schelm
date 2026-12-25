@@ -36,8 +36,10 @@ Use one repository for all prerequisite producers and consumers. Starting from
 no Schelm publications, publish in this order (normal Gradle caches are fine):
 
 ```sh
-./gradlew -Dmaven.repo.local="$SCHELM_TEST_REPO" publishToMavenLocal
 manifests=/absolute/schelm-manifests
+export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q :printVersion)"
+export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q :printVersion)"
+./gradlew -Dmaven.repo.local="$SCHELM_TEST_REPO" publishToMavenLocal
 "$manifests/gradlew" -p "$manifests" -Dmaven.repo.local="$SCHELM_TEST_REPO" \
   publishToMavenLocal
 ```
@@ -69,14 +71,16 @@ These fast tests have no cluster, Helm or fixed-duration acceptance requirement.
 The [example build](../../libraries/reference-supplier/build.gradle)
 uses Java 21, Groovy 5.1.3, public KlumAST 4.3.0-m.5 and Spock 2.4-groovy-5.0.
 Its native Groovy convention and `com.blackbuild.klum-ast-schema` set up main
-Schema compilation. Author testing is a separate explicit opt-in:
+Schema compilation. Set `schelmEngineVersion` and `schelmManifestsVersion`
+to the exact finished publications used by the build. Enable author testing
+explicitly:
 
 ```groovy
 plugins {
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
     id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.5'
-    id 'io.schelm.supplier' version '0.1.0-SNAPSHOT'
-    id 'io.schelm.author-testing' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.supplier' version "${schelmEngineVersion}"
+    id 'io.schelm.author-testing' version "${schelmEngineVersion}"
     id 'java-test-fixtures' // only when this library intentionally exports fixtures
     id 'maven-publish'
 }
@@ -88,7 +92,7 @@ schelmAuthorTesting {
 }
 dependencies {
     // Author-owned target selection, not a universal fixture or target catalog.
-    testImplementation 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+    testImplementation "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
 }
 ```
 
@@ -135,7 +139,7 @@ Without this Gradle convention, select the same dependencies explicitly: Groovy
 5.1.3, KlumAST runtime/annotations 4.3.0-m.5, `klum-ast:4.3.0-m.5` only on the compilation
 classpath for each DSL-bearing test/fixture source set, Spock
 `2.4-groovy-5.0`, and a matching JUnit Platform launcher on test runtime. Add
-`schelm-test-support:0.1.0-SNAPSHOT` only when its helpers are used, plus the
+`schelm-test-support` at the Engine version only when its helpers are used, plus the
 actual target/backend libraries selected by the tests. Keep original render text
 as a tracked test input. No Maven plugin or build-tool abstraction is required.
 
@@ -314,8 +318,8 @@ thin library. An independent Application test build consumes them by coordinate:
 
 ```groovy
 dependencies {
-    api 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
-    testImplementation(testFixtures('io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'))
+    api "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
+    testImplementation(testFixtures("io.schelm:schelm-reference-supplier:${schelmEngineVersion}"))
     testImplementation(testFixtures('example.schelm:example-operator:2.4.0'))
 }
 ```

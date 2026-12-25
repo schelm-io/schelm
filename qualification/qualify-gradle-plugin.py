@@ -71,7 +71,7 @@ throw new AssertionError('selection-entry-executed')
     archive_bytes()
     original_archive = archive.read_bytes()
     build = selection / 'build.gradle'
-    original_build = """plugins { id 'io.schelm.supplier' version '0.1.0-SNAPSHOT' }
+    original_build = """plugins { id 'io.schelm.supplier' version "${schelmEngineVersion}" }
 configurations { selectedSupplier { transitive = false; canBeConsumed = false } }
 dependencies { selectedSupplier files('supplier.jar') }
 schelmRender {
@@ -211,8 +211,9 @@ def render_ide_controls(gradle, checkout, results):
     operator_build = probe / 'operator/build.gradle'
     # The root build now owns the shared plugin classpath. Keep the Operator's
     # library locks, but omit its standalone buildscript lock for this fixture.
-    operator_build.write_text(operator_build.read_text().replace(
-        "buildscript {\n    configurations.classpath.resolutionStrategy.activateDependencyLocking()\n}\n\n", ''))
+    operator_text = operator_build.read_text()
+    operator_build.write_text(operator_text[:operator_text.index('buildscript {')] +
+                              operator_text[operator_text.index('plugins {'):])
     settings = probe / 'settings.gradle'
     settings.write_text(settings.read_text() + "\ninclude 'operator'\n")
     build = probe / 'build.gradle'
@@ -265,6 +266,48 @@ afterEvaluate {
     }
     cached = gradle('render-ide', 'render-ide-cache-reuse', 'clean', 'prepareSchelmIde', *flags, matching, coverage=True)
     assert 'Configuration cache entry reused' in cached and descriptor.read_text() == text
+
+    # Documentary example for https://github.com/schelm-io/schelm/issues/38
+    # https://github.com/schelm-io/schelm/blob/main/tooling/gradle-plugin/README.md#local-renderscript-editor-metadata
+    # The same independent Package producers can opt in under the IDE-only root
+    # lifecycle. The direct invocations above exercise the build without Takt.
+    original_build = build.read_text()
+    original_settings = settings.read_text()
+    script_lock = probe / 'buildscript-gradle.lockfile'
+    original_lock = script_lock.read_text()
+    original_operator = operator_build.read_text()
+    build.write_text(original_build.replace("plugins {", """plugins {
+    id 'com.blackbuild.takt.ide' version '0.1.1'""", 1) + """
+assert !plugins.hasPlugin('com.blackbuild.takt.version')
+tasks.named('prepareIde') {
+    assert actions.empty
+}
+assert version == '9.0.0'
+""")
+    settings.write_text(original_settings.replace('        gradlePluginPortal()', '        mavenCentral()\n        gradlePluginPortal()', 1))
+    script_lock.write_text(original_lock.replace('empty=', 'com.blackbuild.takt.ide:com.blackbuild.takt.ide.gradle.plugin:0.1.1=classpath\n'
+                                                 'com.blackbuild.takt:takt-ide:0.1.1=classpath\nempty='))
+    operator_build.write_text(original_operator + """
+schelmRender.ideGdsl = providers.gradleProperty('fixtureEditor').present
+""")
+    subproject_descriptor = probe / 'operator/build/idea/schelm-render-gdsl/schelm-render.gdsl'
+    try:
+        gradle('render-ide', 'takt-ide-clean', 'clean', ':operator:clean', '-PsharedRun',
+               offline=False, coverage=True)
+        opted_out = gradle('render-ide', 'takt-ide-opt-out', ':prepareIde', '-PsharedRun', coverage=True)
+        assert ':prepareSchelmIde' not in opted_out and not descriptor.exists() and not subproject_descriptor.exists()
+        opted_in = gradle('render-ide', 'takt-ide-opt-in', ':prepareIde', *flags, matching, coverage=True)
+        assert '> Task :prepareSchelmIde' in opted_in and '> Task :operator:prepareSchelmIde' in opted_in
+        assert '> Task :packageZip' not in opted_in and '> Task :operator:packageZip' not in opted_in
+        assert descriptor.read_text() == text and subproject_descriptor.is_file()
+        ordinary = gradle('render-ide', 'takt-ide-check-and-publish-graph', 'check',
+                          ':operator:publishToMavenLocal', '--dry-run', *flags, matching, coverage=True)
+        assert 'prepareSchelmIde' not in ordinary and 'generateRenderGdsl' not in ordinary
+    finally:
+        build.write_text(original_build)
+        settings.write_text(original_settings)
+        script_lock.write_text(original_lock)
+        operator_build.write_text(original_operator)
 
     gradle('render-ide', 'render-ide-operator-version-mismatch', 'generateRenderGdsl', *flags, coverage=True)
     assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
@@ -469,8 +512,9 @@ class RemovedIdentity {{
 
 
 def manifests_jar(repository, module):
-    return (repository / 'io/schelm' / f'schelm-manifests-{module}' / '0.1.0-SNAPSHOT' /
-            f'schelm-manifests-{module}-0.1.0-SNAPSHOT.jar')
+    version = os.environ['ORG_GRADLE_PROJECT_schelmManifestsVersion']
+    artifact = f'schelm-manifests-{module}'
+    return repository / 'io/schelm' / artifact / version / f'{artifact}-{version}.jar'
 
 
 def local_target_libraries_control(gradle, run, java, cli, checkout, repository, operator, output, results):
@@ -564,7 +608,7 @@ assert topic.metadata.class.is(ObjectMeta)
         descriptor = yaml.safe_load(package.read('package.yaml'))
         assert descriptor['targets'] == expected
         assert 'lib/private-leaf-5.1.1.jar' in descriptor['jars']
-        assert 'lib/schelm-manifests-kubernetes-0.1.0-SNAPSHOT.jar' in descriptor['jars']
+        assert f'lib/{central["kubernetes"].name}' in descriptor['jars']
         assert 'lib/example-supplier-5.1.0.jar' not in descriptor['jars']
         for entry in [script, script.with_name('config-map.render.groovy')]:
             assert package.read(f'render/{entry.name}') == entry.read_bytes()
@@ -683,8 +727,11 @@ def main():
     shutil.copytree(source, checkout, ignore=shutil.ignore_patterns('build', '.gradle'))
     java = str(Path(os.environ['JAVA_HOME']) / 'bin/java')
     results = []
-    marker = repository / 'io/schelm/package/io.schelm.package.gradle.plugin/0.1.0-SNAPSHOT/io.schelm.package.gradle.plugin-0.1.0-SNAPSHOT.pom'
-    implementation = repository / 'io/schelm/schelm-gradle-plugin/0.1.0-SNAPSHOT/schelm-gradle-plugin-0.1.0-SNAPSHOT.jar'
+    engine_version = os.environ['ORG_GRADLE_PROJECT_schelmEngineVersion']
+    marker = (repository / 'io/schelm/package/io.schelm.package.gradle.plugin' / engine_version /
+              f'io.schelm.package.gradle.plugin-{engine_version}.pom')
+    implementation = (repository / 'io/schelm/schelm-gradle-plugin' / engine_version /
+                      f'schelm-gradle-plugin-{engine_version}.jar')
     assert marker.is_file() and implementation.is_file()
     with ZipFile(implementation) as plugin:
         assert not any(name.endswith('.gdsl') for name in plugin.namelist()), (
@@ -1158,7 +1205,7 @@ public final class Contract {
     help_build = checkout / 'help'
     help_build.mkdir()
     shutil.copy2(checkout / 'operator/settings.gradle', help_build / 'settings.gradle')
-    (help_build / 'build.gradle').write_text("plugins { id 'java'; id 'io.schelm.package' version '0.1.0-SNAPSHOT' }\nconfigurations.configureEach { incoming.beforeResolve { throw new GradleException('Unexpected producer resolution during help') } }\n")
+    (help_build / 'build.gradle').write_text("plugins { id 'java'; id 'io.schelm.package' version \"${schelmEngineVersion}\" }\nconfigurations.configureEach { incoming.beforeResolve { throw new GradleException('Unexpected producer resolution during help') } }\n")
     run('lazy-help', [checkout / 'operator/gradlew', '-p', help_build, 'help', '--offline', '--configuration-cache', '-Dmaven.repo.local=' + str(repository)])
     results.append({'check': 'publication-collision-classifier-and-lazy-help', 'passed': True})
     (output / 'results.json').write_text(json.dumps(results, indent=2) + '\n')

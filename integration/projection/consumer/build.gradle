@@ -20,9 +20,9 @@ tasks.withType(Jar).configureEach {
 
 dependencies {
     implementation libs.groovy.core
-    implementation "io.schelm:schelm-projection-runtime:$version"
+    implementation "io.schelm:schelm-projection-runtime:$schelmEngineVersion"
     implementation "io.schelm:projection-test-child:$version"
-    compileOnly "io.schelm:schelm-projection-compiler:$version"
+    compileOnly "io.schelm:schelm-projection-compiler:$schelmEngineVersion"
 }
 
 def consumerJar = tasks.named('jar', Jar)
@@ -72,10 +72,10 @@ sourceSets {
 
 dependencies {
     bindingPlaygroundImplementation libs.groovy.core
-    bindingPlaygroundImplementation "io.schelm:schelm-projection-runtime:$version"
-    bindingPlaygroundImplementation "io.schelm:schelm-runtime:$version"
+    bindingPlaygroundImplementation "io.schelm:schelm-projection-runtime:$schelmEngineVersion"
+    bindingPlaygroundImplementation "io.schelm:schelm-runtime:$schelmEngineVersion"
     bindingPlaygroundCompileOnly libs.klum.compiler
-    bindingPlaygroundCompileOnly "io.schelm:schelm-projection-compiler:$version"
+    bindingPlaygroundCompileOnly "io.schelm:schelm-projection-compiler:$schelmEngineVersion"
 }
 
 tasks.register('verifyBindingPlayground', JavaExec) {

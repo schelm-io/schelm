@@ -1,6 +1,6 @@
 # Schelm runtime
 
-The independently published `io.schelm:schelm-runtime:0.1.0-SNAPSHOT` loads
+The independently published `io.schelm:schelm-runtime` at the Engine version loads
 verified prepared Package member JARs, selects concrete Schema roots, completes/binds Models
 and invokes the current `ApplicationPackageRenderer`. It depends on the published
 API, which owns `RenderOutput`, `ArtifactSnapshot` and JDK-only artifact/provenance value types.

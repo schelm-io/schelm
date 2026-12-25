@@ -197,6 +197,7 @@ def publishedPackageTest = tasks.register('publishedPackageTest', Test) {
         systemProperty 'schelm.cli.validator.version', validatorImplementationVersion.get()
         systemProperty 'schelm.targets.root', manifestsRoot.get().absolutePath
     }
+    systemProperty 'schelm.cli.version', project.version.toString()
     systemProperty 'schelm.cli.fixtures', gitOpsCheckouts.get().asFile.absolutePath
     systemProperty 'schelm.cli.rendered', layout.buildDirectory.dir('rendered').get().asFile.absolutePath
 }

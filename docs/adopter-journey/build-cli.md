@@ -29,7 +29,7 @@ printf 'ScHelm Maven repository: %s\nCLI JAR: %s\n' "$schelm_adopter_maven" "$sc
 ```
 
 Use the same `-Dmaven.repo.local` path for every dependent producer build; do not
-publish concurrent experiments into a shared SNAPSHOT repository. The temporary
+stage each experiment in its own Maven repository. The temporary
 repository is not a product setting or permanent installation: choose a durable
 local location instead if the experiment must survive temporary-file cleanup.
 
@@ -49,7 +49,7 @@ host. Building from source requires a Java 21 JDK. The extracted archive's
 Package journey has also run on the Temurin 21.0.13.1+2 JRE on macOS AArch64.
 
 ```sh
-version=0.1.0-SNAPSHOT # Use the version in the archive file name.
+version="$(./gradlew -q :printVersion)" # Run in the same source and Git context as the build.
 install_root="$HOME/.local/opt"
 mkdir -p "$install_root"
 tar -xzf "modules/cli/build/distributions/schelm-$version.tar.gz" -C "$install_root"

@@ -20,6 +20,10 @@ class SupplierPackageJourneySpec extends Specification {
     @TempDir Path temporary
     @Shared private final PreviousPublication completeSyncOutput = new PreviousPublication()
 
+    private static String referenceSupplierJar() {
+        "schelm-reference-supplier-${System.getProperty('schelm.cli.version')}.jar"
+    }
+
     Path checkout(String application) {
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), application)
         Path target = Files.createDirectory(temporary.resolve(application))
@@ -111,7 +115,7 @@ class SupplierPackageJourneySpec extends Specification {
                         }
                     }
                 }
-                assert projectionOwners == ['lib/schelm-reference-supplier-0.1.0-SNAPSHOT.jar']
+                assert projectionOwners == ["lib/${referenceSupplierJar()}".toString()]
                 assert !descriptor.jars.any { it.contains('/runtime-') }
             }
             Path output = checkout.resolve('output')
@@ -197,7 +201,7 @@ class SupplierPackageJourneySpec extends Specification {
         Path checkout = resolvedSyncCheckout()
         Path inputs = copyRenderInputs(checkout)
         String provider = 'provide-kafka-topics.render.groovy'
-        String supplierJar = 'schelm-reference-supplier-0.1.0-SNAPSHOT.jar'
+        String supplierJar = referenceSupplierJar()
         Path product = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
         new ZipFile(product.toFile()).withCloseable { archive ->
             def member = archive.getEntry("lib/$supplierJar")
@@ -212,7 +216,7 @@ class SupplierPackageJourneySpec extends Specification {
             }
         }
         def replacement = getClass().getResource('/supplier-projection/local-topics.render.groovy')
-        Files.writeString(inputs.resolve('2-kafka.render.groovy'), replacement.getText('UTF-8'))
+        Files.writeString(inputs.resolve('2-kafka.render.groovy'), replacement.getText('UTF-8').replace('REFERENCE_SUPPLIER_JAR', supplierJar))
         def expected = documents(getClass().getResource('/supplier-output/sync-service.yaml').getText('UTF-8'))
         expected.find { it.kind == 'KafkaTopic' }.metadata.annotations['example.io/topic-renderer'] = 'checkout'
 

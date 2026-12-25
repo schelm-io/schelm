@@ -14,7 +14,7 @@ and build use published plugin markers/artifacts, without `includeBuild`,
 ```groovy
 plugins {
     id 'java'
-    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.package' version "${schelmEngineVersion}"
 }
 group = 'example'
 schelmPackage {
@@ -29,7 +29,10 @@ dependencies {
 }
 ```
 
-Configure your ordinary plugin and dependency repositories in `settings.gradle`.
+Set `schelmEngineVersion` to the exact version of the finished Engine
+publication, for example via `-PschelmEngineVersion=...`. For the target
+example, set `schelmManifestsVersion` to the version of the selected Manifests
+publication. Configure plugin and dependency repositories in `settings.gradle`.
 For local qualification, pass the same `-Dmaven.repo.local=/absolute/repository`
 to all producer and consumer Wrappers. The plugin marker group is
 `io.schelm.package`; its implementation and tooling group is
@@ -67,7 +70,7 @@ A Supplier uses the same plugin artifact through a smaller plugin ID:
 plugins {
     id 'groovy'
     id 'maven-publish'
-    id 'io.schelm.supplier' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.supplier' version "${schelmEngineVersion}"
 }
 schelmRender {
     entries = ['10-resources.render.groovy']
@@ -168,7 +171,7 @@ JARs. The latter provides maintained roots and the base Deployment class.
 ```groovy
 dependencies {
     targetLibraries 'example.schelm:example-supplier:5.1.0'
-    targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+    targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
 }
 ```
 
@@ -264,6 +267,8 @@ is introduced.
 
 ### IntelliJ RenderScript completion
 
+#### Local RenderScript editor metadata
+
 Opt in on the Package or Supplier project:
 
 ```groovy
@@ -285,6 +290,23 @@ from the local Schema. Run `generateRenderGdsl` on its own when those classes
 are already available and only the descriptor needs refreshing. Both tasks are
 in the `schelm` group. Standalone KlumAST source mirrors, authored-Model GDSL
 and JSON Schema generation use the tasks owned by the Schema or Model build.
+
+For one command across opted-in projects, apply Takt's IDE plugin in the
+consumer's root build:
+
+```groovy
+plugins {
+    id 'com.blackbuild.takt.ide' version '0.1.1'
+}
+```
+
+Include `mavenCentral()` before `gradlePluginPortal()` in the
+`pluginManagement.repositories` block. Run `./gradlew :prepareIde` from the
+root. Each root or subproject with `schelmRender.ideGdsl = true` contributes
+its own `prepareSchelmIde` task. Builds can use this lifecycle with their
+existing version policy. The [published-plugin test](../../qualification/qualify-gradle-plugin.py)
+runs the `takt-ide-opt-in` case against both kinds of producer and checks the
+generated files.
 
 Sync the Gradle project and reload from disk in IDEA. Open the generated
 `schelm-render.gdsl` and activate it if IDEA offers the activation action.

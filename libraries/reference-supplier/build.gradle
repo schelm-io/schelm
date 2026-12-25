@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 plugins {
-    id 'io.schelm.supplier' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.supplier' version "${schelmEngineVersion}"
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
-    id 'io.schelm.author-testing' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.author-testing' version "${schelmEngineVersion}"
     id 'java-test-fixtures'
     id 'maven-publish'
 }
@@ -20,18 +20,18 @@ java {
 }
 
 group = 'io.schelm'
-version = '0.1.0-SNAPSHOT'
+version = schelmEngineVersion
 
 dependencies {
-    api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
-    compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
-    compileOnly 'io.schelm:schelm-projection-compiler:0.1.0-SNAPSHOT'
-    implementation 'io.schelm:schelm-target-yaml:0.1.0-SNAPSHOT'
-    implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
+    api "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
+    compileOnly "io.schelm:schelm-runtime:${schelmEngineVersion}"
+    compileOnly "io.schelm:schelm-projection-compiler:${schelmEngineVersion}"
+    implementation "io.schelm:schelm-target-yaml:${schelmEngineVersion}"
+    implementation "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
     // Public fixture signatures expose the Supplier projection's resolved value types.
-    testFixturesApi 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
-    testImplementation 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
-    testImplementation 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT'
+    testFixturesApi "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
+    testImplementation "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
+    testImplementation "io.schelm:schelm-manifests-strimzi:${schelmManifestsVersion}"
 }
 klumSchema.jsonSchema {
     rootTypes.add('io.schelm.supplier.SupplierEnvironments')
@@ -48,8 +48,8 @@ schelmRender {
     entries = neutralEntries
     helpers = ['SupplierRender.groovy']
 }
-dependencies { renderCompiler 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT' }
-dependencies { renderCompiler 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT' }
+dependencies { renderCompiler "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}" }
+dependencies { renderCompiler "io.schelm:schelm-manifests-strimzi:${schelmManifestsVersion}" }
 
 schelmAuthorTesting { testSupport = true }
 apply from: '../../gradle/reference-supplier-license.gradle'

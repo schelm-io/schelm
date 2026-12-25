@@ -109,10 +109,10 @@ own explicit plugin and dependency inputs.
 Gradle lockfiles pin versions. The Wrapper distribution checksum and the
 existing attribution and qualification checks cover their respective byte
 boundaries. Gradle dependency verification can check external artifact
-checksums, including plugin artifacts. The development Maven repository has
-mutable local ScHelm SNAPSHOTs. A repository-wide verification policy needs
-an explicit treatment of those publications and provenance for trusted
-checksums.
+checksums, including plugin artifacts. The paired build supplies exact Engine and Manifests coordinates. Native locks
+keep third-party selections fixed while those exact ScHelm build inputs vary
+with the selected pair. A repository-wide verification policy needs
+provenance for the checksums of finished publications.
 
 ## Renovate pilot
 

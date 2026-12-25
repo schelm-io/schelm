@@ -2,7 +2,7 @@
 plugins { id 'com.blackbuild.klum-ast-schema' }
 dependencies {
     api project(':supplier-schema')
-    api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    api "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
 }
 klumSchema.jsonSchema {
     rootTypes.add('neutral.application.SourceApplication')

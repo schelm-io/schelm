@@ -25,8 +25,8 @@ version = '0.1.0-SNAPSHOT'
 
 klumModel {
     schemas {
-        schema 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
-        schema 'io.schelm:schelm-api:0.1.0-SNAPSHOT'
+        schema "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
+        schema "io.schelm:schelm-api:${schelmEngineVersion}"
     }
     gdsl { enabled = true }
 }
@@ -34,7 +34,7 @@ klumModel {
 sourceSets.main.groovy.setSrcDirs(['models'])
 
 dependencies {
-    implementation 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
+    implementation "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
     klumGdsl 'io.schelm:schelm-api'
 }
 

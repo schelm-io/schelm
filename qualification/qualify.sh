@@ -46,6 +46,26 @@ if [[ "$fresh_cache" == true ]]; then
     (cd "$SCHELM_MANIFESTS_DIR" && git ls-files -z | xargs -0 shasum -a 256) > "$evidence/manifests-source-sha256.txt"
 fi
 
+# Only the repository's own Wrapper and Takt determine its product version.
+read_version() {
+    local checkout="$1"
+    local reference_branch="$2"
+    "$checkout/gradlew" -p "$checkout" --console=plain -q \
+        ${reference_branch:+"-PreferenceBranch=$reference_branch"} :printVersion
+}
+engine_version=$(read_version "$root" "${SCHELM_ENGINE_REFERENCE_BRANCH:-}")
+manifests_version=$(read_version "$SCHELM_MANIFESTS_DIR" "${SCHELM_MANIFESTS_REFERENCE_BRANCH:-}")
+export ORG_GRADLE_PROJECT_schelmEngineVersion="$engine_version"
+export ORG_GRADLE_PROJECT_schelmManifestsVersion="$manifests_version"
+{
+    printf 'engine=%s\n' "$engine_version"
+    printf 'manifests=%s\n' "$manifests_version"
+    printf 'engine_tree=%s\n' "$(git -C "$root" rev-parse 'HEAD^{tree}')"
+    printf 'manifests_tree=%s\n' "$(git -C "$SCHELM_MANIFESTS_DIR" rev-parse 'HEAD^{tree}')"
+    printf 'engine_reference_branch=%s\n' "${SCHELM_ENGINE_REFERENCE_BRANCH:-$(git -C "$root" branch --show-current)}"
+    printf 'manifests_reference_branch=%s\n' "${SCHELM_MANIFESTS_REFERENCE_BRANCH:-$(git -C "$SCHELM_MANIFESTS_DIR" branch --show-current)}"
+} | tee "$evidence/product-versions.txt"
+
 # Retain dependency identities even when a real gate fails. Do not retry a gate.
 retain_artifacts() {
     if [[ "$fresh_cache" == true && -d "$GRADLE_USER_HOME/caches/modules-2/files-2.1" ]]; then
@@ -88,7 +108,7 @@ done
     --output "$evidence/yaml-models.json" 2>&1 | tee "$evidence/yaml-models.log"
 cli="$root/modules/cli/build/libs/schelm-cli.jar"
 "$SCHELM_TARGETS_PYTHON" qualification/qualify-cli-distribution.py \
-    "$root"/modules/cli/build/distributions/schelm-*.tar.gz "$cli" \
+    "$root/modules/cli/build/distributions/schelm-$engine_version.tar.gz" "$cli" \
     "$evidence/maven-local" "$evidence/cli-distribution" \
     2>&1 | tee "$evidence/cli-distribution.log"
 "$JAVA_HOME/bin/java" -cp "$cli" groovy.ui.GroovyMain \
@@ -100,7 +120,7 @@ plugin_coverage_agent=
 if [[ "${ORG_GRADLE_PROJECT_schelmCoverage:-}" == true ]]; then
     agent="$root/build/jacoco/plugin-agent/jacocoagent.jar"
     if {
-        ./gradlew --console=plain :preparePluginCoverageAgent &&
+        ./gradlew --console=plain ${SCHELM_ENGINE_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH"} :preparePluginCoverageAgent &&
             test -s "$agent" &&
             "$JAVA_HOME/bin/java" "-javaagent:$agent=output=none" -version
     } 2>&1 | tee "$evidence/plugin-coverage-agent.log"; then

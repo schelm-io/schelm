@@ -6,7 +6,7 @@ plugins {
 
 dependencies {
     api project(':keycloak-schema')
-    implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
+    implementation "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
 
     testImplementation project(':operator-fixture')
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

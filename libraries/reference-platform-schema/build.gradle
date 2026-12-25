@@ -38,10 +38,11 @@ tasks.named('jar') {
     }
 }
 
-// Application producers consume the thin Operator contract from the published Schema JAR.
+// The thin descriptor identifies the independently versioned reference Operator.
+def referenceOperatorVersion = '0.1.0-SNAPSHOT'
 tasks.named('processResources') {
-    inputs.property('operatorVersion', project.version.toString())
+    inputs.property('operatorVersion', referenceOperatorVersion)
     filesMatching('META-INF/schelm/package.properties') {
-        expand(operatorVersion: project.version.toString())
+        expand(operatorVersion: referenceOperatorVersion)
     }
 }

@@ -281,7 +281,7 @@ adapters. A standalone [Java consumer](../../integration/java-consumers/api/buil
 compiles and invokes the renderer contract using only the published API. Current
 independent Package and executable checks are in the [full qualification](../../docs/agents/validation.md).
 
-The build publishes `io.schelm:schelm-api:0.1.0-SNAPSHOT`, including
+The build publishes `io.schelm:schelm-api` at the Engine version, including
 binary, sources, Javadocs, Gradle module metadata, and the portable GDSL
 variant. Consumers use the generated KlumAST builders from the binary artifact;
 generated DSL source mirrors are local IDE materialization products and are not

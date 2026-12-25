@@ -4,6 +4,7 @@
 import argparse
 import copy
 import json
+import os
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -29,7 +30,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     workspace = Path(__file__).resolve().parents[1]
-    runtime = workspace / "modules/runtime/build/libs/schelm-runtime-0.1.0-SNAPSHOT.jar"
+    engine_version = os.environ["ORG_GRADLE_PROJECT_schelmEngineVersion"]
+    runtime = workspace / f"modules/runtime/build/libs/schelm-runtime-{engine_version}.jar"
     with ZipFile(runtime) as archive:
         schema = json.loads(archive.read("META-INF/schelm/json-schema/" + SCHEMA_NAME))
     Draft202012Validator.check_schema(schema)

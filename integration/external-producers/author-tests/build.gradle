@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 buildscript {
+    dependencyLocking {
+        ignoredDependencies.addAll('io.schelm.author-testing:io.schelm.author-testing.gradle.plugin',
+            'io.schelm:schelm-gradle-plugin')
+    }
     configurations.classpath.resolutionStrategy.activateDependencyLocking()
 }
 
 plugins {
     // Deliberately apply author-testing first: native plugin order must coexist.
-    id 'io.schelm.author-testing' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.author-testing' version "${schelmEngineVersion}"
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
     id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.5'
 }
@@ -15,6 +19,7 @@ if (!providers.gradleProperty('fixtureDependencyMutation').present) {
     dependencyLocking {
         lockAllConfigurations()
         lockMode = LockMode.STRICT
+        ignoredDependencies.add('io.schelm:schelm-*')
     }
 }
 
@@ -24,8 +29,8 @@ groovyDependencies { groovyVersion = '5.1.3' }
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 schelmAuthorTesting { testSupport = true }
 dependencies {
-    api 'io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'
-    testImplementation(testFixtures('io.schelm:schelm-reference-supplier:0.1.0-SNAPSHOT'))
+    api "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
+    testImplementation(testFixtures("io.schelm:schelm-reference-supplier:${schelmEngineVersion}"))
     testImplementation(testFixtures('example.schelm:example-operator:2.4.0'))
 }
 

@@ -14,10 +14,14 @@ External production/Plugin Portal publication remains a separate decision.
 | `application` | Application/typed override Schemas and Java renderer thin JAR `9.0.0`; complete Application Package `1.2.0`; consumes published Supplier and Operator compile contracts. |
 | `gitops` | Concrete Operations Models, late workload image identity, selected Package pair and normal CLI checkout. |
 
-With Java 21 and one isolated local Maven repository, run these Wrappers from
-this example directory in this order:
+Use Java 21 and one isolated local Maven repository. Set the two Gradle
+properties below to the exact Engine and Manifests versions in the
+[qualification receipt](../../docs/agents/validation.md). Run the Wrappers
+from this example directory in this order:
 
 ```sh
+export ORG_GRADLE_PROJECT_schelmEngineVersion="$selected_engine_version"
+export ORG_GRADLE_PROJECT_schelmManifestsVersion="$selected_manifests_version"
 supplier/gradlew -p supplier -Dmaven.repo.local=/absolute/repository check publishToMavenLocal
 ```
 

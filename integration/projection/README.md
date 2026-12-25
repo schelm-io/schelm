@@ -22,7 +22,7 @@ publication check to run this comparison on its own.
 
 ```sh
 ./gradlew --offline -p integration/projection/consumer \
-    -Dmaven.repo.local=/absolute/results/maven verifyPlayground
+    -Dmaven.repo.local=/absolute/results/maven -PschelmEngineVersion="$selected_engine_version" verifyPlayground
 ```
 
 The separate `verifyBindingPlayground` source set uses the finished Engine API
@@ -34,10 +34,12 @@ its projection-only dependency graph.
 Normal qualification calls the consumer phase immediately after publishing the
 Engine. To replay only that phase, supply the existing isolated Maven
 repository and a new evidence directory. Pass the same Gradle flags as the
-parent build, including `--offline` when appropriate.
+parent build, including `--offline` when appropriate. Use the exact
+`selected_engine_version` from the receipt for the finished publications.
 
 ```sh
-bash integration/projection/verify.sh --published /absolute/maven-repository /absolute/new-results --offline
+ORG_GRADLE_PROJECT_schelmEngineVersion="$selected_engine_version" \
+    bash integration/projection/verify.sh --published /absolute/maven-repository /absolute/new-results --offline
 ```
 
 ## Canvas authoring
@@ -220,7 +222,8 @@ new isolated Maven repository.
 repo=$(mktemp -d)
 ./gradlew "-Dmaven.repo.local=$repo" \
     :schelm-projection-runtime:publishToMavenLocal :schelm-projection-compiler:publishToMavenLocal
-./gradlew -p integration/projection/constructor-annotations "-Dmaven.repo.local=$repo" clean check
+./gradlew -p integration/projection/constructor-annotations "-Dmaven.repo.local=$repo" \
+    "-PschelmEngineVersion=$(./gradlew -q :printVersion)" clean check
 ```
 
 ## Finished Supplier and Application binding check
@@ -231,6 +234,10 @@ Wrapper and assemble `:schelm-cli:shadowJar`. Into that same repository, publish
 manifests checkout and `publishToMavenLocal` from
 [`examples/reference-operator`](../../examples/reference-operator).
 Use `-Dmaven.repo.local=/absolute/maven-repository` on every Wrapper command.
+Export `ORG_GRADLE_PROJECT_schelmEngineVersion` and
+`ORG_GRADLE_PROJECT_schelmManifestsVersion` from the two `:printVersion`
+queries when staging the pair. Keep these values for the independent
+Operator and binding builds.
 
 ```sh
 python3 integration/projection/binding/verify.py /absolute/maven-repository /absolute/new-results
