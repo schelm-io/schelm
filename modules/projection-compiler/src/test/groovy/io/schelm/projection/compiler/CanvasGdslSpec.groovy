@@ -132,9 +132,9 @@ class CanvasGdslSpec extends Specification {
         loader?.close()
     }
 
-    def 'a static nested Canvas with concrete donor types uses its exact qualified name'() {
+    def 'a static nested Canvas with #donorType uses exact qualified names'() {
         given:
-        def loader = compile('''
+        def loader = compile("""
             package example
 
             import io.schelm.projection.*
@@ -142,10 +142,10 @@ class CanvasGdslSpec extends Specification {
             class Outer {
                 @Canvas
                 static class Nested<T> {
-                    @Donor List<String> names
+                    @Donor ${donorType} names
                 }
             }
-            ''', true)
+            """, true)
         def descriptor = output.resolve('schelm-canvas.gdsl')
 
         when:
@@ -155,10 +155,16 @@ class CanvasGdslSpec extends Specification {
         def text = Files.readString(descriptor)
         text.contains("contribute(ctype: PsiJavaPatterns.psiClass().withQualifiedName('example.Outer.Nested'))")
         text.contains("constructor name: 'Nested', containingClass: 'example.Outer.Nested', " +
-                "params: ['names': 'java.util.List<java.lang.String>']")
+                "params: ['names': '${qualifiedType}']")
 
         cleanup:
         loader?.close()
+
+        where:
+        donorType              | qualifiedType
+        'List<String>'         | 'java.util.List<java.lang.String>'
+        'List<String>[]'       | 'java.util.List<java.lang.String>[]'
+        'List<? super String>' | 'java.util.List<? super java.lang.String>'
     }
 
     def 'a non-static inner Canvas is callable but cannot generate GDSL'() {
