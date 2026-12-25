@@ -126,12 +126,18 @@ assert new WorkloadView(model, environment).name == 'orders'
 Here `@EnvironmentDonor` is a runtime-retained field annotation composed from
 `@Donor`. The contributed constructor is
 `WorkloadView(ApplicationInput model, EnvironmentInput environment)`.
-[CanvasGdslSpec's WorkloadView scenario](../../modules/projection-compiler/src/test/groovy/io/schelm/projection/compiler/CanvasGdslSpec.groovy)
+[The WorkloadView documentary test](../../modules/projection-compiler/src/test/groovy/io/schelm/projection/compiler/CanvasGdslSpec.groovy)
 checks both the construction result and the generated descriptor.
+
+GDSL generation supports top-level and static nested Canvas classes with
+concrete donor types, including types such as `List<EnvironmentInput>`.
+If a selected Canvas is a non-static inner class or a donor type references a
+type variable, the generator reports the class and the offending shape.
+These Canvas classes compile and can be called normally.
 
 To opt in, add this to the Groovy project that already compiles the Canvas
 against `schelm-projection-compiler`. List the binary names of the Canvas
-classes to include. For a nested class, use a literal `$` in its binary name.
+classes to include. For a static nested class, use a literal `$` in its binary name.
 
 ```groovy
 apply plugin: 'idea'

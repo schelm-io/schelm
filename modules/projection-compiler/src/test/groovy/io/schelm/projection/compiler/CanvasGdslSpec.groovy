@@ -132,6 +132,129 @@ class CanvasGdslSpec extends Specification {
         loader?.close()
     }
 
+    def 'a static nested Canvas with concrete donor types uses its exact qualified name'() {
+        given:
+        def loader = compile('''
+            package example
+
+            import io.schelm.projection.*
+
+            class Outer {
+                @Canvas
+                static class Nested<T> {
+                    @Donor List<String> names
+                }
+            }
+            ''', true)
+        def descriptor = output.resolve('schelm-canvas.gdsl')
+
+        when:
+        GenerateCanvasGdsl.generate(descriptor, loader, 'example.Outer$Nested')
+
+        then:
+        def text = Files.readString(descriptor)
+        text.contains("contribute(ctype: PsiJavaPatterns.psiClass().withQualifiedName('example.Outer.Nested'))")
+        text.contains("constructor name: 'Nested', containingClass: 'example.Outer.Nested', " +
+                "params: ['names': 'java.util.List<java.lang.String>']")
+
+        cleanup:
+        loader?.close()
+    }
+
+    def 'a non-static inner Canvas is callable but cannot generate GDSL'() {
+        given:
+        def loader = compile('''
+            package example
+
+            import io.schelm.projection.*
+
+            class Outer {
+                @Canvas
+                class Inner { @Donor String model }
+
+                String render() { new Inner('orders').model }
+            }
+            ''', true)
+        def descriptor = output.resolve('schelm-canvas.gdsl')
+        assert loader.loadClass('example.Outer').getConstructor().newInstance().render() == 'orders'
+
+        when:
+        GenerateCanvasGdsl.generate(descriptor, loader, 'example.Outer$Inner')
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message == 'Cannot generate Canvas GDSL for example.Outer$Inner: ' +
+                'select a top-level or static nested Canvas class'
+        !Files.exists(descriptor)
+
+        cleanup:
+        loader?.close()
+    }
+
+    def 'a donor with type #donorType is callable but cannot generate GDSL'() {
+        given:
+        def loader = compile("""
+            package example
+
+            import io.schelm.projection.*
+
+            @Canvas
+            class GenericView<T> { @Donor ${donorType} model }
+
+            class Caller {
+                static Object render() { new GenericView<String>(${value}).model }
+            }
+            """, true)
+        def descriptor = output.resolve('schelm-canvas.gdsl')
+        assert loader.loadClass('example.Caller').render() == expected
+
+        when:
+        GenerateCanvasGdsl.generate(descriptor, loader, 'example.GenericView')
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains("example.GenericView donor 'model': type variable 'T'")
+        !Files.exists(descriptor)
+
+        cleanup:
+        loader?.close()
+
+        where:
+        donorType           | value        | expected
+        'T'                 | "'orders'"   | 'orders'
+        'List<T>'           | "['orders']" | ['orders']
+        'List<? extends T>' | "['orders']" | ['orders']
+    }
+
+    def 'generation rejects a marker contract with #shape'() {
+        given:
+        def loader = compile("""
+            package example
+            import io.schelm.projection.CanvasConstructor
+
+            class Candidate { ${constructors} }
+            """, true)
+        def descriptor = output.resolve('schelm-canvas.gdsl')
+
+        when:
+        GenerateCanvasGdsl.generate(descriptor, loader, 'example.Candidate')
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message == message
+        !Files.exists(descriptor)
+
+        cleanup:
+        loader?.close()
+
+        where:
+        shape                   | constructors                                                                                     | message
+        'no marker'             | 'Candidate(String donor) {}'                                                                    | 'Expected exactly one @CanvasConstructor on example.Candidate, found 0'
+        'two markers'           | '@CanvasConstructor Candidate(String donor) {}\n @CanvasConstructor private Candidate(int n) {}' | 'Expected exactly one @CanvasConstructor on example.Candidate, found 2'
+        'a private constructor' | '@CanvasConstructor private Candidate(String donor) {}'                                         | 'Expected a public @CanvasConstructor with donor parameters on example.Candidate'
+        'zero donors'           | '@CanvasConstructor Candidate() {}'                                                             | 'Expected a public @CanvasConstructor with donor parameters on example.Candidate'
+    }
+
     private GroovyClassLoader compile(String source, boolean parameters) {
         def config = new CompilerConfiguration()
         config.parameters = parameters
