@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 buildscript {
+    dependencyLocking {
+        ignoredDependencies.addAll('io.schelm.package:io.schelm.package.gradle.plugin',
+            'io.schelm:schelm-gradle-plugin')
+    }
     configurations.classpath.resolutionStrategy.activateDependencyLocking()
 }
 
 plugins {
-    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.package' version "${schelmEngineVersion}"
     id 'java'
 }
 group = 'ordinary'
@@ -69,7 +73,7 @@ dependencies {
         bundled 'ordinary:helper:2'
         providedRuntime 'ordinary:helper:1'
     }
-    if (providers.gradleProperty('operatorMismatch').isPresent()) providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    if (providers.gradleProperty('operatorMismatch').isPresent()) providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     if (providers.gradleProperty('operatorMismatch').isPresent()) {
         applicationOwner 'ordinary:private-library:1'
         rendererOwner 'ordinary:private-library:1'

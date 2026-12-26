@@ -23,11 +23,11 @@ def canvasJar = tasks.register('canvasJar', Jar) {
 
 dependencies {
     implementation libs.groovy.core
-    implementation 'io.schelm:schelm-projection-runtime:0.1.0-SNAPSHOT'
+    implementation "io.schelm:schelm-projection-runtime:${schelmEngineVersion}"
     implementation 'jakarta.inject:jakarta.inject-api:2.0.1'
 
     canvasImplementation files(conventionJar)
-    canvasCompileOnly 'io.schelm:schelm-projection-compiler:0.1.0-SNAPSHOT'
+    canvasCompileOnly "io.schelm:schelm-projection-compiler:${schelmEngineVersion}"
 
     callerImplementation files(conventionJar, canvasJar)
     callerImplementation 'com.google.inject:guice:7.0.0'

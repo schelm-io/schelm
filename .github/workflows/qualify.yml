@@ -34,6 +34,7 @@ jobs:
         with:
           repository: schelm-io/schelm-manifests
           ref: ${{ vars.SCHELM_MANIFESTS_REVISION }}
+          fetch-depth: 0
           path: manifests
           persist-credentials: false
 
@@ -43,6 +44,17 @@ jobs:
           java-version: '21'
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Admit exact Git version inputs
+        env:
+          MANIFESTS_REVISION: ${{ vars.SCHELM_MANIFESTS_REVISION }}
+          MANIFESTS_REF: ${{ vars.SCHELM_MANIFESTS_QUALIFICATION_REF || 'refs/heads/main' }}
+        run: |
+          engine_branch=$(bash .github/scripts/takt-checkout-context.sh . "$GITHUB_SHA" "$GITHUB_REF")
+          manifests_branch=$(bash .github/scripts/takt-checkout-context.sh "$GITHUB_WORKSPACE/manifests" \
+            "$MANIFESTS_REVISION" "$MANIFESTS_REF")
+          printf 'SCHELM_ENGINE_REFERENCE_BRANCH=%s\nSCHELM_MANIFESTS_REFERENCE_BRANCH=%s\n' \
+            "$engine_branch" "$manifests_branch" >> "$GITHUB_ENV"
 
       - name: Prepare pinned offline Keycloak contracts
         shell: bash
@@ -87,7 +99,8 @@ jobs:
           evidence="$RUNNER_TEMP/schelm-regression"
           /usr/bin/time -p ./gradlew --console=plain -PschelmCoverage=true \
             "-Dmaven.repo.local=$evidence/maven-local" \
-            "-PschelmPluginCoverageData=$evidence/gradle-plugin" :engineCoverage
+            "-PschelmPluginCoverageData=$evidence/gradle-plugin" \
+            "-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH" :engineCoverage
           reports=(build/reports/jacoco/engineCoverage/schelm-*.xml)
           wc -c "${reports[@]}"
           mkdir "$evidence/engine-coverage"
@@ -102,10 +115,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SONAR_EXPECTED_CONTEXT: ${{ inputs.sonar-stack }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
           evidence="$RUNNER_TEMP/schelm-regression"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             python3 .github/scripts/sonar-pr-context.py "$evidence"
+            if [[ "$(git rev-parse HEAD)" == "$PR_HEAD" ]]; then
+              analyzed_branch=$(bash .github/scripts/takt-checkout-context.sh . "$PR_HEAD" "refs/heads/$PR_BRANCH")
+              printf 'SCHELM_SONAR_REFERENCE_BRANCH=%s\n' "$analyzed_branch" >> "$GITHUB_ENV"
+            fi
           else
             qualified=$(head -n 1 "$evidence/source-revisions.txt")
             test "$(git rev-parse HEAD)" = "$qualified"
@@ -145,6 +164,7 @@ jobs:
           fi
           /usr/bin/time -p ./gradlew --console=plain --no-daemon --info \
             "-Dmaven.repo.local=$evidence/maven-local" \
+            "-PreferenceBranch=${SCHELM_SONAR_REFERENCE_BRANCH:-$SCHELM_ENGINE_REFERENCE_BRANCH}" \
             -Dsonar.host.url=https://sonarcloud.io -Dsonar.qualitygate.wait=false \
             "-Dsonar.organization=$SONAR_ORGANIZATION" \
             "-Dsonar.projectKey=$SONAR_PROJECT_KEY" \
@@ -159,5 +179,6 @@ jobs:
           path: |
             ${{ runner.temp }}/schelm-regression/engine-coverage/*.xml
             ${{ runner.temp }}/schelm-regression/source-revisions.txt
+            ${{ runner.temp }}/schelm-regression/product-versions.txt
             ${{ runner.temp }}/schelm-regression/sonar-source-revisions.txt
             ${{ runner.temp }}/schelm-regression/sonar-report-task.txt

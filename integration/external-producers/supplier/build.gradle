@@ -1,20 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 buildscript {
+    dependencyLocking {
+        ignoredDependencies.addAll('io.schelm.author-testing:io.schelm.author-testing.gradle.plugin',
+            'io.schelm.supplier:io.schelm.supplier.gradle.plugin',
+            'io.schelm:schelm-gradle-plugin')
+    }
     configurations.classpath.resolutionStrategy.activateDependencyLocking()
 }
 
 plugins {
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
     id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.5'
-    id 'io.schelm.author-testing' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.author-testing' version "${schelmEngineVersion}"
     id 'maven-publish'
-    id 'io.schelm.supplier' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.supplier' version "${schelmEngineVersion}"
 }
 
 allprojects {
     dependencyLocking {
         lockAllConfigurations()
         lockMode = LockMode.STRICT
+        ignoredDependencies.add('io.schelm:schelm-*')
     }
 }
 
@@ -23,12 +29,12 @@ version = providers.gradleProperty('supplierVersion').orElse('5.1.0').get()
 groovyDependencies { groovyVersion = '5.1.3' }
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 dependencies {
-    api 'io.schelm:schelm-api:0.1.0-SNAPSHOT'
-    compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
-    compileOnly 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
-    renderCompiler 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+    api "io.schelm:schelm-api:${schelmEngineVersion}"
+    compileOnly "io.schelm:schelm-runtime:${schelmEngineVersion}"
+    compileOnly "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
+    renderCompiler "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
     implementation project(':private-leaf')
-    testImplementation 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
+    testImplementation "io.schelm:schelm-runtime:${schelmEngineVersion}"
 }
 klumSchema.jsonSchema { rootTypes.add('example.supplier.Settings') }
 tasks.named('jar') {

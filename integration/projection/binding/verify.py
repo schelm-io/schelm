@@ -17,13 +17,15 @@ from zipfile import ZipFile
 FIXTURE = Path(__file__).resolve().parent
 ENGINE = FIXTURE.parents[2]
 FIXTURE_VERSION = '0.1.0'
-ENGINE_VERSION = '0.1.0-SNAPSHOT'
+ENGINE_VERSION = os.environ['ORG_GRADLE_PROJECT_schelmEngineVersion']
+MANIFESTS_VERSION = os.environ['ORG_GRADLE_PROJECT_schelmManifestsVersion']
+OPERATOR_VERSION = '0.1.0-SNAPSHOT'
 FACTS, PROJECT, OUTPUT = ('10-facts.render.groovy', '20-project.render.groovy', '30-output.render.groovy')
 SUPPLIER = f'projection-supplier-{FIXTURE_VERSION}.jar'
 APPLICATION = f'projection-application-package-{FIXTURE_VERSION}.zip'
-OPERATOR = f'ops-package-{ENGINE_VERSION}.zip'
-TARGET = f'schelm-manifests-kubernetes-{ENGINE_VERSION}.jar'
-BASE = f'schelm-manifests-base-{ENGINE_VERSION}.jar'
+OPERATOR = f'ops-package-{OPERATOR_VERSION}.zip'
+TARGET = f'schelm-manifests-kubernetes-{MANIFESTS_VERSION}.jar'
+BASE = f'schelm-manifests-base-{MANIFESTS_VERSION}.jar'
 VIEW = 'bindingfixture/supplier/RenderView.class'
 MARKER = 'io/schelm/projection/CanvasConstructor.class'
 COMPILER = 'io/schelm/projection/compiler/'
@@ -169,13 +171,13 @@ def main():
     supplier_publication = fixtures / 'projection-supplier' / FIXTURE_VERSION
     supplier_jar = supplier_publication / SUPPLIER
     app_zip = fixtures / 'projection-application-package' / FIXTURE_VERSION / APPLICATION
-    ops_zip = repository / 'io/schelm/ops-package' / ENGINE_VERSION / OPERATOR
-    target_jar = repository / 'io/schelm/schelm-manifests-kubernetes' / ENGINE_VERSION / TARGET
-    base_jar = repository / 'io/schelm/schelm-manifests-base' / ENGINE_VERSION / BASE
-    base_coordinate = ('io.schelm', 'schelm-manifests-base', ENGINE_VERSION)
+    ops_zip = repository / 'io/schelm/ops-package' / OPERATOR_VERSION / OPERATOR
+    target_jar = repository / 'io/schelm/schelm-manifests-kubernetes' / MANIFESTS_VERSION / TARGET
+    base_jar = repository / 'io/schelm/schelm-manifests-base' / MANIFESTS_VERSION / BASE
+    base_coordinate = ('io.schelm', 'schelm-manifests-base', MANIFESTS_VERSION)
     for module in ('kubernetes', 'strimzi'):
         artifact = f'schelm-manifests-{module}'
-        publication = repository / 'io/schelm' / artifact / ENGINE_VERSION / f'{artifact}-{ENGINE_VERSION}'
+        publication = repository / 'io/schelm' / artifact / MANIFESTS_VERSION / f'{artifact}-{MANIFESTS_VERSION}'
         maven, gradle_metadata = dependencies(publication)
         assert (*base_coordinate, 'compile') in maven
         assert all(base_coordinate in gradle_metadata[variant] for variant in ('apiElements', 'runtimeElements'))

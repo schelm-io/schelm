@@ -3,7 +3,7 @@ import io.schelm.renderscript.Requires
 import io.schelm.supplier.KafkaTopics
 import io.schelm.manifests.strimzi.topic.KafkaTopic
 
-assert KafkaTopics.protectionDomain.codeSource.location.path.endsWith('/schelm-reference-supplier-0.1.0-SNAPSHOT.jar')
+assert KafkaTopics.protectionDomain.codeSource.location.path.endsWith('/REFERENCE_SUPPLIER_JAR')
 
 @Requires('standard-supplier/kafka-topics') KafkaTopics projection
 for (view in projection.rows) {

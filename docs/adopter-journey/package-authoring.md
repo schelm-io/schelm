@@ -161,8 +161,10 @@ Publish the engine artifacts and plugin markers. Then use an exact
 the maintained concrete targets into the same isolated Maven repository:
 
 ```bash
-./gradlew "-Dmaven.repo.local=$schelm_adopter_maven" publishToMavenLocal
 manifests=/absolute/schelm-manifests
+export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q :printVersion)"
+export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q :printVersion)"
+./gradlew "-Dmaven.repo.local=$schelm_adopter_maven" publishToMavenLocal
 "$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$schelm_adopter_maven" \
   publishToMavenLocal
 ```
@@ -178,7 +180,7 @@ the published Schema:
   "-Dmaven.repo.local=$schelm_adopter_maven" publishToMavenLocal
 ```
 
-The Schema is `io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT`. The completed
+The Schema is `io.schelm:schelm-reference-platform-schema` at the Engine version. The completed
 product has ID `reference-ops` and Environment type
 `io.schelm.ops.OpsEnvironment`; its local ZIP is
 `examples/reference-operator/build/distributions/ops-package-0.1.0-SNAPSHOT.zip`.

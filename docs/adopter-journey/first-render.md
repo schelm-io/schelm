@@ -21,8 +21,8 @@ for the Engine version you want to use.
 ```sh
 git clone https://github.com/schelm-io/schelm.git
 git clone https://github.com/schelm-io/schelm-manifests.git
-git -C schelm checkout "$SCHELM_ENGINE_REVISION"
-git -C schelm-manifests checkout "$SCHELM_MANIFESTS_REVISION"
+git -C schelm checkout --detach "$SCHELM_ENGINE_REVISION"
+git -C schelm-manifests checkout --detach "$SCHELM_MANIFESTS_REVISION"
 cd schelm
 ```
 
@@ -30,7 +30,9 @@ cd schelm
 
 Run the remaining blocks from the Engine checkout in one shell. Use a fresh
 Maven repository for this run so all producers see the same local build
-artifacts, even if you have other ScHelm snapshots installed.
+artifacts. The commands below use `main` for both detached revisions. For a
+different qualified branch, create the corresponding local tracking branch
+and use the reference branch recorded for that repository in the receipt.
 
 ```sh
 set -e
@@ -38,8 +40,10 @@ demo="$(mktemp -d "${TMPDIR:-/tmp}/schelm-first-render.XXXXXX")"
 repo="-Dmaven.repo.local=$demo/maven"
 manifests=../schelm-manifests
 
-./gradlew "$repo" publishToMavenLocal :schelm-cli:shadowJar
-"$manifests/gradlew" -p "$manifests" "$repo" \
+export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q -PreferenceBranch=main :printVersion)"
+export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q -PreferenceBranch=main :printVersion)"
+./gradlew "$repo" -PreferenceBranch=main publishToMavenLocal :schelm-cli:shadowJar
+"$manifests/gradlew" -p "$manifests" "$repo" -PreferenceBranch=main \
   publishToMavenLocal
 ./libraries/reference-supplier/gradlew -p libraries/reference-supplier "$repo" \
   publishToMavenLocal

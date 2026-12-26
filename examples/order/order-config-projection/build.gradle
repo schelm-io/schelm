@@ -7,10 +7,10 @@ plugins {
 dependencies {
     api project(':order-schema')
     implementation 'org.slf4j:slf4j-api:2.0.20'
-    implementation 'io.schelm:schelm-kubernetes-renderer:0.1.0-SNAPSHOT'
+    implementation "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
     testImplementation 'org.apache.groovy:groovy-yaml'
-    compileOnly 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
-    testImplementation 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+    compileOnly "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
+    testImplementation "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

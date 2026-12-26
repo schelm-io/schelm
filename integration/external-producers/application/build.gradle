@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 buildscript {
+    dependencyLocking {
+        ignoredDependencies.addAll('io.schelm.package:io.schelm.package.gradle.plugin',
+            'io.schelm:schelm-gradle-plugin')
+    }
     configurations.classpath.resolutionStrategy.activateDependencyLocking()
 }
 
 plugins {
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
     id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.5'
-    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.package' version "${schelmEngineVersion}"
 }
 
 def localTargetLibraries = providers.gradleProperty('localTargetLibraries').present
@@ -20,6 +24,7 @@ if (!sharedRun &&
     dependencyLocking {
         lockAllConfigurations()
         lockMode = LockMode.STRICT
+        ignoredDependencies.add('io.schelm:schelm-*')
     }
 }
 
@@ -39,7 +44,7 @@ def sharedEntries = ['main.render.groovy', betaConfig, alphaConfig]
 dependencies {
     spock 'org.spockframework:spock-core:2.4-groovy-5.0'
     workload 'example.unavailable:workload:99'
-    implementation 'io.schelm:schelm-target-yaml:0.1.0-SNAPSHOT'
+    implementation "io.schelm:schelm-target-yaml:${schelmEngineVersion}"
     api 'example.schelm:example-operator:2.4.0'
     api "example.schelm:example-supplier:${providers.gradleProperty('supplierVersion').getOrElse('5.1.0')}"
     if (!localTargetLibraries) bundled files(tasks.named('jar'))
@@ -50,25 +55,25 @@ dependencies {
             // The API request for 5.1.1 wins over the explicit target selection's 5.1.0.
             targetLibraries 'example.schelm:example-supplier:5.1.0'
             targetLibraries 'example.schelm:private-leaf:5.1.1'
-            compileOnly 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
-            targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
-            targetLibraries 'io.schelm:schelm-manifests-strimzi:0.1.0-SNAPSHOT'
+            compileOnly "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
+            targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
+            targetLibraries "io.schelm:schelm-manifests-strimzi:${schelmManifestsVersion}"
             targetLibraries project(':custom-targets')
             if (providers.gradleProperty('selectRootlessBase').isPresent()) {
-                targetLibraries 'io.schelm:schelm-manifests-base:0.1.0-SNAPSHOT'
+                targetLibraries "io.schelm:schelm-manifests-base:${schelmManifestsVersion}"
             }
         } else if (inheritedTarget) {
-            targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+            targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
             targetLibraries "example.schelm:example-supplier:${providers.gradleProperty('supplierVersion').getOrElse('5.1.0')}"
         } else {
-            targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
+            targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
         }
     } else {
         rendererOwner files(tasks.named('jar'))
     }
     if (inheritedTarget && !localTargetLibraries) {
-        testImplementation 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
-        testImplementation 'io.schelm:schelm-test-support:0.1.0-SNAPSHOT'
+        testImplementation "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
+        testImplementation "io.schelm:schelm-test-support:${schelmEngineVersion}"
         testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }
     providedOperator 'example.schelm:example-operator:2.4.0'
@@ -121,7 +126,7 @@ dependencies {
     def supplierVersion = providers.gradleProperty('supplierVersion').getOrElse('5.1.0')
     supplierScripts "example.schelm:example-supplier:$supplierVersion"
     leafScripts "example.schelm:private-leaf:$supplierVersion"
-    if (sharedRun) compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
+    if (sharedRun) compileOnly "io.schelm:schelm-runtime:${schelmEngineVersion}"
 }
 schelmRender {
     if (inheritedTarget) {

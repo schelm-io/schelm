@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -12,7 +13,8 @@ from zipfile import ZipFile
 probe = Path(__file__).resolve().parent
 engine = probe.parent.parent
 maven = Path(sys.argv[1]) / "io/schelm"
-version = "0.1.0-SNAPSHOT"
+version = os.environ["ORG_GRADLE_PROJECT_schelmEngineVersion"]
+fixture_version = "0.1.0-SNAPSHOT"
 runtime = "schelm-projection-runtime"
 compiler = "schelm-projection-compiler"
 child = "projection-test-child"
@@ -24,7 +26,8 @@ ns = {"m": "http://maven.apache.org/POM/4.0.0"}
 
 
 def artifact(module, extension):
-    return maven / module / version / f"{module}-{version}{extension}"
+    selected = fixture_version if module == child else version
+    return maven / module / selected / f"{module}-{selected}{extension}"
 
 
 def check_dependencies(module, api, implementation):
@@ -74,8 +77,8 @@ check_archive(artifact(runtime, "-sources.jar"), "io/schelm/projection/CanvasCon
 check_archive(artifact(compiler, ".jar"), "io/schelm/projection/compiler/WrapDelegateAdapter.class", wrap=True)
 check_archive(artifact(compiler, "-sources.jar"), "io/schelm/projection/compiler/WrapDelegateAdapter.java", wrap=True)
 check_archive(artifact(child, ".jar"), "childmodel/PublishedTopic.class")
-check_archive(consumer / f"projection-test-consumer-{version}.jar", "example/WrapRegression.class", wrap=True)
-check_archive(consumer / f"projection-test-consumer-{version}-sources.jar", "example/WrapRegression.groovy", wrap=True)
+check_archive(consumer / f"projection-test-consumer-{fixture_version}.jar", "example/WrapRegression.class", wrap=True)
+check_archive(consumer / f"projection-test-consumer-{fixture_version}-sources.jar", "example/WrapRegression.groovy", wrap=True)
 
 runtime_jar = artifact(runtime, ".jar")
 with ZipFile(runtime_jar) as jar:

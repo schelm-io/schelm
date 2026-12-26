@@ -7,7 +7,7 @@ repository="${1:?Supply the isolated Maven repository}"
 projection_evidence="${2:?Supply a new absolute projection evidence directory}"
 shift 2
 engine() {
-    "$root/gradlew" -p "$root" --console=plain "$@"
+    "$root/gradlew" -p "$root" --console=plain ${SCHELM_ENGINE_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH"} "$@"
 }
 build() {
     local directory="$1"
@@ -22,7 +22,7 @@ bash "$root/integration/projection/verify.sh" --published "$repository" "$projec
     TIMEFORMAT='Published Maven consumer elapsed: %3R seconds'
     time bash "$root/qualification/check-published-maven.sh" "$repository"
 )
-build "$manifests" clean publishToMavenLocal check "$@"
+build "$manifests" ${SCHELM_MANIFESTS_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_MANIFESTS_REFERENCE_BRANCH"} clean publishToMavenLocal check "$@"
 
 # Reusable Supplier and fixtures are published before independent Package producers.
 build "$root/libraries/reference-supplier" clean check publishToMavenLocal "$@"

@@ -29,7 +29,11 @@ run() {
 }
 
 if [[ "$published" = false ]]; then
-    run -p "$engine" :schelm-projection-runtime:publishToMavenLocal \
+    ORG_GRADLE_PROJECT_schelmEngineVersion=$(run -p "$engine" \
+        ${SCHELM_ENGINE_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH"} -q :printVersion)
+    export ORG_GRADLE_PROJECT_schelmEngineVersion
+    run -p "$engine" ${SCHELM_ENGINE_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH"} \
+        :schelm-projection-runtime:publishToMavenLocal \
         :schelm-projection-compiler:publishToMavenLocal :schelm-api:publishToMavenLocal \
         :schelm-target-support:publishToMavenLocal :schelm-runtime:publishToMavenLocal 2>&1 | tee "$results/publish.log"
 fi

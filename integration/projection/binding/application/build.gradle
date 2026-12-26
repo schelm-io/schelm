@@ -2,7 +2,7 @@
 plugins {
     id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
     id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.5'
-    id 'io.schelm.package' version '0.1.0-SNAPSHOT'
+    id 'io.schelm.package' version "${schelmEngineVersion}"
 }
 
 group = 'io.schelm.fixtures'
@@ -12,17 +12,17 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 configurations { supplierScripts { transitive = false; canBeConsumed = false } }
 dependencies {
-    api 'io.schelm:schelm-api:0.1.0-SNAPSHOT'
-    api 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    api "io.schelm:schelm-api:${schelmEngineVersion}"
+    api "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     if (!providers.gradleProperty('omitSupplierClasses').present) {
         implementation 'io.schelm.fixtures:projection-supplier:0.1.0'
     }
-    compileOnly 'io.schelm:schelm-runtime:0.1.0-SNAPSHOT'
+    compileOnly "io.schelm:schelm-runtime:${schelmEngineVersion}"
     supplierScripts 'io.schelm.fixtures:projection-supplier:0.1.0'
     bundled files(tasks.named('jar'))
     applicationOwner files(tasks.named('jar'))
-    targetLibraries 'io.schelm:schelm-manifests-kubernetes:0.1.0-SNAPSHOT'
-    providedOperator 'io.schelm:schelm-reference-platform-schema:0.1.0-SNAPSHOT'
+    targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
+    providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
 }
 configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
 

@@ -10,8 +10,8 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 dependencies {
     implementation libs.groovy.core
-    implementation "io.schelm:schelm-projection-runtime:$version"
-    compileOnly "io.schelm:schelm-projection-compiler:$version"
+    implementation "io.schelm:schelm-projection-runtime:$schelmEngineVersion"
+    compileOnly "io.schelm:schelm-projection-compiler:$schelmEngineVersion"
 }
 
 tasks.named('jar', Jar) {

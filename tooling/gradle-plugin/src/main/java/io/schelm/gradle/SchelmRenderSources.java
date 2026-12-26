@@ -43,11 +43,14 @@ final class SchelmRenderSources {
                 task.getOutputDirectory().set(gdslDirectory);
                 task.dependsOn(imported);
             });
-            project.getTasks().register("prepareSchelmIde", task -> {
+            var prepare = project.getTasks().register("prepareSchelmIde", task -> {
                 task.setGroup("schelm");
                 task.setDescription("Builds local Schema classes and refreshes the RenderScript editor inputs.");
                 task.dependsOn(main.getClassesTaskName(), generate);
             });
+            var root = project.getRootProject();
+            root.getPluginManager().withPlugin("com.blackbuild.takt.ide",
+                plugin -> root.getTasks().named("prepareIde").configure(task -> task.dependsOn(prepare)));
         });
         var prepared = project.getTasks().register("prepareRenderSources", Sync.class, task -> {
             task.from(extension.getSourceDirectory()); task.from(imported);

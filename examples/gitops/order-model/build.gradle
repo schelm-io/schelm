@@ -26,7 +26,7 @@ version = '0.1.0-SNAPSHOT'
 klumModel {
     schemas {
         schema 'io.schelm:order-schema:0.1.0-SNAPSHOT'
-        schema 'io.schelm:schelm-api:0.1.0-SNAPSHOT'
+        schema "io.schelm:schelm-api:${schelmEngineVersion}"
     }
     gdsl { enabled = true }
 }

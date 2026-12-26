@@ -2,7 +2,5 @@
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew dependencies --write-locks
-io.schelm.supplier:io.schelm.supplier.gradle.plugin:0.1.0-SNAPSHOT=classpath
-io.schelm:schelm-gradle-plugin:0.1.0-SNAPSHOT=classpath
 org.ow2.asm:asm:9.9.1=classpath
 empty=
