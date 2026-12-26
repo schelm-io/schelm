@@ -22,7 +22,10 @@ bash "$root/integration/projection/verify.sh" --published "$repository" "$projec
     TIMEFORMAT='Published Maven consumer elapsed: %3R seconds'
     time bash "$root/qualification/check-published-maven.sh" "$repository"
 )
-build "$manifests" ${SCHELM_MANIFESTS_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_MANIFESTS_REFERENCE_BRANCH"} clean publishToMavenLocal check "$@"
+build "$manifests" ${SCHELM_MANIFESTS_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_MANIFESTS_REFERENCE_BRANCH"} \
+    "-Dmaven.repo.local=$repository" \
+    "-PschelmQualificationEngineVersion=${ORG_GRADLE_PROJECT_schelmEngineVersion:?Select the exact Engine version}" \
+    clean publishToMavenLocal check "$@"
 
 # Reusable Supplier and fixtures are published before independent Package producers.
 build "$root/libraries/reference-supplier" clean check publishToMavenLocal "$@"

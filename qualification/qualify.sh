@@ -60,6 +60,7 @@ export ORG_GRADLE_PROJECT_schelmManifestsVersion="$manifests_version"
 {
     printf 'engine=%s\n' "$engine_version"
     printf 'manifests=%s\n' "$manifests_version"
+    printf 'manifests_compile_engine=%s\n' "$engine_version"
     printf 'engine_tree=%s\n' "$(git -C "$root" rev-parse 'HEAD^{tree}')"
     printf 'manifests_tree=%s\n' "$(git -C "$SCHELM_MANIFESTS_DIR" rev-parse 'HEAD^{tree}')"
     printf 'engine_reference_branch=%s\n' "${SCHELM_ENGINE_REFERENCE_BRANCH:-$(git -C "$root" branch --show-current)}"

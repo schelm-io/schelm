@@ -311,7 +311,9 @@ manifests checkout and `publishToMavenLocal` from
 Use `-Dmaven.repo.local=/absolute/maven-repository` on every Wrapper command.
 Export `ORG_GRADLE_PROJECT_schelmEngineVersion` and
 `ORG_GRADLE_PROJECT_schelmManifestsVersion` from the two `:printVersion`
-queries when staging the pair. Keep these values for the independent
+queries when staging the pair. On the Manifests publication command, pass
+`-PschelmQualificationEngineVersion="$ORG_GRADLE_PROJECT_schelmEngineVersion"`
+to select the staged Engine. Keep the exported versions for the independent
 Operator and binding builds.
 
 ```sh

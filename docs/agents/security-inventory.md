@@ -13,10 +13,12 @@ With `engine`, `manifests` and `repository` set to absolute paths:
 inventory="$engine/qualification/security/inventory.gradle"
 engine_rev=$(git -C "$engine" rev-parse HEAD)
 manifests_rev=$(git -C "$manifests" rev-parse HEAD)
+engine_version=$("$engine/gradlew" -p "$engine" -q :printVersion)
 "$engine/gradlew" -p "$engine/qualification/security/tooling" prepareInventoryTooling
 "$engine/gradlew" -p "$engine" -I "$inventory" securityInventories
 "$manifests/gradlew" -p "$manifests" -I "$inventory" securityInventories \
-  "-Dmaven.repo.local=$repository" "-PsecurityCompanionRevision=$engine_rev"
+  "-Dmaven.repo.local=$repository" "-PschelmQualificationEngineVersion=$engine_version" \
+  "-PsecurityCompanionRevision=$engine_rev"
 for example in reference-operator order; do
   producer="$engine/examples/$example"
   "$producer/gradlew" -p "$producer" -I "$inventory" securityInventories \

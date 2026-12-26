@@ -64,12 +64,13 @@ synthetic merge commit and ref. The local paired runner accepts
 `SCHELM_ENGINE_REFERENCE_BRANCH` and `SCHELM_MANIFESTS_REFERENCE_BRANCH`
 for admitted detached checkouts.
 
-The runner passes each value reported by Takt to dependent builds as
-`schelmEngineVersion` and `schelmManifestsVersion` Gradle properties. The
-finished Manifests POM records the Engine support library used to compile it.
-Keep the exact Engine and Manifests source, version and artifact receipts
-together. An isolated rerun with a different Engine compile input can produce
-different Manifests publication bytes for the same Manifests source version.
+The runner passes the staged Engine version to Manifests as
+`schelmQualificationEngineVersion`. The paired Supplier, Application and
+other downstream builds still take the Takt versions as `schelmEngineVersion`
+and `schelmManifestsVersion`. The Manifests POM and Gradle module metadata
+record the support library used to compile the artifacts. Keep the source,
+version and artifact receipts together. Use a separate stage for each paired
+run. Ordinary Manifests publication uses its committed Engine pin.
 
 See [engine coverage and SonarQube Cloud](coverage.md) for the optional
 analysis and the coverage boundary in hosted CI.
@@ -119,6 +120,7 @@ export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q :printVersion)"
 export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q :printVersion)"
 ./gradlew "-Dmaven.repo.local=$repository" :schelm-cli:shadowDistTar publishToMavenLocal
 "$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$repository" \
+  "-PschelmQualificationEngineVersion=$ORG_GRADLE_PROJECT_schelmEngineVersion" \
     publishToMavenLocal
 for producer in libraries/reference-supplier examples/reference-operator examples/order; do
     "$producer/gradlew" -p "$producer" "-Dmaven.repo.local=$repository" publishToMavenLocal
