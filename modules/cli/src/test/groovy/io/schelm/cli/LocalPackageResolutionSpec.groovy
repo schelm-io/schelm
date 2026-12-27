@@ -316,9 +316,12 @@ class LocalPackageResolutionSpec extends Specification {
         if (role == 'application') {
             String entry = 'render/10-order.render.groovy'
             String text = new String(members[entry], 'UTF-8')
-            assert text.contains('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))')
-            members[entry] = (text.replace('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))', "def view = OrderViews.from(metadata, names, model)\nview.configEntries = view.configEntries + ['LOCAL_REBUILD_B':'selected']\nSupplierRender.renderConfig(this, view)") +
-                "\nprintln 'REPLACEMENT_SCRIPT_EXECUTED'\n").getBytes('UTF-8')
+            String call = 'SupplierRender.renderConfig(this, OrderViews.from(metadata, order))'
+            assert text.contains(call)
+            members[entry] = text.replace(call, """def view = OrderViews.from(metadata, order)
+view.configEntries = view.configEntries + ['LOCAL_REBUILD_B':'selected']
+SupplierRender.renderConfig(this, view)
+println 'REPLACEMENT_SCRIPT_EXECUTED'""").getBytes('UTF-8')
             def bom = new JsonSlurper().parse(members['metadata/sbom.cdx.json'])
             def component = bom.components.find { it['bom-ref'] == entry }
             assert component != null

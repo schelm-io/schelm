@@ -60,9 +60,8 @@ public class RuntimeRendererConsumer {
                     System.properties.put('schelm.test.loader', environment.class.classLoader)
                     System.properties.put('schelm.test.application', model)
                     System.properties.put('schelm.test.environment', environment)
-                    @io.schelm.renderscript.Requires('standard-supplier/kafka-inputs') io.schelm.supplier.KafkaRenderInputs preparedKafka
-                    def preparedNames = preparedKafka.names
-                    def beforeRendering = groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, preparedNames, model))
+                    @io.schelm.renderscript.Requires io.schelm.order.OrderRenderData probeOrder
+                    def beforeRendering = groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, probeOrder))
                     """;
             List<File> artifacts = new ArrayList<>(applicationProduct.jars());
             artifacts.addAll(operatorProduct.jars());
@@ -143,7 +142,8 @@ public class RuntimeRendererConsumer {
                 String unchanged = """
                         assert model.is(System.properties.get('schelm.test.application'))
                         assert environment.is(System.properties.get('schelm.test.environment'))
-                        assert groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, preparedNames, model)) == beforeRendering
+                        assert order.is(probeOrder)
+                        assert groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, probeOrder)) == beforeRendering
                         """;
                 Files.writeString(entry, probe + script + unchanged + suffix);
                 boolean failed = false;
