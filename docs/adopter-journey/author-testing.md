@@ -41,6 +41,7 @@ export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q :printVersion)"
 export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q :printVersion)"
 ./gradlew -Dmaven.repo.local="$SCHELM_TEST_REPO" publishToMavenLocal
 "$manifests/gradlew" -p "$manifests" -Dmaven.repo.local="$SCHELM_TEST_REPO" \
+  "-PschelmQualificationEngineVersion=$ORG_GRADLE_PROJECT_schelmEngineVersion" \
   publishToMavenLocal
 ```
 

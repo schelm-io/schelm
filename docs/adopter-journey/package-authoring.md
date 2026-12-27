@@ -166,6 +166,7 @@ export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q :printVersion)"
 export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q :printVersion)"
 ./gradlew "-Dmaven.repo.local=$schelm_adopter_maven" publishToMavenLocal
 "$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$schelm_adopter_maven" \
+  "-PschelmQualificationEngineVersion=$ORG_GRADLE_PROJECT_schelmEngineVersion" \
   publishToMavenLocal
 ```
 

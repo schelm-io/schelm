@@ -44,6 +44,7 @@ export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q -PreferenceBranch=
 export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q -PreferenceBranch=main :printVersion)"
 ./gradlew "$repo" -PreferenceBranch=main publishToMavenLocal :schelm-cli:shadowJar
 "$manifests/gradlew" -p "$manifests" "$repo" -PreferenceBranch=main \
+  "-PschelmQualificationEngineVersion=$ORG_GRADLE_PROJECT_schelmEngineVersion" \
   publishToMavenLocal
 ./libraries/reference-supplier/gradlew -p libraries/reference-supplier "$repo" \
   publishToMavenLocal
