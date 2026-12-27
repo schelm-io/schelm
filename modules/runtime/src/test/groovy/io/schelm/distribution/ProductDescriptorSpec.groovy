@@ -13,7 +13,7 @@ class ProductDescriptorSpec extends Specification {
     @TempDir Path temporary
 
     static Map contract() {
-        [format: '1', representation: 'compiled', runtime: '1', kind: 'application', id: 'example', version: '1',
+        [format: '1', representation: 'compiled', runtime: '1', kind: 'application', preparation: [mode: 'trivial'], id: 'example', version: '1',
          jars: ['lib/schema.jar', 'lib/renderer.jar'],
          roots: [application: [type: 'not.loaded.Application', jar: 'lib/schema.jar', schemas: []]],
          renderer: [script: [bundle: 'application.yaml']],
@@ -56,7 +56,7 @@ class ProductDescriptorSpec extends Specification {
         'reserved environment' | { it.inputs.environment=it.inputs.remove('topicCatalog') }
         'attachment path' | { it.inputs['nested.catalog']=it.inputs.remove('topicCatalog') }
         'unknown adapter selector' | { it.inputs.topicCatalog.adapter='example.Adapter' }
-        'operator input' | { it.kind='operator'; it.roots=[environment:it.roots.application]; it.remove('renderer'); it.remove('targets'); it.remove('scripts') }
+        'operator input' | { it.kind='operator'; it.roots=[environment:it.roots.application]; it.remove('preparation'); it.remove('renderer'); it.remove('targets'); it.remove('scripts') }
     }
 
     def 'owned YAML rejection identifies the problem without echoing arbitrary #problem tokens'() {
@@ -158,6 +158,38 @@ class ProductDescriptorSpec extends Specification {
         ProductDescriptor.read(Files.readAllBytes(first), first.toString()).toStruct() == contract()
     }
 
+    def 'Applications require preparation mode and joint declarations require an exact defining member'() {
+        given:
+        def invalid = contract()
+        invalid.remove('preparation')
+
+        when:
+        ProductDescriptor.fromStruct(invalid, 'absent preparation')
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        ProductDescriptor.fromStruct(contract() + [preparation: [mode: 'joint', type: 'not.loaded.AppOp']],
+            'missing defining member')
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        ProductDescriptor.fromStruct(contract() + [preparation: [mode: 'joint', type: 'not.loaded.AppOp',
+            jar: 'lib/missing.jar']], 'undeclared defining member')
+
+        then:
+        thrown(IllegalArgumentException)
+
+        expect:
+        def complete = ProductDescriptor.fromStruct(contract() + [preparation: [mode: 'joint', type: 'not.loaded.AppOp',
+            jar: 'lib/schema.jar']], 'joint Package')
+        complete.preparerType() == 'not.loaded.AppOp'
+        complete.roleJar('preparerJar') == 'lib/schema.jar'
+    }
+
     def 'existing KlumAST Jackson output selects only descriptor fields and omits absent roles'() {
         given:
         def application = ProductDescriptor.fromStruct(contract(), 'application projection')
@@ -169,7 +201,7 @@ class ProductDescriptorSpec extends Specification {
         expect:
         application.toStruct() == contract()
         application.toStruct().keySet().toList() == ['format', 'representation', 'runtime', 'kind', 'id', 'version',
-                                                   'jars', 'roots', 'renderer', 'targets', 'scripts']
+                                                   'jars', 'roots', 'preparation', 'renderer', 'targets', 'scripts']
         operator.toStruct() == operatorInput
         !operator.toStruct().containsKey('renderer')
         !operator.toStruct().containsKey('provided')

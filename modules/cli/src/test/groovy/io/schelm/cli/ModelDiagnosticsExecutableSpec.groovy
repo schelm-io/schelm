@@ -41,10 +41,12 @@ class ModelDiagnosticsExecutableSpec extends Specification {
         entries['lib/diagnostic-fixtures.jar'] = new File(System.getProperty('schelm.cli.diagnosticFixtures')).bytes
         descriptor.jars.add('lib/diagnostic-fixtures.jar')
         descriptor.roots.application = [type: 'example.diagnostics.DiagnosticApplication', jar: 'lib/diagnostic-fixtures.jar']
+        descriptor.preparation = [mode: 'joint', type: 'example.diagnostics.DiagnosticPreparation', jar: 'lib/diagnostic-fixtures.jar']
         descriptor.scripts.entries = ['diagnostic.render.groovy']
         descriptor.scripts.helpers = []
         entries.keySet().removeIf { it.startsWith('render/') }
         entries['render/diagnostic.render.groovy'] = '''import io.schelm.manifests.kubernetes.configuration.ConfigMap
+new File(System.getProperty('user.dir'), 'diagnostic-render.marker').text = 'ran'
 render(ConfigMap) {
     metadata { name 'neutral-diagnostics' }
     data([status: 'complete'])
@@ -73,6 +75,32 @@ render(ConfigMap) {
         Path descriptor = checkout.resolve('schelm.yaml')
         Files.writeString(descriptor, descriptorTemplate.replace('models/application.yaml', 'models/application.' + extension))
         Files.deleteIfExists(checkout.resolve('models/application.' + (extension == 'yaml' ? 'groovy' : 'yaml')))
+    }
+
+    def 'joint preparation without exports fails before the consumer body even when nothing reads the view'() {
+        given:
+        Path output = completeOutput()
+        model(validModel().replace("'neutral'", "'incompatible'"))
+        Path marker = temporary.resolve('diagnostic-render.marker')
+
+        when:
+        def result = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+
+        then:
+        result.status == 5
+        result.err.contains('APP_OP_PREPARATION')
+        result.err.contains('Application source for AppOp')
+        result.err.contains('Environment source for AppOp')
+        !Files.exists(marker)
+        Files.readAllBytes(output.resolve('application.yaml')) == previousOutput
+
+        when:
+        model(validModel())
+        def accepted = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+
+        then:
+        accepted.status == 0
+        Files.readString(marker) == 'ran'
     }
 
     def 'nested converted value #kind has bounded diagnostics and preserves output at #flags'() {

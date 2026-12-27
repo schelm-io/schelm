@@ -2,6 +2,8 @@
 package io.schelm.renderexec;
 
 import io.schelm.renderexec.RenderExecutionException.EntryOrigin;
+import io.schelm.renderexec.RenderExecutionException.PreparationOrigin;
+import io.schelm.renderexec.RenderExecutionException.ValueOrigin;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
@@ -16,30 +18,44 @@ final class RunCatalog {
 
     private static final class Slot {
         final RunKey<?> key;
-        final EntryOrigin registration;
+        final ValueOrigin registration;
         State state;
         RunFactory<?> factory;
         Object value;
 
-        Slot(RunKey<?> key, EntryOrigin registration, State state) {
+        Slot(RunKey<?> key, ValueOrigin registration, State state) {
             this.key = key;
             this.registration = registration;
             this.state = state;
         }
     }
 
-    record Provider(RunKey<?> key, EntryOrigin origin) {}
+    record Provider(RunKey<?> key, ValueOrigin origin) {}
 
     private final Thread owner = Thread.currentThread();
-    private final Map<String, Provider> providers;
+    private final Map<String, Provider> providers = new HashMap<>();
     private final Map<String, Slot> slots = new HashMap<>();
     private final Deque<Slot> constructing = new ArrayDeque<>();
     private final ExecutionFailure failure;
 
-    RunCatalog(Map<String, Provider> providers, ExecutionFailure failure) {
-        this.providers = providers;
+    RunCatalog(PreparedValues prepared, ExecutionFailure failure) {
         this.failure = failure;
+        if (prepared != null) {
+            for (var value : prepared.values()) {
+                var origin = new PreparationOrigin(prepared.packageId(), prepared.preparer(), value.relationship());
+                declare(value.key(), origin);
+                var slot = new Slot(value.key(), origin, State.READY);
+                slot.value = value.value();
+                slots.put(value.key().name(), slot);
+            }
+        }
     }
+
+    Provider declare(RunKey<?> key, ValueOrigin origin) {
+        return providers.putIfAbsent(key.name(), new Provider(key, origin));
+    }
+
+    Provider provider(RunKey<?> key) { return providers.get(key.name()); }
 
     boolean onOwnerThread() { return Thread.currentThread() == owner; }
 
@@ -112,7 +128,7 @@ final class RunCatalog {
         if (problem != null) throw active.reject(operation, key, null, null, problem, null);
     }
 
-    private EntryOrigin providerOrigin(RunKey<?> key) {
+    private ValueOrigin providerOrigin(RunKey<?> key) {
         var provider = providers.get(key.name());
         return provider == null ? null : provider.origin();
     }

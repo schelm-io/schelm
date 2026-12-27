@@ -24,7 +24,7 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
     private static final Map<String, String> OWNERS = Map.of(
         "roots.application", "applicationOwner", "roots.environment", "environmentOwner",
         "roots.environments", "environmentsOwner", "roots.overrides", "overridesOwner",
-        "renderer", "rendererOwner");
+        "renderer", "rendererOwner", "preparation", "preparationOwner");
 
     @Override public void apply(Project project) {
         project.getPluginManager().apply("base");

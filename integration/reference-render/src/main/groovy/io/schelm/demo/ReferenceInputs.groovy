@@ -9,6 +9,10 @@ import io.schelm.api.EnvironmentProvider
 import io.schelm.api.ModelFileLoader
 import io.schelm.api.PackageMetadata
 import io.schelm.environment.OrderEnvironments
+import io.schelm.environment.OrderEnvironment
+import io.schelm.order.OrderPreparer
+import io.schelm.worker.WorkerPreparer
+import io.schelm.runtime.AppOpPreparation
 import io.schelm.worker.WorkerEnvironments
 import io.schelm.renderer.PackageRenderContext
 import io.schelm.renderer.ScriptPackageRenderer
@@ -49,18 +53,22 @@ final class ReferenceInputs {
         PackageMetadata.fromPackage(configuredFile("schelm.package.$name"))
     }
 
-    static Application application(String name, Environment selected) {
-        PackageMetadata applicationPackage = metadata(name)
-        PackageMetadata environmentPackage = applicationPackage.modelClasses.containsKey('environment')
-            ? applicationPackage : metadata('operator')
-        Class<?> environmentType = environmentPackage.rootType('environment', Environment)
-        if (!environmentType.isInstance(selected)) {
-            throw new IllegalArgumentException(
-                "Package '${applicationPackage.id}' requires Environment '${environmentType.name}'"
-            )
+    static Application application(String name, Closure<?> overrides = null) {
+        Class<?> applicationType = metadata(name).rootType('application', Application)
+        ModelFileLoader.load(applicationType, applicationSource(name), [:], overrides) as Application
+    }
+
+    static OrderEnvironment orderEnvironment(Environment selected) {
+        if (selected instanceof OrderEnvironment) return (OrderEnvironment) selected
+        OrderEnvironment.Create.With(copyFrom: selected, selected.name) {
+            auditDatabase { host "postgres-audit-${selected.name}.database.svc"; port 5432 }
         }
-        Class<?> applicationType = applicationPackage.rootType('application', Application)
-        ModelFileLoader.load(applicationType, applicationSource(name), [environment: selected]) as Application
+    }
+
+    static io.schelm.renderer.PreparedAppOp prepare(String name, Environment selected, Application application) {
+        def preparer = name == 'order' ? new OrderPreparer() : new WorkerPreparer()
+        AppOpPreparation.prepare(preparer, metadata(name), application,
+            name == 'order' ? orderEnvironment(selected) : selected, ReferenceInputs.class.classLoader)
     }
 
     static Map<String, Path> targetOwners(ProductDescriptor descriptor) {
@@ -75,7 +83,7 @@ final class ReferenceInputs {
         }
     }
 
-    static String rendered(String name, Application application) {
+    static String rendered(String name, Environment selected, Application application) {
         def descriptor = new ZipFile(configuredFile("schelm.product.$name")).withCloseable { zip ->
             ProductDescriptor.read(zip.getInputStream(zip.getEntry('package.yaml')).bytes, 'reference product ' + name)
         }
@@ -85,12 +93,12 @@ final class ReferenceInputs {
         def context = new PackageRenderContext(null, targets,
             new File(configuredFile('schelm.renderSources'), name + '/render').toPath(),
             descriptor.scriptEntries(), descriptor.scriptHelpers(),
-            'reference-demo:' + name, null, name + '-workloads', loader)
+            'reference-demo:' + name, null, name + '-workloads', loader, prepare(name, selected, application))
         def artifacts = io.schelm.postprocess.RenderPipeline.finish(
-            renderer.render(metadata(name), application.environment, application, context), [],
+            renderer.render(metadata(name), selected, application, context), [],
             [new io.schelm.targets.yaml.KubernetesOwnership(
                 new io.schelm.targets.yaml.KubernetesOwnership.Context('acme-' + name, metadata(name).id,
-                    metadata(name).version, application.environment.name)).step()]).artifacts()
+                    metadata(name).version, selected.name)).step()]).artifacts()
         if (artifacts.size() != 1 || artifacts[0].mediaType() != 'application/yaml')
             throw new IllegalArgumentException('Reference demo requires exactly one YAML artifact')
         artifacts[0].content()

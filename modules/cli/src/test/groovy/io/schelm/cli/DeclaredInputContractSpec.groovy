@@ -74,7 +74,7 @@ class DeclaredInputContractSpec extends Specification {
         File source=directory.resolve('topics.json').toFile()
         source.text='{"entries":{"events":{"partitions":3}}}'
         def declaration=[type:'example.checkoutinputs.TopicCatalog',jar:'lib/inputs.jar',schemas:['example.checkoutinputs.TopicCatalog.schema.json']]
-        def descriptor=ProductDescriptor.fromStruct([format:'1',representation:'compiled',runtime:'1',kind:'application',id:'neutral',version:'1',
+        def descriptor=ProductDescriptor.fromStruct([format:'1',representation:'compiled',runtime:'1',kind:'application',preparation:[mode:'trivial'],id:'neutral',version:'1',
             jars:['lib/inputs.jar'],roots:[application:[type:'example.checkoutinputs.CatalogApplication',jar:'lib/inputs.jar']],
             renderer:[type:'example.Renderer',jar:'lib/inputs.jar'],
             inputs:[topicCatalog:declaration+[required:true],extraCatalog:declaration+[required:false]]], 'fixture')

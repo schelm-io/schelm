@@ -155,6 +155,28 @@ class RunValuesSpec extends Specification {
         'wrong read type'          | 'different Class identity'
     }
 
+    def 'an ordinary entry cannot dynamically shadow a prepared provider'() {
+        given:
+        def key = stringKey()
+        def prepared = new PreparedValues('ledger', 'LedgerPreparer', [
+            PreparedValues.Value.of(key, 'original', 'archive')
+        ])
+        def plan = prepare([{ shared, context ->
+            assert shared.require(key) == 'original'
+            shared.value(key, 'replace')
+        }])
+
+        when:
+        new RenderExecutor().execute(plan, [:], null, prepared)
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == SHARED
+        failure.entryPosition() == 0
+        failure.cause.message.contains('Only the declaring provider')
+        failure.cause.producer() == new RenderExecutionException.PreparationOrigin('ledger', 'LedgerPreparer', 'archive')
+    }
+
     def 'factory #mode fails once and cannot recover after an inner or outer catch'() {
         given:
         def first = stringKey('test/first')

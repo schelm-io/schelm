@@ -3,6 +3,7 @@ package io.schelm.demo
 
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import io.schelm.api.Application
+import io.schelm.api.FactBindings
 import io.schelm.api.DomainProvider
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Field
@@ -11,7 +12,6 @@ import io.schelm.supplier.SupplierKafkaProjection
 import io.schelm.worker.WorkerPackage
 import io.schelm.api.Domain
 import io.schelm.api.Kafka
-import io.schelm.worker.WorkerApplicationAssembler
 import io.schelm.worker.WorkerKafka
 import io.schelm.worker.WorkerServices
 import spock.lang.Specification
@@ -21,10 +21,9 @@ class WorkerProviderSpec extends Specification {
     def 'Worker resource consumer honors child visibility and rejects #count exposed Kafka paths'() {
         given:
         def selected = ReferenceInputs.workerEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
-        def worker = ReferenceInputs.application('worker', selected)
+        def worker = ReferenceInputs.application('worker')
         def app = RenderQueryApplication.Create.With {
             version '1'
-            environment selected
             child {
                 linked worker.services.messaging
                 visible count > 0
@@ -33,7 +32,7 @@ class WorkerProviderSpec extends Specification {
         }
 
         when:
-        SupplierKafkaProjection.resolve(WorkerPackage.METADATA, selected, app)
+        SupplierKafkaProjection.prepare(WorkerPackage.METADATA, selected, app, FactBindings.forPackage(selected, 'order-worker'))
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -49,8 +48,8 @@ class WorkerProviderSpec extends Specification {
         given:
         def shared = ReferenceInputs.sharedEnvironments()
         def selected = ReferenceInputs.workerEnvironments(shared).environments[stage]
-        def application = WorkerApplicationAssembler.materialize(selected,
-            ReferenceInputs.applicationSource('worker'))
+        def application = ReferenceInputs.application('worker')
+        def view = ReferenceInputs.prepare('worker', selected, application).view()
         def messaging = application.services.messaging
         def support = KlumObjectSupport.of(messaging)
         def relationship = support.structure.owningRelationship.orElseThrow()
@@ -65,10 +64,10 @@ class WorkerProviderSpec extends Specification {
         domains['services/messaging'].is(messaging)
         application.getAllDomains(WorkerKafka)['services/messaging'].is(messaging)
         application.getAllDomains(Domain).keySet() == ['workload', 'services/messaging'] as Set
-        application.services.environment.is(selected)
-        messaging.facts.is(selected.messaging)
-        messaging.topicNaming.is(selected.messaging.topicNaming)
-        messaging.resolveTopicNames(selected, 'order-worker') == [jobs: 'order-worker-jobs']
+        view.services.provider.is(application.services)
+        view.services.messaging.facts.is(selected.messaging)
+        view.services.messaging.domain.is(messaging)
+        view.services.messaging.names == [jobs: 'order-worker-jobs']
         relationship.declaringClass == WorkerServices
         relationship.name == 'messaging'
         support.structure.owningRelationship.orElseThrow() == relationship
@@ -97,6 +96,5 @@ class RenderQueryProvider extends DomainProvider {
 }
 @DSL
 class RenderQueryApplication extends Application {
-    @Field(FieldType.LINK) io.schelm.api.Environment environment
     RenderQueryProvider child
 }

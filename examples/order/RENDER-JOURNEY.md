@@ -27,7 +27,6 @@ assembles authoritative text in the outer archive:
 
 ```text
 package.yaml
-render/prepare-kafka-inputs.render.groovy
 render/provide-kafka-topics.render.groovy
 render/prepare-kafka-user.render.groovy
 render/10-order.render.groovy

@@ -11,9 +11,11 @@ import java.lang.annotation.Target;
  * blocks. Initialize the local explicitly, or combine this annotation with a Canvas {@code @Project} declaration.
  * The reference is final and must be nonnull at publication; the object's type controls whether its contents are
  * mutable. Later selected entries receive the original reference through {@link Requires}.
+ * On a prepared AppOp, a declared public instance method with no arguments can provide its result.
+ * The host reads that method once after joint preparation succeeds.
  */
-@Retention(RetentionPolicy.SOURCE)
-@Target(ElementType.LOCAL_VARIABLE)
+@Retention(RetentionPolicy.RUNTIME)
+@Target({ElementType.LOCAL_VARIABLE, ElementType.METHOD})
 public @interface Provides {
     /**
      * Selects the shared-value name.

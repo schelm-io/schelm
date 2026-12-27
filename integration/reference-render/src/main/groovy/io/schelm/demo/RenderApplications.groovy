@@ -38,8 +38,9 @@ final class RenderApplications {
         if (args.length != 2) throw new IllegalArgumentException('Order usage: RenderApplications order <environment>')
         EnvironmentProvider shared = ReferenceInputs.sharedEnvironments()
         OrderEnvironments inputs = ReferenceInputs.orderEnvironments(shared)
-        Application application = ReferenceInputs.application('order', select(args[1], inputs.environments))
-        print ReferenceInputs.rendered('order', application)
+        Environment selected = select(args[1], inputs.environments)
+        Application application = ReferenceInputs.application('order')
+        print ReferenceInputs.rendered('order', selected, application)
     }
 
     private static void renderWorker(String[] args) {
@@ -50,8 +51,9 @@ final class RenderApplications {
         }
         EnvironmentProvider shared = ReferenceInputs.sharedEnvironments()
         WorkerEnvironments inputs = ReferenceInputs.workerEnvironments(shared)
-        Application application = ReferenceInputs.application('worker', select(args[1], inputs.environments))
-        print ReferenceInputs.rendered('worker', application)
+        Environment selected = select(args[1], inputs.environments)
+        Application application = ReferenceInputs.application('worker')
+        print ReferenceInputs.rendered('worker', selected, application)
     }
 
     private static Environment select(String name, Map<String, ? extends Environment> environments) {

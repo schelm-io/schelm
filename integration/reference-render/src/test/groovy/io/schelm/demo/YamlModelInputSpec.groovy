@@ -2,11 +2,10 @@
 package io.schelm.demo
 
 import io.schelm.api.ExplicitNamingStrategy
+import io.schelm.api.KafkaNames
 import io.schelm.api.ModelFileLoader
 import io.schelm.api.TemplateNamingStrategy
-import io.schelm.order.OrderApplicationAssembler
 import io.schelm.worker.WorkerApplication
-import io.schelm.worker.WorkerApplicationAssembler
 import io.schelm.worker.WorkerEnvironments
 import groovy.json.JsonSlurper
 import spock.lang.Specification
@@ -23,14 +22,13 @@ class YamlModelInputSpec extends Specification {
         def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
 
         when:
-        def application = OrderApplicationAssembler.materialize(selected,
-            ReferenceInputs.applicationSource('order')) { config { maximumOrderSize 250 } }
+        def application = ReferenceInputs.application('order') { config { maximumOrderSize 250 } }
 
         then:
-        application.environment.is(selected)
+        !application.hasProperty('environment')
         application.config.reservationTimeout == java.time.Duration.ofSeconds(30)
         application.config.maximumOrderSize == 250
-        application.messaging.facts.is(selected.messaging)
+        ReferenceInputs.prepare('order', selected, application).view().messaging.facts.is(selected.messaging)
     }
 
     def 'YAML application input binds the selected Environment and accepts ordinary Builder overrides'() {
@@ -39,14 +37,13 @@ class YamlModelInputSpec extends Specification {
         def selected = ReferenceInputs.workerEnvironments(shared).environments.test
 
         when:
-        def application = WorkerApplicationAssembler.materialize(selected,
-            ReferenceInputs.applicationSource('worker')) { workload { replicas 3 } }
+        def application = ReferenceInputs.application('worker') { workload { replicas 3 } }
 
         then:
         application.version == '0.1.0'
         application.workload.replicas == 3
-        application.environment.is(selected)
-        application.services.messaging.facts.is(selected.messaging)
+        !application.hasProperty('environment')
+        ReferenceInputs.prepare('worker', selected, application).view().services.messaging.facts.is(selected.messaging)
         shared.environments.test.messaging.topicNaming instanceof TemplateNamingStrategy
     }
 
@@ -56,11 +53,11 @@ class YamlModelInputSpec extends Specification {
         File source = yaml("version: '0.1.0'\nworkload: {replicas: 1}\nservices:\n  messaging:\n    $operation: $value\n")
 
         when:
-        def application = ModelFileLoader.load(WorkerApplication, source, [environment: selected])
+        def application = ModelFileLoader.load(WorkerApplication, source)
 
         then:
         application.services.messaging.topicNaming.class == strategy
-        application.services.messaging.resolveTopicNames(selected, 'order-worker').jobs == physicalName
+        KafkaNames.resolve(application.services.messaging, selected, selected.messaging, 'order-worker').jobs == physicalName
         selected.messaging.topicNaming instanceof TemplateNamingStrategy
         selected.messaging.topicNaming.template == '{application}-{topic}'
 
@@ -79,14 +76,14 @@ class YamlModelInputSpec extends Specification {
         def inputs = WorkerEnvironments.Create.ForBase(shared, source)
         def selected = inputs.environments.test
         def application = ModelFileLoader.load(WorkerApplication,
-            ReferenceInputs.applicationSource('worker'), [environment: selected])
+            ReferenceInputs.applicationSource('worker'))
 
         then:
         inputs.sourceEnvironments.is(shared)
         !selected.is(shared.environments.test)
         selected.messaging.topicNaming.class == strategy
-        application.services.messaging.topicNaming.is(selected.messaging.topicNaming)
-        application.services.messaging.resolveTopicNames(selected, 'order-worker').jobs == physicalName
+        application.services.messaging.topicNaming == null
+        KafkaNames.resolve(application.services.messaging, selected, selected.messaging, 'order-worker').jobs == physicalName
         selected.resourceClasses.MEDIUM.cpu == '250m'
         shared.environments.test.messaging.topicNaming.template == '{application}-{topic}'
 
@@ -102,7 +99,7 @@ class YamlModelInputSpec extends Specification {
         def selected = ReferenceInputs.sharedEnvironments().environments.test
 
         when:
-        ModelFileLoader.load(WorkerApplication, source, [environment: selected])
+        ModelFileLoader.load(WorkerApplication, source)
 
         then:
         RuntimeException failure = thrown()

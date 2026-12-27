@@ -16,11 +16,11 @@ class ModelFilesSpec extends Specification {
         when:
         def definition = ModelFileLoader.load(SupplierEnvironments, environments)
         def selected = definition.environments.test
-        def application = ModelFileLoader.load(NeutralApplication, applicationFile, [environment: selected])
+        def application = ModelFileLoader.load(NeutralApplication, applicationFile)
         then:
         selected.platform.zone == 'west'
-        application.environment.is(selected)
-        application.messaging.facts.is(selected.messaging)
+        !application.hasProperty('environment')
+        AuthorModels.prepare(application, selected).view().messaging.facts.is(selected.messaging)
         application.config == [MESSAGE: 'false', COUNT: '0']
         application.optionalOutput.enabled == false
         application.messaging.deadLetter.partitions == 1
@@ -53,19 +53,20 @@ optionalOutput: {enabled: false}
 }''' | "version '1'\nconfig MESSAGE: 'false', COUNT: '0'\noptionalOutput { enabled false }"
     }
 
-    def 'YAML rejects duplicate keys and attempts to replace selected context'() {
+    def 'YAML rejects duplicate keys and Environment input on the independent Application'() {
         given:
         File source = new File(temporary, 'invalid.yaml')
         source.setText(text, 'UTF-8')
         when:
-        ModelFileLoader.load(NeutralApplication, source, [environment: AuthorModels.environment()])
+        ModelFileLoader.load(NeutralApplication, source)
         then:
-        def failure = thrown(IllegalArgumentException)
+        def failure = thrown(RuntimeException)
+        failureType.isInstance(failure)
         failure.message.contains(source.absolutePath)
         failure.message.contains(fact)
         where:
-        text                                    | fact
-        "version: '1'\nversion: '2'\n"          | 'duplicate'
-        "version: '1'\nenvironment: {}\n"       | 'reserved context'
+        text                                    | fact        | failureType
+        "version: '1'\nversion: '2'\n"          | 'duplicate' | IllegalArgumentException
+        "version: '1'\nenvironment: {}\n"       | '/environment' | com.blackbuild.klum.ast.runtime.KlumModelException
     }
 }

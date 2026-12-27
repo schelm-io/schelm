@@ -2,12 +2,12 @@
 package io.schelm.supplier
 
 import com.blackbuild.klum.ast.*
+import com.blackbuild.klum.ast.layer3.AutoCreate
 import io.schelm.api.*
 
 /** Neutral reusable application contract for the two separately assembled Supplier consumers. */
 @DSL class NeutralApplication extends Application {
-    @Required @Field(FieldType.LINK) SupplierEnvironment environment
-    @FactBinding NeutralKafka messaging
+    @AutoCreate NeutralKafka messaging
     SupplierOptionalOutput optionalOutput
     Map<String, String> config
 }

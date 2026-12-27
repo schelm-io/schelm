@@ -34,6 +34,7 @@ class PackageResolverSpec extends Specification {
         if (kind == 'application') p.putAll(
             jars: ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar'],
             roots: [application: [type: 'example.App', jar: 'lib/app.jar']],
+            preparation: [mode: 'trivial'],
             renderer: [type: 'example.Renderer', jar: 'lib/renderer.jar'],
             provided: [operator: [id: 'sample-ops', version: '1.0']],
             scripts: [directory: 'render', entries: ['main.render.groovy'], helpers: ['Helpers.groovy']])

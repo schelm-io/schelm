@@ -3,13 +3,23 @@ package example.diagnostics
 
 import com.blackbuild.klum.ast.*
 import io.schelm.api.*
+import io.schelm.renderer.AppOpPreparer
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 
 /** Neutral Supplier/Application authoring probe; no adopter sources or cron dependency. */
 @DSL class DiagnosticApplication extends Application {
-    @Field(FieldType.LINK) Environment environment
     Supplier supplier
+}
+/** Joint fixture checks the selected pair, with no provisions required by its renderer. */
+final class DiagnosticPreparation implements AppOpPreparer<DiagnosticApplication, Environment> {
+    @Override
+    Object prepare(PackageMetadata metadata, DiagnosticApplication application, Environment environment) {
+        if (application.version == 'incompatible' && environment.name == 'test') {
+            throw new IllegalArgumentException('Selected Environment cannot deploy this revision')
+        }
+        application
+    }
 }
 @DSL class Supplier {
     List<Worker> workers

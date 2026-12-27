@@ -271,12 +271,13 @@ public final class ProductArchive {
             }
         }
 
-        for (String[] role : new String[][]{{"applicationType", "applicationJar"}, {"environmentType", "environmentJar"}, {"environmentsType", "environmentsJar"}, {"overridesType", "overridesJar"}, {"renderEntryPoint", "rendererJar"}}) {
+        for (String[] role : new String[][]{{"applicationType", "applicationJar"}, {"environmentType", "environmentJar"}, {"environmentsType", "environmentsJar"}, {"overridesType", "overridesJar"}, {"renderEntryPoint", "rendererJar"}, {"preparerType", "preparerJar"}}) {
             String type = switch (role[0]) {
                 case "applicationType" -> descriptor.applicationType();
                 case "environmentType" -> descriptor.environmentType();
                 case "environmentsType" -> descriptor.environmentsType();
                 case "overridesType" -> descriptor.overridesType();
+                case "preparerType" -> descriptor.preparerType();
                 default -> descriptor.renderEntryPoint();
             };
             String owner = descriptor.roleJar(role[1]);

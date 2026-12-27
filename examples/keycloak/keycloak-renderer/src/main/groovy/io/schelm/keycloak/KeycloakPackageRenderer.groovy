@@ -3,8 +3,6 @@ package io.schelm.keycloak
 
 import io.schelm.api.Application
 import io.schelm.api.Environment
-import io.schelm.api.EnvironmentProvider
-import io.schelm.api.ModelFileLoader
 import io.schelm.api.PackageMetadata
 import io.schelm.api.ResourceClassDefinition
 import io.schelm.api.SecretReference
@@ -19,30 +17,13 @@ import groovy.transform.CompileStatic
 
 @CompileStatic
 final class KeycloakPackageRenderer implements ApplicationPackageRenderer {
-    private static final Map<String, String> API_VERSIONS = [
-        '26.4.7': 'v2alpha1',
-        '26.6.4': 'v2beta1'
-    ].asImmutable()
-
     @Override
     RenderOutput render(PackageMetadata metadata, Environment environment, Application application, PackageRenderContext context) {
-        KeycloakApplication keycloak = (KeycloakApplication) application
-        KeycloakEnvironment target = (KeycloakEnvironment) environment
-        String apiVersion = API_VERSIONS[keycloak.version]
-        if (apiVersion == null || target.operatorVersion != keycloak.version) {
-            throw new IllegalArgumentException(
-                "Package '${metadata.id}' Environment '${target.name}' cannot pair Keycloak " +
-                "'${keycloak.version}' with Operator '${target.operatorVersion}'. " +
-                "Select matching versions from ${API_VERSIONS.keySet()}."
-            )
-        }
-
-        ResourceClassDefinition sizing = target.resolveResourceClass(keycloak.resourceClass)
-        if (!sizing.cpu || !sizing.memory) {
-            throw new IllegalArgumentException(
-                "Environment '${target.name}' must define CPU and memory for ${keycloak.resourceClass}."
-            )
-        }
+        KeycloakRenderData view = context.requireAppOp(KeycloakRenderData)
+        KeycloakApplication keycloak = view.application
+        KeycloakEnvironment target = view.environment
+        String apiVersion = view.apiVersion
+        ResourceClassDefinition sizing = view.sizing
         KeycloakDatabase database = target.database
         Map<String, Object> resources = [requests: [cpu: sizing.cpu, memory: sizing.memory]]
         if (sizing.maxMemory) {

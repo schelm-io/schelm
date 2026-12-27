@@ -8,8 +8,6 @@ import com.blackbuild.klum.ast.FieldType
 import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.Validate
 import com.blackbuild.klum.ast.layer3.Cluster
-import com.blackbuild.klum.ast.layer3.LinkTo
-import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import jakarta.validation.constraints.Min
 
 /**
@@ -17,18 +15,8 @@ import jakarta.validation.constraints.Min
  */
 @DSL
 abstract class Kafka extends Domain {
-    /** Concrete Kafka service selected from the bound Environment. */
-    @Required
-    @Field(FieldType.LINK)
-    KafkaFacts facts
-
-    /**
-     * Domain-specific naming override or the exact default strategy from Facts.
-     * OPTIONAL_LINK permits local composition and reuse of an existing strategy;
-     * LinkTo supplies the fallback only when the relationship is unconfigured.
-     */
+    /** Optional Application-local naming override. The deployment fallback is resolved after pairing. */
     @Field(FieldType.OPTIONAL_LINK)
-    @LinkTo(provider = { facts }, field = 'topicNaming')
     NamingStrategy topicNaming
 
     /** Overrides the Environment default with a literal topic-name template. */
@@ -48,68 +36,6 @@ abstract class Kafka extends Domain {
     /** Layer 3 view over the concrete {@link KafkaTopic} fields. */
     @Cluster(includeNulls = false)
     Map<String, KafkaTopic> getTopics() { [:] }
-
-    /** Resolves each topic once before configuration and resource projection. */
-    Map<String, String> resolveTopicNames(Environment environment, String applicationId) {
-        if (topicNaming == null) {
-            throw new IllegalArgumentException(
-                "Kafka Domain in Environment '${environment.name}' needs a topicNaming strategy " +
-                    'on the Domain or its bound KafkaFacts'
-            )
-        }
-        Map<String, String> resolved = [:]
-        topics.each { String logicalName, KafkaTopic topic ->
-            String name = topicNaming.nameFor(environment, facts, topic, applicationId, logicalName)
-            if (name == null || name.isBlank()) {
-                throw new IllegalArgumentException(
-                    "Naming strategy returned a blank name for topic '$logicalName' " +
-                        "in Environment '${environment.name}'"
-                )
-            }
-            resolved[logicalName] = name
-        }
-        validateResolvedTopics(resolved)
-        Collections.unmodifiableMap(resolved)
-    }
-
-    /** One Domain/service only: no cross-Domain management or client aggregation. */
-    void validateResolvedTopics(Map<String, String> names) {
-        Map<String, List<String>> literals = [:].withDefault { [] }
-        topics.each { String key, KafkaTopic topic ->
-            if (names[key] == null || names[key].isBlank()) {
-                throw new IllegalArgumentException("Missing resolved Kafka topic name for '$key'")
-            }
-            if (topic.pattern == KafkaTopicPattern.LITERAL) literals[names[key]].add(key)
-        }
-        literals.each { String name, List<String> keys ->
-            List<KafkaTopic> managed = []
-            keys.each { String key ->
-                KafkaTopic topic = topics[key]
-                if (topic.management == KafkaTopicManagement.MANAGED && !managed.any { it.is(topic) }) {
-                    managed.add(topic)
-                }
-            }
-            if (managed.size() > 1) {
-                throw new IllegalArgumentException(
-                    "Topics ${topicOrigins(keys)} resolve to the same Kafka topic name '$name' with competing managed declarations; " +
-                        'managed configurations are not merged'
-                )
-            }
-            Set<Integer> requirements = keys.collect { topics[it].partitions }.findAll { it != null } as Set<Integer>
-            if (requirements.size() > 1) {
-                throw new IllegalArgumentException(
-                    "Topics ${topicOrigins(keys)} have incompatible partition requirements for Kafka topic '$name': $requirements"
-                )
-            }
-        }
-    }
-
-    private List<String> topicOrigins(List<String> keys) {
-        keys.collect { String key ->
-            def source = KlumObjectSupport.of(topics[key])
-            "'$key' (Model ${source.modelPath}, construction ${source.constructionPath})".toString()
-        }
-    }
 }
 
 /**

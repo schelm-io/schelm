@@ -24,10 +24,10 @@ class SupplierProjectionRenderingSpec extends Specification {
     def 'the #producer producer reproduces every fixed #stage byte through ownership and publication'() {
         given:
         def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments[stage]
-        def application = ReferenceInputs.application('order', selected)
+        def application = ReferenceInputs.application('order')
         def messaging = application.messaging
         def topic = messaging.orderTopic
-        def facts = messaging.facts
+        def facts = selected.messaging
         def naming = messaging.topicNaming
         def priorValues = [application.version, application.config.maximumOrderSize, topic.partitions,
             facts.bootstrapServers, selected.messaging.userNaming]
@@ -35,10 +35,11 @@ class SupplierProjectionRenderingSpec extends Specification {
         def publisher = new ArtifactPublisher(destination)
 
         when:
-        def snapshot = render(application, producer == 'compiled' ? '''
+        def snapshot = render(selected, application, producer == 'compiled' ? '''
 import io.schelm.supplier.CompiledProjectionProducer
-def input = CompiledProjectionProducer.from(metadata, environment, model)
-''' : adhoc('kafkaEnabled true; topics = SupplierKafkaProjection.topics(kafka).rows; user SupplierKafkaProjection.user(kafka)'))
+@io.schelm.renderscript.Requires io.schelm.order.OrderRenderData order
+def input = CompiledProjectionProducer.from(metadata, order)
+''' : adhoc('kafkaEnabled true; topics = kafka.managedTopics.rows; user kafka.user'))
         publisher.publish(snapshot, [])
 
         then:
@@ -46,10 +47,9 @@ def input = CompiledProjectionProducer.from(metadata, environment, model)
         snapshot.artifacts().size() == 1
         snapshot.artifacts().first().content() == expected
         Files.readString(destination.resolve('application.yaml')) == expected
-        application.environment.is(selected)
+        !application.hasProperty('environment')
         application.messaging.is(messaging)
         messaging.orderTopic.is(topic)
-        messaging.facts.is(facts)
         messaging.topicNaming.is(naming)
         facts.is(selected.messaging)
         [application.version, application.config.maximumOrderSize, topic.partitions,
@@ -75,9 +75,9 @@ def input = CompiledProjectionProducer.from(metadata, environment, model)
     def 'explicitly disabled and valid empty enabled Kafka retain their distinct output contracts'() {
         given:
         def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
-        def application = ReferenceInputs.application('order', selected)
+        def application = ReferenceInputs.application('order')
         when:
-        def snapshot = render(application, adhoc(selection), selection != 'kafkaEnabled false')
+        def snapshot = render(selected, application, adhoc(selection), selection != 'kafkaEnabled false')
         def documents = snapshot.artifacts().first().content().split('(?m)^---$').findAll { !it.isBlank() }
             .collect { new YamlSlurper().parseText(it) }
         then:
@@ -87,18 +87,18 @@ def input = CompiledProjectionProducer.from(metadata, environment, model)
         where:
         selection                                             | kinds
         'kafkaEnabled false'                                  | ['ConfigMap']
-        'kafkaEnabled true; topics = []; user SupplierKafkaProjection.user(kafka)'       | ['ConfigMap', 'KafkaUser']
+        'kafkaEnabled true; topics = []; user kafka.user'       | ['ConfigMap', 'KafkaUser']
     }
 
     def 'invalid enabled or undecided projection fails before publishing #selection'() {
         given:
         def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
-        def application = ReferenceInputs.application('order', selected)
+        def application = ReferenceInputs.application('order')
         Path destination = Files.createDirectory(temporary.resolve('published'))
         Files.writeString(destination.resolve('previous.yaml'), 'previous complete output')
         def publisher = new ArtifactPublisher(destination)
         when:
-        def snapshot = render(application, adhoc(selection), selection != 'kafkaEnabled false')
+        def snapshot = render(selected, application, adhoc(selection), selection != 'kafkaEnabled false')
         publisher.publish(snapshot, [])
         then:
         Exception failure = thrown()
@@ -114,12 +114,12 @@ def input = CompiledProjectionProducer.from(metadata, environment, model)
         'kafkaEnabled null'                                             | 'explicitly enable or disable'
         'kafkaEnabled true'                                             | 'resolved topics and user'
         'kafkaEnabled true; topics = []; user null'                      | 'resolved topics and user'
-        'kafkaEnabled true; topics = null; user SupplierKafkaProjection.user(kafka)'              | 'resolved topics and user'
+        'kafkaEnabled true; topics = null; user kafka.user'              | 'resolved topics and user'
         'kafkaEnabled "invalid"'                                        | 'kafkaEnabled'
-        'kafkaEnabled true; topics = ["invalid"]; user SupplierKafkaProjection.user(kafka)'        | 'KafkaTopicView'
+        'kafkaEnabled true; topics = ["invalid"]; user kafka.user'        | 'KafkaTopicView'
     }
 
-    private def render(def application, String entry, boolean kafka = true) {
+    private def render(def selected, def application, String entry, boolean kafka = true) {
         def loader = getClass().classLoader
         Path scripts = Files.createTempDirectory(temporary, 'scripts')
         Files.writeString(scripts.resolve('projection.render.groovy'), '''
@@ -149,11 +149,11 @@ SupplierRender.renderConfig(this, input)
         def targets = ReferenceInputs.targetOwners(descriptor)
         def context = new PackageRenderContext(null, targets, scripts,
             entries, ['SupplierRender.groovy'], 'projection-experiment', null,
-            'order-workloads', loader)
+            'order-workloads', loader, ReferenceInputs.prepare('order', selected, application))
         def output = new ScriptPackageRenderer(descriptor, targets, loader)
-            .render(ReferenceInputs.metadata('order'), application.environment, application, context)
+            .render(ReferenceInputs.metadata('order'), selected, application, context)
         RenderPipeline.finish(output, [], [new KubernetesOwnership(new KubernetesOwnership.Context(
-            'acme-order', 'order-service', '0.1.0-SNAPSHOT', application.environment.name)).step()])
+            'acme-order', 'order-service', '0.1.0-SNAPSHOT', selected.name)).step()])
     }
 
     private static String adhoc(String selection) {
@@ -162,9 +162,10 @@ import io.schelm.supplier.SupplierRenderInput
 import io.schelm.consumer.OrderConfigEntriesProjection
 import io.schelm.renderer.ConfigMapProjection
 // Only this text changes. The Adhoc author implements no class and rebuilds no Application.
-def kafka = SupplierKafkaProjection.resolve(metadata, environment, model)
+@io.schelm.renderscript.Requires io.schelm.order.OrderRenderData order
+def kafka = order.messaging
 String configName = ConfigMapProjection.runtimeName(metadata.id)
-Map entries = OrderConfigEntriesProjection.from(model, kafka.names)
+Map entries = OrderConfigEntriesProjection.from(order)
 def input = SupplierRenderInput.Create.With {
     configMapName configName
     configEntries = entries

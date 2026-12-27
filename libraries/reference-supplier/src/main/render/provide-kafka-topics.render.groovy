@@ -6,4 +6,4 @@ import io.schelm.supplier.KafkaTopics
 import io.schelm.supplier.SupplierKafkaProjection
 
 @Requires('standard-supplier/kafka-inputs') KafkaRenderInputs kafka
-@Provides('standard-supplier/kafka-topics') KafkaTopics topics = SupplierKafkaProjection.topics(kafka)
+@Provides('standard-supplier/kafka-topics') KafkaTopics topics = kafka.managedTopics

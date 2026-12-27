@@ -86,20 +86,22 @@ class DomainProviderSpec extends Specification {
         }
         def app = MultiKafkaApplication.Create.With {
             version '1'
-            environment selected
             backend { messaging { events { partitions 7 } } }
         }
         def supplier = app.audit.messaging
         def backend = app.backend.messaging
+        def bindings = FactBindings.forPackage(selected, 'app')
+        def primary = bindings.mount('audit', 'audit').require('messaging', 'messaging', supplier, KafkaFacts, 'primary')
+        def secondary = bindings.mount('backend', 'backend').require('messaging', 'messaging', backend, KafkaFacts, 'secondary')
         def before = KlumObjectSupport.of(supplier).modelPath
 
         expect:
         app.getAllDomains(Kafka).keySet().toList() == ['audit/messaging', 'backend/messaging']
         app.getAllDomains(QueryKafka).values().toList() == [supplier, backend]
-        supplier.facts.is(selected.primary)
-        backend.facts.is(selected.secondary)
-        supplier.resolveTopicNames(selected, 'app') == [events: 'one-app-events']
-        backend.resolveTopicNames(selected, 'app') == [events: 'two-app-events']
+        primary.is(selected.primary)
+        secondary.is(selected.secondary)
+        KafkaNames.resolve(supplier, selected, primary, 'app') == [events: 'one-app-events']
+        KafkaNames.resolve(backend, selected, secondary, 'app') == [events: 'two-app-events']
         supplier.events.partitions == 3
         backend.events.partitions == 7
 
@@ -112,8 +114,8 @@ class DomainProviderSpec extends Specification {
         then: 'renaming the virtual namespace does not change binding, ownership or physical names'
         renamed.getAllDomains(Kafka).keySet() == ['publicView/new-name'] as Set
         renamed.getAllDomains(Kafka)['publicView/new-name'].is(supplier)
-        supplier.facts.is(selected.primary)
-        supplier.resolveTopicNames(selected, 'app') == [events: 'one-app-events']
+        primary.is(selected.primary)
+        KafkaNames.resolve(supplier, selected, primary, 'app') == [events: 'one-app-events']
         KlumObjectSupport.of(supplier).modelPath == before
     }
 
@@ -315,19 +317,14 @@ class QueryEnvironment extends Environment {
 }
 @DSL
 class AuditGroup extends DomainProvider {
-    @Owner(root = true, converter = { MultiKafkaApplication app -> app.environment })
-    QueryEnvironment environment
-    @FactBinding({ [primary: 'facts'] }) QueryKafka messaging
+    @AutoCreate QueryKafka messaging
 }
 @DSL
 class BackendGroup extends DomainProvider {
-    @Owner(root = true, converter = { MultiKafkaApplication app -> app.environment })
-    QueryEnvironment environment
-    @FactBinding({ [secondary: 'facts'] }) QueryKafka messaging
+    @AutoCreate QueryKafka messaging
 }
 @DSL
 class MultiKafkaApplication extends Application {
-    @Field(FieldType.LINK) QueryEnvironment environment
     @AutoCreate AuditGroup audit
     @AutoCreate BackendGroup backend
 }

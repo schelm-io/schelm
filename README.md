@@ -65,11 +65,11 @@ class OrderApplication extends Application {
     OrderConfig config
 
     /** Kafka interaction contract. */
-    @FactBinding
+    @AutoCreate
     OrderKafka messaging
 
     /** Schema-fixed database access contract. */
-    @FactBinding
+    @AutoCreate
     OrdersDatabase database
 }
 

@@ -20,7 +20,7 @@ final class LocalTopics implements KafkaTopics {
 }
 
 @Requires('standard-supplier/kafka-inputs') KafkaRenderInputs input
-def rows = KafkaTopicAdmission.map(input.domain, input.names, input.context) { resource, name, topic, facts, context ->
+def rows = KafkaTopicAdmission.map(input.domain, input.facts, input.names, input.context) { resource, name, topic, facts, context ->
     new LocalTopicView(resource, name, facts.clusterName, topic.partitions, facts.topicReplicas, context.labels, context.annotations)
 }
 @Provides(value = 'standard-supplier/kafka-topics', type = KafkaTopics) LocalTopics projection = new LocalTopics(rows)

@@ -25,11 +25,11 @@ class FileModelInputSpec extends Specification {
             : ReferenceInputs.workerEnvironments(shared).environments.test
 
         when:
-        Application application = ReferenceInputs.application(name, selected)
+        Application application = ReferenceInputs.application(name)
 
         then:
         application.class == expectedType
-        application.environment.is(selected)
+        !application.hasProperty('environment')
         ReferenceInputs.metadata(name).version == '0.1.0-SNAPSHOT'
 
         where:
@@ -53,12 +53,12 @@ config {
         Class<?> schema = ReferenceInputs.metadata('order').rootType('application', Application)
 
         when:
-        def application = ModelFileLoader.load(schema, script, [environment: selected])
+        def application = ModelFileLoader.load(schema, script)
 
         then:
         application.class == OrderApplication
         application.version == '9.8.7'
-        application.environment.is(selected)
+        !application.hasProperty('environment')
         application.config.maximumOrderSize == 100
         !script.text.readLines().any { it.startsWith('package ') }
     }

@@ -3,6 +3,7 @@ package io.schelm.renderexec;
 
 import io.schelm.renderexec.RenderExecutionException.EntryOrigin;
 import io.schelm.renderexec.RenderExecutionException.Phase;
+import io.schelm.renderexec.RenderExecutionException.ValueOrigin;
 import io.schelm.renderplan.PreparedPlan;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,6 +24,12 @@ public final class RenderExecutor {
 
     /** {@code invocationState} is handed to every entry's context and never reaches Script bindings. */
     public ContributionLedger execute(PreparedPlan plan, Map<String, ?> bindings, Object invocationState) {
+        return execute(plan, bindings, invocationState, null);
+    }
+
+    /** Prepared values participate in the same declarations and catalog as ordinary selected entries. */
+    public ContributionLedger execute(PreparedPlan plan, Map<String, ?> bindings, Object invocationState,
+                                      PreparedValues prepared) {
         Objects.requireNonNull(plan, "plan");
         var entries = plan.entries();
         for (int i = 0; i < entries.size(); i++) {
@@ -34,13 +41,14 @@ public final class RenderExecutor {
 
         var failure = new ExecutionFailure();
         try {
+            var catalog = new RunCatalog(prepared, failure);
             var invocations = instantiate(entries, new HashMap<>(bindings), failure);
             var declarations = new ArrayList<Declarations>(invocations.size());
             for (var invocation : invocations) {
                 declarations.add(new Declarations(
                     collect(invocation, true, failure), collect(invocation, false, failure)));
             }
-            var catalog = new RunCatalog(validate(invocations, declarations, failure), failure);
+            validate(invocations, declarations, catalog, failure);
             var completed = new ArrayList<ContributionLedger.Contribution>();
             for (int i = 0; i < invocations.size(); i++) {
                 failure.verifySuccess();
@@ -114,13 +122,12 @@ public final class RenderExecutor {
         }
     }
 
-    private static Map<String, RunCatalog.Provider> validate(List<Invocation> invocations,
-                                                             List<Declarations> declarations, ExecutionFailure failure) {
-        var providers = new HashMap<String, RunCatalog.Provider>();
+    private static void validate(List<Invocation> invocations, List<Declarations> declarations,
+                                 RunCatalog catalog, ExecutionFailure failure) {
         for (int i = 0; i < invocations.size(); i++) {
             var origin = invocations.get(i).origin();
             for (var key : declarations.get(i).provides()) {
-                var previous = providers.putIfAbsent(key.name(), new RunCatalog.Provider(key, origin));
+                var previous = catalog.declare(key, origin);
                 if (previous != null)
                     throw declarationFailure(failure, "provides", key, origin, previous.origin(), "Duplicate declared provider");
             }
@@ -128,22 +135,21 @@ public final class RenderExecutor {
         for (int i = 0; i < invocations.size(); i++) {
             var origin = invocations.get(i).origin();
             for (var key : declarations.get(i).requires()) {
-                var provider = providers.get(key.name());
+                var provider = catalog.provider(key);
                 if (provider == null)
                     throw declarationFailure(failure, "requires", key, origin, null, "Missing declared provider");
                 if (provider.key().type() != key.type())
                     throw declarationFailure(failure, "requires", key, origin, provider.origin(),
                         "Provider's declared class " + provider.key().type().getName() + " has a different Class identity");
-                if (provider.origin().position() >= i)
+                if (provider.origin() instanceof EntryOrigin ordinary && ordinary.position() >= i)
                     throw declarationFailure(failure, "requires", key, origin, provider.origin(),
                         "Declared provider must precede its consumer");
             }
         }
-        return providers;
     }
 
     private static RenderExecutionException declarationFailure(ExecutionFailure failure, String operation, RunKey<?> key,
-                                                                EntryOrigin origin, EntryOrigin provider, String detail) {
+                                                                EntryOrigin origin, ValueOrigin provider, String detail) {
         return failure.record(Phase.DECLARATION, origin, null, null,
             new SharedValueException(operation, key, origin, null, provider, detail, null));
     }

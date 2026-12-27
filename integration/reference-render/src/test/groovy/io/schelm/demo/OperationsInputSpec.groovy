@@ -6,8 +6,6 @@ import io.schelm.renderscript.PackageScriptFailure
 import io.schelm.api.*
 import io.schelm.environment.OrderEnvironment
 import io.schelm.environment.OrderEnvironments
-import io.schelm.order.OrderApplicationAssembler
-import io.schelm.worker.WorkerApplicationAssembler
 import io.schelm.worker.WorkerEnvironments
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
 import groovy.yaml.YamlSlurper
@@ -52,8 +50,8 @@ class OperationsInputSpec extends Specification {
         EnvironmentProvider shared = ReferenceInputs.sharedEnvironments()
         OrderEnvironments order = ReferenceInputs.orderEnvironments(shared)
         WorkerEnvironments worker = ReferenceInputs.workerEnvironments(shared)
-        def orderApplication = ReferenceInputs.application('order', order.environments.prod)
-        def workerApplication = ReferenceInputs.application('worker', worker.environments.prod)
+        def orderApplication = ReferenceInputs.prepare('order', order.environments.prod, ReferenceInputs.application('order')).view()
+        def workerApplication = ReferenceInputs.prepare('worker', worker.environments.prod, ReferenceInputs.application('worker')).view()
 
         expect:
         orderApplication.environment.is(order.environments.prod)
@@ -113,18 +111,14 @@ class OperationsInputSpec extends Specification {
                 kafkaDeployment('order-worker') { topicResourceNames typo: 'wrong-topic' }
             }
         }
-        def application = ReferenceInputs.application('worker', selected)
+        def application = ReferenceInputs.application('worker')
 
         when:
-        ReferenceInputs.rendered('worker', application)
+        ReferenceInputs.rendered('worker', selected, application)
 
         then:
-        PackageScriptFailure failure = thrown()
-        def execution = failure.cause
-        execution instanceof RenderExecutionException
-        execution.phase() == RenderExecutionException.Phase.SCRIPT
-        execution.source().relativePath() == 'provide-kafka-topics.render.groovy'
-        String diagnostic = execution.cause.message
+        IllegalArgumentException failure = thrown()
+        String diagnostic = failure.message
         diagnostic.contains("Package 'order-worker'")
         diagnostic.contains("Environment 'test'")
         diagnostic.contains('unknown topicResourceNames: [typo]')

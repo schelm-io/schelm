@@ -2,10 +2,9 @@
 import io.schelm.renderer.StrimziKafkaUser
 import io.schelm.renderscript.Requires
 import order.render.OrderViews
-import io.schelm.supplier.KafkaRenderInputs
+import io.schelm.order.OrderRenderData
 import supplier.render.SupplierRender
 
-@Requires('standard-supplier/kafka-inputs') KafkaRenderInputs kafka
+@Requires OrderRenderData order
 @Requires('standard-supplier/kafka-user') StrimziKafkaUser kafkaUser
-Map<String, String> names = kafka.names
-SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))
+SupplierRender.renderConfig(this, OrderViews.from(metadata, order))

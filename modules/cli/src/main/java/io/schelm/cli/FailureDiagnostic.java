@@ -66,7 +66,8 @@ public final class FailureDiagnostic {
         err.println("schelm: " + summary);
         if (failure instanceof ModelRenderFailure model)
             for (var diagnostic : model.validationDiagnostics())
-                err.println("schelm: " + diagnostic.location() + ": " + diagnostic.advice());
+                err.println("schelm: " + (model.stage() == ModelRenderFailure.Stage.APP_OP_PREPARATION
+                        ? identifier(diagnostic.location()) : diagnostic.location()) + ": " + diagnostic.advice());
         // Keep bounded, typed phase facts. Unknown messages/codes are deliberately not projected.
         var visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         Throwable current = failure;
@@ -88,6 +89,24 @@ public final class FailureDiagnostic {
                     case SOURCE_ACCESS -> "selected source is missing or unreadable";
                     case CONSTRUCTION -> "structured input construction or validation failed";
                 });
+            }
+            if (current instanceof io.schelm.api.FactSelectionFailure selection) {
+                err.println("schelm: Fact selection " + selection.getReason() + "; role=" + identifier(selection.getRole())
+                        + "; Domain path=" + identifier(selection.getDomainPath())
+                        + "; Application=" + identifier(selection.getSource()) + "; Fact=" + identifier(selection.getFactName())
+                        + "; Environment=" + identifier(selection.getFactSource())
+                        + "; assignment=" + identifier(selection.getAssignmentSource())
+                        + "; assignment member=" + identifier(selection.getAssignmentMember())
+                        + "; expected type=" + identifier(selection.getExpectedType())
+                        + "; actual type=" + identifier(selection.getActualType()) + "; candidates="
+                        + selection.getCandidates().stream().limit(16).map(FailureDiagnostic::identifier).toList());
+            }
+            if (current instanceof io.schelm.renderexec.SharedValueException shared
+                    && shared.producer() instanceof io.schelm.renderexec.RenderExecutionException.PreparationOrigin origin) {
+                err.println("schelm: prepared provider for key=" + identifier(shared.keyName())
+                        + "; contract=" + identifier(shared.typeName()) + "; operation=" + identifier(shared.operation())
+                        + "; Package=" + identifier(origin.packageId()) + "; preparer=" + identifier(origin.preparer())
+                        + "; relationship=" + identifier(origin.relationship()));
             }
             if (current instanceof io.schelm.api.StructuredInputProblem input)
                 err.println("schelm: parser source=" + identifier(input.source()) + "; pointer=" + identifier(input.pointer())
@@ -118,6 +137,7 @@ public final class FailureDiagnostic {
     }
     // Presentation escaping for deliberately exposed selection identifiers, never general redaction.
     private static String identifier(String value) {
+        if (value == null) return "'[unavailable]'";
         var result = new StringBuilder("'");
         value.codePoints().limit(120).forEach(point -> {
             if (Character.isISOControl(point) || point == '\'' || point == '\\') result.append(String.format("\\u%04x", point));

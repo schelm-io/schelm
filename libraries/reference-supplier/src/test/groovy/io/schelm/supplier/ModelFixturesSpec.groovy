@@ -20,13 +20,13 @@ class ModelFixturesSpec extends Specification {
         source.setText(text, 'UTF-8')
         when:
         def models = [
-            ModelFixtures.yamlResource(NeutralApplication, getClass().classLoader, 'author/application.yaml', null, [environment: selected]),
-            ModelFileLoader.loadYaml(NeutralApplication, text, 'author/application.yaml', null, [environment: selected]),
-            ModelFileLoader.fromMap(NeutralApplication, input, 'explicit-map', null, [environment: selected]),
-            ModelFileLoader.load(NeutralApplication, source, [environment: selected])]
+            ModelFixtures.yamlResource(NeutralApplication, getClass().classLoader, 'author/application.yaml', null),
+            ModelFileLoader.loadYaml(NeutralApplication, text, 'author/application.yaml', null),
+            ModelFileLoader.fromMap(NeutralApplication, input, 'explicit-map', null),
+            ModelFileLoader.load(NeutralApplication, source)]
         then:
         models.every {
-            it.environment.is(selected) && it.messaging.facts.is(selected.messaging) &&
+            AuthorModels.prepare(it, selected).view().messaging.facts.is(selected.messaging) &&
                 it.config == input.config && !it.optionalOutput.enabled && it.messaging.deadLetter.partitions == 1
         }
         (0..<models.size()).every { left ->
@@ -47,8 +47,7 @@ class ModelFixturesSpec extends Specification {
         def missing = thrown(IllegalArgumentException)
         missing.message.contains('author/missing.yaml')
         when:
-        ModelFileLoader.loadYaml(NeutralApplication, 'version: [not-a-string]', 'resource:/authored.yaml', null,
-            [environment: AuthorModels.environment()])
+        ModelFileLoader.loadYaml(NeutralApplication, 'version: [not-a-string]', 'resource:/authored.yaml', null)
         then:
         RuntimeException invalid = thrown()
         invalid.message.contains('resource:/authored.yaml')

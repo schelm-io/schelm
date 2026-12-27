@@ -4,6 +4,11 @@ environments:
     pgB: { host: pg-b.test.internal, port: 5432 }
     pgC: { host: pg-c.test.internal, port: 5432 }
     messaging: { clusterName: test }
+    factAssignments:
+      order: { roles: { database: pgB, records.audit: pgC } }
+      billing: { roles: { database: pgA } }
   prod:
     pgA: { host: pg-a.prod.internal, port: 5432 }
     pgC: { host: pg-c.prod.internal, port: 5432 }
+    factAssignments:
+      order: { roles: { database: pgA, records.audit: pgC } }

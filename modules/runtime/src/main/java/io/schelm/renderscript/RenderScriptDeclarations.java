@@ -190,6 +190,8 @@ final class RenderScriptDeclarations {
 
             @Override
             public void visitMethod(MethodNode method) {
+                if (entry && !method.getAnnotations(PROVIDES).isEmpty())
+                    error(source, method, "@Provides must annotate a top-level RenderScript local");
                 checkParameters(method.getParameters());
                 super.visitMethod(method);
             }

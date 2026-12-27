@@ -65,6 +65,35 @@ check reads, validated by `TreeBuilder.kindOf` for Script runs and test support
 alike. The tree gives no schema checking of the output. A Package still declares
 its targets; a Package whose selected Scripts only write trees renders as usual.
 
+## AppOp preparation and provisions
+
+Every Application Package declares its preparation mode. Use
+`preparation: {mode: trivial}` when the selected renderer needs only the two
+independently completed Models. For a joint Package declare its
+`preparation: {mode: joint, type: example.DeploymentPreparer, jar: lib/example.jar}`.
+The Gradle producer supplies the JAR through `preparationOwner`, selected from
+the bundled dependencies. The host checks the original defining JAR and
+calls the public `AppOpPreparer` once before invoking the renderer.
+
+The preparer validates its joint requirements before returning a view.
+AppOp can expose only the required consumer contracts through its declared
+public instance `@Provides` methods with no arguments, or return an
+`AppOpProvider` that supplies explicit records. Annotated methods run once.
+A bare `@Provides` uses the return type's existing default key. Use
+`@Provides('example/archive')` to name one of multiple views of a contract.
+Methods can also declare a different assignable contract with `type`.
+The original references become initial Shared Values before selected-entry
+preflight. Renderer Scripts read them through matching typed `@Requires`
+local declarations. JVM renderers can use `context.requireAppOp(Contract.class)`.
+A joint Package prepares even when its view supplies zero values.
+
+The [Worker preparer](../../examples/worker/worker-config-projection/src/main/groovy/io/schelm/worker/WorkerPreparer.groovy)
+mounts the Supplier-owned `services` subtree. To assign a different Kafka Fact,
+Operations sets `factAssignments.<package-id>.roles.services.messaging`
+in the Environment. The [stage-specific database example](../../examples/order/FACT-ASSIGNMENT.md)
+demonstrates explicit selection and pairing one completed Application with two
+Environments.
+
 ## Output and execution
 
 The first contract forms one YAML bundle from **all** ledger contributions in
@@ -82,7 +111,7 @@ remain in force. Each entry receives only its own `metadata`, `environment`,
 product/root/target ownership before evaluating Models, restores TCCL and closes
 the selected product loader on both success and failure. Deployment input never
 selects JVM class names. Typed Environment roots
-provide the same completed Environment construction seam to both renderer forms.
+provide the same independently completed Environment to both renderer forms.
 
 ## Supplier recipe and qualified examples
 
@@ -95,7 +124,7 @@ Applications select the original Supplier provider or a local implementation of
 that interface.
 
 Order and Worker each own their configuration-entry mapping and select the
-Supplier Kafka preparation and resource entries. Producers copy explicitly
+Supplier Kafka resource entries and ordinary derived providers. Producers copy explicitly
 selected text from the finished Supplier JAR into the authoritative outer
 render plan, preserving the original Supplier JAR. The two neutral Application products `sync-service` and
 `api-service` select the same Supplier entry/helper/optional-output Scripts. They

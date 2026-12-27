@@ -38,7 +38,7 @@ def selected = providers.gradleProperty('fixtureEntries').map { it.split(',').to
 schelmPackage {
     artifactId = 'projection-application-package'
     packageVersion = '0.1.0'
-    descriptor = [kind: 'application', id: 'projection-application',
+    descriptor = [kind: 'application', preparation: [mode: 'trivial'], id: 'projection-application',
         roots: [application: [type: 'bindingfixture.application.Service']],
         renderer: [script: [:]],
         scripts: [directory: 'render', entries: selected],

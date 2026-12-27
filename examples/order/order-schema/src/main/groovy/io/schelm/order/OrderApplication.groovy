@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.order
 
-import io.schelm.environment.OrderEnvironment
 import io.schelm.api.*
 import com.blackbuild.klum.ast.DelegatesToBuilder
 import com.blackbuild.klum.ast.DSL
@@ -11,7 +10,6 @@ import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.Struct
 import com.blackbuild.klum.ast.Validate
 import com.blackbuild.klum.ast.layer3.AutoCreate
-import com.blackbuild.klum.ast.runtime.KlumFactory
 
 import java.time.Duration
 
@@ -82,41 +80,6 @@ class OrdersDatabase extends Postgres {
  */
 @DSL
 class OrderApplication extends Application {
-    /**
-     * One concrete deployment context selected before rendering.
-     * The link retains the exact completed Environment supplied by the binding
-     * step; the EnvironmentProvider itself is not part of this Schema.
-     */
-    @Required
-    @Field(FieldType.LINK)
-    OrderEnvironment environment
-
-    /**
-     * Creates this application only after its concrete deployment Environment
-     * has been selected and completed.
-     */
-    static class Factory extends KlumFactory.Unkeyed<OrderApplication> {
-        Factory() {
-            super(OrderApplication)
-        }
-
-        /** Creates an Environment-bound application without additional input. */
-        OrderApplication ForEnvironment(OrderEnvironment environment) {
-            ForEnvironment(environment) {}
-        }
-
-        /**
-         * Creates an Environment-bound application and applies application
-         * input in the same root lifecycle.
-         */
-        OrderApplication ForEnvironment(
-            OrderEnvironment environment,
-            @DelegatesToBuilder(OrderApplication) Closure<?> applicationInput
-        ) {
-            With(environment: environment, applicationInput)
-        }
-    }
-
     /** JVM workload with an application-specific ResourceClass default. */
     @ResourceClassDefault(ResourceClass.MEDIUM)
     JvmWorkload workload
@@ -127,11 +90,11 @@ class OrderApplication extends Application {
     OrderConfig config
 
     /** Kafka interaction contract. */
-    @FactBinding
+    @AutoCreate
     OrderKafka messaging
 
     /** Schema-fixed database access contract. */
-    @FactBinding
+    @AutoCreate
     OrdersDatabase database
 
     /** Schema-fixed public HTTP endpoint. */

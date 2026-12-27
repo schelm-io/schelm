@@ -13,11 +13,11 @@ class RenderSpec extends Specification {
     def 'original entries render all ordered documents with structural config Topic and ACL relationships'() {
         given:
         def selected = AuthorModels.environment()
-        def application = AuthorModels.application(selected, [config: [MESSAGE: 'false', COUNT: '0', EMPTY: '', LINES: 'first\n---\nlast']])
+        def application = AuthorModels.application([config: [MESSAGE: 'false', COUNT: '0', EMPTY: '', LINES: 'first\n---\nlast']])
         def topic = application.messaging.deadLetter
         def prepared = RenderFixture.prepare()
         when:
-        def snapshot = RenderFixture.render(prepared, application)
+        def snapshot = RenderFixture.render(prepared, application, selected)
         def documents = parseDocuments(snapshot)
         then:
         documents*.kind == ['ConfigMap', 'KafkaTopic', 'KafkaUser']
@@ -35,18 +35,18 @@ class RenderSpec extends Specification {
             resource: [type: 'topic', name: managed.spec.topicName, patternType: 'literal'],
             operations: ['Write', 'Describe'], host: '*']]]
         // Determinism of this Supplier: same prepared classes, fresh entry Scripts/Bindings each run.
-        parseDocuments(RenderFixture.render(prepared, application)) == documents
-        RenderFixture.render(prepared, application).artifacts()*.content() == snapshot.artifacts()*.content()
-        application.environment.is(selected)
+        parseDocuments(RenderFixture.render(prepared, application, selected)) == documents
+        RenderFixture.render(prepared, application, selected).artifacts()*.content() == snapshot.artifacts()*.content()
+        !application.hasProperty('environment')
         application.messaging.deadLetter.is(topic)
-        application.messaging.facts.is(selected.messaging)
+        AuthorModels.prepare(application, selected).view().messaging.facts.is(selected.messaging)
         application.config.MESSAGE == 'false'
         topic.partitions == 1
     }
 
     def 'disabled optional integration accepts missing or empty value; enabled valid adds the fourth document'() {
         given:
-        def application = AuthorModels.application(AuthorModels.environment(), [optionalOutput: values])
+        def application = AuthorModels.application([optionalOutput: values])
         when:
         def documents = parseDocuments(RenderFixture.render(RenderFixture.prepare(), application))
         then:
@@ -61,7 +61,7 @@ class RenderSpec extends Specification {
 
     def 'enabled invalid optional integration releases no partial successful snapshot: #value'() {
         given:
-        def application = AuthorModels.application(AuthorModels.environment(), [optionalOutput: [enabled: true, value: value]])
+        def application = AuthorModels.application([optionalOutput: [enabled: true, value: value]])
         def prepared = RenderFixture.prepare()
         def snapshot = null
         when:

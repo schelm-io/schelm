@@ -2,17 +2,18 @@
 package io.schelm.renderexec;
 
 import io.schelm.renderexec.RenderExecutionException.EntryOrigin;
+import io.schelm.renderexec.RenderExecutionException.ValueOrigin;
 /** Provenance for an invalid shared-value operation. Type names are diagnostic strings. */
 public final class SharedValueException extends IllegalStateException {
     private final String operation;
     private final String keyName;
     private final String typeName;
     private final EntryOrigin requester;
-    private final EntryOrigin registration;
-    private final EntryOrigin producer;
+    private final ValueOrigin registration;
+    private final ValueOrigin producer;
 
-    SharedValueException(String operation, RunKey<?> key, EntryOrigin requester, EntryOrigin registration,
-                         EntryOrigin producer, String detail, Throwable cause) {
+    SharedValueException(String operation, RunKey<?> key, EntryOrigin requester, ValueOrigin registration,
+                         ValueOrigin producer, String detail, Throwable cause) {
         super(operation + describe(key) + " at " + requester
             + (registration == null ? "" : "; registered at " + registration)
             + (producer == null ? "" : "; producer " + producer) + ": " + detail, cause);
@@ -32,6 +33,6 @@ public final class SharedValueException extends IllegalStateException {
     public String keyName() { return keyName; }
     public String typeName() { return typeName; }
     public EntryOrigin requester() { return requester; }
-    public EntryOrigin registration() { return registration; }
-    public EntryOrigin producer() { return producer; }
+    public ValueOrigin registration() { return registration; }
+    public ValueOrigin producer() { return producer; }
 }

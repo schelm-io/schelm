@@ -63,13 +63,11 @@ ScHelm API + Operations Schema
    Operations Deployment Model
 ```
 
-The normal file loader applies YAML through the Package-selected `FromStruct`
-factory, then supplies one completed `OrderEnvironment` and deployment overrides
-through its ordinary Builder closure before the single root PostApply.
-`OrderApplicationAssembler` delegates this file path to the shared loader. Its
-base-Environment/host/port overload remains a Model-composition helper used by
-focused lifecycle/naming tests. The executable uses typed Operations Models. General input composition is tracked by
-[KlumAST #304](https://github.com/klum-dsl/klum-ast/issues/304).
+The file loader completes the Order Model through its ordinary KlumAST
+construction and validation. Operations completes the selected Environment
+separately. The Package's `OrderPreparer` selects original Facts, prepares the
+Kafka Supplier inputs and provides `OrderRenderData` through the default
+Shared Value key.
 `OrderConfigEntriesProjection.applicationYaml` then creates one application-owned
 Spring configuration document. Its `from` method embeds that same text under
 `ConfigMap.data['application.yaml']`. Endpoint values come from the selected
@@ -79,9 +77,8 @@ Strings.
 
 ### The same file in application tests
 
-After constructing the completed local Application Model and resolving topic
-names through the Supplier, write the projection directly to your test build
-directory:
+After completing both Models, prepare the same typed view in your test and write
+its projection directly to your build directory.
 
 ```groovy
 import io.schelm.consumer.OrderConfigEntriesProjection
@@ -89,13 +86,13 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
-String yaml = OrderConfigEntriesProjection.applicationYaml(application, topicNames)
+def order = new io.schelm.order.OrderPreparer().prepare(metadata, application, environment)
+String yaml = OrderConfigEntriesProjection.applicationYaml(order)
 Path directory = Files.createDirectories(Path.of('build/generated-config'))
 Files.writeString(directory.resolve('application.yaml'), yaml, StandardCharsets.UTF_8)
 ```
 
-Here `application` is the completed Order Model and `topicNames` is the
-Supplier-resolved name map used by the deployment renderer. The
+Here `application` and `environment` are the independently completed inputs. The
 [complete executable example](../../integration/reference-render/src/test/groovy/io/schelm/demo/ApplicationYamlRenderingSpec.groovy)
 constructs both inputs and compares the local file to the actual Package
 render. This is a YAML and byte-identity check; use your application tests to

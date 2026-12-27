@@ -77,9 +77,10 @@ final class ScriptRenderTest {
 
         /** Fresh production Scripts/Bindings each invocation; required checks cannot be omitted. */
         ArtifactSnapshot render(Map<String, ?> bindings, String bundle, String defaultNamespace,
-                                List<ContributionProcessor.Step> operations, List<ContributionProcessor.Step> schelm) {
+                                List<ContributionProcessor.Step> operations, List<ContributionProcessor.Step> schelm,
+                                io.schelm.renderexec.PreparedValues initial = null) {
             def declared = new java.util.concurrent.ConcurrentHashMap()
-            def ledger = new RenderExecutor().execute(plan, bindings, declared)
+            def ledger = new RenderExecutor().execute(plan, bindings, declared, initial)
             if (ledger.contributions().isEmpty())
                 throw new IllegalArgumentException('Selected Scripts produced no YAML contributions')
             def output = new RenderOutput(ledger,

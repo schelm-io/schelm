@@ -96,7 +96,7 @@ class SupplierPackageJourneySpec extends Specification {
                 assert !descriptor.renderer.containsKey('jar')
                 assert !descriptor.targets[0].containsKey('scopes')
                 String prep = application == 'sync-service' ? 'main.render.groovy' : 'prepare-neutral.render.groovy'
-                def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy',
+                def kafkaPreparation = ['provide-kafka-topics.render.groovy',
                                         'prepare-kafka-user.render.groovy']
                 def consumers = ['10-neutral.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy',
                                  '20-options.render.groovy']
@@ -244,9 +244,9 @@ class SupplierPackageJourneySpec extends Specification {
         def result = invoke(checkout, 'render', ['--environment', 'test', '--stacktrace'])
 
         then:
-        result.status == 9
+        result.status == 5
         result.out.empty
-        result.err.contains('phase=SCRIPT; source role=render inputs; entry=2')
+        result.err.contains('APP_OP_PREPARATION')
         result.err.contains('explicit Kafka user name must be a valid Kubernetes resource name')
         !result.err.contains('Duplicate neutral configuration setting')
     }
@@ -280,7 +280,7 @@ class SupplierPackageJourneySpec extends Specification {
         then:
         result.status == 9
         result.out.empty
-        result.err.contains('phase=SHARED; source role=render inputs; entry=7')
+        result.err.contains('phase=SHARED; source role=render inputs; entry=6')
         Files.readAllBytes(bundle) == previous
         output.toFile().list().toList() == ['application.yaml']
     }
@@ -301,11 +301,71 @@ class SupplierPackageJourneySpec extends Specification {
         then:
         result.status == 5
         result.out.empty
-        result.err.contains('APPLICATION_MODEL')
+        result.err.contains('APP_OP_PREPARATION')
         Files.readAllBytes(output.resolve('application.yaml')) == previous
     }
 
-    def 'a counterfeit typed definition owner is rejected by real product preflight before Models'() {
+    def 'a selected marker-only renderer cannot bypass required Supplier binding'() {
+        given:
+        Path checkout = checkout('sync-service')
+        Path product = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
+        Map<String, byte[]> entries = [:]
+        new ZipFile(product.toFile()).withCloseable { archive ->
+            archive.entries().toList().findAll { !it.directory }.each { entry ->
+                entries[entry.name] = archive.getInputStream(entry).bytes
+            }
+        }
+        Map descriptor = new YamlSlurper().parseText(new String(entries['package.yaml'], 'UTF-8'))
+        descriptor.scripts.entries = ['marker.render.groovy']
+        descriptor.scripts.helpers = []
+        entries.keySet().removeIf { it.startsWith('render/') }
+        entries['render/marker.render.groovy'] = '''
+import io.schelm.manifests.kubernetes.configuration.ConfigMap
+new File(System.getProperty('user.dir'), 'supplier-marker').text = 'ran'
+render(ConfigMap) {
+    metadata { name 'marker' }
+    data([ready: 'true'])
+}
+'''.getBytes('UTF-8')
+        entries['package.yaml'] = yaml(descriptor).getBytes('UTF-8')
+        new ZipOutputStream(Files.newOutputStream(product)).withCloseable { zip ->
+            entries.each { name, bytes -> zip.putNextEntry(new ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
+        }
+        resolve(checkout)
+        Path marker = temporary.resolve('supplier-marker')
+        def valid = invoke(checkout, 'render', ['--environment', 'test'])
+        assert valid.status == 0 : valid.err
+        assert Files.readString(marker) == 'ran'
+        Files.delete(marker)
+        Path model = checkout.resolve('models/environment.yaml')
+        Map input = new YamlSlurper().parseText(Files.readString(model))
+        if (problem == 'missing Fact') {
+            input.environments.test.remove('messaging')
+        } else if (problem == 'invalid credentials') {
+            input.environments.test.messaging.credentialManagement = 'OPERATOR_PROVIDED'
+        } else {
+            input.environments.test.factAssignments = ['sync-service': [roles: ['unknown.role': 'messaging']]]
+        }
+        Files.writeString(model, yaml(input))
+
+        when:
+        def rejected = invoke(checkout, 'render', ['--environment', 'test'])
+
+        then:
+        rejected.status == 5
+        rejected.err.contains('APP_OP_PREPARATION')
+        if (reason != null) assert rejected.err.contains(reason)
+        rejected.out.empty
+        !Files.exists(marker)
+
+        where:
+        problem               | reason
+        'missing Fact'        | 'Fact selection MISSING'
+        'invalid credentials' | null
+        'unknown role'        | 'Fact selection UNKNOWN_ROLE'
+    }
+
+    def 'a counterfeit #typeRole owner is rejected by real product preflight before Models'() {
         given:
         Path checkout = checkout('sync-service')
         Path product = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
@@ -314,7 +374,8 @@ class SupplierPackageJourneySpec extends Specification {
             archive.entries().toList().findAll { !it.directory }.each { entry -> entries[entry.name] = archive.getInputStream(entry).bytes }
         }
         Map descriptor = new YamlSlurper().parseText(new String(entries['package.yaml'], 'UTF-8'))
-        descriptor.roots.environments.jar = descriptor.targets[0].jar
+        if (typeRole == 'preparerType') descriptor.preparation.jar = descriptor.targets[0].jar
+        else descriptor.roots.environments.jar = descriptor.targets[0].jar
         entries['package.yaml'] = yaml(descriptor).getBytes('UTF-8')
         new ZipOutputStream(Files.newOutputStream(product)).withCloseable { zip ->
             entries.each { name, bytes -> zip.putNextEntry(new ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
@@ -326,8 +387,8 @@ class SupplierPackageJourneySpec extends Specification {
 
         then:
         def failure = thrown(IllegalArgumentException)
-        failure.message.contains('environmentsType')
-        failure.message.contains('environmentsJar')
+        failure.message.contains(typeRole)
+        failure.message.contains(ownerRole)
 
         when:
         def result = invoke(checkout, 'resolve')
@@ -336,6 +397,11 @@ class SupplierPackageJourneySpec extends Specification {
         result.status == 6
         result.out.empty
         !result.err.contains('MODEL_EVALUATED')
+
+        where:
+        typeRole           | ownerRole
+        'environmentsType' | 'environmentsJar'
+        'preparerType'     | 'preparerJar'
     }
 
     def 'Supplier optional output #mode preserves prior complete publication on invalid later Script'() {
@@ -355,7 +421,7 @@ class SupplierPackageJourneySpec extends Specification {
             assert documents(Files.readString(output.resolve('application.yaml')))*.kind == kinds
         } else {
             assert result.err.contains('phase=SCRIPT')
-            assert result.err.contains('entry=7')
+            assert result.err.contains('entry=6')
             assert Files.readAllBytes(output.resolve('application.yaml')) == previous
         }
 

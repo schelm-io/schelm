@@ -10,13 +10,13 @@ class DomainConsumer {
     static void main(String[] args) {
         def selected = KafkaFacts.Create.With { templateTopicNaming '{application}-{topic}' }
         def source = ConsumerGroup.Create.With {
-            messaging { facts selected }
+            messaging {}
         }
         def app = ConsumerApplication.Create.With { version '1'; supplier { linked source.messaging } }
         def provenance = KlumObjectSupport.of(source.messaging).constructionPath
         ApiRendererConsumer.verifyDomains(app, source.messaging)
         assert KlumObjectSupport.of(source.messaging).constructionPath == provenance
-        assert source.messaging.resolveTopicNames(ConsumerEnvironment.Create.With('test') {}, 'consumer') == [audit: 'consumer-audit']
+        assert KafkaNames.resolve(source.messaging, ConsumerEnvironment.Create.With('test') {}, selected, 'consumer') == [audit: 'consumer-audit']
         ApiRendererConsumer.main(args)
         println 'Published DomainProvider Schema/Java consumer passed'
     }

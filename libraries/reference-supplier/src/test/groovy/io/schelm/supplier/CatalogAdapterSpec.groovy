@@ -11,13 +11,11 @@ class CatalogAdapterSpec extends Specification {
         given:
         // The catalog generator owns this mapping wrapper around its list-shaped records.
         def source = GeneratedCatalog.Create.FromStruct([records: [[partitions: 3]]])
-        def selected = AuthorModels.environment()
         when:
-        def application = CatalogFixtureApplication.Create.With(catalog: source, environment: selected) {}
+        def application = CatalogFixtureApplication.Create.With(catalog: source) {}
         then:
         application.catalog.is(source)
         application.messaging.deadLetter.partitions == 3
-        application.messaging.facts.is(selected.messaging)
         source.records*.partitions == [3]
         // The supported interface is not the concrete NeutralKafka$Builder implementation.
         NeutralKafka_DSL.Builder.isInterface()
@@ -29,13 +27,10 @@ class CatalogAdapterSpec extends Specification {
 @DSL class CatalogRecord { Integer partitions }
 @DSL class CatalogFixtureApplication {
     @Field(FieldType.LINK) GeneratedCatalog catalog
-    @Field(FieldType.LINK) SupplierEnvironment environment
     NeutralKafka messaging
     @AutoCreate void adaptCatalog() {
         List<Integer> counts = catalog.records.collect { it.partitions }
-        def selectedFacts = environment.messaging
         messaging {
-            facts selectedFacts
             TypedCatalogAdapter.populate(delegate as NeutralKafka_DSL.Builder, counts)
         }
     }

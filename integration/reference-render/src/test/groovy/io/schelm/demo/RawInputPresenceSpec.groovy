@@ -34,7 +34,7 @@ class RawInputPresenceSpec extends Specification {
         def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
 
         when:
-        def application = ModelFileLoader.load(OrderApplication, source, [environment: selected]) {
+        def application = ModelFileLoader.load(OrderApplication, source, [:]) {
             version 'overlay-version'
             config { reservationTimeout Duration.ofSeconds(30); maximumOrderSize 100 }
         }
@@ -42,8 +42,8 @@ class RawInputPresenceSpec extends Specification {
         then:
         application.version == 'overlay-version'
         application.config.maximumOrderSize == 100
-        application.environment.is(selected)
-        application.messaging.facts.is(selected.messaging)
+        !application.hasProperty('environment')
+        ReferenceInputs.prepare('order', selected, application).view().messaging.facts.is(selected.messaging)
     }
 
     def 'active Builder application does not enforce JSON Schema input presence'() {
@@ -51,7 +51,7 @@ class RawInputPresenceSpec extends Specification {
         def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
 
         when:
-        def application = OrderApplication.Create.ForEnvironment(selected) {
+        def application = OrderApplication.Create.With {
             version 'groovy-version'
             workload { replicas 2 }
             config { reservationTimeout Duration.ofSeconds(30); maximumOrderSize 100 }
@@ -61,7 +61,7 @@ class RawInputPresenceSpec extends Specification {
         then:
         application.version == 'groovy-version'
         application.config.reservationTimeout == Duration.ofSeconds(30)
-        application.environment.is(selected)
+        !application.hasProperty('environment')
     }
 
     private static Map root(String packageName, String type) {

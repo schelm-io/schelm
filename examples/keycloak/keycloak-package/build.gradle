@@ -6,7 +6,7 @@ plugins {
 
 def productArtifactId = 'keycloak-package'
 def productDescriptor = [
-    kind: 'application', id: 'keycloak',
+    kind: 'application', preparation: [mode: 'joint', type: 'io.schelm.keycloak.KeycloakPreparer'], id: 'keycloak',
     roots: [application: [type: 'io.schelm.keycloak.KeycloakApplication'],
             environment: [type: 'io.schelm.keycloak.KeycloakEnvironment'],
             overrides: [type: 'io.schelm.keycloak.KeycloakEnvironments']],
@@ -24,4 +24,5 @@ dependencies {
     overridesOwner project(':keycloak-schema')
     environmentOwner project(':keycloak-schema')
     rendererOwner project(':keycloak-renderer')
+    preparationOwner project(':keycloak-renderer')
 }
