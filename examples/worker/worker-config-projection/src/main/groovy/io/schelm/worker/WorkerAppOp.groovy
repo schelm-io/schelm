@@ -8,7 +8,7 @@ import io.schelm.supplier.KafkaRenderInputs
 import io.schelm.supplier.KafkaServicesData
 
 @Canvas
-final class WorkerAppOp implements WorkerRenderData {
+final class WorkerAppOp implements WorkerRenderData, KafkaServicesData {
     @Donor WorkerApplication application
     @Donor Environment environment
     @Donor KafkaServicesData services
@@ -19,6 +19,6 @@ final class WorkerAppOp implements WorkerRenderData {
     @Provides
     WorkerRenderData workerConfiguration() { this }
 
-    @Provides('standard-supplier/kafka-inputs')
-    KafkaRenderInputs messagingInput() { services.messaging }
+    @Override
+    KafkaRenderInputs getMessaging() { services.messaging }
 }

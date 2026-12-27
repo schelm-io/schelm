@@ -20,7 +20,4 @@ final class OrderAppOp implements OrderRenderData {
 
     @Provides
     OrderRenderData orderConfiguration() { this }
-
-    @Provides('standard-supplier/kafka-inputs')
-    KafkaRenderInputs messagingInput() { messaging }
 }

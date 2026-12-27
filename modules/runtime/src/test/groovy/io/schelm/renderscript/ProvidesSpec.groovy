@@ -15,10 +15,15 @@ import io.schelm.renderplan.RenderPlanException
 import io.schelm.renderplan.RenderPlanner
 import io.schelm.renderplan.RendererCatalog
 import io.schelm.renderplan.SourceSelection
+import io.schelm.renderscript.fixtures.DatabaseProvider
+import io.schelm.renderscript.fixtures.DatabaseProvider.DatabaseDetails
 import java.nio.file.Files
 import java.nio.file.Path
 import org.codehaus.groovy.control.MultipleCompilationErrorsException
+import spock.lang.Issue
+import spock.lang.See
 import spock.lang.Specification
+import spock.lang.Tag
 import spock.lang.TempDir
 
 import static io.schelm.renderexec.RenderExecutionException.Phase.*
@@ -146,6 +151,65 @@ class ProvidesSpec extends Specification {
         then:
         events == ['before return', 'finally', ['value', 'finally']]
         events.last().is(sourceValue)
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/script-package-renderer.md#provides-on-an-interface')
+    @Issue('https://github.com/schelm-io/schelm/issues/112')
+    def 'a selected projection publishes its interface getter after successful completion'() {
+        given:
+        List events = []
+        DatabaseDetails details = { 'pg.test' } as DatabaseDetails
+        def plan = prepare("""
+            import ${DatabaseCanvas.canonicalName}
+            @Project DatabaseCanvas database
+            try {
+                events << 'body'
+                return
+            } finally {
+                events << 'finally'
+                if (fail) throw new IllegalStateException('authored failure')
+            }
+        """, RunKey.forType(DatabaseDetails))
+
+        when:
+        new RenderExecutor().execute(plan, [source: new DatabaseInput(details, events), events: events, fail: false])
+
+        then:
+        events == ['body', 'finally', 'getter', details]
+        events.last().is(details)
+
+        when:
+        events.clear()
+        new RenderExecutor().execute(plan, [source: new DatabaseInput(details, events), events: events, fail: true])
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == SCRIPT
+        failure.cause.message == 'authored failure'
+        events == ['body', 'finally']
+    }
+
+    def 'an explicit local and a projected getter cannot declare the same provider'() {
+        given:
+        List events = []
+        DatabaseDetails details = { 'pg.test' } as DatabaseDetails
+        def plan = prepare("""
+            import ${DatabaseDetails.canonicalName}
+            import ${DatabaseCanvas.canonicalName}
+            events << 'body'
+            @Provides DatabaseDetails explicit = source.details
+            @Project DatabaseCanvas database
+        """)
+
+        when:
+        new RenderExecutor().execute(plan, [source: new DatabaseInput(details, events), events: events])
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == DECLARATION
+        failure.cause.message.contains('Duplicate declared provider for ' + RunKey.forType(DatabaseDetails).name())
+        events.empty
     }
 
     def 'a matching name with a different contract class fails before the body'() {
@@ -503,6 +567,30 @@ class ProvidesSpec extends Specification {
         ModelInput(List events, IOException failure = null) {
             this.events = events
             this.failure = failure
+        }
+    }
+
+    static final class DatabaseInput {
+        final DatabaseDetails details
+        final List events
+
+        DatabaseInput(DatabaseDetails details, List events) {
+            this.details = details
+            this.events = events
+        }
+    }
+
+    static final class DatabaseCanvas implements DatabaseProvider {
+        final DatabaseInput source
+
+        @CanvasConstructor
+        DatabaseCanvas(@FromBinding('source') DatabaseInput source) {
+            this.source = source
+        }
+
+        @Override DatabaseDetails getDatabaseDetails() {
+            source.events << 'getter'
+            source.details
         }
     }
 

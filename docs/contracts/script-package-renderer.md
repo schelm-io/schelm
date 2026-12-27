@@ -77,8 +77,9 @@ calls the public `AppOpPreparer` once before invoking the renderer.
 
 The preparer validates its joint requirements before returning a view.
 AppOp can expose only the required consumer contracts through its declared
-public instance `@Provides` methods with no arguments, or return an
-`AppOpProvider` that supplies explicit records. Annotated methods run once.
+public instance `@Provides` methods with no arguments, including methods
+marked on an implemented interface, or return an `AppOpProvider` that supplies
+explicit records. Annotated methods run once.
 A bare `@Provides` uses the return type's existing default key. Use
 `@Provides('example/archive')` to name one of multiple views of a contract.
 Methods can also declare a different assignable contract with `type`.
@@ -93,6 +94,38 @@ Operations sets `factAssignments.<package-id>.roles.services.messaging`
 in the Environment. The [stage-specific database example](../../examples/order/FACT-ASSIGNMENT.md)
 demonstrates explicit selection and pairing one completed Application with two
 Environments.
+
+### Provides on an interface
+
+Mark the getter on the provider contract so each implementation can share it
+without repeating the annotation.
+
+```java
+public interface DatabaseProvider {
+    @Provides DatabaseDetails getDatabaseDetails();
+}
+```
+
+When a prepared AppOp implements `DatabaseProvider`, the host calls the
+implementation once and publishes the original reference under the default
+`DatabaseDetails` key. A covariant implementation keeps the key declared on
+the annotated interface. An ordinary RenderScript can select a Canvas that
+implements the same interface with `@Project DatabaseCanvas database`.
+The getter is then a provision of that entry. It runs once after the Script
+and its `finally` blocks complete successfully and is available to later
+entries. Both paths use the existing typed `@Requires` declaration.
+
+When several declarations mark the same getter, they must agree on the key.
+Matching declarations count as one provider. Different keys on the same
+getter fail as conflicting declarations. The usual one-provider-per-name rule
+still applies to distinct getters and explicitly provided locals.
+
+“A DatabaseProvider getter publishes under the declared interface return type”
+in [AppOpPreparationSpec](../../modules/runtime/src/test/groovy/io/schelm/runtime/AppOpPreparationSpec.groovy)
+checks the default key, original reference and one getter call. “A selected
+projection publishes its interface getter after successful completion” in
+[ProvidesSpec](../../modules/runtime/src/test/groovy/io/schelm/renderscript/ProvidesSpec.groovy)
+checks publication after the Script succeeds.
 
 ## Output and execution
 
