@@ -916,11 +916,12 @@ provided = 'reassigned'
     (consumer / 'src/main/java/consumer/Contract.java').write_text("""package consumer;
 import example.app.ServiceApplication;
 import example.app.ServiceApplication_DSL;
+import example.app.Overrides;
 import example.ops.Platform;
 import example.supplier.Settings;
 public final class Contract {
     public Settings settings(ServiceApplication application) { return application.getSettings(); }
-    public Platform environment(ServiceApplication application) { return application.getEnvironment(); }
+    public Platform environment(Overrides overrides) { return overrides.getEnvironments().get("test"); }
     public Class<?> builder() { return ServiceApplication_DSL.Builder.class; }
 }
 """)
