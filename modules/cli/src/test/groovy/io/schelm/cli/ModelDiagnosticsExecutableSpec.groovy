@@ -3,7 +3,10 @@ package io.schelm.cli
 
 import groovy.yaml.YamlBuilder
 import groovy.yaml.YamlSlurper
+import spock.lang.Issue
+import spock.lang.See
 import spock.lang.Specification
+import spock.lang.Tag
 import spock.lang.Shared
 import spock.lang.Execution
 import org.spockframework.runtime.model.parallel.ExecutionMode
@@ -101,6 +104,66 @@ render(ConfigMap) {
         then:
         accepted.status == 0
         Files.readString(marker) == 'ran'
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#appop-provision-admission')
+    @Issue('https://github.com/schelm-io/schelm/issues/112')
+    def 'ordinary CLI identifies invalid prepared provisions without exposing supplied values'() {
+        given:
+        Path output = completeOutput()
+        model(validModel().replace("'neutral'", "'${version}'"))
+        Path marker = temporary.resolve('diagnostic-render.marker')
+
+        when:
+        def result = invoke(flags + ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+
+        then:
+        result.status == 5
+        result.out.empty
+        result.err.contains('APP_OP_PREPARATION')
+        result.err.contains('Application source for AppOp')
+        result.err.contains('Environment source for AppOp')
+        result.err.contains("prepared provision ${reason}")
+        result.err.contains("Package='sync-service'")
+        result.err.contains("preparer='example.diagnostics.DiagnosticPreparation'")
+        result.err.contains("key='${key}'")
+        result.err.contains("contract='${contract}'")
+        result.err.contains("relationship='${relationship}")
+        !result.err.contains('SECRET_')
+        !result.err.contains('TRUNCATED_IDENTIFIER')
+        !result.err.contains('\u202e')  // No raw bidi control.
+        if (reason == 'DUPLICATE_KEY') {
+            assert result.err.contains("conflicting provision key='type/java.lang.String'; contract='java.lang.String'; relationship='example.diagnostics.DuplicateProvisions#first'")
+        } else {
+            assert !result.err.contains('conflicting provision')
+        }
+        !result.err.contains('\tat ')
+        !Files.exists(marker)
+        Files.readAllBytes(output.resolve('application.yaml')) == previousOutput
+
+        where:
+        version                  | reason               | key                     | contract           | relationship                                             | flags
+        'duplicate-provision'    | 'DUPLICATE_KEY'      | 'type/java.lang.String' | 'java.lang.String' | 'example.diagnostics.DuplicateProvisions#second'         | []
+        'incompatible-provision' | 'INCOMPATIBLE_VALUE' | 'example/invalid'        | 'java.lang.Number' | 'invalid\\u000a\\u202e'                                   | ['-q']
+    }
+
+    def 'ordinary CLI keeps arbitrary preparer failure messages private'() {
+        given:
+        Path output = completeOutput()
+        model(validModel().replace("'neutral'", "'provider-exception'"))
+
+        when:
+        def result = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+
+        then:
+        result.status == 5
+        result.out.empty
+        result.err.contains('APP_OP_PREPARATION')
+        !result.err.contains('prepared provision')
+        !result.err.contains('SECRET_PROVIDER_EXCEPTION')
+        !Files.exists(temporary.resolve('diagnostic-render.marker'))
+        Files.readAllBytes(output.resolve('application.yaml')) == previousOutput
     }
 
     def 'nested converted value #kind has bounded diagnostics and preserves output at #flags'() {

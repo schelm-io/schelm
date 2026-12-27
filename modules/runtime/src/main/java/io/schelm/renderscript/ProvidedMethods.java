@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderscript;
 
+import io.schelm.renderexec.PreparedProvisionFailure;
 import io.schelm.renderexec.RunKey;
 import io.schelm.renderexec.RunValues;
 import java.lang.reflect.InvocationTargetException;
@@ -14,11 +15,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static io.schelm.renderexec.PreparedProvisionFailure.Reason.*;
+
 /** Resolves intentional method provisions for one selected view type. */
 public final class ProvidedMethods {
     private ProvidedMethods() {}
 
     public record Provision<T>(RunKey<T> key, Method declaration) {
+        public String relationship() {
+            return declaration.getDeclaringClass().getName() + "#" + declaration.getName();
+        }
+
+        private PreparedProvisionFailure.Declaration diagnostic() {
+            return PreparedProvisionFailure.Declaration.of(key, relationship());
+        }
+
         public T read(Object view) throws ReflectiveOperationException {
             try {
                 return key.type().cast(accessor(view).invoke(view));
@@ -68,8 +79,7 @@ public final class ProvidedMethods {
                     // A zero-argument getter has one dispatch slot, even through multiple interfaces.
                     var earlier = methods.putIfAbsent(method.getName(), provision);
                     if (earlier != null && !earlier.key().equals(provision.key()))
-                        throw new IllegalArgumentException("Conflicting @Provides declarations for " + method.getName()
-                                + ": " + earlier.declaration() + " and " + method);
+                        throw new PreparedProvisionFailure(CONFLICTING_DECLARATIONS, provision.diagnostic(), earlier.diagnostic());
                 });
     }
 
@@ -78,16 +88,15 @@ public final class ProvidedMethods {
     }
 
     private static Provision<?> from(Method method) {
-        if (!isInstanceMember(method) || method.getParameterCount() != 0 || method.getReturnType().isPrimitive())
-            throw new IllegalArgumentException("@Provides requires a public instance method with no arguments"
-                    + " and a reference return type: " + method);
         Provides annotation = method.getAnnotation(Provides.class);
         Class<?> contract = annotation.type() == Void.class ? method.getReturnType() : annotation.type();
+        var key = annotation.value().equals(Requires.DEFAULT_NAME) && !contract.isPrimitive()
+                ? RunKey.forType(contract) : new RunKey<>(annotation.value(), contract);
+        var provision = new Provision<>(key, method);
+        if (!isInstanceMember(method) || method.getParameterCount() != 0 || method.getReturnType().isPrimitive())
+            throw new PreparedProvisionFailure(INVALID_METHOD, provision.diagnostic(), null);
         if (!contract.isAssignableFrom(method.getReturnType()))
-            throw new IllegalArgumentException("@Provides return type is not assignable to " + contract.getName()
-                    + ": " + method);
-        var key = annotation.value().equals(Requires.DEFAULT_NAME) ? RunKey.forType(contract)
-                : new RunKey<>(annotation.value(), contract);
-        return new Provision<>(key, method);
+            throw new PreparedProvisionFailure(INCOMPATIBLE_RETURN, provision.diagnostic(), null);
+        return provision;
     }
 }

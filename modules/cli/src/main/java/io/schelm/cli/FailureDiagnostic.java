@@ -3,6 +3,7 @@ package io.schelm.cli;
 
 import io.schelm.artifact.ArtifactPublisher;
 import io.schelm.artifact.ArtifactChecks;
+import io.schelm.renderexec.PreparedProvisionFailure;
 import io.schelm.renderexec.RenderExecutionException;
 import io.schelm.renderplan.RenderPlanException;
 import io.schelm.postprocess.RenderPipeline;
@@ -101,6 +102,14 @@ public final class FailureDiagnostic {
                         + "; actual type=" + identifier(selection.getActualType()) + "; candidates="
                         + selection.getCandidates().stream().limit(16).map(FailureDiagnostic::identifier).toList());
             }
+            if (failure instanceof ModelRenderFailure model && model.stage() == ModelRenderFailure.Stage.APP_OP_PREPARATION
+                    && current instanceof PreparedProvisionFailure provision && provision.packageId() != null) {
+                err.println("schelm: prepared provision " + provision.reason().name() + ": " + provision.reason().description()
+                        + "; Package=" + identifier(provision.packageId()) + "; preparer=" + identifier(provision.preparer()));
+                if (provision.declaration() != null) err.println("schelm: provision " + provisionFields(provision.declaration()));
+                if (provision.conflicting() != null)
+                    err.println("schelm: conflicting provision " + provisionFields(provision.conflicting()));
+            }
             if (current instanceof io.schelm.renderexec.SharedValueException shared
                     && shared.producer() instanceof io.schelm.renderexec.RenderExecutionException.PreparationOrigin origin) {
                 err.println("schelm: prepared provider for key=" + identifier(shared.keyName())
@@ -135,12 +144,19 @@ public final class FailureDiagnostic {
         if (stacktrace) CredentialTechnicalDiagnostic.print(original, err);
         return status;
     }
+    private static String provisionFields(PreparedProvisionFailure.Declaration declaration) {
+        return "key=" + identifier(declaration.key()) + "; contract=" + identifier(declaration.contract())
+                + "; relationship=" + identifier(declaration.relationship());
+    }
+
     // Presentation escaping for deliberately exposed selection identifiers, never general redaction.
     private static String identifier(String value) {
         if (value == null) return "'[unavailable]'";
         var result = new StringBuilder("'");
         value.codePoints().limit(120).forEach(point -> {
-            if (Character.isISOControl(point) || point == '\'' || point == '\\') result.append(String.format("\\u%04x", point));
+            if (Character.isISOControl(point) || Character.getType(point) == Character.FORMAT
+                    || point == 0x2028 || point == 0x2029 || point == '\'' || point == '\\')
+                result.append(String.format("\\u%04x", point));
             else result.appendCodePoint(point);
         });
         return result.append("'").toString();

@@ -430,6 +430,17 @@ technical cause; these can contain additional operational/source information.
 See the [diagnostic policy](README.md) for bounds,
 escaping and precise disclosure rules.
 
+### AppOp provision admission
+
+If two AppOp getters provide the default `String` key, ordinary CLI diagnostics
+report `DUPLICATE_KEY`, the key `type/java.lang.String`, and both getter
+declarations. The same diagnostics in quiet mode include the Package, preparer
+and contract when a provision cannot be admitted. Fields are bounded and escaped.
+Provided objects and arbitrary exception messages stay out of ordinary output.
+The failure stops rendering before any output is published. See the executable
+[prepared provision diagnostic example](src/test/groovy/io/schelm/cli/ModelDiagnosticsExecutableSpec.groovy)
+in “ordinary CLI identifies invalid prepared provisions without exposing supplied values”.
+
 ## Invocation Schema
 
 The internal `schelm-cli-schema` module compiles the trusted Schemas and their

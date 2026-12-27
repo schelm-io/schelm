@@ -147,18 +147,23 @@ class EntryDeclarationsSpec extends Specification {
         new PreparedValues('ledger', 'LedgerPreparer', supplied)
 
         then:
-        def failure = thrown(IllegalArgumentException)
-        failure.message.contains(reason)
-        failure.message.contains('ledger') && failure.message.contains('LedgerPreparer')
+        def failure = thrown(PreparedProvisionFailure)
+        failure.reason().name() == reason
+        failure.packageId() == 'ledger'
+        failure.preparer() == 'LedgerPreparer'
+        failure.declaration().relationship() == supplied.last().relationship()
+        failure.declaration().contract() == supplied.last().key().type().name
+        failure.conflicting()?.relationship() == (reason == 'DUPLICATE_KEY' ? 'first' : null)
+        failure.conflicting()?.contract() == (reason == 'DUPLICATE_KEY' ? Integer.name : null)
 
         where:
         supplied                                                                        | reason
-        [value(RunKey.forType(Integer), 1, 'first'), value(RunKey.forType(Integer), 2, 'second')] | 'duplicate prepared provider'
+        [value(RunKey.forType(Integer), 1, 'first'), value(RunKey.forType(Integer), 2, 'second')] | 'DUPLICATE_KEY'
         [value(new RunKey('fixture/value', Integer), 1, 'first'),
-         value(new RunKey('fixture/value', String), 'different type', 'second')]         | 'duplicate prepared provider'
-        [value(RunKey.forType(Integer), null, 'empty')]                                   | 'nonnull'
-        [value(RunKey.forType(Integer), 'wrong', 'incompatible')]                         | 'nonnull'
-        [value(new RunKey('not-qualified', String), 'value', 'bad name')]                | 'Expected a qualified key'
+         value(new RunKey('fixture/value', String), 'different type', 'second')]         | 'DUPLICATE_KEY'
+        [value(RunKey.forType(Integer), null, 'empty')]                                   | 'NULL_VALUE'
+        [value(RunKey.forType(Integer), 'wrong', 'incompatible')]                         | 'INCOMPATIBLE_VALUE'
+        [value(new RunKey('not-qualified', String), 'value', 'bad name')]                | 'INVALID_KEY'
     }
 
     private static PreparedValues.Value value(RunKey<?> key, Object value, String relationship) {

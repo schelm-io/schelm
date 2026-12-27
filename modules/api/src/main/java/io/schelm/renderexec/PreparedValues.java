@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderexec;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
+
+import static io.schelm.renderexec.PreparedProvisionFailure.Reason.*;
 
 /** Checked initial Shared Values for one invocation. Values retain their original identities. */
 public record PreparedValues(String packageId, String preparer, List<Value> values) {
     public record Value(RunKey<?> key, Object value, String relationship) {
         public Value {
-            Objects.requireNonNull(relationship, "prepared relationship");
+            if (relationship == null) throw new PreparedProvisionFailure(MISSING_RELATIONSHIP,
+                    PreparedProvisionFailure.Declaration.of(key, null), null);
         }
 
         public static <T> Value of(RunKey<T> key, T value, String relationship) {
@@ -20,23 +24,25 @@ public record PreparedValues(String packageId, String preparer, List<Value> valu
     public PreparedValues {
         Objects.requireNonNull(packageId, "package id");
         Objects.requireNonNull(preparer, "preparer");
-        values = List.copyOf(values);
-        var names = new HashMap<String, String>();
+        if (values == null)
+            throw new PreparedProvisionFailure(MISSING_EXPORT_LIST, null, null).inPreparation(packageId, preparer);
+        values = new ArrayList<>(values);
+        var names = new HashMap<String, PreparedProvisionFailure.Declaration>();
         for (var value : values) {
+            if (value == null)
+                throw new PreparedProvisionFailure(MISSING_EXPORT, null, null).inPreparation(packageId, preparer);
             var key = value.key();
-            var origin = packageId + " preparer " + preparer + " at " + value.relationship();
-            String problem = RunKey.problem(key);
-            if (problem != null) throw new IllegalArgumentException(origin + ": " + problem);
-            if (!key.type().isInstance(value.value())) {
-                throw new IllegalArgumentException(origin + ": prepared value '" + key.name()
-                        + "' requires nonnull " + key.type().getName() + ", received "
-                        + (value.value() == null ? "null" : value.value().getClass().getName()));
-            }
-            String previous = names.putIfAbsent(key.name(), value.relationship());
-            if (previous != null) {
-                throw new IllegalArgumentException(origin + ": duplicate prepared provider '" + key.name()
-                        + "'; first declared at " + previous);
-            }
+            var declaration = PreparedProvisionFailure.Declaration.of(key, value.relationship());
+            if (RunKey.problem(key) != null)
+                throw new PreparedProvisionFailure(INVALID_KEY, declaration, null).inPreparation(packageId, preparer);
+            if (value.value() == null)
+                throw new PreparedProvisionFailure(NULL_VALUE, declaration, null).inPreparation(packageId, preparer);
+            if (!key.type().isInstance(value.value()))
+                throw new PreparedProvisionFailure(INCOMPATIBLE_VALUE, declaration, null).inPreparation(packageId, preparer);
+            var previous = names.putIfAbsent(key.name(), declaration);
+            if (previous != null)
+                throw new PreparedProvisionFailure(DUPLICATE_KEY, declaration, previous).inPreparation(packageId, preparer);
         }
+        values = List.copyOf(values);
     }
 }

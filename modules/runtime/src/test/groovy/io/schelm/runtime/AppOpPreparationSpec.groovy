@@ -4,6 +4,9 @@ package io.schelm.runtime
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.*
 import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.AppOpProvider
+import io.schelm.renderexec.PreparedProvisionFailure
+import io.schelm.renderexec.PreparedValues
 import io.schelm.renderexec.RunKey
 import io.schelm.renderscript.Provides
 import io.schelm.renderscript.fixtures.DatabaseProvider
@@ -88,16 +91,44 @@ class AppOpPreparationSpec extends Specification {
         prepareView(new ConflictingDatabaseView())
 
         then:
-        def failure = thrown(IllegalArgumentException)
-        failure.message.contains('Conflicting @Provides declarations for getDatabaseDetails')
-        failure.message.contains(DatabaseProvider.name)
-        failure.message.contains(OtherDatabaseProvider.name)
+        def failure = thrown(PreparedProvisionFailure)
+        failure.reason() == PreparedProvisionFailure.Reason.CONFLICTING_DECLARATIONS
+        failure.packageId() == 'example'
+        [failure.declaration().relationship(), failure.conflicting().relationship()].toSet() ==
+            [DatabaseProvider.name + '#getDatabaseDetails', OtherDatabaseProvider.name + '#getDatabaseDetails'] as Set
+        [failure.declaration().key(), failure.conflicting().key()].toSet() ==
+            [RunKey.forType(DatabaseDetails).name(), 'example/other-database'] as Set
     }
 
-    private def prepareView(Object view) {
+    def 'a class from another loader reports the rejected provision using the nominal contract'() {
+        given:
+        def exporting = new GroovyClassLoader(getClass().classLoader)
+        def selected = new GroovyClassLoader(getClass().classLoader)
+        def source = 'package isolated; class ProvisionContract {}'
+        def exportedClass = exporting.parseClass(source)
+        def selectedClass = selected.parseClass(source)
+        assert exportedClass.name == selectedClass.name && !exportedClass.is(selectedClass)
+        def view = { [new PreparedValues.Value(new RunKey('example/class', exportedClass),
+            exportedClass.getConstructor().newInstance(), 'class-export')] } as AppOpProvider
+
+        when:
+        prepareView(view, selected)
+
+        then:
+        def failure = thrown(PreparedProvisionFailure)
+        failure.reason() == PreparedProvisionFailure.Reason.WRONG_CLASS_IDENTITY
+        failure.packageId() == 'example'
+        failure.declaration() == new PreparedProvisionFailure.Declaration('example/class', selectedClass.name, 'class-export')
+
+        cleanup:
+        exporting.close()
+        selected.close()
+    }
+
+    private def prepareView(Object view, ClassLoader loader = getClass().classLoader) {
         AppOpPreparation.prepare({ metadata, application, environment -> view } as AppOpPreparer,
             new PackageMetadata('example', [:]), Source.Create.With { version '1' },
-            Platform.Create.With('test') {}, getClass().classLoader)
+            Platform.Create.With('test') {}, loader)
     }
 
     static final class ResolvedDatabase implements DatabaseDetails {
