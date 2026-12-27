@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+plugins {
+    id 'java-library'
+    id 'groovy'
+    id 'maven-publish'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    withSourcesJar()
+}
+
+dependencies {
+    api libs.picocli
+    implementation libs.klum.runtime
+    runtimeOnly libs.groovy.core
+    compileOnly platform(libs.cli.slf4j.bom)
+    compileOnly libs.slf4j.api
+    compileOnly libs.slf4j.jul
+    compileOnly libs.logback.classic
+
+    testCompileOnly libs.klum.compiler
+    testImplementation libs.groovy.core
+    testImplementation libs.spock.core
+    testImplementation 'org.snakeyaml:snakeyaml-engine:3.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') { useJUnitPlatform() }
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) { from components.java }
+    }
+}

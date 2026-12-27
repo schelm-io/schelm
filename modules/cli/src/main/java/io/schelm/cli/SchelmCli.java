@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
+import com.blackbuild.klum.cli.logging.ProcessLogging;
 import io.schelm.cli.invocation.DiagnosticLevel;
 import io.schelm.cli.invocation.Invocation;
 import io.schelm.cli.invocation.InvocationCli;

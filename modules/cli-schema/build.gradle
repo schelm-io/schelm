@@ -13,6 +13,7 @@ groovyDependencies {
 
 // The Schema plugin's inferred groovy-5.1 Spock variant is unpublished.
 dependencies {
+    implementation project(':klum-cli')
     spock libs.spock.core
     api groovyDependencies.groovyVersionDependency
     api 'com.blackbuild.klum.ast:klum-ast-bean-validation'

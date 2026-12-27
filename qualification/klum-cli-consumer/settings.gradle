@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'engineStage'
+                    url = uri(providers.gradleProperty('klumCliRepository').get())
+                }
+            }
+            filter { includeGroup 'io.schelm' }
+        }
+        mavenCentral()
+    }
+}
+rootProject.name = 'klum-cli-consumer'
+
+apply from: file('../../gradle/dependency-locking.gradle')

@@ -44,7 +44,7 @@ subprojects { module ->
         if (coverageEnabled.get()) {
             module.pluginManager.apply('jacoco')
             module.tasks.withType(Test).configureEach { test ->
-                test.extensions.getByType(JacocoTaskExtension).includes = ['io.schelm.*']
+                test.extensions.getByType(JacocoTaskExtension).includes = ['io.schelm.*', 'com.blackbuild.klum.cli.*']
             }
         }
 

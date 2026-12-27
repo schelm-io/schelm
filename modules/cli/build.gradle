@@ -31,6 +31,7 @@ configurations {
 }
 
 dependencies {
+    implementation project(':klum-cli')
     implementation project(':schelm-cli-schema')
     implementation project(':schelm-runtime')
     spock libs.spock.core
@@ -40,7 +41,6 @@ dependencies {
     runtimeOnly project(':schelm-kubernetes-renderer')
     testImplementation 'org.apache.groovy:groovy-yaml'
     testImplementation 'org.apache.groovy:groovy-json'
-    implementation libs.picocli
     implementation platform(libs.cli.jackson.bom)
     implementation libs.jackson.core
     implementation platform(libs.cli.slf4j.bom)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli.invocation;
 
+import com.blackbuild.klum.cli.KlumCli;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
@@ -24,7 +25,7 @@ public final class SchemasHandler implements InvocationCli.Handler {
 
     @Override
     public void execute(InvocationCli.Context context) throws IOException {
-        InvocationCli.checkCancellation();
+        KlumCli.checkCancellation();
         exporter.export(new File(request.getCheckout()));
         if (context.level() != DiagnosticLevel.ERROR) {
             LoggerFactory.getLogger(SchemasHandler.class)

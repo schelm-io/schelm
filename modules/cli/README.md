@@ -433,8 +433,10 @@ escaping and precise disclosure rules.
 ## Invocation Schema
 
 The internal `schelm-cli-schema` module compiles the trusted Schemas and their
-KlumAST factories before the Java CLI compiles. The CLI reads their syntax and
-documentation metadata to build a fresh picocli grammar. Help and version use
+KlumAST factories before the Java CLI compiles. The [KlumCLI library](../klum-cli/README.md)
+reads their syntax and documentation metadata to build a fresh picocli grammar.
+ScHelm supplies its commands, diagnostics and handler bindings. The standalone
+launcher explicitly installs the KlumCLI process logging preset. Help and version use
 that grammar without constructing a Model or creating services. For a command,
 matched arguments and diagnostics populate one command tree. The matched command
 name stays in the CLI and selects the corresponding typed request from the

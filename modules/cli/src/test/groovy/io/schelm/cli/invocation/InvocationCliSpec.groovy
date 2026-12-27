@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli.invocation
 
-import com.blackbuild.klum.ast.Validate
-import com.blackbuild.klum.ast.runtime.KlumConstruction
 import com.blackbuild.klum.ast.runtime.KlumModelException
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
@@ -11,8 +9,6 @@ import io.schelm.cli.GitOpsDescriptor
 import spock.lang.Specification
 import spock.lang.Unroll
 import picocli.CommandLine
-import picocli.CommandLine.Model.CommandSpec
-import picocli.CommandLine.Model.OptionSpec
 
 class InvocationCliSpec extends Specification {
     List<Operation> handled = []
@@ -33,13 +29,17 @@ class InvocationCliSpec extends Specification {
 
     int run(List<String> args, Map<String, String> env = [:]) { probe.run(args as String[], env, out, err) }
 
+    private def construct(CommandLine.ParseResult parsing, Map<String, String> env) {
+        InvocationCli.CORE.construct(parsing, [:], { bound -> probe.applyDiagnostics(bound, env) })
+    }
+
     def 'concrete command declarations own the grammar and selected child has parent scope'() {
         expect:
         InvocationCli.commandTypes() == [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation]
 
         when:
         def cli = InvocationCli.grammar(out, err)
-        def completed = probe.construct(cli.parseArgs('-v', 'render', 'checkout with spaces',
+        def completed = construct(cli.parseArgs('-v', 'render', 'checkout with spaces',
                 '-e', 'test', '-o', 'output with spaces'), [:])
 
         then:
@@ -190,7 +190,7 @@ class InvocationCliSpec extends Specification {
 
     def 'stacktrace presence normalizes locally without parser state or an extra source fallback'() {
         when:
-        def completed = probe.construct(InvocationCli.grammar(out, err).parseArgs('-q', 'resolve', 'work', '-st'), [:])
+        def completed = construct(InvocationCli.grammar(out, err).parseArgs('-q', 'resolve', 'work', '-st'), [:])
 
         then:
         completed.model.tool.level == DiagnosticLevel.ERROR
@@ -210,74 +210,6 @@ class InvocationCliSpec extends Specification {
         (KlumObjectSupport.of(dormant).validation.result.issues*.member as Set) == ['checkout', 'environment'] as Set
     }
 
-    def 'a clean selected path passes even at the lowest configured failure threshold'() {
-        given:
-        def completed = InvocationCli.complete('resolve', [resolve: [checkout: 'active'], tool: [:]], [:])
-
-        when:
-        InvocationCli.verifySelected(completed.model, completed.selected, Validate.Level.NONE)
-
-        then:
-        noExceptionThrown()
-    }
-
-    def 'a supplied valid dormant field leaves its missing sibling finding nonfatal'() {
-        when:
-        def completed = InvocationCli.complete('resolve', [
-                tool: [:],
-                resolve: [checkout: 'active'],
-                render: [checkout: 'dormant']
-        ], [:])
-        probe.dispatch(completed, out, err)
-
-        then:
-        handled.first().is(completed.model.resolve)
-        completed.model.render.checkout == 'dormant'
-        KlumObjectSupport.of(completed.model.render).validation.result.issues*.member == ['environment']
-    }
-
-    def 'a supplied invalid dormant field blocks handler allocation'() {
-        when:
-        probe.dispatch(InvocationCli.complete('resolve', [
-                tool: [:],
-                resolve: [checkout: 'active'],
-                render: [checkout: 'dormant', output: ' ']
-        ], [:]), out, err)
-
-        then:
-        def failure = thrown(KlumValidationException)
-        (failure.validationResults*.issues.flatten()*.member as Set) == ['environment', 'output'] as Set
-        dependencies.empty
-    }
-
-    def 'a stored root constraint blocks dispatch before handler allocation'() {
-        when:
-        probe.dispatch(InvocationCli.complete('resolve', [resolve: [checkout: 'work']], [:]), out, err)
-
-        then:
-        def failure = thrown(KlumValidationException)
-        failure.validationResults*.issues.flatten()*.member == ['tool']
-        dependencies.empty
-    }
-
-    def 'explicit verification rejects a stored shared constraint'() {
-        given:
-        def model = KlumConstruction.withoutAutomaticVerification {
-            Invocation.Create.With {
-                tool { level null }
-                resolve { checkout 'work' }
-            }
-        }
-
-        when:
-        InvocationCli.verifySelected(model, model.resolve, Validate.Level.ERROR)
-
-        then:
-        def failure = thrown(KlumValidationException)
-        failure.validationResults*.issues.flatten()*.member == ['level']
-        failure.validationResults.first().is(KlumObjectSupport.of(model.tool).validation.result)
-    }
-
     def 'ordinary verification runs after successful construction and after a factory failure'() {
         given:
         assert run(['resolve', 'work']) == 0
@@ -289,7 +221,8 @@ class InvocationCliSpec extends Specification {
         thrown(KlumValidationException)
 
         when:
-        InvocationCli.complete('resolve', [resolve: [unknown: 'work'], tool: [:]], [:])
+        InvocationCli.CORE.construct(InvocationCli.grammar(out, err).parseArgs('resolve', 'work'),
+                [resolve: [unknown: 'work']], { bound -> probe.applyDiagnostics(bound, [:]) })
 
         then:
         thrown(KlumModelException)
@@ -445,9 +378,9 @@ class InvocationCliSpec extends Specification {
 
     def 'source labels distinguish env and semantic default from parser matches'() {
         when:
-        def envRequest = probe.construct(InvocationCli.grammar(out, err).parseArgs('resolve', 'work'),
+        def envRequest = construct(InvocationCli.grammar(out, err).parseArgs('resolve', 'work'),
                 [SCHELM_VERBOSITY: 'debug'])
-        def defaultRequest = probe.construct(InvocationCli.grammar(out, err).parseArgs('resolve', 'work'), [:])
+        def defaultRequest = construct(InvocationCli.grammar(out, err).parseArgs('resolve', 'work'), [:])
 
         then:
         envRequest.model.tool.level == DiagnosticLevel.DEBUG
@@ -472,61 +405,6 @@ class InvocationCliSpec extends Specification {
 
         then:
         thrown(RuntimeException)
-    }
-
-    def 'parser match controls preserve false zero empty String and empty collection without product flags'() {
-        given:
-        def grammar = CommandSpec.create().name('mapping-control')
-        grammar.addOption(OptionSpec.builder('--enabled').type(Boolean).arity('1').build())
-        grammar.addOption(OptionSpec.builder('--count').type(Integer).arity('1').build())
-        grammar.addOption(OptionSpec.builder('--text').type(String).arity('1').build())
-        grammar.addOption(OptionSpec.builder('--values').type(String[]).arity('0..*').build())
-        def parsed = new CommandLine(grammar).parseArgs('--enabled=false', '--count=0', '--text=', '--values')
-        Map supplied = [:]
-        ['enabled', 'count', 'text', 'values'].each { key ->
-            if (parsed.hasMatchedOption('--' + key)) supplied[key] = parsed.matchedOptionValue('--' + key, null)
-        }
-        supplied.values = (supplied.values as String[]).toList()
-
-        when:
-        def model = PresenceValues.Create.FromStruct(supplied)
-
-        then:
-        parsed.hasMatchedOption('--values')
-        supplied == [enabled: false, count: 0, text: '', values: []]
-        !model.enabled
-        model.count == 0
-        model.text == ''
-        model.values.empty
-        !new CommandLine(CommandSpec.create()).parseArgs().hasMatchedOption('--values')
-    }
-
-    def 'false zero empty String and explicitly empty collection survive source composition'() {
-        given:
-        Map lower = [enabled: true, count: 3, text: 'lower', values: ['lower']]
-        Map explicit = [enabled: false, count: 0, text: '', values: []]
-        // A source merger replaces supplied keys BEFORE Struct population; no truthy fallback or sequential overlay.
-        Map composed = lower + explicit
-
-        when:
-        def model = PresenceValues.Create.FromStruct(composed)
-
-        then:
-        !model.enabled
-        model.count == 0
-        model.text == ''
-        model.values.empty
-        PresenceValues.Create.FromStruct([:]).values == model.values
-        PresenceValues.Create.FromStruct([:]).text == 'fallback'
-        // Only the composition boundary needs to distinguish these two inputs.
-        explicit.containsKey('values')
-        !([:].containsKey('values'))
-
-        when:
-        def sequential = PresenceValues.Create.FromStruct(lower) { applyStruct(explicit) }
-
-        then:
-        sequential.values == ['lower'] // empty Struct collections do not clear earlier population
     }
 
     def 'fresh invocations reset selected path defaults and source records'() {

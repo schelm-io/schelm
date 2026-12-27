@@ -88,6 +88,9 @@ analysis and the coverage boundary in hosted CI.
   [reference Supplier](../../libraries/reference-supplier/README.md) or a
   specific [external producer](../../integration/external-producers/README.md).
   Use the same `-Dmaven.repo.local=/absolute/repository` for every build.
+- KlumCLI: `./gradlew :klum-cli:test` runs the owning tests. The
+  [finished-library replay](../../modules/klum-cli/README.md#verify-the-staged-library)
+  checks the callable and standalone logging paths against a fresh stage.
 - CLI: `./gradlew :schelm-cli:shadowJar` builds the executable.
   `./gradlew :schelm-cli:checkPublishedPackages` runs the CLI Package journeys and
   original-schema validators. Point `-Dmaven.repo.local` at the isolated

@@ -247,7 +247,8 @@ and its checks.
 | [qualification](qualification) | Staged publication and executable checks |
 
 The root Gradle build owns the Engine modules, tooling and reference platform
-Schema. The reference Supplier and example builds consume published JARs and
+Schema. It versions the [KlumCLI library](modules/klum-cli/README.md) and
+[ScHelm CLI](modules/cli/README.md) together. The reference Supplier and example builds consume published JARs and
 plugin markers. This repository provides generic target support and YAML
 rendering. The separately versioned
 [schelm-manifests](https://github.com/schelm-io/schelm-manifests) repository
