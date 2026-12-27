@@ -17,10 +17,7 @@ build() {
 
 # Construct engine artifacts, the CLI and all three plugin markers before independent consumption.
 engine clean publishToMavenLocal :schelm-cli:shadowDistTar "$@"
-"$root/gradlew" -p "$root/qualification/klum-cli-consumer" --console=plain \
-    "-PklumCliRepository=$repository" \
-    "-PklumCliVersion=${ORG_GRADLE_PROJECT_schelmEngineVersion:?Select the exact Engine version}" \
-    clean check "$@"
+bash "$root/qualification/qualify-klum-cli.sh" "$repository" "$@"
 bash "$root/integration/projection/verify.sh" --published "$repository" "$projection_evidence" "$@"
 (
     TIMEFORMAT='Published Maven consumer elapsed: %3R seconds'

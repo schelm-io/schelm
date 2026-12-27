@@ -3,9 +3,10 @@
 The engine CI workflow enables JaCoCo for the existing Gradle `Test` tasks in
 the root engine build, including the CLI's `publishedPackageTest`. After
 qualification succeeds, `engineCoverage` reads those execution files and
-compiled classes. It writes 13 XML reports, one per module including CLI
-Schema, from the shared execution data so that cross-module calls are
-credited to the module that owns the code. It schedules no tests or compilation. The workflow retains
+compiled classes. It writes 14 XML reports, one per module, including
+`klum-cli.xml` and the ScHelm CLI and CLI Schema reports. Shared root
+execution data credits cross-module calls to the module that owns the code.
+The report task schedules no tests or compilation. The workflow retains
 the reports with the qualified engine and manifests revisions in the
 `engine-coverage` artifact. The Actions log reports XML bytes and elapsed
 report and scanner time.
@@ -15,7 +16,8 @@ report and scanner time.
 | Production source | Included execution and limits |
 | --- | --- |
 | API, Runtime, and the handwritten Runtime descriptor Schemas | Root test-worker execution, including Java and Groovy classes loaded by those tests. The published Java consumer, the bounded-heap child JVM and the Maven consumer run separately. |
-| CLI, CLI Schema, Kubernetes Renderer, Target Support and Target YAML | Root test-worker execution, including calls across module boundaries. Separate CLI processes, the extracted distribution and standalone target consumers run without this agent. |
+| KlumCLI | Root test-worker execution and the coverage-enabled replay of the finished standalone logging probe. The ordinary callable probe runs outside this measurement. |
+| ScHelm CLI, CLI Schema, Kubernetes Renderer, Target Support and Target YAML | Root test-worker execution, including calls across module boundaries. Separate CLI processes, the extracted distribution and standalone target consumers run without this agent. |
 | Projection Compiler and Runtime | Both modules' compiled production classes are in the report. Coverage comes from any execution in root test workers. Standalone compiler and projection consumers use separately published artifacts and run outside those workers. |
 | Gradle plugins, Package SBOM, Test Support, and Reference Platform Schema | Existing root workers plus the published Supplier and Application Gradle builds described below. |
 
@@ -28,12 +30,21 @@ files with root worker data and matches them to the published plugin JAR.
 Other standalone Gradle probes and their child JVMs contribute functional
 qualification evidence.
 
-If the published-producer agent cannot be prepared or started in the
-preflight, those gates run without it. A successful producer that writes
-no execution data emits a warning. A nonzero producer exit still fails
-qualification. The advisory report step requires all three producer execution
-files and all expected module XML files before CI uploads coverage or
-runs Sonar analysis.
+The KlumCLI consumer first checks ordinary callable and standalone behavior.
+During coverage qualification it replays the same standalone probe with the
+pinned agent limited to the KlumCLI logging package. The report combines this
+execution data with root worker data using the finished KlumCLI JAR. A
+standalone-only verification requires JaCoCo to match executed
+`ProcessLogging` bytecode to that JAR before combining the data.
+
+Without coverage enabled, neither standalone path installs that agent. If the
+agent cannot be prepared or started in preflight, the functional gates still
+run. Missing standalone coverage or a failed instrumented replay produces a
+warning after an ordinary probe pass. A successful producer with no execution
+data also emits a warning. A nonzero ordinary probe or producer exit fails
+functional qualification. The advisory report step requires the standalone
+execution file, all three producer execution files and all expected module XML
+reports before CI uploads coverage or runs Sonar analysis.
 
 The scanner analyzes the root build's production Java and Groovy source sets
 and indexes ordinary tests as tests. Compiled AST-generated types and methods

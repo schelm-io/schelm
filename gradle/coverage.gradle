@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
 apply plugin: 'jacoco'
@@ -9,19 +10,26 @@ def engineTests = []
 def executionFiles = files()
 def expectedReports = files()
 def reportDirectory = layout.buildDirectory.dir('reports/jacoco/engineCoverage')
+def standaloneCoverageFile = providers.gradleProperty('schelmKlumCliCoverageData').map { rootProject.file(it) }
 def pluginCoverageData = providers.gradleProperty('schelmPluginCoverageData')
 def pluginExecutionFiles = files(pluginCoverageData.map { directory ->
     ['supplier', 'application', 'render-ide'].collect { new File(directory, "plugin-coverage-${it}.exec") }
 }.orElse([]))
 
-tasks.register('preparePluginCoverageAgent', Sync) {
+tasks.register('prepareQualificationCoverageAgent', Sync) {
     from({ zipTree(configurations.jacocoAgent.singleFile) }) { include 'jacocoagent.jar' }
-    into(layout.buildDirectory.dir('jacoco/plugin-agent'))
+    into(layout.buildDirectory.dir('jacoco/qualification-agent'))
 }
 def coverage = tasks.register('engineCoverage') {
     group = 'verification'
-    description = 'Report coverage from the existing instrumented engine Test tasks.'
+    description = 'Report coverage from the instrumented engine tests and published-artifact probes.'
     doLast {
+        if (standaloneCoverageFile.isPresent()) {
+            def data = standaloneCoverageFile.get()
+            if (!data.isFile() || data.length() == 0) {
+                throw new GradleException("Incomplete standalone KlumCLI coverage: ${data}")
+            }
+        }
         def missingPluginData = pluginExecutionFiles.findAll { !it.isFile() || it.length() == 0 }
         if (missingPluginData) {
             throw new GradleException("Incomplete published Gradle plugin coverage: ${missingPluginData*.name.join(', ')}")
@@ -69,6 +77,39 @@ subprojects { module ->
                 xml.outputLocation = xmlReport
                 html.required = false
                 csv.required = false
+            }
+        }
+        if (module.name == 'klum-cli' && standaloneCoverageFile.isPresent()) {
+            def repository = rootProject.file(providers.systemProperty('maven.repo.local').get())
+            def publication = new File(repository, "io/schelm/klum-cli/${module.version}/klum-cli-${module.version}.jar")
+            def verifyStandalone = module.tasks.register('verifyStandaloneLoggingCoverage', JacocoCoverageVerification) {
+                jacocoClasspath = rootProject.configurations.jacocoAnt
+                classDirectories.from(publication)
+                executionData.from(standaloneCoverageFile)
+                doFirst {
+                    new java.util.jar.JarFile(publication).withCloseable { jar ->
+                        if (jar.getJarEntry('com/blackbuild/klum/cli/logging/ProcessLogging.class') == null) {
+                            throw new GradleException("Published KlumCLI JAR lacks ProcessLogging: ${publication}")
+                        }
+                    }
+                }
+                // Match the standalone execution data to the published class without root-worker hits.
+                violationRules {
+                    rule {
+                        element = 'CLASS'
+                        includes = ['com.blackbuild.klum.cli.logging.ProcessLogging']
+                        limit {
+                            counter = 'INSTRUCTION'
+                            value = 'COVEREDCOUNT'
+                            minimum = 1
+                        }
+                    }
+                }
+            }
+            report.configure {
+                dependsOn(verifyStandalone)
+                classDirectories.setFrom(publication)
+                executionData.from(standaloneCoverageFile)
             }
         }
         coverage.configure { dependsOn(report) }

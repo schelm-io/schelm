@@ -100,6 +100,7 @@ jobs:
           /usr/bin/time -p ./gradlew --console=plain -PschelmCoverage=true \
             "-Dmaven.repo.local=$evidence/maven-local" \
             "-PschelmPluginCoverageData=$evidence/gradle-plugin" \
+            "-PschelmKlumCliCoverageData=$evidence/klum-cli-standalone.exec" \
             "-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH" :engineCoverage
           reports=(build/reports/jacoco/engineCoverage/*.xml)
           wc -c "${reports[@]}"

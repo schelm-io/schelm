@@ -52,9 +52,14 @@ def callableCheck = tasks.register('verifyCallable', JavaExec) {
         println "Callable runtime: ${product.first().id.componentIdentifier.displayName}"
     }
 }
+def coverageAgent = providers.gradleProperty('klumCliCoverageAgent')
 def standaloneCheck = tasks.register('verifyLogging', JavaExec) {
     classpath = sourceSets.standalone.runtimeClasspath
     mainClass = 'example.echo.StandaloneProbe'
     enableAssertions = true
+    if (coverageAgent.isPresent()) {
+        def data = layout.buildDirectory.file('jacoco/standalone.exec').get().asFile
+        jvmArgs "-javaagent:${file(coverageAgent.get())}=destfile=${data},append=false,includes=com.blackbuild.klum.cli.logging.*"
+    }
 }
 tasks.named('check') { dependsOn callableCheck, standaloneCheck }

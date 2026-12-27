@@ -83,6 +83,22 @@ trap retain_artifacts EXIT
 "$SCHELM_TARGETS_PYTHON" -m unittest discover -s qualification/security -p 'test_*.py' \
     2>&1 | tee "$evidence/security-regression.log"
 
+# Keep the preflighted agent outside the Engine build directory that the boundary runner cleans.
+coverage_agent=
+if [[ "${ORG_GRADLE_PROJECT_schelmCoverage:-}" == true ]]; then
+    agent="$root/build/jacoco/qualification-agent/jacocoagent.jar"
+    if {
+        ./gradlew --console=plain ${SCHELM_ENGINE_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH"} :prepareQualificationCoverageAgent &&
+            test -s "$agent" &&
+            cp "$agent" "$evidence/jacocoagent.jar" &&
+            "$JAVA_HOME/bin/java" "-javaagent:$evidence/jacocoagent.jar=output=none" -version
+    } 2>&1 | tee "$evidence/coverage-agent.log"; then
+        coverage_agent="$evidence/jacocoagent.jar"
+    else
+        echo '::warning::JaCoCo agent unavailable. Finished KlumCLI and published Gradle producer coverage will be incomplete.'
+    fi
+fi
+SCHELM_COVERAGE_AGENT="$coverage_agent" SCHELM_KLUM_CLI_COVERAGE_FILE="$evidence/klum-cli-standalone.exec" \
 bash qualification/artifact-boundaries.sh "$evidence/maven-local" "$evidence/projection" \
     -I "$root/qualification/groovy-baseline.gradle" \
     "-Dschelm.junit.directories=$evidence/junit-directories.txt" \
@@ -116,21 +132,7 @@ cli="$root/modules/cli/build/libs/schelm-cli.jar"
     -e "assert GroovySystem.version == '5.1.3'; println GroovySystem.version" \
     2>&1 | tee "$evidence/cli-groovy.txt"
 
-# The producer builds live outside this checkout and load only published markers/artifacts.
-plugin_coverage_agent=
-if [[ "${ORG_GRADLE_PROJECT_schelmCoverage:-}" == true ]]; then
-    agent="$root/build/jacoco/plugin-agent/jacocoagent.jar"
-    if {
-        ./gradlew --console=plain ${SCHELM_ENGINE_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH"} :preparePluginCoverageAgent &&
-            test -s "$agent" &&
-            "$JAVA_HOME/bin/java" "-javaagent:$agent=output=none" -version
-    } 2>&1 | tee "$evidence/plugin-coverage-agent.log"; then
-        plugin_coverage_agent="$agent"
-    else
-        echo '::warning::JaCoCo agent unavailable. Published Gradle producer coverage will be incomplete.'
-    fi
-fi
-SCHELM_PLUGIN_COVERAGE_AGENT="$plugin_coverage_agent" \
+SCHELM_PLUGIN_COVERAGE_AGENT="$coverage_agent" \
 "$SCHELM_TARGETS_PYTHON" qualification/qualify-gradle-plugin.py \
     "$evidence/maven-local" "$cli" "$evidence/gradle-plugin" \
     2>&1 | tee "$evidence/gradle-plugin.log"
