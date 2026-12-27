@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.blackbuild.klum.cli
+
+import org.snakeyaml.engine.v2.api.Load
+import org.snakeyaml.engine.v2.api.LoadSettings
+import picocli.CommandLine
+import picocli.CommandLine.Model.OptionSpec
+import spock.lang.Specification
+
+class CliAuthoringSpec extends Specification {
+    private static Map<String, Object> decode(String text) {
+        Object value
+        try {
+            value = new Load(LoadSettings.builder().setAllowDuplicateKeys(false).build()).loadFromString(text)
+        } catch (org.snakeyaml.engine.v2.exceptions.YamlEngineException failure) {
+            throw new IllegalArgumentException('Expected a mapping', failure)
+        }
+        if (!(value instanceof Map)) throw new IllegalArgumentException('Expected a mapping')
+        value
+    }
+
+    private static CommandLine grammar(Map<String, Class<?>> commands, Class<?> root = CliAuthoringRoot) {
+        KlumCli.grammar('notes', 'notes 1', root, commands,
+                new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()),
+                { spec -> KlumCli.addSharedOption(spec, 'bundle', 'output', OptionSpec.builder('--quiet')) },
+                CliAuthoringSpec::decode)
+    }
+
+    def 'supplied fields use structural input names and report their Schema members'() {
+        given:
+        def command = grammar(notes: CliAuthoringFixture).subcommands.notes.commandSpec
+
+        expect:
+        KlumCli.inputs(command).suppliedMembers([noteInput: '']).contains('note')
+        KlumCli.inputs(command).suppliedMembers([note: '']).empty
+    }
+
+    def 'subcommands inherit independent automatic policies and explicit syntax wins'() {
+        given:
+        def cli = grammar(inherited: CliInheritedFixture, sibling: CliInheritedFixture,
+            explicit: CliExplicitOnlyFixture, longOnly: CliLongOnlyFixture)
+        def spec = { command -> cli.subcommands[command].commandSpec }
+
+        expect:
+        spec('inherited').findOption('--confirmed').names().toList() == ['-c', '--confirmed']
+        spec('inherited').findOption('--choice').names().toList() == ['--choice']
+        spec('sibling').findOption('-n').names().toList() == ['-n', '--note']
+        spec('explicit').findOption('--confirmed') == null
+        spec('explicit').findOption('--custom').names().toList() == ['--custom', '-x']
+        spec('explicit').findOption('--custom').description().toList() == ['Explicit terminal wording.']
+        spec('longOnly').findOption('--label').names().toList() == ['--label']
+        ['--hidden', '--computed', '--arbitrary', '--received', '--metaClass'].every {
+            spec('inherited').findOption(it) == null
+        }
+    }
+
+    def 'inherited bundled options retain placement and match on both sides of the verb'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs(*args)
+        def sources = [:]
+
+        expect:
+        KlumCli.inputs(parsed.commandSpec()).bind(parsed, [:], sources) == [tag: 'label', bundle: [output: 'chosen']]
+        sources == [tag: 'argv', output: 'argv']
+        cli.subcommands.notes.usageMessage.contains('Shared inputs')
+
+        where:
+        args << [['-t', 'label', '-o', 'chosen', 'notes'], ['notes', '--output', 'chosen', '--tag', 'label']]
+    }
+
+    def 'compiled typed virtual setter consumes a YAML mapping through FromStruct'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs('notes', '--note={text: hello}').subcommand()
+        def sources = [:]
+
+        when:
+        def body = KlumCli.inputs(parsed.commandSpec()).bind(parsed, [:], sources)
+        def model = CliAuthoringFixture.Create.FromStruct(body)
+
+        then:
+        body == [noteInput: [text: 'hello']]
+        model.received == 'hello'
+        sources == [note: 'argv']
+        cli.subcommands.notes.usageMessage.contains('Apply a nested note.')
+        cli.subcommands.notes.usageMessage.contains('Note containing the text to apply.')
+        !cli.subcommands.notes.usageMessage.contains('--noteInput')
+    }
+
+    def 'CLI-only input rejects config presence before an argv override can replace it'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs('notes', *override).subcommand()
+
+        when:
+        KlumCli.inputs(parsed.commandSpec()).bind(parsed, [noteInput: rejected], [:])
+
+        then:
+        def failure = thrown(KlumCli.InputFailure)
+        failure.message == 'Config input is not allowed at /notes/noteInput'
+        failure.cause == null
+        !Arrays.toString(failure.stackTrace).contains('REJECTED_VALUE')
+
+        where:
+        override                          | rejected
+        []                                | [text: 'REJECTED_VALUE']
+        ['--note={text: allowed}']         | [text: 'REJECTED_VALUE']
+        ['--note={text: allowed}']         | false
+        []                                | null
+    }
+
+    def 'an ordinary CLI-only field rejects config before matching argv'() {
+        given:
+        def parsed = grammar(notes: CliAuthoringFixture).parseArgs('notes', '--localCode=chosen').subcommand()
+        def inputs = KlumCli.inputs(parsed.commandSpec())
+        assert inputs.bind(parsed, [:], [:]) == [localCode: 'chosen']
+
+        when:
+        inputs.bind(parsed, [localCode: 'REJECTED_VALUE'], [:])
+
+        then:
+        def failure = thrown(KlumCli.InputFailure)
+        failure.message.endsWith('/notes/localCode')
+        !failure.message.contains('REJECTED_VALUE')
+    }
+
+    def 'unsupported source declarations cannot leave a config restriction unenforced'() {
+        when:
+        grammar([notes: command])
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains(reason)
+        failure.message.contains(command.simpleName)
+
+        where:
+        command                     | reason
+        CliUnsupportedSource        | '@CliOnly requires an admitted CLI input'
+        CliBundleSource             | 'Declare @CliOnly on individual bundle inputs'
+        CliUnsupportedStructProfile | 'requires identity Struct naming'
+    }
+
+    def 'explicit CLI syntax on an unsupported field fails during grammar creation'() {
+        when:
+        grammar([notes: command])
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains('@CliSyntax')
+        failure.message.contains("int ${command.name}.replicas")
+        failure.message.contains('/notes')
+
+        where:
+        command << [CliUnsupportedOptionFixture, CliUnsupportedPositionalFixture]
+    }
+
+    def 'hidden and unannotated unsupported fields are omitted from the grammar'() {
+        given:
+        def cli = grammar(notes: CliUnsupportedOptOutFixture)
+        def spec = cli.subcommands.notes.commandSpec
+
+        expect:
+        spec.findOption('--replicas') == null
+        spec.findOption('--port') == null
+        spec.positionalParameters().empty
+    }
+
+    def 'config eligibility is independent of visibility, and value presence survives argv binding'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs('notes', *argv).subcommand()
+
+        when:
+        def input = KlumCli.inputs(parsed.commandSpec()).bind(parsed, config, [:])
+        def model = CliAuthoringFixture.Create.FromStruct(input)
+
+        then:
+        input == expected
+        model.confirmed == confirmed
+        model.hidden == expected.hidden
+
+        where:
+        argv                    | config                        | expected                      | confirmed
+        []                      | [:]                           | [:]                           | true
+        []                      | [confirmed: false, hidden: ''] | [confirmed: false, hidden: ''] | false
+        ['--confirmed=false']   | [confirmed: true]             | [confirmed: false]            | false
+        ['--confirmed=true']    | [confirmed: false]            | [confirmed: true]             | true
+    }
+
+    def 'invalid boolean and invalid mapping cannot fall back to config or schema defaults'() {
+        when:
+        grammar(notes: CliAuthoringFixture).parseArgs('notes', token)
+
+        then:
+        thrown(CommandLine.ParameterException)
+
+        where:
+        token << ['--confirmed=invalid', '--confirmed=', '--note=invalid', '--note={text: one, text: two}']
+    }
+
+    def 'conflicting grammar fails before parsing help and identifies the declarations'() {
+        when:
+        grammar([conflict: command], root).parseArgs('conflict', '--help')
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains(name)
+        failure.message.contains(first)
+        failure.message.contains(second)
+        failure.message.contains('conflict')
+
+        where:
+        command                 | root             | name         | first              | second
+        CliCollidingAliases     | CliAuthoringRoot | '-e'         | 'environment'      | 'endpoint'
+        CliCollidingBundle      | CliAuthoringRoot | '-o'         | 'output'           | 'other'
+        CliCollidingHelp        | CliAuthoringRoot | '--help'     | 'built-in --help'   | 'help'
+        CliCollidingDiagnostics | CliAuthoringRoot | '--quiet'    | 'CliAuthoringBundle.output'  | 'label'
+        CliCollidingProperties  | CliAuthoringRoot | 'noteInput'  | 'note'             | 'entry'
+    }
+}

@@ -14,6 +14,8 @@ include 'schelm-api'
 project(':schelm-api').projectDir = file('modules/api')
 include 'schelm-runtime'
 project(':schelm-runtime').projectDir = file('modules/runtime')
+include 'klum-cli'
+project(':klum-cli').projectDir = file('modules/klum-cli')
 include 'schelm-cli'
 project(':schelm-cli').projectDir = file('modules/cli')
 include 'schelm-cli-schema'

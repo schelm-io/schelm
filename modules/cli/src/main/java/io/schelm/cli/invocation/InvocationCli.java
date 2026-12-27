@@ -2,13 +2,12 @@
 package io.schelm.cli.invocation;
 
 import com.blackbuild.klum.ast.Struct;
-import com.blackbuild.klum.ast.Validate;
-import com.blackbuild.klum.ast.runtime.KlumConstruction;
-import com.blackbuild.klum.ast.runtime.KlumObjectSupport;
-import com.blackbuild.klum.ast.runtime.KlumSchemaSupport;
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException;
-import com.blackbuild.klum.ast.runtime.validation.KlumValidationResult;
+import com.blackbuild.klum.cli.KlumCli;
+import com.blackbuild.klum.cli.KlumCli.InputFailure;
+import io.schelm.api.ModelFileLoader;
 import io.schelm.cli.ExitStatus;
+import io.schelm.cli.SchelmCli;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.OptionSpec;
@@ -21,18 +20,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CancellationException;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import static picocli.CommandLine.Model.UsageMessageSpec.SECTION_KEY_OPTION_LIST;
-
-/**
- * Builds a fresh picocli grammar for each call and constructs one validated
- * invocation from matched input. Help and version bypass Model construction and
- * the handler factory.
- */
+/** Binds ScHelm commands and diagnostic policy to the KlumCLI invocation lifecycle. */
 public final class InvocationCli {
     /** Selected operation with its request and service dependencies already bound. */
     @FunctionalInterface
@@ -48,13 +40,6 @@ public final class InvocationCli {
      * @param stacktrace whether to include technical exception details
      */
     public record Context(DiagnosticLevel level, PrintWriter out, PrintWriter err, boolean stacktrace) {}
-
-    /** Completed Model and named input sources for the adapter's construction boundary. */
-    record Completed(Invocation model, Operation selected, Map<String, String> sources) {}
-
-    static final class InputFailure extends RuntimeException {
-        InputFailure(String message) { super(message); }
-    }
 
     private final Function<Operation, Handler> handlers;
     private final Consumer<Invocation> constructed;
@@ -77,7 +62,11 @@ public final class InvocationCli {
         this.failureReported = failureReported;
     }
 
-    private static final Map<String, Class<? extends Operation>> COMMAND_TYPES = commandTypes();
+    private static final String VERSION = "schelm "
+            + Objects.requireNonNullElse(SchelmCli.class.getPackage().getImplementationVersion(), "development");
+    static final KlumCli<Invocation, Operation> CORE = new KlumCli<>("schelm", VERSION, Invocation.class,
+            commandTypes(), tree -> Invocation.Create.FromStruct(tree, "invocation"),
+            Invocation::getCommands, model -> List.of(model.getTool()));
 
     static Map<String, Class<? extends Operation>> commandTypes() {
         // The same concrete Operation declarations supply the Model Cluster.
@@ -107,49 +96,17 @@ public final class InvocationCli {
         return tokens;
     }
 
-    private static CommandSpec node(String name, CliInputs inputs) {
-        var version = InvocationCli.class.getPackage().getImplementationVersion();
-        var spec = CommandSpec.wrapWithoutInspection(inputs).name(name).mixinStandardHelpOptions(true)
-                .version("schelm " + Objects.requireNonNullElse(version, "development"));
-        spec.usageMessage().width(100)
-                .footer("Exit status API: https://github.com/schelm-io/schelm/blob/main/docs/reference/exit-status.md");
-        spec.usageMessage().sectionMap().put(SECTION_KEY_OPTION_LIST, CliInputs::optionHelp);
-        return spec;
-    }
-
     static CommandLine grammar(PrintWriter out, PrintWriter err) {
-        return grammar(Invocation.class, COMMAND_TYPES, out, err);
+        return CORE.grammar(out, err, root -> {
+            root.usageMessage().footer(
+                    "Exit status API: https://github.com/schelm-io/schelm/blob/main/docs/reference/exit-status.md");
+            addDiagnosticOptions(root);
+        }, text -> ModelFileLoader.readYaml(text, "argv"));
     }
 
-    static CommandLine grammar(Class<?> rootSchema, Map<String, ? extends Class<?>> commands,
-                               PrintWriter out, PrintWriter err) {
-        var policy = CliInputs.Policy.DEFAULT.at(rootSchema);
-        var shared = CliInputs.discover(rootSchema, policy, "");
-        var root = node("schelm", shared);
-        shared.register(root, true);
-        if (rootSchema == Invocation.class) addDiagnosticOptions(root, shared);
-        commands.forEach((alias, concrete) -> {
-            var inputs = CliInputs.discover(concrete, policy.at(concrete), "/" + alias);
-            var child = node(alias, inputs);
-            String description = CliInputs.summary(concrete);
-            if (!description.isEmpty()) child.usageMessage().description(description);
-            // Attach inherited options before checking the local scope for collisions.
-            root.addSubcommand(alias, child);
-            inputs.register(child, false);
-        });
-        var cli = new CommandLine(root).setOut(out).setErr(err).setExpandAtFiles(false);
-        cli.setColorScheme(CommandLine.Help.defaultColorScheme(CommandLine.Help.Ansi.OFF));
-        return cli;
-    }
-
-    static CliInputs inputs(CommandSpec command) {
-        return (CliInputs) command.userObject();
-    }
-
-    private static void addDiagnosticOptions(CommandSpec root, CliInputs shared) {
-        var level = shared.inBundle("tool", "level");
-        var stacktrace = shared.inBundle("tool", "stacktrace");
-        String semantic = String.join(" ", level.help()) + " Semantic default: " + token(ToolScope.DEFAULT_LEVEL) + ".";
+    private static void addDiagnosticOptions(CommandSpec root) {
+        String semantic = String.join(" ", KlumCli.sharedHelp(root, "tool", "level"))
+                + " Semantic default: " + token(ToolScope.DEFAULT_LEVEL) + ".";
         // Picocli admits attached assignments even with arity 0.
         CommandLine.IParameterPreprocessor noValue = (args, command, argument, info) -> {
             if ("=".equals(info.get("separator"))) {
@@ -157,16 +114,13 @@ public final class InvocationCli {
             }
             return false; // Resume ordinary parsing, including -vv clusters.
         };
-        CliInputs.addOption(root, OptionSpec.builder("-v", "--verbose").userObject(level).type(boolean[].class).arity("0").preprocessor(noValue)
-                .scopeType(CommandLine.ScopeType.INHERIT)
+        KlumCli.addSharedOption(root, "tool", "level", OptionSpec.builder("-v", "--verbose").type(boolean[].class).arity("0").preprocessor(noValue)
                 .description("Increase detail: once DEBUG, twice or more TRACE; combines before/after the verb.",
-                        semantic, "Without -v/-q, SCHELM_VERBOSITY accepts: " + String.join(", ", LEVEL_TOKENS.keySet())).build());
-        CliInputs.addOption(root, OptionSpec.builder("-st", "--stacktrace").userObject(stacktrace).type(boolean[].class).arity("0").preprocessor(noValue)
-                .scopeType(CommandLine.ScopeType.INHERIT)
-                .description("Show JVM technical details; credential-owned errors omit messages; automatic with DEBUG/TRACE.").build());
-        CliInputs.addOption(root, OptionSpec.builder("-q", "--quiet").userObject(level).type(boolean[].class).arity("0").preprocessor(noValue)
-                .scopeType(CommandLine.ScopeType.INHERIT)
-                .description("Use ERROR; conflicts with any -v/--verbose on the selected command path.").build());
+                        semantic, "Without -v/-q, SCHELM_VERBOSITY accepts: " + String.join(", ", LEVEL_TOKENS.keySet())));
+        KlumCli.addSharedOption(root, "tool", "stacktrace", OptionSpec.builder("-st", "--stacktrace").type(boolean[].class).arity("0").preprocessor(noValue)
+                .description("Show JVM technical details; credential-owned errors omit messages; automatic with DEBUG/TRACE."));
+        KlumCli.addSharedOption(root, "tool", "level", OptionSpec.builder("-q", "--quiet").type(boolean[].class).arity("0").preprocessor(noValue)
+                .description("Use ERROR; conflicts with any -v/--verbose on the selected command path."));
     }
 
     private record DiagnosticFlags(long verbose, boolean quiet, boolean requested) {
@@ -192,104 +146,46 @@ public final class InvocationCli {
         }
     }
 
-    Completed construct(CommandLine.ParseResult parsed, Map<String, String> env) {
-        var selected = parsed.subcommand();
-        if (selected == null) {
-            selectRecognizedDiagnostics(parsed);
-            throw new InputFailure("Select resolve, render, schemas or promote; use --help");
-        }
-        String alias = selected.commandSpec().name();
-        Map<String, String> sources = new LinkedHashMap<>();
-        var body = inputs(selected.commandSpec()).bind(selected, Map.of(), sources);
-        var shared = inputs(parsed.commandSpec());
-        var sharedInput = shared.bind(parsed, Map.of(), sources);
-        var tool = CliInputs.bundleInput(sharedInput, "tool");
-        var levelInput = shared.inBundle("tool", "level");
-        var traceInput = shared.inBundle("tool", "stacktrace");
-
-        var flags = DiagnosticFlags.matched(parsed);
+    void applyDiagnostics(KlumCli.Bound bound, Map<String, String> env) {
+        var tool = new LinkedHashMap<String, Object>();
+        var sources = bound.sources();
+        var flags = DiagnosticFlags.matched(bound.parsing());
         if (flags.requested()) levelSelected.accept(ToolScope.DEFAULT_LEVEL, true);
         if (flags.conflicting()) throw new InputFailure("Cannot combine quiet and verbose");
 
         DiagnosticLevel level = flags.level();
         if (flags.quiet() || flags.verbose() > 0) {
-            tool.put(levelInput.structuralName(), token(level));
-            sources.put(levelInput.member(), "argv");
-        } else if (!levelInput.cliOnly() && env.containsKey("SCHELM_VERBOSITY")) {
+            tool.put("level", token(level));
+            sources.put("level", "argv");
+        } else if (env.containsKey("SCHELM_VERBOSITY")) {
             // Do not read an overridden fallback.
             String value = env.get("SCHELM_VERBOSITY");
             level = LEVEL_TOKENS.get(value);
             if (level == null) {
                 throw new InputFailure("Invalid SCHELM_VERBOSITY; expected error, info, debug or trace (lowercase)");
             }
-            tool.put(levelInput.structuralName(), value);
-            sources.put(levelInput.member(), "SCHELM_VERBOSITY");
+            tool.put("level", value);
+            sources.put("level", "SCHELM_VERBOSITY");
         } else {
-            sources.put(levelInput.member(), "schema-default");
+            sources.put("level", "schema-default");
         }
 
         if (flags.requested()) {
-            tool.put(traceInput.structuralName(), true);
-            sources.put(traceInput.member(), "argv");
+            tool.put("stacktrace", true);
+            sources.put("stacktrace", "argv");
         }
         levelSelected.accept(level, flags.requested());
-        sharedInput.put("tool", tool);
-        sharedInput.put(alias, body);
-        var completed = complete(alias, sharedInput, sources);
-        constructed.accept(completed.model());
-        return completed;
+        bound.input().put("tool", tool);
     }
 
-    static Completed complete(String command, Map<String, Object> input, Map<String, String> sources) {
-        Map<String, Object> tree = new LinkedHashMap<>();
-        COMMAND_TYPES.keySet().forEach(name -> tree.put(name, Map.of()));
-        tree.putAll(input);
-        Invocation model = KlumConstruction.withoutAutomaticVerification(
-                () -> Invocation.Create.FromStruct(tree, "invocation"));
-
-        var commands = model.getCommands();
-        var selected = Objects.requireNonNull(commands.get(command));
-        var failLevel = KlumSchemaSupport.getKlumValidation().getFailLevel();
-        verifySelected(model, selected, failLevel);
-        commands.forEach((name, request) -> {
-            if (request != selected && input.get(name) instanceof Map<?, ?> supplied && !supplied.isEmpty()) {
-                verifySuppliedDormantFields(name, request, supplied, failLevel);
-            }
+    void dispatch(KlumCli.Completed<Invocation, Operation> completed, PrintWriter out, PrintWriter err) throws Exception {
+        CORE.dispatch(completed, out, err, selected -> {
+            var handler = handlers.apply(selected);
+            if (handler == null) return null;
+            var scope = selected.getInvocation().getTool();
+            return (output, diagnostic) -> handler.execute(new Context(
+                    scope.getLevel(), output, diagnostic, scope.showStacktraces()));
         });
-        return new Completed(model, selected, Map.copyOf(sources));
-    }
-
-    static void verifySelected(Invocation model, Operation selected, Validate.Level failLevel) {
-        var root = KlumObjectSupport.of(model).getValidation().getResult();
-        if (root != null) KlumValidationResult.throwOn(List.of(root), failLevel);
-        KlumObjectSupport.of(model.getTool()).getValidation().verify(failLevel);
-        KlumObjectSupport.of(selected).getValidation().verify(failLevel);
-    }
-
-    private static void verifySuppliedDormantFields(String name, Operation request,
-                                                     Map<?, ?> supplied, Validate.Level failLevel) {
-        var policy = CliInputs.Policy.DEFAULT.at(Invocation.class).at(request.getClass());
-        var suppliedMembers = CliInputs.discover(request.getClass(), policy, "/" + name).suppliedMembers(supplied);
-        // Keep findings on omitted fields in the original result, even when they are nonfatal.
-        var result = KlumObjectSupport.of(request).getValidation().getResult();
-        if (result != null && result.getIssues().stream().anyMatch(issue ->
-                suppliedMembers.contains(issue.getMember()) && issue.getLevel().equalOrWorseThen(failLevel))) {
-            throw new KlumValidationException(List.of(result));
-        }
-    }
-
-    /** Checks cooperative cancellation without clearing the thread interrupt flag. */
-    public static void checkCancellation() {
-        if (Thread.currentThread().isInterrupted()) throw new CancellationException("Invocation interrupted");
-    }
-
-    void dispatch(Completed completed, PrintWriter out, PrintWriter err) throws Exception {
-        Operation selected = completed.selected();
-        checkCancellation();
-        Handler handler = handlers.apply(selected);
-        if (handler == null) throw new IllegalStateException("No explicitly bound handler");
-        var scope = selected.getInvocation().getTool();
-        handler.execute(new Context(scope.getLevel(), out, err, scope.showStacktraces()));
     }
 
     private void selectRecognizedDiagnostics(CommandLine.ParseResult parsed) {
@@ -310,25 +206,23 @@ public final class InvocationCli {
      */
     public int run(String[] argv, Map<String, String> env, PrintWriter out, PrintWriter err) throws Exception {
         var cli = grammar(out, err);
-        CommandLine.ParseResult parsed;
+        KlumCli.Completed<Invocation, Operation> completed;
         try {
-            parsed = cli.parseArgs(argv);
+            var result = CORE.prepare(cli, argv, Map::of, bound -> applyDiagnostics(bound, env));
+            if (result.isEmpty()) return ExitStatus.SUCCESS.code();
+            completed = result.get();
         } catch (CommandLine.ParameterException expected) {
             // Parser messages and tokens may contain input the caller should keep private.
             selectRecognizedDiagnostics(cli.getParseResult());
             return report("Invalid command arguments; use --help", expected, err, ExitStatus.USAGE);
-        }
-        if (CommandLine.printHelpIfRequested(parsed)) return ExitStatus.SUCCESS.code();
-
-        checkCancellation();
-        Completed completed;
-        try {
-            completed = construct(parsed, env);
         } catch (InputFailure expected) {
+            if (cli.getParseResult().subcommand() == null) {
+                selectRecognizedDiagnostics(cli.getParseResult());
+                return report("Select resolve, render, schemas or promote; use --help", expected, err, ExitStatus.USAGE);
+            }
             return report(expected.getMessage(), expected, err, ExitStatus.USAGE);
         } catch (KlumValidationException expected) {
-            var admitted = new ArrayList<>(inputs(parsed.commandSpec()).members());
-            admitted.addAll(inputs(parsed.subcommand().commandSpec()).members());
+            var admitted = KlumCli.admittedMembers(cli.getParseResult());
             var members = expected.getValidationResults().stream().flatMap(result -> result.getIssues().stream())
                     .map(issue -> issue.getMember()).filter(admitted::contains).distinct().toList();
             String message = members.isEmpty()
@@ -337,9 +231,8 @@ public final class InvocationCli {
             return report(message, expected, err, ExitStatus.CONFIGURATION);
         }
 
+        constructed.accept(completed.model());
         dispatch(completed, out, err);
-        out.flush();
-        err.flush();
         return ExitStatus.SUCCESS.code();
     }
 

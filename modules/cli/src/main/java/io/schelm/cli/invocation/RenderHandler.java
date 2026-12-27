@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli.invocation;
 
+import com.blackbuild.klum.cli.KlumCli;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.cli.RenderOutputPolicy;
 
@@ -23,7 +24,7 @@ public final class RenderHandler implements InvocationCli.Handler {
 
     @Override
     public void execute(InvocationCli.Context context) throws IOException {
-        InvocationCli.checkCancellation();
+        KlumCli.checkCancellation();
         output.execute(new File(request.getCheckout()), request.getEnvironment(), request.getOutput(), context.out(), renderer);
     }
 }

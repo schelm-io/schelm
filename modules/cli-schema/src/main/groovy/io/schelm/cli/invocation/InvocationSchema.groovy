@@ -3,6 +3,10 @@ package io.schelm.cli.invocation
 
 import com.blackbuild.klum.ast.*
 import com.blackbuild.klum.ast.layer3.Cluster
+import com.blackbuild.klum.cli.CliPolicy
+import com.blackbuild.klum.cli.CliScope
+import com.blackbuild.klum.cli.CliSetting
+import com.blackbuild.klum.cli.CliSyntax
 
 /** Configured command tree with shared diagnostic inputs. */
 @DSL

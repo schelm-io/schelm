@@ -43,15 +43,16 @@ class CliContractExecutableSpec extends Specification {
                     System.getProperty('schelm.cli.validator.version')
             ['picocli/CommandLine.class', 'io/schelm/cli/invocation/Invocation.class',
              'io/schelm/cli/invocation/InvocationCli.class',
+             'com/blackbuild/klum/cli/KlumCli.class',
+             'com/blackbuild/klum/cli/logging/process-logback.xml',
              'META-INF/services/org.slf4j.spi.SLF4JServiceProvider',
-             'META-INF/services/ch.qos.logback.classic.spi.Configurator',
              'org/slf4j/bridge/SLF4JBridgeHandler.class',
              'META-INF/services/org.codehaus.groovy.transform.ASTTransformation',
              'META-INF/services/com.blackbuild.klum.ast.runtime.PhaseAction',
              'META-INF/services/com.blackbuild.klum.ast.runtime.validation.InstanceValidator'].each { assert jar.getJarEntry(it) != null }
             assert jar.entries().toList().every { !it.name.contains('HierarchyProbe') && !it.name.contains('PublicationFailureLauncher') && !it.name.contains('DiagnosticFailureLauncher') && !it.name.startsWith('com/google/inject/') }
             assert jar.getInputStream(jar.getJarEntry('META-INF/services/org.slf4j.spi.SLF4JServiceProvider')).getText('UTF-8').trim() == 'ch.qos.logback.classic.spi.LogbackServiceProvider'
-            assert jar.getInputStream(jar.getJarEntry('META-INF/services/ch.qos.logback.classic.spi.Configurator')).getText('UTF-8').trim() == ProcessLogConfigurator.name
+            assert jar.getJarEntry('META-INF/services/ch.qos.logback.classic.spi.Configurator') == null
             assert jar.getJarEntry('org/slf4j/impl/StaticLoggerBinder.class') == null
             assert jar.getJarEntry('io/schelm/cli/TechnicalTrace.class') == null
             def validators = jar.getInputStream(jar.getJarEntry('META-INF/services/com.blackbuild.klum.ast.runtime.validation.InstanceValidator')).withCloseable { it.getText('UTF-8') }
@@ -459,7 +460,7 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
         result.out.empty
         result.err.contains('Select resolve, render, schemas or promote')
         result.err.contains('\tat ')
-        result.err.contains('InvocationCli$InputFailure')
+        result.err.contains('KlumCli$InputFailure')
         !result.err.contains('SECRET_')
 
         where:

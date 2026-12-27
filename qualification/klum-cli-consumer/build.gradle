@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+plugins {
+    id 'application'
+    id 'groovy'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+application {
+    mainClass = 'example.echo.EchoCli'
+}
+
+sourceSets {
+    callable
+    standalone
+}
+
+configurations.callableImplementation.extendsFrom(configurations.implementation)
+configurations.standaloneImplementation.extendsFrom(configurations.implementation)
+
+dependencyLocking { ignoredDependencies.add('io.schelm:klum-cli') }
+
+def candidate = providers.gradleProperty('klumCliVersion').get()
+dependencies {
+    implementation "io.schelm:klum-cli:$candidate"
+    implementation 'org.apache.groovy:groovy:5.1.3'
+    compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.5'
+
+    callableImplementation sourceSets.main.output
+    standaloneImplementation sourceSets.main.output
+    standaloneImplementation 'org.slf4j:jul-to-slf4j:2.0.20'
+    standaloneImplementation 'ch.qos.logback:logback-classic:1.6.8'
+}
+
+def callableCheck = tasks.register('verifyCallable', JavaExec) {
+    classpath = sourceSets.callable.runtimeClasspath
+    mainClass = 'example.echo.CallableProbe'
+    enableAssertions = true
+    doFirst {
+        def runtime = configurations.callableRuntimeClasspath.incoming.artifacts.artifacts
+        def product = runtime.findAll { it.id.componentIdentifier instanceof ModuleComponentIdentifier &&
+                it.id.componentIdentifier.group == 'io.schelm' }
+        assert product.size() == 1
+        assert product.first().id.componentIdentifier.module == 'klum-cli'
+        assert product.first().id.componentIdentifier.version == candidate
+        assert product.first().file.name == "klum-cli-${candidate}.jar"
+        assert runtime.every { !it.file.name.startsWith('logback-') && !it.file.name.startsWith('jul-to-slf4j-') }
+        println "Callable runtime: ${product.first().id.componentIdentifier.displayName}"
+    }
+}
+def coverageAgent = providers.gradleProperty('klumCliCoverageAgent')
+def standaloneCheck = tasks.register('verifyLogging', JavaExec) {
+    classpath = sourceSets.standalone.runtimeClasspath
+    mainClass = 'example.echo.StandaloneProbe'
+    enableAssertions = true
+    if (coverageAgent.isPresent()) {
+        def data = layout.buildDirectory.file('jacoco/standalone.exec').get().asFile
+        jvmArgs "-javaagent:${file(coverageAgent.get())}=destfile=${data},append=false,includes=com.blackbuild.klum.cli.logging.*"
+    }
+}
+tasks.named('check') { dependsOn callableCheck, standaloneCheck }

@@ -1,0 +1,22 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :dependencies --write-locks
+ch.qos.logback:logback-classic:1.6.8=standaloneCompileClasspath,standaloneRuntimeClasspath
+ch.qos.logback:logback-core:1.6.8=standaloneCompileClasspath,standaloneRuntimeClasspath
+com.blackbuild.annodocimal:anno-docimal-annotations:1.0.2=callableRuntimeClasspath,compileClasspath,runtimeClasspath,standaloneRuntimeClasspath,testRuntimeClasspath
+com.blackbuild.annodocimal:anno-docimal-ast:1.0.2=compileClasspath
+com.blackbuild.annodocimal:anno-docimal-global-ast:1.0.2=compileClasspath
+com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-m.5=callableRuntimeClasspath,compileClasspath,runtimeClasspath,standaloneRuntimeClasspath,testRuntimeClasspath
+com.blackbuild.klum.ast:klum-ast-runtime:4.3.0-m.5=callableRuntimeClasspath,compileClasspath,runtimeClasspath,standaloneRuntimeClasspath,testRuntimeClasspath
+com.blackbuild.klum.ast:klum-ast:4.3.0-m.5=compileClasspath
+com.blackbuild.klum.cast:klum-cast-annotations:0.5.0=callableRuntimeClasspath,compileClasspath,runtimeClasspath,standaloneRuntimeClasspath,testRuntimeClasspath
+com.blackbuild.klum.cast:klum-cast-compile:0.5.0=compileClasspath
+com.blackbuild.klum.cast:klum-cast-spi:0.5.0=compileClasspath
+info.picocli:picocli:4.7.7=callableCompileClasspath,callableRuntimeClasspath,compileClasspath,runtimeClasspath,standaloneCompileClasspath,standaloneRuntimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.apache.groovy:groovy-bom:5.1.3=callableCompileClasspath,callableRuntimeClasspath,compileClasspath,runtimeClasspath,standaloneCompileClasspath,standaloneRuntimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.apache.groovy:groovy:5.1.3=callableCompileClasspath,callableRuntimeClasspath,compileClasspath,runtimeClasspath,standaloneCompileClasspath,standaloneRuntimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.jspecify:jspecify:1.0.0=callableRuntimeClasspath,compileClasspath,runtimeClasspath,standaloneRuntimeClasspath,testRuntimeClasspath
+org.slf4j:jul-to-slf4j:2.0.20=standaloneCompileClasspath,standaloneRuntimeClasspath
+org.slf4j:slf4j-api:2.0.20=standaloneCompileClasspath,standaloneRuntimeClasspath
+empty=annotationProcessor,callableAnnotationProcessor,standaloneAnnotationProcessor,testAnnotationProcessor
