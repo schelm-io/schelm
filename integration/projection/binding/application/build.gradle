@@ -13,7 +13,6 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 configurations { supplierScripts { transitive = false; canBeConsumed = false } }
 dependencies {
     api "io.schelm:schelm-api:${schelmEngineVersion}"
-    api "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     if (!providers.gradleProperty('omitSupplierClasses').present) {
         implementation 'io.schelm.fixtures:projection-supplier:0.1.0'
     }

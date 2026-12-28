@@ -319,7 +319,6 @@ selects files alongside the existing Models:
 ```yaml
 models:
   application: models/application.yaml
-  environments: ../../shared/environments.yaml
   inputs:
     topicCatalog: generated/topics.json
 ```
@@ -328,19 +327,20 @@ Input names, types, defining JARs and source requiredness belong to the Package;
 the checkout cannot select JVM classes or adapters. Each selected file is a
 UTF-8 YAML (`.yaml`/`.yml`) or JSON (`.json`) mapping, decoded strictly and
 constructed with the fixed trusted Klum Schema. Paths are explicit local paths
-relative to `schelm.yaml`, including shared `..` paths, independently of cwd.
+relative to the checkout root. Shared inputs can sit in the same checkout as
+independently selected deployments.
 Unknown names, missing required selections, missing files, invalid data and
 unsupported formats fail before rendering/publication. Optional inputs may be
 omitted; an omitted LINK must remain null. Null/false/zero/empty values are not
 silently turned into missing data; the Schema decides admission and meaning.
 
-The selected completed Environment and completed inputs are bound before authored
-Application operations. The Application Schema owns semantic adaptation through
-normal Builder helpers or lifecycle hooks; rendering consumes the completed
-semantic Model. An invariant catalog import needs no extra Operations command.
+The loader binds completed inputs before authored Application operations.
+The Application Schema owns semantic adaptation through normal Builder helpers
+or lifecycle hooks. Preparation uses the completed Application and the selected
+stage Environment. An invariant catalog import needs no extra Operations command.
 `schemas` exports declared input authoring resources from their exact owner JARs.
-Data and Model versions remain Git-owned; `schelm.lock` still pins only the two
-finished Package archives. There is no data fetch, cache or new lock format.
+Data and Model versions remain Git-owned. The deployment's `schelm.lock`
+records its Operator profile and the two finished Package archive pins.
 
 See the [full contract](../../docs/contracts/typed-checkout-inputs.md) and
 implementation evidence.

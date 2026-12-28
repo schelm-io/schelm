@@ -87,7 +87,7 @@ public final class FailureDiagnostic {
                             + input.allowed().stream().limit(16).map(FailureDiagnostic::identifier).toList()
                             + (input.allowed().size() > 16 ? "; additional declarations omitted" : "");
                     case REQUIRED_SELECTION -> "source selection is required";
-                    case SOURCE_SELECTION -> "select a nonblank descriptor-relative local source path";
+                    case SOURCE_SELECTION -> "select a nonblank local source path relative to the checkout root";
                     case FORMAT -> "unsupported data format; supported extensions: .yaml, .yml, .json";
                     case SOURCE_ACCESS -> "selected source is missing or unreadable";
                     case CONSTRUCTION -> "structured input construction or validation failed";

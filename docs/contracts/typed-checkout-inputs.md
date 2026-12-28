@@ -29,8 +29,8 @@ Importing is not a generic overlay and does not feed render targets. A later
 generator format can use a Package-owned DTO and change Application-owned
 adaptation while retaining the semantic Domain contract. Initial decoding covers YAML and JSON
 only; other formats need a later bounded decision, not a plugin system.
-Input roots are standalone data contracts; Environment-dependent policy runs in
-the Application, with no implicit input-to-input loading dependencies.
+Input roots are standalone data contracts. Preparation applies Environment-dependent
+policy to the completed Application and the selected stage's Facts.
 
 The necessary alternatives are a single bundle root (adds an intermediate Schema
 and file-to-member assembly contract) or automatic post-load merging (hides
@@ -198,17 +198,18 @@ example stays within that boundary and makes no cross-Domain aggregation claim.
    those bytes/decoded inputs rather than rereading them in helpers. Construct and
    complete each typed input with ordinary KlumAST and Bean Validation. Input
    validation failure stops before rendering/publication.
-4. Load/compose/select the Environment through the existing path. Preserve the
-   exact selected completed instance. Begin one fresh Application construction;
-   bind Environment and present completed inputs to their fixed LINK members
-   **before** applying authored YAML or executing authored Groovy operations.
+4. Complete the Environment from the stage document selected by Operations.
+   Begin one fresh Application construction and bind present completed inputs
+   to their fixed LINK members **before** applying authored YAML or executing
+   authored Groovy operations.
 5. Let ordinary authored helpers or existing Schema lifecycle hooks consume the
    input; ScHelm does not invoke an adapter. Input objects
    retain their own ownership; LINKs do not copy/reparent them. Build new semantic
    children owned by the Application, assigning admitted values deliberately.
 6. Complete and validate the Application normally, verify context identities
    **and null for each absent optional selection**,
-   then use the existing rendering, target validation and publication boundaries.
+   then prepare the Application with that Environment and use the existing
+   rendering, target validation and publication boundaries.
 
 The loader supplies completed LINK context through a **context-only value
 Template** before either frontend authors the Application. This replaces the
@@ -233,12 +234,11 @@ PostApply callbacks despite matching final values. Do not use that combination f
 loader seam. Both one-PostApply paths allow the AutoCreate method's newly created
 children to receive Owner, defaults, PostTree and normal validation. See the
 exact lifecycle evidence.
-The context Template preserves the completed LINK targets; it copies no authored
-Application, completed Application graph or Environment graph. Never mutate a
-completed Application to attach data.
+The context Template preserves the completed LINK targets. It seeds the original
+typed inputs into a fresh Application construction.
 
 The runtime owns reserved context members. YAML attempts to supply them fail;
-Groovy construction must retain exact Environment/input identities, checked
+Groovy construction must retain exact input identities, checked
 before render. Trusted Package/Model code remains executable and unsandboxed;
 this is an ordinary construction contract, not a security isolation mechanism.
 
@@ -285,7 +285,7 @@ or parallel Schema validator is introduced.
 | Optional selection absent | Leave the non-required LINK null; retain an explicit absent dependency record. Schema consumption must handle absence deliberately; any substituted object fails before render. |
 | Present selection blank, null or non-String | Reject; never reinterpret as absent or cwd. |
 | Selected file missing/unreadable, including optional | Reject; optional permits omission, not a broken selection. |
-| Source location | Nonblank relative local path resolved from the containing `schelm.yaml` directory, normalized independently of cwd. `..` permits explicitly shared checkout data; absolute paths, URLs, globs, discovery and network retrieval are excluded in the first slice. |
+| Source location | Nonblank local path to one file inside the checkout, resolved from the checkout root. Deployments can share authored files inside that root. Absolute paths, parent traversal, escaping aliases and URLs fail selection. |
 | Unsupported extension | Reject; do not sniff, execute Groovy data, or fall back to another format. |
 | Malformed root, duplicate key, unknown member or wrong type | Fail parsing/admission/construction with available source/member context; never partially publish. |
 | Changed/added/removed entries | Reconstruct a fresh input and Application each invocation. No previous-result merge; removed entries disappear from the complete new output. |
