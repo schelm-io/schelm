@@ -25,7 +25,15 @@ import java.nio.file.Path
 /** Admits compiled Operations roots, then completes the selected original documents. */
 final class OperationsModels {
     private record Root(Class<?> type, boolean keyed, String keyMember) {}
-    private record Overlay(Map<String, Boolean> members, Map<String, String> childMembers) {}
+    private static final class Overlay {
+        final Map<String, Boolean> members
+        final Map<String, String> childMembers
+
+        Overlay(Map<String, Boolean> members, Map<String, String> childMembers) {
+            this.members = members
+            this.childMembers = childMembers
+        }
+    }
     private final Root environment
     private final Map<String, Root> fragments
     private final Map<String, String> roles
@@ -116,14 +124,14 @@ final class OperationsModels {
         Map input = ModelFileLoader.readYaml(overlayFile)
         Map<String, String> inlineSources = [:]
         input.each { name, value ->
-            if (!override.members().containsKey(name))
+            if (!override.members.containsKey(name))
                 throw new OperationsSourceFailure(overlayFile, name, 'Member is not a declared stage override')
-            if (override.members()[name]) {
+            if (override.members[name]) {
                 if (!(value instanceof Map))
                     throw new OperationsSourceFailure(overlayFile, name, 'Owned child requires a complete mapping')
                 if (base.containsKey(name))
                     throw new OperationsSourceFailure(overlayFile, name, 'Owned child also occurs in the base Environment', baseFile)
-                inlineSources[override.childMembers()[name]] = origin(checkout, overlayFile)
+                inlineSources[override.childMembers[name]] = origin(checkout, overlayFile)
             } else if (value == null || value instanceof Map || value instanceof Collection) {
                 throw new OperationsSourceFailure(overlayFile, name, 'Overlay requires a scalar value')
             }
@@ -131,7 +139,7 @@ final class OperationsModels {
         def inventory = collector.finish(baseOrigin, inlineSources)
         ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, [externalFacts: inventory]) {
             KlumBuilder builder = delegate as KlumBuilder
-            override.childMembers().each { name, storage ->
+            override.childMembers.each { name, storage ->
                 if (input.containsKey(name) && InvokerHelper.getProperty(builder, storage) != null)
                     throw new OperationsSourceFailure(overlayFile, name, 'Owned child is already present on the active Environment Builder', baseFile)
             }
