@@ -18,7 +18,7 @@ import java.util.Map;
 
 /** One deployment and its authoritative Operations plan, both relative to one checkout. */
 record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deployment, Path projectFile,
-                          OperationsProject project, PackageSelection operator) {
+                          OperationsProject project, PackageSelection operator, boolean explicitRoutes) {
     static CheckoutDeployment read(File directory, String name) {
         var checkout = directory.toPath().toAbsolutePath().normalize();
         if (name != null && !validName(name))
@@ -34,10 +34,13 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
             input = ModelFileLoader.readYaml(descriptor.toFile());
             var deployment = GitOpsDescriptor.Create.FromStruct(input, descriptor.toString());
             var projectFile = deployment.getOperationsProject() == null ? null : local(checkout, deployment.getOperationsProject());
-            var project = readProject(deployment, projectFile);
+            var projectInput = projectFile == null ? (Map<?, ?>) input.get("operations")
+                    : ModelFileLoader.readYaml(projectFile.toFile());
+            var project = projectFile == null ? deployment.getOperations()
+                    : OperationsProject.Create.FromStruct(projectInput, projectFile.toString());
             var profile = project.getOperatorProfiles().get(deployment.getOperatorProfile());
             if (profile == null) throw new IllegalArgumentException("Selected Operator profile is absent from the Operations project");
-            return new CheckoutDeployment(checkout, descriptor, deployment, projectFile, project, profile.getSelection());
+            return new CheckoutDeployment(checkout, descriptor, deployment, projectFile, project, profile.getSelection(), projectInput.containsKey("routes"));
         } catch (Exception | LinkageError | AssertionError failure) {
             throw new OperationFailure(OperationFailure.Stage.DESCRIPTOR,
                     DescriptorDiagnostics.describe(descriptor.toFile(), input, failure));
@@ -117,7 +120,12 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
     private void addProjectInputs(List<Path> paths, Path projectPath, OperationsProject plan) throws IOException {
         if (projectPath != null) paths.add(projectPath);
         if (plan.getStages().isEmpty()) paths.add(local("environments"));
-        for (var stage : plan.getStages().values()) paths.add(local(stage.getEnvironment()));
+        for (var fragment : plan.getShared()) paths.add(local(fragment.getPath()));
+        for (var stage : plan.getStages().values()) {
+            paths.add(local(stage.getEnvironment()));
+            if (stage.getOverlay() != null) paths.add(local(stage.getOverlay()));
+            for (var fragment : stage.getFragments()) paths.add(local(fragment.getPath()));
+        }
         for (var profile : plan.getOperatorProfiles().values())
             addPackageSource(paths, profile.getSelection(), plan.getRepository());
     }

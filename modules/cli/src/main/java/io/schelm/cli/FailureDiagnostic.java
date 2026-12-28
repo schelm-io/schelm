@@ -59,7 +59,7 @@ public final class FailureDiagnostic {
                 summary = verification.getMessage();
             summary += " [" + operation.stage().name() + "]";
         } else if (failure instanceof io.schelm.distribution.PackagedSchemas.SchemaProblem schema) {
-            summary = schema.problem() + "; owner=" + identifier(schema.owner(), 320) + "; resource=" + identifier(schema.resource());
+            summary = identifier(schema.problem(), 512) + "; owner=" + identifier(schema.owner(), 320) + "; resource=" + identifier(schema.resource());
             if (schema.conflictingOwner() != null) summary += "; conflicting owner=" + identifier(schema.conflictingOwner(), 320);
         } else if (failure instanceof ModelRenderFailure model) {
             summary = "Cannot complete " + model.stage().name() + "; check the selected Package and Model source role";
@@ -81,6 +81,15 @@ public final class FailureDiagnostic {
                 err.println("schelm: " + (fact.getRepeatedInstance() ? "Repeated Fact instance" : "Duplicate Fact key")
                         + " " + identifier(fact.getKey()) + " at " + identifier(fact.getFirstOrigin(), 1026)
                         + " and " + identifier(fact.getSecondOrigin(), 1026));
+            if (current instanceof io.schelm.api.FactReplacementFailure replacement)
+                err.println("schelm: " + identifier(replacement.getMessage(), 512) + "; key=" + identifier(replacement.getKey())
+                        + "; stage=" + identifier(replacement.getOrigin(), 1026)
+                        + "; other=" + identifier(replacement.getSharedOrigin(), 1026));
+            if (current instanceof io.schelm.runtime.OperationsSourceFailure input)
+                err.println("schelm: " + identifier(input.getMessage(), 512)
+                        + "; source=" + identifier(input.source().getPath())
+                        + (input.member() == null ? "" : "; member=" + identifier(input.member()))
+                        + (input.relatedSource() == null ? "" : "; other=" + identifier(input.relatedSource().getPath())));
             if (current instanceof io.schelm.runtime.DeclaredInputFailure input) {
                 String context = "schelm: declared input=" + identifier(input.name());
                 if (input.source() != null) context += "; source=" + identifier(new java.io.File(input.source()).getName())

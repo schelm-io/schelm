@@ -36,6 +36,35 @@ messaging { applicationTopicNaming(['sync-service': [deadLetter: 'sync.DLT'], 'a
 '''
     }
 
+    def 'the keyed Groovy factory seeds and retains the original external inventory'() {
+        given:
+        File source = new File(temporary, 'stage.groovy')
+        source.text = """
+assert externalFacts.facts.dependency.clusterName == 'selected'
+supplier { region 'west' }
+"""
+        KafkaFacts original = KafkaFacts.Create.With(clusterName: 'selected')
+        FactInventory inventory = FactInventory.collect('inventory/kafka.yaml', [new FactEntry('dependency', original, [])])
+
+        when:
+        def model = ModelFileLoader.loadKeyed(SupplierEnvironment, source, 'prod',
+            SupplierEnvironment.classLoader, [externalFacts: inventory])
+
+        then:
+        model.name == 'prod'
+        model.externalFacts.is(inventory)
+        model.facts.dependency.is(original)
+
+        when:
+        source.text = 'externalFacts(null)'
+        ModelFileLoader.loadKeyed(SupplierEnvironment, source, 'prod',
+            SupplierEnvironment.classLoader, [externalFacts: inventory])
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failure.message.contains("reserved context 'externalFacts' was replaced or defaulted")
+    }
+
     def 'trusted Supplier helper selects a custom concrete strategy from YAML'() {
         given:
         File source = new File(temporary, 'custom.yaml')

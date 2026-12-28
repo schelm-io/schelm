@@ -29,6 +29,24 @@ final class RenderRuntime {
         List<io.schelm.postprocess.ContributionProcessor.Step> operations,
         List<io.schelm.postprocess.ContributionProcessor.Step> schelm
     ) {
+        render(applicationProduct, operatorProduct, new OperationsSources(environmentSource, null, [], []),
+            assignmentSource, applicationSource, checkout, inputSelections, environmentName, renderContext, operations, schelm)
+    }
+
+    static ArtifactSnapshot render(
+        PreparedProduct applicationProduct,
+        PreparedProduct operatorProduct,
+        OperationsSources operationsSources,
+        File assignmentSource,
+        File applicationSource,
+        java.nio.file.Path checkout,
+        Map<String, String> inputSelections,
+        String environmentName,
+        PackageRenderContext renderContext,
+        List<io.schelm.postprocess.ContributionProcessor.Step> operations,
+        List<io.schelm.postprocess.ContributionProcessor.Step> schelm
+    ) {
+        File environmentSource = operationsSources.environment()
         org.slf4j.LoggerFactory.getLogger(RenderRuntime).debug('Rendering selected Package and Models')
         PackageMetadata applicationPackage = applicationProduct.metadata()
         PackageMetadata operatorPackage = operatorProduct.metadata()
@@ -47,6 +65,7 @@ final class RenderRuntime {
                 // Validate every declared root's defining artifact before renderer construction or Model evaluation.
                 PackageRendererLoader.requireRootSource(applicationType, applicationProduct.role('applicationJar'), 'applicationJar')
                 PackageRendererLoader.requireRootSource(environmentType, operatorProduct.role('environmentJar'), 'environmentJar')
+                def operationsModels = OperationsModels.admit(operatorProduct, environmentType, loader, operationsSources)
                 PackageRendererLoader.requireTargetSelection(applicationProduct.targetOwners(), renderContext.targetOwners())
                 PackageRendererLoader.requireTargetSources(applicationProduct, loader)
 
@@ -73,7 +92,7 @@ final class RenderRuntime {
                 Map<String, Object> inputContext = constructedInputs.context()
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.ENVIRONMENT_MODEL
-                Environment selected = ModelFileLoader.loadKeyed(environmentType, environmentSource, environmentName, loader)
+                Environment selected = operationsModels.construct(operationsSources, checkout, environmentName, loader)
                 stage = ModelRenderFailure.Stage.FACT_ASSIGNMENTS
                 FactAssignments assignments = assignmentSource == null ? null : ModelFileLoader.fromMap(
                     FactAssignments, ModelFileLoader.readYaml(assignmentSource), assignmentSource.absolutePath, applicationPackage.id)

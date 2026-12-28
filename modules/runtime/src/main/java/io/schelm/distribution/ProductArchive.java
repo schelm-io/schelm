@@ -293,6 +293,9 @@ public final class ProductArchive {
         for (var input : descriptor.inputs().values())
             if (!Objects.equals(input.getJar(), classes.get(input.getType().replace('.', '/') + ".class")))
                 throw invalid("Missing input type in its declared defining JAR", input.getName());
+        for (var fragment : descriptor.schema().getRoots().getFragments().values())
+            if (!Objects.equals(fragment.getJar(), classes.get(fragment.getType().replace('.', '/') + ".class")))
+                throw invalid("Missing fragment type in its declared defining JAR", fragment.getAlias());
         descriptor.providesContracts().forEach((id, offer) -> {
             String member = "lib/" + ArtifactCoordinate.parse(offer.getArtifact()).fileName("jar");
             if (!member.equals(offer.getJar()))

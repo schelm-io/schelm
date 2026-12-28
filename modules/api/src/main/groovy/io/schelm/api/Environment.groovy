@@ -3,6 +3,7 @@ package io.schelm.api
 
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Field
+import com.blackbuild.klum.ast.FieldType
 import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.layer3.Cluster
 import jakarta.validation.constraints.Max
@@ -22,6 +23,10 @@ import jakarta.validation.constraints.Min
 abstract class Environment {
     /** Logical name used to select this Environment from its provider. */
     @Key String name
+
+    /** Invocation-owned, already completed original Facts from selected Operations files. */
+    @Field(FieldType.LINK)
+    FactInventory externalFacts
 
     /** Registry prefix; application image identity and version have separate ownership. */
     String registryBasePath
@@ -57,7 +62,7 @@ abstract class Environment {
                 entries.add(new FactEntry(entry.key(), entry.fact(), [member] + entry.members()))
             }
         }
-        FactInventory.collect(source, entries)
+        externalFacts == null ? FactInventory.collect(source, entries) : externalFacts.withInline(source, entries)
     }
 
     /**
