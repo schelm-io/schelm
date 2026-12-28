@@ -48,6 +48,16 @@ class SchemaExportSpec extends Specification {
     Map command(String verb, List<String> extra = []) { invoke([verb, checkout.toString()] + extra) }
     void resolve() { def result = command('resolve'); assert result.status == 0 : result.err }
 
+    Path deploymentDescriptor(String name, Closure customize = { }) {
+        Map descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile()) as Map
+        descriptor.deploymentId = name
+        customize.call(descriptor)
+        def contents = new YamlBuilder()
+        contents.call(descriptor)
+        Path directory = Files.createDirectories(checkout.resolve("deployments/${name}"))
+        Files.writeString(directory.resolve('schelm.yaml'), contents.toString())
+    }
+
     Map digests(Path directory) {
         Files.walk(directory).withCloseable { paths -> paths.filter { Files.isRegularFile(it) }.toList().collectEntries { path ->
             [(directory.relativize(path).toString()): HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(path)))]
@@ -194,6 +204,75 @@ class SchemaExportSpec extends Specification {
         missingArchive.out.empty
         missingArchive.err.contains('[LOCK]')
         !Files.exists(checkout.resolve('schemas'))
+    }
+
+    def 'a named deployment cannot replace the root deployment schema output'() {
+        given:
+        prepare()
+        resolve()
+        assert command('schemas').status == 0
+        Path schemas = checkout.resolve('schemas')
+        Files.writeString(schemas.resolve('root.marker'), 'prior root schema output')
+        deploymentDescriptor('orders') { it.render.output = 'schemas' }
+        def selection = ['--deployment', 'orders']
+        assert command('resolve', selection).status == 0
+        def before = digests(checkout)
+
+        when:
+        def result = command('render', selection + ['-e', 'test'])
+
+        then:
+        result.status == 3
+        result.out.empty
+        result.err.contains('[OUTPUT_PROTECTION]')
+        digests(checkout) == before
+    }
+
+    def 'an invalid neighboring #source blocks both publications while stdout still renders'() {
+        given:
+        prepare()
+        deploymentDescriptor('orders')
+        def selection = ['--deployment', 'orders']
+        def stage = selection + ['-e', 'test']
+        String output = checkout.resolve('deployments/orders/rendered').toString()
+        assert command('resolve', selection).status == 0
+        assert command('render', stage + ['-o', output]).status == 0
+        assert command('schemas', selection).status == 0
+        Files.writeString(Path.of(output).resolve('retained.marker'), 'prior rendered output')
+        Files.writeString(checkout.resolve('deployments/orders/schemas/retained.marker'), 'prior schema output')
+        Path billing = deploymentDescriptor('billing') { descriptor ->
+            if (source == 'project') {
+                descriptor.remove('operations')
+                descriptor.operationsProject = 'billing-ops.schelm.yaml'
+            }
+        }
+        Path invalid = source == 'descriptor' ? billing : checkout.resolve('billing-ops.schelm.yaml')
+        Files.writeString(invalid, 'unknownMember: confidential-fixture-value\n')
+        def before = digests(checkout)
+
+        when:
+        def rendered = command('render', stage + ['-o', output])
+        def afterRender = digests(checkout)
+        def schemas = command('schemas', selection)
+        def afterSchemas = digests(checkout)
+        def stdout = command('render', stage)
+
+        then:
+        [rendered, schemas].every {
+            it.status == 3 && it.out.empty && it.err.contains('[OUTPUT_PROTECTION]') &&
+                it.err.contains('deployments/billing/schelm.yaml') && it.err.contains(diagnosedPath) &&
+                !it.err.contains('confidential-fixture-value')
+        }
+        afterRender == before
+        afterSchemas == before
+        stdout.status == 0
+        !stdout.out.empty
+        digests(checkout) == before
+
+        where:
+        source       | diagnosedPath
+        'descriptor' | 'deployments/billing/schelm.yaml'
+        'project'    | 'billing-ops.schelm.yaml'
     }
 
     def 'missing packaged Environment schema reports exact owner without falling back to an unrelated JAR'() {

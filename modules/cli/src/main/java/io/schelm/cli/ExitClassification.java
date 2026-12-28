@@ -98,6 +98,7 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
                 || item instanceof io.schelm.postprocess.RenderPipeline.ProcessingFailure
                 || item instanceof io.schelm.renderscript.PackageScriptFailure
                 || item instanceof CredentialFailure || item instanceof OperationFailure || item instanceof DescriptorProblem
+                || item instanceof CheckoutDeployment.NeighborPublicationProblem
                 || item instanceof ModelRenderFailure || item instanceof io.schelm.runtime.DeclaredInputFailure
                 || item instanceof PackageVerificationException
                 || item instanceof java.lang.reflect.InvocationTargetException

@@ -47,6 +47,12 @@ public final class FailureDiagnostic {
             }
             if (operation.stage() == OperationFailure.Stage.DESCRIPTOR && operation.getCause() instanceof DescriptorProblem descriptor)
                 summary = descriptor.advice();
+            if (operation.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+                    && operation.getCause() instanceof CheckoutDeployment.NeighborPublicationProblem neighbor) {
+                summary = "Cannot determine protected paths for neighboring deployment " + identifier(neighbor.descriptor, 320);
+                if (!neighbor.descriptor.equals(neighbor.source))
+                    summary += " using Operations project " + identifier(neighbor.source, 320);
+            }
             if ((operation.stage() == OperationFailure.Stage.RESOLUTION || operation.stage() == OperationFailure.Stage.LOCK)
                     && operation.getCause() instanceof PackageVerificationException verification
                     && CredentialTechnicalDiagnostic.permitsVerificationAdvice(original, verification))

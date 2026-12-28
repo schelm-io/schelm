@@ -133,9 +133,10 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
     List<Path> neighbors() throws IOException {
         var paths = new ArrayList<Path>();
         var rootDescriptor = checkout.resolve("schelm.yaml");
-        if (!descriptor.equals(rootDescriptor) && Files.exists(rootDescriptor, LinkOption.NOFOLLOW_LINKS)) {
+        if (!descriptor.equals(rootDescriptor) && !Files.notExists(rootDescriptor, LinkOption.NOFOLLOW_LINKS)) {
             paths.add(rootDescriptor);
             paths.add(rootDescriptor.resolveSibling("schelm.lock"));
+            paths.add(rootDescriptor.resolveSibling("schemas"));
             addNeighborInputs(paths, rootDescriptor);
         }
         Path deployments = checkout.resolve("deployments");
@@ -144,7 +145,7 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
                 for (Path sibling : entries.sorted().toList()) {
                     if (sibling.equals(descriptor.getParent())) continue;
                     paths.add(sibling);
-                    addNeighborInputs(paths, sibling.resolve("schelm.yaml"));
+                    if (Files.isDirectory(sibling)) addNeighborInputs(paths, sibling.resolve("schelm.yaml"));
                 }
             }
         }
@@ -163,19 +164,37 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
         throw new IllegalArgumentException("Publish inside the named deployment directory or select the declared render.output");
     }
 
-    private void addNeighborInputs(List<Path> paths, Path sibling) throws IOException {
-        if (!Files.isRegularFile(sibling)) return;
-        anchored(checkout, sibling);
-        var input = GitOpsDescriptor.Create.FromStruct(ModelFileLoader.readYaml(sibling.toFile()), sibling.toString());
-        var projectPath = input.getOperationsProject() == null ? null : local(input.getOperationsProject());
-        addProjectInputs(paths, projectPath, readProject(input, projectPath));
-        paths.add(local(input.getModels().getApplication()));
-        for (var value : input.getModels().getInputs().values()) paths.add(local(value));
-        for (var value : input.getModels().getFactAssignments().values()) paths.add(local(value));
-        addPackageSource(paths, input.getApplicationPackage(), input.getRepository());
-        if (input.getRender() != null) {
-            if (input.getRender().getOutput() != null) paths.add(local(input.getRender().getOutput()));
-            if (input.getRender().getInputs() != null) paths.add(local(input.getRender().getInputs()));
+    private void addNeighborInputs(List<Path> paths, Path sibling) {
+        if (Files.notExists(sibling, LinkOption.NOFOLLOW_LINKS)) return;
+        Path source = sibling;
+        try {
+            anchored(checkout, sibling);
+            var input = GitOpsDescriptor.Create.FromStruct(ModelFileLoader.readYaml(requireInput(sibling)), sibling.toString());
+            var projectPath = input.getOperationsProject() == null ? null : local(input.getOperationsProject());
+            if (projectPath != null) source = projectPath;
+            addProjectInputs(paths, projectPath, readProject(input, projectPath));
+            source = sibling;
+            paths.add(local(input.getModels().getApplication()));
+            for (var value : input.getModels().getInputs().values()) paths.add(local(value));
+            for (var value : input.getModels().getFactAssignments().values()) paths.add(local(value));
+            addPackageSource(paths, input.getApplicationPackage(), input.getRepository());
+            if (input.getRender() != null) {
+                if (input.getRender().getOutput() != null) paths.add(local(input.getRender().getOutput()));
+                if (input.getRender().getInputs() != null) paths.add(local(input.getRender().getInputs()));
+            }
+        } catch (Exception | LinkageError | AssertionError failure) {
+            throw new NeighborPublicationProblem(checkout.relativize(sibling), checkout.relativize(source), failure);
+        }
+    }
+
+    static final class NeighborPublicationProblem extends IllegalArgumentException {
+        final String descriptor;
+        final String source;
+
+        private NeighborPublicationProblem(Path descriptor, Path source, Throwable cause) {
+            super("Cannot determine neighboring deployment protected paths", cause);
+            this.descriptor = descriptor.toString().replace(File.separatorChar, '/');
+            this.source = source.toString().replace(File.separatorChar, '/');
         }
     }
 }

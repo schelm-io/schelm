@@ -85,6 +85,13 @@ For a named deployment, choose an output beneath its own directory or declare
 its destination in `render.output`. This lets each publication protect the
 other deployment's stage inputs and output.
 
+`render` to a directory and `schemas` check neighboring descriptors and
+Operations projects before replacing generated files. This includes the root
+deployment's `schemas/` directory in a checkout with named deployments.
+An unreadable or invalid neighbor blocks publication, and the diagnostic names
+the descriptor and any Operations project it could identify as the failing source.
+Rendering to stdout evaluates only the selected deployment.
+
 `schemas` exports the declared original schema bytes and `associations.yaml`
 to the selected deployment's `schemas/`. The associations use
 checkout-relative paths. The keyed Environment body schema describes the YAML
