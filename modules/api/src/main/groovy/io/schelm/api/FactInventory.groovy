@@ -17,8 +17,11 @@ final class FactInventory {
         new Collector().shared(source, entries).finish()
     }
 
-    FactInventory withInline(String source, Iterable<FactEntry> entries) {
-        new Collector(this).shared(source, entries).finish()
+    FactInventory withInline(String source, Iterable<FactEntry> entries, Map<String, String> memberSources) {
+        def collector = new Collector(this)
+        for (FactEntry entry : entries)
+            collector.shared(memberSources.getOrDefault(entry.members().first(), source), [entry])
+        collector.finish()
     }
 
     String origin(String key) { registrations[key]?.origin() }

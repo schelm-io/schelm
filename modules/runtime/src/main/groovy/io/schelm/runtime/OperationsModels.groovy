@@ -5,6 +5,7 @@ import com.blackbuild.klum.ast.FieldType
 import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.runtime.KlumBuilder
 import com.blackbuild.klum.ast.runtime.KlumFactory
+import com.blackbuild.klum.ast.runtime.KlumKeyedModelObject
 import com.blackbuild.klum.ast.runtime.generated.GeneratedInput
 import io.schelm.api.Environment
 import io.schelm.api.Fact
@@ -20,17 +21,20 @@ import java.lang.reflect.Modifier
 /** Admits compiled Operations roots, then completes the selected original documents. */
 final class OperationsModels {
     private record Root(Class<?> type, boolean keyed, String keyMember) {}
+    record Completed(Environment environment, Map<String, String> inlineSources) {}
     private final Root environment
     private final Map<String, Root> fragments
     private final Map<String, String> roles
     private final Map<String, Boolean> overrides
+    private final Map<String, String> childMembers
 
     private OperationsModels(Root environment, Map<String, Root> fragments, Map<String, String> roles,
-                             Map<String, Boolean> overrides) {
+                             Map<String, Boolean> overrides, Map<String, String> childMembers) {
         this.environment = environment
         this.fragments = fragments
         this.roles = roles
         this.overrides = overrides
+        this.childMembers = childMembers
     }
 
     static OperationsModels admit(PreparedProduct product, Class<?> environment, ClassLoader loader, OperationsSources sources) {
@@ -51,11 +55,15 @@ final class OperationsModels {
         Root stage = root(environment, loader)
         if (!stage.keyed()) throw new IllegalArgumentException('Environment requires a keyed factory')
         def overrides = sources.overlay() == null ? [:] : PackagedSchemas.overlayMembers(product, roots.environment)
-        overrides.each { name, child -> admitOverride(environment, loader, name, child) }
-        new OperationsModels(stage, fragments, roles, overrides)
+        Map<String, String> childMembers = [:]
+        overrides.each { name, child ->
+            String storage = admitOverride(environment, loader, name, child)
+            if (child) childMembers[name] = storage
+        }
+        new OperationsModels(stage, fragments, roles, overrides, childMembers)
     }
 
-    Environment construct(OperationsSources sources, String stage, ClassLoader loader) {
+    Completed construct(OperationsSources sources, String stage, ClassLoader loader) {
         def collector = new FactInventory.Collector()
         sources.shared().each { fragment ->
             if (!fragment.replaces().empty) throw new IllegalArgumentException('Only stage fragments can replace shared Facts')
@@ -69,15 +77,19 @@ final class OperationsModels {
         Map<String, ?> context = [externalFacts: collector.finish()]
         if (!ModelFileLoader.isYaml(baseFile)) {
             if (overlayFile != null) throw new IllegalArgumentException('An overlay requires a YAML Environment')
-            return ModelFileLoader.loadKeyed(environment.type(), baseFile, stage, loader, context) as Environment
+            Environment model = ModelFileLoader.loadKeyed(environment.type(), baseFile, stage, loader, context) as Environment
+            return new Completed(model, [:])
         }
         Map base = ModelFileLoader.readYaml(baseFile)
         requireUnkeyedPayload(environment, base, baseFile)
         if (base.containsKey('externalFacts'))
             throw new OperationsSourceFailure(baseFile, 'externalFacts', 'Reserved Environment LINK')
-        if (overlayFile == null)
-            return ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, context) as Environment
+        if (overlayFile == null) {
+            Environment model = ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, context) as Environment
+            return new Completed(model, [:])
+        }
         Map overlay = ModelFileLoader.readYaml(overlayFile)
+        Map<String, String> inlineSources = [:]
         overlay.each { name, value ->
             if (!overrides.containsKey(name))
                 throw new OperationsSourceFailure(overlayFile, name, 'Member is not a declared stage override')
@@ -86,13 +98,15 @@ final class OperationsModels {
                     throw new OperationsSourceFailure(overlayFile, name, 'Owned child requires a complete mapping')
                 if (base.containsKey(name))
                     throw new OperationsSourceFailure(overlayFile, name, 'Owned child also occurs in the base Environment', baseFile)
+                inlineSources[childMembers[name]] = overlayFile.absolutePath
             } else if (value == null || value instanceof Map || value instanceof Collection) {
                 throw new OperationsSourceFailure(overlayFile, name, 'Overlay requires a scalar value')
             }
         }
-        ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, context) {
+        Environment model = ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, context) {
             (delegate as KlumBuilder).applyStruct(overlay, overlayFile.absolutePath)
         } as Environment
+        new Completed(model, Map.copyOf(inlineSources))
     }
 
     private Iterable<FactEntry> entries(OperationsSources.Fragment fragment) {
@@ -121,17 +135,21 @@ final class OperationsModels {
         Class<?> factory = type.getField('Create').type
         Class<?> builder = builder(type, loader)
         def schema = builder.getAnnotation(GeneratedInput.Schema)
-        if (schema == null || !KlumFactory.isAssignableFrom(factory))
-            throw new IllegalArgumentException("Operations root requires a generated Struct factory: ${type.name}")
-        boolean keyed = KlumFactory.Keyed.isAssignableFrom(factory)
-        new Root(type, keyed, schema.keyMember().rename() ?: schema.key())
+        boolean keyed = KlumKeyedModelObject.isAssignableFrom(type)
+        Class<?>[] parameters = (keyed ? [String, Map, String] : [Map, String]) as Class<?>[]
+        if (schema == null || !KlumFactory.BuilderFactoryProvider.isAssignableFrom(factory) ||
+                factory.getMethod('FromStruct', parameters).returnType != type ||
+                [factory, builder].any { it.protectionDomain.codeSource.location != type.protectionDomain.codeSource.location })
+            throw new IllegalArgumentException("Operations root requires its own generated Struct factory and Builder: ${type.name}")
+        def keyMetadata = builder.methods.findResult { it.getAnnotation(GeneratedInput.Key) }
+        new Root(type, keyed, keyMetadata?.rename() ?: schema.key())
     }
 
     private static Class<?> builder(Class<?> type, ClassLoader loader) {
         Class.forName(type.name + '_DSL$Builder', false, loader)
     }
 
-    private static void admitOverride(Class<?> environment, ClassLoader loader, String name, boolean child) {
+    private static String admitOverride(Class<?> environment, ClassLoader loader, String name, boolean child) {
         Class<?> builder = builder(environment, loader)
         def property = builder.methods.find { method ->
             def metadata = method.getAnnotation(GeneratedInput.Field)
@@ -153,5 +171,6 @@ final class OperationsModels {
             field.getAnnotation(com.blackbuild.klum.ast.Field)?.value() == FieldType.LINK ||
             (child ? !command || root(field.type, loader).keyed() : !command))
             throw new IllegalArgumentException("Stage override '$name' has no supported generated Builder command")
+        member
     }
 }

@@ -52,7 +52,7 @@ abstract class Environment {
 
     Map<String, Fact> getFacts() { factInventory(null).facts }
 
-    FactInventory factInventory(String source) {
+    FactInventory factInventory(String source, Map<String, String> memberSources = [:]) {
         List<FactEntry> entries = []
         getDirectFacts().each { key, fact ->
             if (fact != null) entries.add(new FactEntry(key, fact, [key]))
@@ -62,7 +62,7 @@ abstract class Environment {
                 entries.add(new FactEntry(entry.key(), entry.fact(), [member] + entry.members()))
             }
         }
-        externalFacts == null ? FactInventory.collect(source, entries) : externalFacts.withInline(source, entries)
+        externalFacts == null ? FactInventory.collect(source, entries) : externalFacts.withInline(source, entries, memberSources)
     }
 
     /**

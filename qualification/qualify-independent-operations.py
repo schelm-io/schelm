@@ -438,7 +438,7 @@ def build_typed_operator(args, c1):
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import java.security.MessageDigest""")
     source = source.replace("    KafkaFacts unrelated", """    KafkaFacts unrelated
-    @Struct.Required String registryBasePath
+    @Struct.Required String siteName
     ArchivePolicy archivePolicy
 
     @Struct.Ignore int completions
@@ -495,7 +495,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     group_path = checkout / "inventory/databases.yaml"
     payload_path = checkout / "inventory/test-audit.database.yaml"
     replacement_path = checkout / "inventory/prod-main.database.yaml"
-    base = dict(registryBasePath="registry.test", local={"regional": {"backup": {"host": "backup.internal"}}})
+    base = dict(siteName="documents", registryBasePath="registry.test", local={"regional": {"backup": {"host": "backup.internal"}}})
     overlay = dict(registryBasePath="registry.prod", archivePolicy={"databaseKey": "backup"})
     group = dict(regional={"primary": {"host": "primary.test.internal"}})
     payload = dict(host="archive.test.internal")

@@ -14,10 +14,10 @@ final class FactBindings {
     private final String domainPrefix
 
     static FactBindings forPackage(Environment environment, String packageId, FactAssignments authored,
-                                   String environmentSource = null) {
+                                   String environmentSource = null, Map<String, String> memberSources = [:]) {
         if (authored != null && authored.applicationId != packageId)
             throw new IllegalArgumentException('Fact assignments belong to a different Application')
-        new FactBindings(environment, environment.factInventory(environmentSource), authored, Map.copyOf(authored?.roles ?: [:]),
+        new FactBindings(environment, environment.factInventory(environmentSource, memberSources), authored, Map.copyOf(authored?.roles ?: [:]),
             new LinkedHashSet<String>(), '', '')
     }
 
