@@ -83,6 +83,15 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
         return local(selected.getEnvironment());
     }
 
+    boolean isConventionalEnvironment(Path resolvedFile) throws IOException {
+        if (!project.getStages().isEmpty()) return false;
+        String filename = resolvedFile.getFileName().toString();
+        if (!filename.endsWith(".yaml")) return false;
+        String stage = filename.substring(0, filename.length() - ".yaml".length());
+        return validName(stage) && RenderOutputPolicy.samePortablePath(
+                resolvedFile, RenderOutputPolicy.resolvedPath(environment(stage)));
+    }
+
     Path local(String value) throws IOException { return local(checkout, value); }
 
     private static Path local(Path checkout, String value) throws IOException {

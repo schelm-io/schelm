@@ -128,12 +128,17 @@ public final class SchemaExportService {
         });
     }
 
-    static void requireCompatibleTemplate(OperationsFilePlan plan, Path template, String schema) throws IOException {
+    static void requireCompatibleTemplate(CheckoutDeployment deployment, OperationsFilePlan plan,
+                                          Path template, String schema) throws IOException {
         Path resolved = RenderOutputPolicy.resolvedPath(template);
+        if (!schema.equals(plan.environmentBody()) && deployment.isConventionalEnvironment(resolved))
+            throw new OperationsSourceFailure(template.toFile(), null,
+                    "Conflicting authoring schemas for the conventional Environment path");
         for (var stage : plan.configuredStages()) {
             for (var association : stage.payloads().entrySet()) {
-                if (!schema.equals(association.getValue().schema())
-                        && samePhysicalFile(resolved, RenderOutputPolicy.resolvedPath(association.getKey())))
+                if (schema.equals(association.getValue().schema())) continue;
+                Path other = RenderOutputPolicy.resolvedPath(association.getKey());
+                if (samePhysicalFile(resolved, other) || RenderOutputPolicy.samePortablePath(resolved, other))
                     throw new OperationsSourceFailure(template.toFile(), null,
                             "Conflicting authoring schemas for the template path", association.getKey().toFile());
             }

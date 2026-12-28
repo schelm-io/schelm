@@ -71,7 +71,7 @@ final class OperationsWorkbench {
             var target = request.getFile() == null ? stage.sources().environment().toPath() : deployment.local(request.getFile());
             var payload = stage.payloads().get(target);
             if (payload == null) throw new WorkbenchProblem("Template path must be a YAML file selected by the stage plan");
-            SchemaExportService.requireCompatibleTemplate(plan, target, payload.schema());
+            SchemaExportService.requireCompatibleTemplate(deployment, plan, target, payload.schema());
             return new Template(target, payload, stage);
         });
         var sources = selection.stage().sources();

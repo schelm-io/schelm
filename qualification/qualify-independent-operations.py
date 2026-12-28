@@ -886,6 +886,11 @@ def exercise_workbench(args, cli, control, full_associations, environment):
     reject("template-cross-stage-alias", "template", ["-e", "test"], 4, "Conflicting authoring schemas")
     assert not (checkout / conflicted).exists()
 
+    changed["stages"]["prod"]["overlay"] = "stages/Dual-Role.yaml"
+    write_yaml(project_path, changed)
+    reject("template-cross-stage-case-alias", "template", ["-e", "test"], 4, "Conflicting authoring schemas")
+    assert not (checkout / conflicted).exists()
+
     alias_target = checkout / "protected-alias-target"
     alias_target.mkdir()
     (alias_target / "marker.txt").write_text("prior output")
@@ -924,6 +929,12 @@ def exercise_workbench(args, cli, control, full_associations, environment):
                        "--editor", "vscode", environment=authoring)
     assert b"Files matching at the checkout root: environments/*.yaml" in conventional
     assert b"$schema=../deployments/orders/ops-schemas/records.ops.typed.RegionStage.builder-body.schema.json" in conventional
+    descriptor["operations"]["shared"] = [dict(path="environments/test.yaml", key="audit")]
+    descriptor["operations"]["routes"] = [dict(fileName="test.yaml", root="postgres")]
+    write_yaml(descriptor_path, descriptor)
+    reject("template-conflicts-with-conventional-stage", "template",
+           ["-e", "prod", "--file", "environments/test.yaml"], 4, "Conflicting authoring schemas")
+    assert not (checkout / "environments/test.yaml").exists()
     (args.output / "workbench-qualification.json").write_text(json.dumps({
         "engine": args.engine, "manifests": args.manifests,
         "archiveSha256": digest(args.archive.read_bytes()), "unavailableApplicationSha256": app_hash,

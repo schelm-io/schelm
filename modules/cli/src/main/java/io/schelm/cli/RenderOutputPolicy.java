@@ -67,6 +67,10 @@ public final class RenderOutputPolicy {
         }
     }
 
+    static boolean samePortablePath(Path first, Path second) {
+        return first.getNameCount() == second.getNameCount() && portableStartsWith(first, second);
+    }
+
     private static boolean overlaps(Path first, Path second) {
         return portableStartsWith(first, second) || portableStartsWith(second, first);
     }
