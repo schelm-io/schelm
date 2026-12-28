@@ -199,6 +199,58 @@ class CliAuthoringSpec extends Specification {
         token << ['--confirmed=invalid', '--confirmed=', '--note=invalid', '--note={text: one, text: two}']
     }
 
+    def 'inherited list occurrences replace config in argv order and retain Schema initialization'() {
+        given:
+        def cli = grammar(notes: CliAuthoringFixture)
+        def parsed = cli.parseArgs(*args)
+        def sources = [:]
+        def input = KlumCli.inputs(parsed.commandSpec()).bind(parsed, config, sources)
+
+        expect:
+        input == expected
+        CliAuthoringRoot.Create.FromStruct(input).features == ['schema'] + expected.get('features', [])
+        sources == provenance
+
+        where:
+        args                                                          | config                 | expected                                 | provenance
+        ['-f', 'first', 'notes', '--features=second', '-f', 'third']   | [features: ['config']] | [features: ['first', 'second', 'third']] | [features: 'argv']
+        ['notes']                                                     | [features: ['config']] | [features: ['config']]                   | [:]
+        ['notes']                                                     | [features: []]         | [features: []]                           | [:]
+        ['notes']                                                     | [:]                    | [:]                                      | [:]
+    }
+
+    def 'a required variadic tail can follow a fixed positional and needs at least one element'() {
+        given:
+        def cli = grammar(notes: CliRequiredVariadicPosition)
+
+        when:
+        def parsed = cli.parseArgs('notes', 'head', 'first', 'second').subcommand()
+
+        then:
+        KlumCli.inputs(parsed.commandSpec()).bind(parsed, [:], [:]) ==
+                [first: 'head', rest: ['first', 'second']]
+
+        when:
+        cli.parseArgs('notes', 'head')
+
+        then:
+        thrown(CommandLine.ParameterException)
+    }
+
+    def 'a variadic positional conflicts with scalars anywhere in its range'() {
+        when:
+        grammar([notes: command])
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains('positional')
+        failure.message.contains('rest')
+        failure.message.contains('second')
+
+        where:
+        command << [CliVariadicPositionFirst, CliVariadicPositionLast]
+    }
+
     def 'conflicting grammar fails before parsing help and identifies the declarations'() {
         when:
         grammar([conflict: command], root).parseArgs('conflict', '--help')

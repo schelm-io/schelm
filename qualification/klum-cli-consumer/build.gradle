@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
+import java.security.MessageDigest
+
 plugins {
     id 'application'
     id 'groovy'
@@ -25,6 +27,7 @@ configurations.standaloneImplementation.extendsFrom(configurations.implementatio
 dependencyLocking { ignoredDependencies.add('io.schelm:klum-cli') }
 
 def candidate = providers.gradleProperty('klumCliVersion').get()
+def stagedJar = file("${providers.gradleProperty('klumCliRepository').get()}/io/schelm/klum-cli/${candidate}/klum-cli-${candidate}.jar")
 dependencies {
     implementation "io.schelm:klum-cli:$candidate"
     implementation 'org.apache.groovy:groovy:5.1.3'
@@ -49,7 +52,11 @@ def callableCheck = tasks.register('verifyCallable', JavaExec) {
         assert product.first().id.componentIdentifier.version == candidate
         assert product.first().file.name == "klum-cli-${candidate}.jar"
         assert runtime.every { !it.file.name.startsWith('logback-') && !it.file.name.startsWith('jul-to-slf4j-') }
-        println "Callable runtime: ${product.first().id.componentIdentifier.displayName}"
+        def picocli = runtime.find { it.id.componentIdentifier instanceof ModuleComponentIdentifier &&
+                it.id.componentIdentifier.group == 'info.picocli' && it.id.componentIdentifier.module == 'picocli' }
+        assert picocli != null
+        systemProperty 'klumCli.jarSha256', MessageDigest.getInstance('SHA-256').digest(stagedJar.bytes).encodeHex().toString()
+        println "Callable runtime: ${product.first().id.componentIdentifier.displayName}, ${picocli.id.componentIdentifier.displayName}"
     }
 }
 def coverageAgent = providers.gradleProperty('klumCliCoverageAgent')
@@ -62,4 +69,15 @@ def standaloneCheck = tasks.register('verifyLogging', JavaExec) {
         jvmArgs "-javaagent:${file(coverageAgent.get())}=destfile=${data},append=false,includes=com.blackbuild.klum.cli.logging.*"
     }
 }
-tasks.named('check') { dependsOn callableCheck, standaloneCheck }
+def launcherCheck = tasks.register('verifyLauncher', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = application.mainClass
+    args 'echo', 'finished', 'library', '-a', '-s', '!', '--suffix=?'
+    def output = new ByteArrayOutputStream()
+    standardOutput = output
+    doLast {
+        assert output.toString('UTF-8').readLines() == ['FINISHED LIBRARY!?']
+        println 'Finished KlumCLI launcher ran the ordered collection command'
+    }
+}
+tasks.named('check') { dependsOn callableCheck, standaloneCheck, launcherCheck }

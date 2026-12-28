@@ -24,6 +24,9 @@ public @interface CliSyntax {
     /** @return option spellings including their dashes, empty for positional fields */
     String[] options() default {};
 
-    /** @return zero-based positional index, or {@code -1} for an option */
+    /**
+     * A positional {@code List<String>} occupies this index and all following ones.
+     * @return zero-based starting index, or {@code -1} for an option
+     */
     int position() default -1;
 }

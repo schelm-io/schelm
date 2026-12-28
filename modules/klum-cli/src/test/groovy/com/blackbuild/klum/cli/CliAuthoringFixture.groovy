@@ -36,6 +36,7 @@ class CliAuthoringNote {
 @CliPolicy(shortAliases = CliSetting.ENABLED)
 class CliAuthoringRoot {
     String tag
+    List<String> features = ['schema']
 
     @CliScope('Shared inputs')
     CliAuthoringBundle bundle
@@ -96,7 +97,7 @@ class CliCollidingProperties extends CliAuthoringFixture {
 
 @DSL
 class CliUnsupportedSource {
-    @CliOnly List<String> labels
+    @CliOnly List<Integer> labels
 }
 
 @DSL
@@ -127,4 +128,32 @@ class CliUnsupportedOptOutFixture {
     @CliSyntax(hidden = true, options = ['--replicas'])
     int replicas
     int port
+}
+
+@DSL
+class CliVariadicPositionFirst {
+    @CliSyntax(position = 0)
+    List<String> rest
+
+    @CliSyntax(position = 1)
+    String second
+}
+
+@DSL
+class CliVariadicPositionLast {
+    @CliSyntax(position = 1)
+    String second
+
+    @CliSyntax(position = 0)
+    List<String> rest
+}
+
+@DSL
+class CliRequiredVariadicPosition {
+    @CliSyntax(position = 0)
+    String first
+
+    @Struct.Required
+    @CliSyntax(position = 1)
+    List<String> rest
 }

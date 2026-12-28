@@ -2,7 +2,6 @@
 package example.echo
 
 import com.blackbuild.klum.ast.DSL
-import com.blackbuild.klum.ast.Struct
 import com.blackbuild.klum.ast.Validate
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
 import com.blackbuild.klum.cli.CliHelp
@@ -20,18 +19,26 @@ class EchoInvocation {
 }
 
 @DSL
-@CliHelp('Print one message.')
+@CliHelp('Print messages in order.')
 class EchoRequest {
-    @CliHelp('Message to print.')
+    @CliHelp('Messages to print.')
     @CliSyntax(position = 0)
-    @Struct.Required
-    @Validate({ it != null && !it.isBlank() })
-    String message
+    List<String> messages
 
-    @CliHelp('Convert the message to uppercase.')
+    @CliHelp('Append one suffix.')
+    @CliSyntax(options = ['-s', '--suffix'])
+    List<String> suffixes
+
+    @CliHelp('Convert the messages to uppercase.')
+    @CliSyntax(options = ['-a', '--uppercase'])
     boolean uppercase
 
     @CliOnly String label
+
+    @Validate
+    void validMessages() {
+        assert !messages.empty && messages.every { !it.isBlank() }: 'Supply at least one message, with no blank messages'
+    }
 }
 
 class EchoCli {
@@ -63,7 +70,9 @@ class EchoCli {
 
     static KlumCli.Handler handler(EchoRequest request) {
         return { PrintWriter out, PrintWriter err ->
-            out.println(request.uppercase ? request.message.toUpperCase(Locale.ROOT) : request.message)
+            String messages = request.messages.join(' ')
+            if (request.uppercase) messages = messages.toUpperCase(Locale.ROOT)
+            out.println(messages + request.suffixes.join(''))
         } as KlumCli.Handler
     }
 }

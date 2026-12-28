@@ -60,6 +60,14 @@ final class CliInputs {
     record Binding(String member, String structuralName, String path, Class<?> type, AnnotatedElement declaration,
                    int position, List<String> options, List<String> help, boolean required, boolean cliOnly,
                    boolean virtual, Bundle bundle) {
+        boolean collection() {
+            return type == List.class;
+        }
+
+        boolean bool() {
+            return type == boolean.class || type == Boolean.class;
+        }
+
         private CommandLine.ITypeConverter<?> converter(Function<String, Map<String, Object>> decodeMapping) {
             if (virtual) return text -> {
                 try {
@@ -70,7 +78,7 @@ final class CliInputs {
                     throw new CommandLine.TypeConversionException("Expected a mapping for " + path);
                 }
             };
-            if (type == boolean.class || type == Boolean.class) return text -> switch (text) {
+            if (bool()) return text -> switch (text) {
                 case "true" -> true;
                 case "false" -> false;
                 default -> throw new CommandLine.TypeConversionException("Expected true or false for " + path);
@@ -83,15 +91,23 @@ final class CliInputs {
             return "<" + member + ">";
         }
 
-        Object matched(CommandLine.ParseResult parsed) {
-            // Call only after a match. Empty Strings and explicit false are supplied values.
-            return position >= 0 ? parsed.matchedPositionalValue(position, null)
-                    : parsed.matchedOptionValue(options.getFirst(), null);
+        private CommandLine.Model.ArgSpec match(CommandLine.ParseResult parsed) {
+            if (position >= 0) return parsed.matchedPositional(position);
+            return options.isEmpty() ? null : parsed.matchedOption(options.getFirst());
         }
 
-        boolean matches(CommandLine.ParseResult parsed) {
-            return position >= 0 ? parsed.hasMatchedPositional(position)
-                    : !options.isEmpty() && parsed.hasMatchedOption(options.getFirst());
+        Object matched(CommandLine.ParseResult parsed) {
+            var local = match(parsed);
+            // Inherited options have separate match histories on each side of the verb.
+            var child = parsed.subcommand();
+            var inherited = child != null && position < 0 ? match(child) : null;
+            if (local == null && inherited == null) return null;
+            if (!collection()) return (inherited == null ? local : inherited).getValue();
+
+            var values = new ArrayList<String>();
+            if (local != null) values.addAll(local.stringValues());
+            if (inherited != null) values.addAll(inherited.stringValues());
+            return values;
         }
     }
 
@@ -135,7 +151,7 @@ final class CliInputs {
                 }
                 String name = structuralName(fact.value(), fact.rename());
                 discover(field.getType(), policy, pointer(path, name), new Bundle(name, scope.value(), summary(field), field));
-            } else if (admitted && scalar(field.getType())) {
+            } else if (admitted && supported(field)) {
                 add(policy, path, field.getName(), fact.rename(), field.getType(), field, fact.rawInputRequired(),
                         false, bundle);
             } else {
@@ -144,7 +160,7 @@ final class CliInputs {
                 }
                 var syntax = field.getAnnotation(CliSyntax.class);
                 if (syntax != null && !syntax.hidden() && (syntax.options().length > 0 || syntax.position() >= 0)) {
-                    throw new IllegalStateException("@CliSyntax requires an admitted String, boolean, Boolean or enum field: "
+                    throw new IllegalStateException("@CliSyntax requires an admitted String, boolean, Boolean, enum or List<String> field: "
                             + field.toGenericString() + " at " + (path.isEmpty() ? "the root command" : path));
                 }
             }
@@ -173,7 +189,12 @@ final class CliInputs {
         }
     }
 
-    private static boolean scalar(Class<?> type) {
+    private static boolean supported(Field field) {
+        var type = field.getType();
+        if (type == List.class) {
+            return field.getGenericType() instanceof ParameterizedType list
+                    && list.getActualTypeArguments()[0] == String.class;
+        }
         return type == String.class || type == boolean.class || type == Boolean.class || type.isEnum();
     }
 
@@ -286,22 +307,39 @@ final class CliInputs {
     void register(CommandSpec spec, boolean inherited, Function<String, Map<String, Object>> decodeMapping) {
         for (var binding : bindings) {
             if (binding.position() >= 0) {
-                var index = Integer.toString(binding.position());
-                if (spec.positionalParameters().stream().anyMatch(arg -> arg.index().contains(binding.position()))) {
-                    throw new IllegalStateException("CLI positional " + index + " already declared in "
-                            + spec.qualifiedName() + "; also declared by " + binding.declaration());
-                }
-                spec.addPositional(PositionalParamSpec.builder().index(index)
-                        .arity("1").type(String.class).converters(binding.converter(decodeMapping)).required(binding.required())
-                        .paramLabel(binding.label()).description(binding.help().toArray(String[]::new)).userObject(binding).build());
+                addPositional(spec, binding, decodeMapping);
             } else if (!binding.options().isEmpty()) {
                 var option = OptionSpec.builder(binding.options().toArray(String[]::new)).arity("1").type(String.class)
                         .converters(binding.converter(decodeMapping)).required(binding.required())
                         .description(binding.help().toArray(String[]::new)).paramLabel(binding.label()).userObject(binding);
+                if (binding.collection()) option.type(List.class).auxiliaryTypes(String.class);
+                if (binding.bool()) option.type(Boolean.class).arity("0..1").fallbackValue("true");
                 if (inherited) option.scopeType(CommandLine.ScopeType.INHERIT);
                 addOption(spec, option.build());
             }
         }
+    }
+
+    private static void addPositional(CommandSpec spec, Binding binding,
+                                      Function<String, Map<String, Object>> decodeMapping) {
+        int position = binding.position();
+        String index = binding.collection() ? position + "..*" : Integer.toString(position);
+        for (var existing : spec.positionalParameters()) {
+            boolean overlaps = binding.collection() ? existing.index().max() >= position
+                    : existing.index().contains(position);
+            if (overlaps) {
+                var declaration = existing.userObject() instanceof Binding other ? other.declaration() : existing;
+                throw new IllegalStateException("CLI positional " + index + " conflicts in " + spec.qualifiedName()
+                        + ": " + declaration + " and " + binding.declaration());
+            }
+        }
+        var positional = PositionalParamSpec.builder().index(index).arity("1").type(String.class)
+                .converters(binding.converter(decodeMapping)).required(binding.required())
+                .paramLabel(binding.label()).description(binding.help().toArray(String[]::new)).userObject(binding);
+        if (binding.collection()) {
+            positional.type(List.class).auxiliaryTypes(String.class).arity(binding.required() ? "1..*" : "0..*");
+        }
+        spec.addPositional(positional.build());
     }
 
     static void addOption(CommandSpec spec, OptionSpec option) {
@@ -362,13 +400,12 @@ final class CliInputs {
         var result = new LinkedHashMap<String, Object>(config);
         var bundles = new LinkedHashMap<Bundle, Map<String, Object>>();
         for (var binding : bindings) {
-            // An inherited binding belongs to this schema even when matched after the verb.
-            var child = parsed.subcommand();
-            var match = child != null && binding.position() < 0 && binding.matches(child) ? child : parsed;
-            if (!binding.matches(match)) continue;
+            // Empty Strings, empty collections and explicit false are supplied values.
+            var value = binding.matched(parsed);
+            if (value == null) continue;
             var target = binding.bundle() == null ? result : bundles.computeIfAbsent(binding.bundle(),
                     bundle -> mapping(config, bundle.name()));
-            target.put(binding.structuralName(), binding.matched(match));
+            target.put(binding.structuralName(), value);
             sources.put(binding.member(), "argv");
         }
         bundles.forEach((bundle, values) -> result.put(bundle.name(), values));

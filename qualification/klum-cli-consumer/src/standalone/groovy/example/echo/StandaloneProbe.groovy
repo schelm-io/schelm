@@ -19,7 +19,7 @@ class StandaloneProbe {
             def logger = LoggerFactory.getLogger('example.echo')
             logger.info('startup is quiet')
             logging.select('INFO')
-            assert EchoCli.run(['echo', 'standalone', '--uppercase=true'] as String[],
+            assert EchoCli.run(['echo', 'standalone', '-a'] as String[],
                     new PrintWriter(stdout), new PrintWriter(sink), { [:] }, EchoCli::handler) == 0
             logger.info('SLF4J uses the selected sink')
             Logger.getLogger('example.echo').warning('JUL uses the selected sink')

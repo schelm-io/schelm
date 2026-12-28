@@ -42,7 +42,7 @@ def cli = new KlumCli<>('word-tool', 'word-tool 1', EchoInvocation, [echo: EchoR
         { model -> [echo: model.echo] },
         { model -> [] })
 
-def request = cli.prepare(['echo', 'hello', '--uppercase=true', '--label='] as String[], out, err)
+def request = cli.prepare(['echo', 'hello', '--uppercase', '--label='] as String[], out, err)
 if (request.present) {
     cli.dispatch(request.get(), out, err, { EchoRequest selected ->
         { PrintWriter output, PrintWriter diagnostic ->
@@ -70,12 +70,15 @@ your callers.
 
 ### Syntax and inputs
 
-- Admitted String, boolean and enum fields receive long options by default.
-  `@CliSyntax` sets aliases, a position, or visibility. `@CliPolicy` controls
-  automatic option and short-alias generation independently. Booleans take
-  `true` or `false`. Enums use their Struct tokens. A visible
-  `@Struct.Required` field must appear in argv because picocli checks the
-  grammar before the config supplier is called.
+- Admitted String, boolean, enum and `List<String>` fields receive long options
+  by default. `@CliSyntax` sets aliases, a position, or visibility.
+  `@CliPolicy` controls automatic option and short-alias generation independently.
+  A bare boolean option supplies `true`. Use `--all=false` or `--all false`
+  for explicit false. A separated `true` or `false` immediately after the
+  option is its value. Use `--` before an operand with either spelling if
+  needed to disambiguate. Boolean positionals require an explicit value.
+  Enums use their Struct tokens. A visible `@Struct.Required` field must appear
+  in argv because picocli checks the grammar before the config supplier is called.
 - `@CliHelp` supplies terminal wording. Compiled member documentation can
   supply help text where the Schema build retains it. `@CliScope` exposes an
   owned shared bundle as a named help section and inherits its options into
@@ -88,12 +91,62 @@ your callers.
   `@CliOnly` when admitting config, then places matched argv values over that
   map before applying Schema defaults. An explicit `false` or empty string is
   supplied input. The caller chooses any config source and file format.
+- A Struct input rejected during admission or payload decoding, such as an unknown
+  config member, produces `KlumCli.InputFailure`. Its message identifies the
+  affected member when available. The original exception is available as the cause for
+  deliberate diagnostics. Schema validation, factory faults and failures inside
+  an invoked setter or handler retain their own exception types.
 - KlumCLI completes the root once, then verifies root constraints, the shared
   scopes and the selected subtree. Dormant requests can retain findings on
   missing inputs. A failing constraint on a supplied direct dormant field
   or a supplied member of its `@CliScope` bundle blocks dispatch. Help and
   version bypass config, completion and
   handler allocation.
+
+### Repeat options and accept variadic operands
+
+A `List<String>` option consumes one element per occurrence. Occurrences
+using any of its aliases contribute in argv order. A positional
+`List<String>` starts at its declared position and consumes the remaining
+operands. Make it the last positional in the command. It accepts zero or
+more operands, or one or more with `@Struct.Required`.
+
+```groovy
+@DSL
+class CheckRequest {
+    @CliHelp('Products to check.')
+    @CliSyntax(position = 0)
+    List<String> products
+
+    @CliHelp('Expression to evaluate.')
+    @CliSyntax(options = ['-e', '--eval'])
+    @Struct.Name('eval')
+    List<String> expressions
+
+    @CliSyntax(options = ['-a', '--all'])
+    Boolean all = false
+}
+
+def completed = cli.prepare(
+        ['check', 'alpha', 'beta', '-e', 'first', '-e', 'second', '-a'] as String[], out, err).get()
+assert completed.selected.products == ['alpha', 'beta']
+assert completed.selected.expressions == ['first', 'second']
+assert completed.selected.all
+```
+
+The example registers `CheckRequest` under the `check` alias in its root
+Schema, as in the [documentary test](src/test/groovy/com/blackbuild/klum/cli/KlumCliSpec.groovy)
+*“a check Schema admits ordered products and expressions with a bare boolean alias”*.
+
+Matched argv lists replace the corresponding config lists before the single
+Struct construction. An omitted argv list keeps the config entry, if present,
+or leaves the member to the Schema. Config can supply `eval: []` explicitly.
+KlumAST adds supplied elements to a nonempty Schema list initializer. Use an
+empty initializer when the supplied list should be the complete value.
+
+In argv, `--eval=` contributes one empty string, `--eval=a,b` contributes
+one string containing a comma, and a bare `--eval` requires a value.
+Option-looking tokens follow picocli's option-parameter rules.
 
 ## Optional standalone process logging
 
@@ -129,5 +182,7 @@ version="$(./gradlew --console=plain -q :printVersion)"
 
 The independent build resolves the finished library as an external Maven
 module. Its callable check covers help, version, typed dispatch, invalid
-inputs, lazy handlers and host logging ownership. A separate process
-exercises the explicit logging preset with its runtime dependencies.
+inputs, lazy handlers and host logging ownership. It compares the loaded
+KlumCLI JAR's digest with the staged artifact. Separate processes run the
+application entry point and exercise the explicit logging preset with its
+runtime dependencies.
