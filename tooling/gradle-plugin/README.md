@@ -403,3 +403,10 @@ published boundary after the ordinary producer gate, with private Maven state,
 source/resource invalidation, configuration-cache replay and runtime/product/BOM
 isolation. Only the documented current Java 21/Groovy 5.1.3 lane is qualified;
 upstream KlumAST #1110 owns the native Spock coordinate repair.
+
+### Application preparation
+
+An Application descriptor explicitly sets `preparation: [mode: 'trivial']`
+or declares a joint preparer with `preparation: [mode: 'joint', type: 'example.DeploymentPreparer']`.
+Select the joint preparer's exact bundled JAR through `preparationOwner`.
+See [AppOp preparation and provisions](../../docs/contracts/script-package-renderer.md#appop-preparation-and-provisions).

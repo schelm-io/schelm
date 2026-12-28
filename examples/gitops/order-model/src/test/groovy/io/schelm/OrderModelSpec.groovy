@@ -9,13 +9,15 @@ import io.schelm.environment.OrderEnvironment
 import io.schelm.environment.OrderEnvironments
 import io.schelm.ops.OpsEnvironment
 import io.schelm.order.OrderApplication
-import io.schelm.order.OrderApplicationAssembler
+import io.schelm.order.OrderAppOp
+import io.schelm.order.OrderPreparer
+import io.schelm.order.OrderPackage
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
 import spock.lang.Specification
 
 class OrderModelSpec extends Specification {
-    private OrderApplication testApplication
-    private OrderApplication prodApplication
+    private OrderAppOp testApplication
+    private OrderAppOp prodApplication
     private EnvironmentProvider environmentProvider
 
     def 'demo model loads without errors'() {
@@ -32,12 +34,12 @@ class OrderModelSpec extends Specification {
 
         expect:
         testApplication.version == '1.4.2'
-        testApplication.workload.resourceClass == ResourceClass.MEDIUM
-        testApplication.messaging.orderTopic.partitions == 8
+        testApplication.application.workload.resourceClass == ResourceClass.MEDIUM
+        testApplication.application.messaging.orderTopic.partitions == 8
         prodApplication.version == '1.4.2'
     }
 
-    def 'same application recipe is materialized for test and prod'() {
+    def 'the same completed Application is paired with test and prod'() {
         given:
         loadModel()
 
@@ -46,24 +48,24 @@ class OrderModelSpec extends Specification {
         prodApplication.environment instanceof OrderEnvironment
         !testApplication.environment.is(environmentProvider.environments.test)
         !prodApplication.environment.is(environmentProvider.environments.prod)
-        !testApplication.is(prodApplication)
+        testApplication.application.is(prodApplication.application)
         testApplication.messaging.facts.is(testApplication.environment.messaging)
         prodApplication.messaging.facts.is(prodApplication.environment.messaging)
         !testApplication.messaging.facts.is(prodApplication.messaging.facts)
-        testApplication.database.facts.is(testApplication.environment.database)
-        prodApplication.database.facts.is(prodApplication.environment.database)
-        !testApplication.database.facts.is(testApplication.environment.auditDatabase)
+        testApplication.database.is(testApplication.environment.database)
+        prodApplication.database.is(prodApplication.environment.database)
+        !testApplication.database.is(testApplication.environment.auditDatabase)
         testApplication.version == prodApplication.version
-        testApplication.workload.resourceClass == prodApplication.workload.resourceClass
+        testApplication.application.workload.resourceClass == prodApplication.application.workload.resourceClass
     }
 
     def 'environment script resolves the reference resource policies'() {
         given:
         loadModel()
         ResourceClassDefinition testDefinition = testApplication.environment
-            .resolveResourceClass(testApplication.workload.resourceClass)
+            .resolveResourceClass(testApplication.application.workload.resourceClass)
         ResourceClassDefinition prodDefinition = prodApplication.environment
-            .resolveResourceClass(prodApplication.workload.resourceClass)
+            .resolveResourceClass(prodApplication.application.workload.resourceClass)
 
         expect:
         environmentProvider.environments.keySet() == ['test', 'prod'] as Set
@@ -98,8 +100,8 @@ class OrderModelSpec extends Specification {
         testApplication.messaging.facts.is(testApplication.environment.messaging)
         !testApplication.messaging.facts.is(source.messaging)
         testApplication.environment.database.host == source.database.host
-        testApplication.database.facts.is(testApplication.environment.database)
-        !testApplication.database.facts.is(source.database)
+        testApplication.database.is(testApplication.environment.database)
+        !testApplication.database.is(source.database)
         testApplication.environment.network.baseDomain == source.network.baseDomain
         testApplication.environment.vault.root == source.vault.root
         testApplication.environment.auditDatabase.host == 'postgres-audit-test.database.svc'
@@ -122,8 +124,7 @@ class OrderModelSpec extends Specification {
         environmentProvider = sharedEnvironments()
 
         when:
-        OrderApplicationAssembler.materialize(environmentProvider.environments.test, null, null,
-            source('order-model', 'application.acme-order-application.yaml'))
+        OrderEnvironment.Create.With(copyFrom: environmentProvider.environments.test, 'test') {}
 
         then:
         KlumValidationException exception = thrown()
@@ -134,12 +135,11 @@ class OrderModelSpec extends Specification {
         environmentProvider = sharedEnvironments()
         OrderEnvironments inputs = OrderEnvironments.Create.ForBase(environmentProvider,
             source('order-model', 'environments.acme-order-environments.yaml'))
-        testApplication = OrderApplicationAssembler.materialize(
-            inputs.environments.test, source('order-model', 'application.acme-order-application.yaml')
-        )
-        prodApplication = OrderApplicationAssembler.materialize(
-            inputs.environments.prod, source('order-model', 'application.acme-order-application.yaml')
-        )
+        def application = ModelFileLoader.load(OrderApplication,
+            source('order-model', 'application.acme-order-application.yaml'))
+        def preparer = new OrderPreparer()
+        testApplication = preparer.prepare(OrderPackage.METADATA, application, inputs.environments.test)
+        prodApplication = preparer.prepare(OrderPackage.METADATA, application, inputs.environments.prod)
     }
 
     private static File source(String module, String name) {

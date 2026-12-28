@@ -30,6 +30,10 @@ abstract class Environment {
     @Field(members = 'kafkaDeployment')
     Map<String, KafkaDeploymentInput> kafkaDeployments
 
+    /** Explicit requirement assignments scoped by deployment Package identity. */
+    @Field(members = 'factAssignment')
+    Map<String, FactAssignments> factAssignments
+
     /** Concrete meanings of the semantic ResourceClass vocabulary. */
     @Field(members = 'resourceClass')
     Map<String, ResourceClassDefinition> resourceClasses

@@ -407,7 +407,7 @@ class ExecutableJarSpec extends Specification {
     def 'explicit local Script edits participate in ConfigMap construction and diagnostics stay on stderr'() {
         given:
         File checkout = localOrderInputs('10-order.render.groovy') { script ->
-            "println 'script-diagnostic'\n" + script.replace('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))', "def view = OrderViews.from(metadata, names, model)\nview.configEntries = view.configEntries + ['SCRIPT_MARKER':'local']\nSupplierRender.renderConfig(this, view)")
+            "println 'script-diagnostic'\n" + withOrderConfigEntries(script, [SCRIPT_MARKER: 'local'])
         }
 
         when:
@@ -428,9 +428,7 @@ class ExecutableJarSpec extends Specification {
                        indented: '  nested\n    value\n', crlf: 'first\r\nsecond\r\n',
                        escaped: 'first\\nsecond']
         File checkout = localOrderInputs('10-order.render.groovy') { script ->
-            script.replace('SupplierRender.renderConfig(this, OrderViews.from(metadata, names, model))',
-                'def view = OrderViews.from(metadata, names, model)\nview.configEntries = view.configEntries + ' +
-                    entries.inspect() + '\nSupplierRender.renderConfig(this, view)')
+            withOrderConfigEntries(script, entries)
         }
 
         when:
@@ -650,6 +648,14 @@ class ExecutableJarSpec extends Specification {
         result.exitCode == 10
         result.stdout.empty
         result.stderr.contains('MISSING_NAMESPACE')
+    }
+
+    private static String withOrderConfigEntries(String script, Map entries) {
+        String call = 'SupplierRender.renderConfig(this, OrderViews.from(metadata, order))'
+        assert script.contains(call)
+        script.replace(call, """def view = OrderViews.from(metadata, order)
+view.configEntries = view.configEntries + ${entries.inspect()}
+SupplierRender.renderConfig(this, view)""")
     }
 
     private File localOrderInputs(String entry, Closure<String> edit) {

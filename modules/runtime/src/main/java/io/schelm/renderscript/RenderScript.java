@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Consumer;
 import org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation;
 
 /**
@@ -29,9 +28,13 @@ import org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation;
  * The protected declaration and construction methods are compiler hooks, not an authoring API.
  */
 public abstract class RenderScript extends Script {
-    private record Active(TargetCatalog targets, ExecutionContext context, List<Consumer<RunValues>> provided) {}
+    private interface Publication {
+        void publish(RunValues shared) throws ReflectiveOperationException;
+    }
+
+    private record Active(TargetCatalog targets, ExecutionContext context, List<Publication> provided) {}
     private volatile Active active;
-    private List<ProjectionInputs> projectionInputs = List.of();
+    private List<ProjectionInputs> projectionInputs;
     // The guard retains only the detached context shell after execution.
     private volatile Runnable guard;
 
@@ -75,18 +78,28 @@ public abstract class RenderScript extends Script {
         return Collections.unmodifiableSet(ordered);
     }
 
+    private List<ProjectionInputs> projectionInputs() {
+        if (projectionInputs == null) {
+            projectionInputs = projectedCanvasSites().stream().map(ProjectionInputs::new).toList();
+        }
+        return projectionInputs;
+    }
+
+    final Set<RunKey<?>> declaredProvisions() {
+        var explicit = providedSharedKeys();
+        if (explicit == null || projectionInputs().isEmpty()) return explicit;
+        var keys = new ArrayList<RunKey<?>>(explicit);
+        for (var projection : projectionInputs()) {
+            for (var provision : projection.provisions()) keys.add(provision.key());
+        }
+        return declarationKeys(keys, true);
+    }
+
     final Set<RunKey<?>> declaredRequirements() {
         var explicit = requiredSharedKeys();
-        var selected = projectedCanvasSites();
-        if (selected.isEmpty() || explicit == null) return explicit;
+        if (explicit == null || projectionInputs().isEmpty()) return explicit;
         var requires = new LinkedHashSet<>(explicit);
-        var inputs = new ArrayList<ProjectionInputs>(selected.size());
-        for (var type : selected) {
-            var plan = new ProjectionInputs(type);
-            plan.declare(getBinding(), requires);
-            inputs.add(plan);
-        }
-        projectionInputs = List.copyOf(inputs);
+        for (var projection : projectionInputs()) projection.declare(getBinding(), requires);
         return requires;
     }
 
@@ -99,8 +112,12 @@ public abstract class RenderScript extends Script {
      * @throws Throwable if donor resolution or Canvas construction fails
      */
     protected static Object constructProjectedCanvas(RenderScript script, int site) throws Throwable {
-        var shared = script.sharedValues();
-        return script.projectionInputs.get(site).construct(script.getBinding(), shared);
+        var projection = script.projectionInputs().get(site);
+        Object view = projection.construct(script.getBinding(), script.sharedValues());
+        for (var provision : projection.provisions()) {
+            script.execution().provided().add(shared -> provision.publish(view, shared));
+        }
+        return view;
     }
 
     final void initialize(TargetCatalog targets, ExecutionContext context) {
@@ -120,13 +137,13 @@ public abstract class RenderScript extends Script {
         script.execution().provided().add(shared -> shared.value(key, value));
     }
 
-    final void publishProvidedValues() {
-        for (var publication : execution().provided()) publication.accept(sharedValues());
+    final void publishProvidedValues() throws ReflectiveOperationException {
+        for (var publication : execution().provided()) publication.publish(sharedValues());
     }
 
     final void detach() {
         active = null;
-        projectionInputs = List.of();
+        projectionInputs = null;
     }
 
     /**

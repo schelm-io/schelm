@@ -1,136 +1,90 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.order.factassignment
 
-import com.blackbuild.klum.ast.runtime.KlumBuilder
-import com.blackbuild.klum.ast.runtime.KlumObjectSupport
-import io.schelm.api.ModelFileLoader
-import spock.lang.Specification
+import io.schelm.api.*
+import spock.lang.*
 
 class DatabaseAssignmentSpec extends Specification {
-    final DatabaseEnvironments stages = ModelFileLoader.load(DatabaseEnvironments, model('environments.yaml'))
-    final DatabaseEnvironment testStage = stages.environments['test']
-    final DatabaseEnvironment prodStage = stages.environments['prod']
-
-    def 'two applications use different Facts from the same completed Environment'() {
+    @Tag("documentary")
+    @See("https://github.com/schelm-io/schelm/blob/main/examples/order/FACT-ASSIGNMENT.md#reusing-one-completed-application")
+    @Issue("https://github.com/schelm-io/schelm/issues/112")
+    def 'the same completed Application borrows Facts from Test then Prod then Test'() {
         given:
-        def originalPath = KlumObjectSupport.of(testStage.pgB).modelPath
+        def order = ModelFileLoader.load(OrderDatabaseApplication, model('order.yaml'))
+        def billing = ModelFileLoader.load(BillingDatabaseApplication, model('billing.yaml'))
+        def environments = ModelFileLoader.load(DatabaseEnvironments, model('environments.yaml')).environments
 
         when:
-        def order = ModelFileLoader.load(OrderDatabaseApplication, model('order.yaml'), [environment: testStage])
-        def billing = ModelFileLoader.load(BillingDatabaseApplication, model('billing-test.yaml'), [environment: testStage])
+        def test = bind(order, environments.test)
+        def prod = bind(order, environments.prod)
+        def replay = bind(order, environments.test)
+        def billingBindings = FactBindings.forPackage(environments.test, 'billing')
+        def billingDatabase = billingBindings.require('database', 'database', billing.database, PostgresFacts)
+        billingBindings.verifyAllAssignmentsClaimed()
 
         then:
-        order.environment.is(testStage)
-        billing.environment.is(testStage)
-        order.database.facts.is(testStage.pgB)
-        KlumObjectSupport.of(order.database.facts).modelPath == originalPath
-        order.audit.facts.is(testStage.pgC)
-        billing.database.facts.is(testStage.pgA)
-        connections(order) == [database: 'pg-b.test.internal:5432', audit: 'pg-c.test.internal:5432']
-        connections(billing) == [database: 'pg-a.test.internal:5432']
+        [test, prod, replay]*.primary*.host == ['pg-b.test.internal', 'pg-a.prod.internal', 'pg-b.test.internal']
+        [test, prod, replay]*.archive*.host == ['pg-c.test.internal', 'pg-c.prod.internal', 'pg-c.test.internal']
+        test.primary.is(environments.test.pgB)
+        prod.primary.is(environments.prod.pgA)
+        test.archive.is(replay.archive) && test.archive.is(environments.test.pgC)
+        prod.archive.is(environments.prod.pgC)
+        billingDatabase.is(environments.test.pgA)
+        order.records.archive.runtime instanceof DmlAccess
+        !order.hasProperty('environment')
     }
 
-    def 'an explicit Prod specialization changes one selection before linking'() {
+    def 'the Environment alone rejects a malformed assignment role'() {
+        when:
+        ModelFileLoader.loadYaml(DatabaseEnvironment, "factAssignments: {order: {roles: {'records..audit': pgC}}}",
+            'invalid-environment.yaml', 'test')
+
+        then:
+        def failure = thrown(com.blackbuild.klum.ast.runtime.validation.KlumValidationException)
+        failure.message.contains('qualified role segments')
+    }
+
+    def 'selection failures identify the roles and both completed source Models'() {
         given:
-        File specialization = model('order-prod.yaml')
+        def order = ModelFileLoader.load(OrderDatabaseApplication, model('order.yaml'))
+        def environment = ModelFileLoader.load(DatabaseEnvironments, model('environments.yaml')).environments.test
+        def bindings = FactBindings.forPackage(environment, 'order')
 
         when:
-        def order = ModelFileLoader.load(OrderDatabaseApplication, model('order.yaml'), [environment: prodStage], {
-            (delegate as KlumBuilder).applyStruct(ModelFileLoader.readYaml(specialization), specialization.absolutePath)
-        })
-
-        then:
-        order.environment.is(prodStage)
-        order.database.facts.is(prodStage.pgA)
-        order.audit.facts.is(prodStage.pgC)
-        connections(order) == [database: 'pg-a.prod.internal:5432', audit: 'pg-c.prod.internal:5432']
-    }
-
-    def 'a required role reports a missing, blank, unknown or wrong-type selection'() {
-        when:
-        ModelFileLoader.loadYaml(BillingDatabaseApplication, "version: '1.0.0'\n${input}", 'billing.yaml', null,
-            [environment: testStage])
-
-        then:
-        def failure = thrown(RuntimeException)
-        messages(failure).any { it.contains("test/BillingDatabaseApplication.database: ${diagnostic}") }
-
-        where:
-        input                                   | diagnostic
-        ''                                      | 'PostgreSQL Fact name required'
-        'database: {factName: " "}'              | 'PostgreSQL Fact name required'
-        'database: {factName: pgUnknown}'        | "unknown or unconfigured Fact 'pgUnknown'; available PostgreSQL Facts: [pgA, pgB, pgC]"
-        'database: {factName: messaging}'        | "Fact 'messaging' has type KafkaFacts; expected PostgresFacts"
-    }
-
-    def 'using the Order base alone in Prod reports the unavailable Test selection'() {
-        when:
-        ModelFileLoader.load(OrderDatabaseApplication, model('order.yaml'), [environment: prodStage])
-
-        then:
-        def failure = thrown(RuntimeException)
-        messages(failure).any {
-            it.contains("prod/OrderDatabaseApplication.database: unknown or unconfigured Fact 'pgB'")
-        }
-    }
-
-    def 'an explicit Groovy link remains authoritative when it belongs to the stage'() {
-        given:
-        def explicit = testStage.pgB
-
-        when:
-        def billing = BillingDatabaseApplication.Create.With(environment: testStage, version: '1.0.0') {
-            database {
-                if (requestedFact != null) factName requestedFact
-                facts explicit
-            }
+        if (scenario == 'ambiguous') {
+            FactBindings.forPackage(environment, 'unassigned').requireUnique('database', 'database', order.database, PostgresFacts)
+        } else if (scenario == 'wrong type') {
+            bindings.require('other', 'database', order.database, PostgresFacts, 'messaging')
+        } else if (scenario == 'conflict') {
+            bindings.require('database', 'database', order.database, PostgresFacts, null, environment.pgC)
+        } else {
+            bindings.require('other', 'database', order.database, PostgresFacts, 'missing')
         }
 
         then:
-        billing.database.facts.is(testStage.pgB)
+        FactSelectionFailure error = thrown()
+        error.reason == reason
+        error.domainPath == 'database'
+        error.source && error.factSource
+        error.candidates == ['pgA', 'pgB', 'pgC']
 
         where:
-        requestedFact << [null, 'pgB']
+        scenario     | reason
+        'ambiguous'  | FactSelectionFailure.Reason.AMBIGUOUS
+        'wrong type' | FactSelectionFailure.Reason.WRONG_TYPE
+        'conflict'   | FactSelectionFailure.Reason.CONFLICT
+        'missing'    | FactSelectionFailure.Reason.MISSING
     }
 
-    def 'an explicit link to a different stage or Fact fails validation'() {
-        given:
-        def explicit = otherStage ? prodStage.pgA : testStage.pgB
-
-        when:
-        BillingDatabaseApplication.Create.With(environment: testStage, version: '1.0.0') {
-            database {
-                if (!otherStage) factName 'pgA'
-                facts explicit
-            }
-        }
-
-        then:
-        def failure = thrown(RuntimeException)
-        messages(failure).any { it.contains(diagnostic) }
-
-        where:
-        otherStage | diagnostic
-        false      | "explicit PostgreSQL link conflicts with requested Fact 'pgA'"
-        true       | 'explicit PostgreSQL link is outside the selected Environment'
+    private static Map bind(OrderDatabaseApplication order, DatabaseEnvironment selected) {
+        FactBindings bindings = FactBindings.forPackage(selected, 'order')
+        def primary = bindings.require('database', 'database', order.database, PostgresFacts)
+        def archive = bindings.mount('records', 'records').require('audit', 'archive', order.records.archive, PostgresFacts)
+        bindings.verifyAllAssignmentsClaimed()
+        [primary: primary, archive: archive]
     }
 
     private static File model(String name) {
-        new File(DatabaseAssignmentSpec.getResource("/fact-assignment/${name}").toURI())
-    }
-
-    // Stand-in for a renderer: it reads the completed links and applies no selection rules.
-    private static Map<String, String> connections(DatabaseApplication application) {
-        application.getAllDomains(AssignedPostgres).collectEntries { role, database ->
-            [(role): "${database.facts.host}:${database.facts.port}".toString()]
-        }
-    }
-
-    private static List<String> messages(Throwable failure) {
-        def result = []
-        for (def cause = failure; cause != null; cause = cause.cause) {
-            result.add(cause.message ?: '')
-        }
-        result
+        new File(DatabaseAssignmentSpec.getResource("/fact-assignment/$name").toURI())
     }
 }

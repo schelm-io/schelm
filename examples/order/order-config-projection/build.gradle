@@ -8,6 +8,8 @@ dependencies {
     api project(':order-schema')
     implementation 'org.slf4j:slf4j-api:2.0.20'
     implementation "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
+    api "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
+    compileOnly "io.schelm:schelm-projection-compiler:${schelmEngineVersion}"
     testImplementation 'org.apache.groovy:groovy-yaml'
     compileOnly "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
     testImplementation "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"

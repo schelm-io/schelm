@@ -7,6 +7,8 @@ plugins {
 dependencies {
     api project(':worker-schema')
     implementation "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
+    api "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
+    compileOnly "io.schelm:schelm-projection-compiler:${schelmEngineVersion}"
     testImplementation 'org.apache.groovy:groovy-yaml'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

@@ -54,24 +54,23 @@ public class RuntimeRendererConsumer {
             Path entry = inputs.resolve("10-order.render.groovy");
             script = "import io.schelm.manifests.kubernetes.configuration.ConfigMap\n" + Files.readString(entry);
             String probe = """
-                    assert model.environment.is(environment)
+                    assert !model.hasProperty('environment')
                     assert environment.class.classLoader.getResource('io/schelm/order/OrderApplication.class') != null
                     assert environment.class.classLoader.getResource('META-INF/schelm/render/10-order.render.groovy') == null
                     System.properties.put('schelm.test.loader', environment.class.classLoader)
                     System.properties.put('schelm.test.application', model)
                     System.properties.put('schelm.test.environment', environment)
-                    @io.schelm.renderscript.Requires('standard-supplier/kafka-inputs') io.schelm.supplier.KafkaRenderInputs preparedKafka
-                    def preparedNames = preparedKafka.names
-                    def beforeRendering = groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, preparedNames, model))
+                    @io.schelm.renderscript.Requires io.schelm.order.OrderRenderData probeOrder
+                    def beforeRendering = groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, probeOrder))
                     """;
             List<File> artifacts = new ArrayList<>(applicationProduct.jars());
             artifacts.addAll(operatorProduct.jars());
             var context = new PackageRenderContext(null, targets, applicationProduct.scriptDirectory(),
-                    applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null);
+                    applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null, null);
             // Mismatched selected renderer bytes must fail before model or Script execution.
             try {
                 var mismatch = new PackageRenderContext(operator.toPath(), targets, applicationProduct.scriptDirectory(),
-                        applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null);
+                        applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null, null);
                 RenderRuntime.render(applicationProduct, operatorProduct, base, overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "test", mismatch, List.of(), List.of());
                 throw new AssertionError("Mismatched selected renderer artifact accepted");
             } catch (ModelRenderFailure failure) {
@@ -100,7 +99,7 @@ public class RuntimeRendererConsumer {
             restored(previous);
             try {
                 var mismatch = new PackageRenderContext(null, wrongTargets, applicationProduct.scriptDirectory(),
-                        applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null);
+                        applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null, null);
                 RenderRuntime.render(applicationProduct, operatorProduct, forbiddenModel.toFile(), overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "test", mismatch, List.of(), List.of());
                 throw new AssertionError("Mismatched selected target artifact accepted before Model evaluation");
             } catch (ModelRenderFailure failure) {
@@ -143,7 +142,8 @@ public class RuntimeRendererConsumer {
                 String unchanged = """
                         assert model.is(System.properties.get('schelm.test.application'))
                         assert environment.is(System.properties.get('schelm.test.environment'))
-                        assert groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, preparedNames, model)) == beforeRendering
+                        assert order.is(probeOrder)
+                        assert groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, probeOrder)) == beforeRendering
                         """;
                 Files.writeString(entry, probe + script + unchanged + suffix);
                 boolean failed = false;
@@ -176,7 +176,8 @@ public class RuntimeRendererConsumer {
                 // Package-only resource is resolvable during the Script; URLClassLoader.close removes its URLs afterwards.
                 if (loader.getResource("io/schelm/order/OrderApplication.class") != null)
                     throw new AssertionError("Package URLClassLoader was not closed for " + mode);
-                if (model.getClass().getMethod("getEnvironment").invoke(model) != environment) throw new AssertionError("Bound Environment identity changed");
+                if (!model.getClass().getClassLoader().equals(environment.getClass().getClassLoader()))
+                    throw new AssertionError("Application and Environment no longer share the admitted loader");
                 if (!Path.of(model.getClass().getProtectionDomain().getCodeSource().getLocation().toURI()).equals(application.toPath()))
                     throw new AssertionError("Application did not come from selected Schema JAR");
 
@@ -186,7 +187,7 @@ public class RuntimeRendererConsumer {
                 }).toArray(java.net.URL[]::new), previous)) {
                     var adapter = io.schelm.runtime.PackageRendererLoader.loadScript(applicationProduct, other);
                     try {
-                        adapter.render(applicationPackage, environment, model, context.withClassLoader(other));
+                        adapter.render(applicationPackage, environment, model, context.forInvocation(other, null));
                         throw new AssertionError("Different target class identity accepted");
                     } catch (IllegalArgumentException expected) {
                         if (!expected.getMessage().contains("identity mismatch")) throw expected;
@@ -195,7 +196,7 @@ public class RuntimeRendererConsumer {
                 var adapter = io.schelm.runtime.PackageRendererLoader.loadScript(applicationProduct, loader);
                 try {
                     var wrongArtifact = new PackageRenderContext(null, wrongTargets, applicationProduct.scriptDirectory(),
-                            applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", loader);
+                            applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", loader, null);
                     adapter.render(applicationPackage, environment, model, wrongArtifact);
                     throw new AssertionError("Wrong selected target artifact accepted");
                 } catch (IllegalArgumentException expected) {

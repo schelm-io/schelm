@@ -24,16 +24,13 @@ import jakarta.validation.constraints.Min
 @DSL class CatalogEnvironment extends Environment { KafkaFacts messaging }
 @DSL class CatalogEnvironments implements EnvironmentDefinition { Map<String, CatalogEnvironment> environments }
 @DSL class CatalogApplication extends Application {
-    @Required @Field(FieldType.LINK) CatalogEnvironment environment
     @Required @Field(FieldType.LINK) TopicCatalog topicCatalog
     @Field(FieldType.LINK) TopicCatalog extraCatalog
     @Required @Field(FieldType.PROTECTED) CatalogKafka messaging
     @AutoCreate void importTopics() {
         assert messaging == null : 'messaging already supplied'
         def catalog = topicCatalog
-        def selectedFacts = environment.messaging
         messaging {
-            facts selectedFacts
             catalog.entries.each { name, item ->
                 if (item.enabled == true) entry(name, partitions:item.partitions,
                     management:KafkaTopicManagement.MANAGED, pattern:KafkaTopicPattern.LITERAL, access:KafkaTopicAccess.READ)

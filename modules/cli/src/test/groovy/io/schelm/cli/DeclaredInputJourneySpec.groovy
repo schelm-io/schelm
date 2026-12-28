@@ -33,10 +33,10 @@ class DeclaredInputJourneySpec extends Specification {
         String supplierHelper = descriptor.scripts.helpers.find { it == 'SupplierRender.groovy' }
         assert supplierHelper != null
         byte[] supplierText = entries['render/' + supplierHelper]
-        def kafkaEntries = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy',
+        def kafkaEntries = ['provide-kafka-topics.render.groovy',
                             'prepare-kafka-user.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy']
         entries.keySet().removeIf { it.startsWith('render/') && it.substring(7) != supplierHelper && !(it.substring(7) in kafkaEntries) }
-        descriptor.scripts.entries = kafkaEntries.take(3) + '10-catalog.render.groovy' + kafkaEntries.drop(3)
+        descriptor.scripts.entries = kafkaEntries.take(2) + '10-catalog.render.groovy' + kafkaEntries.drop(2)
         descriptor.scripts.helpers = [supplierHelper]
         entries['render/' + supplierHelper] = supplierText
         entries['render/10-catalog.render.groovy'] = '''import io.schelm.renderscript.Requires

@@ -2,6 +2,9 @@
 environments:
   test: {}
   prod:
+    factAssignments:
+      order-worker:
+        roles: {services.messaging: messaging}
     messaging:
       credentialManagement: OPERATOR_PROVIDED
     kafkaDeployments:

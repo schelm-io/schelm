@@ -52,34 +52,12 @@ Models use YAML and the JSON Schemas embedded in the normal Schema JAR;
 
 ## Nested Environment binding
 
-The grouping receives the root Worker's selected Environment in OWNER, before
-`@FactBinding` selects its `messaging` Fact in AUTO_LINK:
-
-```groovy
-@Owner(root = true, converter = { WorkerApplication app -> app.environment })
-OpsEnvironment environment
-```
-
-OWNER operates on active Builders. Public KlumAST 4.2.1 retargets the concrete
-Model parameter in this annotation closure to its generated Builder, so ordinary
-typed Groovy property access is sufficient. `KlumBuilder<?>` alone does not
-declare the Schema-specific `environment` getter; the previous `InvokerHelper`
-lookup was only necessary with that erased parameter type. Explicitly naming
-`WorkerApplication_DSL.Builder` fails resolution when it is generated in the same
-compilation unit; the Model-typed closure is the supported source-level equivalent.
-
-Transitive `@Owner` lookup follows explicit owner relationships rather than
-implicit containment, and would require more Schema plumbing here. Completed
-Model ancestor APIs run too late for Fact binding; public `KlumBuilderSupport`
-exposes owning declarations, not an ancestor query. The explicit root policy is
-therefore the smallest supported choice for the direct Worker/WorkerServices
-relationship. It preserves the existing OWNER/AUTO_LINK ordering, original
-Domain ownership, selected Environment identity and Fact-binding behavior.
-
-Neither the virtual `services/messaging` path nor the grouping name changes the
-Fact name, physical Topic name, Package ID or Operations deployment-input key.
-
-Worker Models can configure the nested Domain directly:
+AutoCreate completes the intrinsic `messaging` Domain. The
+[`WorkerPreparer`](worker-config-projection/src/main/groovy/io/schelm/worker/WorkerPreparer.groovy)
+mounts `services` and the Supplier selects the original Kafka Fact. Operations
+can set `services.messaging` in the Package's Environment assignments.
+The checked nested view supplies original topic objects and resolved names.
+The nested Domain remains independently authorable:
 
 ```yaml
 services:
@@ -87,13 +65,6 @@ services:
     jobs:
       partitions: 3
 ```
-
-The Worker resource renderer and configuration projection consume the typed
-Provider query. This reference projection still requires exactly one Kafka
-Domain, including aliases exposed at different paths. Multi-Domain discovery
-supplies no Kafka client aggregation or Operations-input scoping policy; those
-remain separate work. The packaged CLI exercises this nested Provider with the
-same test/production output and a nested Topic configuration override.
 
 ## Runtime configuration as a file
 
@@ -103,9 +74,9 @@ The runtime ConfigMap contains that exact text under its `application.yaml`
 key. Its `worker.messaging.jobs` section retains the Supplier-resolved name
 and numeric partition count.
 
-`WorkerConfigEntriesProjection.applicationYaml(application, topicNames)` also
-returns the same document for a local application test file. Supply a completed
-local Model and the resolved name map, then configure the application's test
+`WorkerConfigEntriesProjection.applicationYaml(view)` also returns the same
+document for a local application test file. Prepare the view from the completed
+inputs, then configure the application's test
 launch with `spring.config.additional-location`. The
 [executable local-file/ConfigMap comparison](../../integration/reference-render/src/test/groovy/io/schelm/demo/ApplicationYamlRenderingSpec.groovy)
 checks the actual finished Package render for test and prod.

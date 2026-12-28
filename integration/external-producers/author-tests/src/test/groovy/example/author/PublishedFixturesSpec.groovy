@@ -15,12 +15,12 @@ class PublishedFixturesSpec extends Specification {
         given:
         def environment = AuthorModels.environment()
         when:
-        def application = ExtendedApplication.Create.With(environment: environment, version: '1') {}
+        def application = ExtendedApplication.Create.With(version: '1') {}
         then:
-        application.environment.is(environment)
-        application.messaging.facts.is(environment.messaging)
+        !application.hasProperty('environment')
+        AuthorModels.prepare(application, environment).view().messaging.facts.is(environment.messaging)
         application.serviceLabel == 'external'
-        AuthorModels.application(environment).environment.is(environment)
+        AuthorModels.application().version == '1'
     }
 
     def 'published UTF8 resources use the shared production loader with explicit Environment selection'() {
@@ -30,9 +30,9 @@ class PublishedFixturesSpec extends Specification {
         def selected = environments.environments.test
         when:
         def application = ModelFixtures.yamlResource(ExtendedApplication, getClass().classLoader,
-            'author/application.yaml', null, [environment: selected])
+            'author/application.yaml', null)
         then:
-        application.environment.is(selected)
+        AuthorModels.prepare(application, selected).view().messaging.facts.is(selected.messaging)
         application.config == [MESSAGE: 'Grüße', COUNT: '0']
         application.serviceLabel == 'external'
         selected.messaging.clusterName == 'neutral'

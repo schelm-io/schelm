@@ -49,11 +49,11 @@ application="$checkout/models/application.yaml"
 sed 's/26\.4\.7/26.6.4/' "$project/gitops/models/application.yaml" > "$application"
 status=0
 "$java" -jar "$cli" render "$checkout" --environment test > mismatch.stdout 2> mismatch.stderr || status=$?
-test "$status" -eq 9 # RENDER: renderer rejects incompatible server/Environment pins; see doc/reference/exit-status.md
+test "$status" -eq 5 # MODEL: joint preparation rejects incompatible server and Environment pins
 test ! -s mismatch.stdout
 # The host projects the source role, never arbitrary validation messages/values.
-# The renderer unit test retains the exact incompatible-version validation assertion.
-grep -F 'Cannot complete RENDERING' mismatch.stderr
+# The preparer unit test retains the exact incompatible-version validation assertion.
+grep -F 'Cannot complete APP_OP_PREPARATION' mismatch.stderr
 ! grep -F "cannot pair Keycloak" mismatch.stderr
 
 # Switch the declared Operator/CRD pin for both Environments and render again.

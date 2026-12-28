@@ -2,6 +2,7 @@
 package io.schelm.renderer
 
 import io.schelm.api.Kafka
+import io.schelm.api.KafkaNames
 import io.schelm.api.KafkaFacts
 import io.schelm.api.KafkaTopic
 import io.schelm.api.KafkaTopicManagement
@@ -26,6 +27,7 @@ final class KafkaTopicAdmission {
      */
     static <T> List<T> map(
         Kafka kafka,
+        KafkaFacts facts,
         Map<String, String> topicNames,
         KafkaRenderContext context,
         ManagedTopicFactory<T> factory
@@ -33,14 +35,13 @@ final class KafkaTopicAdmission {
         if (kafka == null) {
             throw new IllegalArgumentException('kafka must not be null')
         }
-        KafkaFacts facts = kafka.facts
         if (facts == null) {
             throw new IllegalArgumentException('Kafka Domain must be bound to KafkaFacts before rendering')
         }
         if (facts.clusterName == null || facts.clusterName.isBlank()) {
             throw new IllegalArgumentException('KafkaFacts.clusterName is required for Strimzi rendering')
         }
-        kafka.validateResolvedTopics(topicNames)
+        KafkaNames.validateResolvedTopics(kafka, topicNames)
         Set<String> unknownTopics = new LinkedHashSet<>(context.topicResourceNames.keySet())
         unknownTopics.removeAll(kafka.topics.keySet())
         if (!unknownTopics.isEmpty()) {

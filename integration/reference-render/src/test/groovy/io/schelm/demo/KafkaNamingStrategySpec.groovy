@@ -4,6 +4,7 @@ package io.schelm.demo
 import io.schelm.api.Application
 import io.schelm.api.Environment
 import io.schelm.api.Kafka
+import io.schelm.api.KafkaNames
 import io.schelm.api.EnvironmentProvider
 import io.schelm.api.ExplicitNamingStrategy
 import io.schelm.api.PackageMetadata
@@ -11,9 +12,7 @@ import io.schelm.api.TemplateNamingStrategy
 import io.schelm.consumer.OrderConfigEntriesProjection
 import io.schelm.consumer.WorkerConfigEntriesProjection
 import io.schelm.ops.OpsEnvironment
-import io.schelm.order.OrderApplicationAssembler
 import io.schelm.order.OrderPackage
-import io.schelm.worker.WorkerApplicationAssembler
 import io.schelm.worker.WorkerPackage
 import groovy.yaml.YamlSlurper
 import spock.lang.Specification
@@ -22,7 +21,7 @@ import spock.lang.Unroll
 /** Exercises published Schemas, real Operations Models, and the shared render flow. */
 class KafkaNamingStrategySpec extends Specification {
     @Unroll
-    def '#applicationName in #stage links the Fact strategy and shares its names across all outputs'() {
+    def '#applicationName in #stage uses the Fact strategy without changing the Application and shares its names across all outputs'() {
         given:
         OpsEnvironment source = environment(stage)
         Application application = materialize(applicationName, source)
@@ -31,9 +30,9 @@ class KafkaNamingStrategySpec extends Specification {
         }
 
         expect:
-        kafka(application).topicNaming.is(kafka(application).facts.topicNaming)
-        kafka(application).resolveTopicNames(application.environment, metadata(applicationName).id) == expected
-        outputsUseNames(applicationName, application, expected)
+        kafka(application).topicNaming == null
+        KafkaNames.resolve(kafka(application), source, source.messaging, metadata(applicationName).id) == expected
+        outputsUseNames(applicationName, source, application, expected)
         source.messaging.topicNaming.template == '{application}-{topic}'
 
         where:
@@ -57,9 +56,8 @@ class KafkaNamingStrategySpec extends Specification {
         Application application = materialize(applicationName, selected)
 
         expect:
-        kafka(application).topicNaming instanceof ExplicitNamingStrategy
-        kafka(application).topicNaming.is(kafka(application).facts.topicNaming)
-        outputsUseNames(applicationName, application, names)
+        kafka(application).topicNaming == null
+        outputsUseNames(applicationName, selected, application, names)
         source.messaging.topicNaming instanceof TemplateNamingStrategy
 
         where:
@@ -82,9 +80,9 @@ class KafkaNamingStrategySpec extends Specification {
         }
 
         expect:
-        !kafka(application).topicNaming.is(kafka(application).facts.topicNaming)
-        kafka(application).facts.topicNaming.template == '{application}-{topic}'
-        outputsUseNames(applicationName, application, expected)
+        !kafka(application).topicNaming.is(source.messaging.topicNaming)
+        source.messaging.topicNaming.template == '{application}-{topic}'
+        outputsUseNames(applicationName, source, application, expected)
         source.messaging.topicNaming.template == '{application}-{topic}'
 
         where:
@@ -108,8 +106,8 @@ class KafkaNamingStrategySpec extends Specification {
 
         expect:
         kafka(application).topicNaming instanceof ExplicitNamingStrategy
-        !kafka(application).topicNaming.is(kafka(application).facts.topicNaming)
-        outputsUseNames(applicationName, application, names)
+        !kafka(application).topicNaming.is(source.messaging.topicNaming)
+        outputsUseNames(applicationName, source, application, names)
         source.messaging.topicNaming instanceof TemplateNamingStrategy
 
         where:
@@ -125,13 +123,14 @@ class KafkaNamingStrategySpec extends Specification {
         given:
         Map<String, String> names = explicitNames(applicationName)
         ExplicitNamingStrategy shared = ExplicitNamingStrategy.Create.With { delegate.names names }
-        Application application = materialize(applicationName, environment('test')) {
+        def source = environment('test')
+        Application application = materialize(applicationName, source) {
             messaging { topicNaming shared }
         }
 
         expect:
         kafka(application).topicNaming.is(shared)
-        outputsUseNames(applicationName, application, names)
+        outputsUseNames(applicationName, source, application, names)
         shared.names == names
 
         where:
@@ -141,14 +140,15 @@ class KafkaNamingStrategySpec extends Specification {
     @Unroll
     def '#applicationName rejects incomplete explicit overrides rather than using the Fact template'() {
         given:
-        Application application = materialize(applicationName, environment('test')) {
+        def source = environment('test')
+        Application application = materialize(applicationName, source) {
             messaging {
                 topicNaming(ExplicitNamingStrategy) { names unrelatedTopic: 'somewhere-else' }
             }
         }
 
         when:
-        kafka(application).resolveTopicNames(application.environment, metadata(applicationName).id)
+        KafkaNames.resolve(kafka(application), source, source.messaging, metadata(applicationName).id)
 
         then:
         IllegalArgumentException error = thrown()
@@ -161,14 +161,15 @@ class KafkaNamingStrategySpec extends Specification {
 
     def 'unknown template placeholders report the offending naming rule'() {
         given:
-        Application application = materialize('worker', environment('test')) {
+        def source = environment('test')
+        Application application = materialize('worker', source) {
             messaging {
                 topicNaming(TemplateNamingStrategy) { template '{application}-{unknown}' }
             }
         }
 
         when:
-        kafka(application).resolveTopicNames(application.environment, WorkerPackage.METADATA.id)
+        KafkaNames.resolve(kafka(application), source, source.messaging, WorkerPackage.METADATA.id)
 
         then:
         IllegalArgumentException error = thrown()
@@ -178,14 +179,15 @@ class KafkaNamingStrategySpec extends Specification {
 
     def 'competing managed declarations report all logical topics sharing one physical identity'() {
         given:
-        Application application = materialize('order', environment('test')) {
+        def source = environment('test')
+        Application application = materialize('order', source) {
             messaging {
                 topicNaming(TemplateNamingStrategy) { template 'same-name' }
             }
         }
 
         when:
-        kafka(application).resolveTopicNames(application.environment, OrderPackage.METADATA.id)
+        KafkaNames.resolve(kafka(application), source, source.messaging, OrderPackage.METADATA.id)
 
         then:
         IllegalArgumentException error = thrown()
@@ -197,14 +199,15 @@ class KafkaNamingStrategySpec extends Specification {
 
     def 'a strategy cannot return a blank physical name'() {
         given:
-        Application application = materialize('worker', environment('test')) {
+        def source = environment('test')
+        Application application = materialize('worker', source) {
             messaging {
                 topicNaming(TemplateNamingStrategy) { template ' ' }
             }
         }
 
         when:
-        kafka(application).resolveTopicNames(application.environment, WorkerPackage.METADATA.id)
+        KafkaNames.resolve(kafka(application), source, source.messaging, WorkerPackage.METADATA.id)
 
         then:
         IllegalArgumentException error = thrown()
@@ -221,12 +224,8 @@ class KafkaNamingStrategySpec extends Specification {
         Environment selected,
         Closure<?> input = {}
     ) {
-        applicationName == 'order'
-            ? OrderApplicationAssembler.materialize(selected, 'postgres-audit.database.svc', 5432,
-                ReferenceInputs.applicationSource('order'), input)
-            : WorkerApplicationAssembler.materialize(selected, ReferenceInputs.applicationSource('worker')) {
-                services input
-            }
+        applicationName == 'order' ? ReferenceInputs.application('order', input)
+            : ReferenceInputs.application('worker') { services input }
     }
 
     private static Kafka kafka(Application application) {
@@ -249,10 +248,11 @@ class KafkaNamingStrategySpec extends Specification {
 
     private static boolean outputsUseNames(
         String applicationName,
+        Environment selected,
         Application application,
         Map<String, String> names
     ) {
-        String yaml = ReferenceInputs.rendered(applicationName, application)
+        String yaml = ReferenceInputs.rendered(applicationName, selected, application)
         List<Map> documents = yaml.split('(?m)^---$').findAll { !it.isBlank() }.collect {
             new YamlSlurper().parseText(it) as Map
         }

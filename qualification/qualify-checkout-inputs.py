@@ -18,7 +18,12 @@ def main():
     shutil.copytree(qualified, producer, ignore=shutil.ignore_patterns('build', '.gradle', '.schelm', 'packages', 'schemas'))
     app = producer / 'application'
     schema = app / 'src/main/groovy/example/app/ServiceApplication.groovy'
-    text = schema.read_text().replace("String label = 'example'", '''@Field(FieldType.PROTECTED) String label
+    text = schema.read_text()
+    model_import = 'import com.blackbuild.klum.ast.DSL\n'
+    assert model_import in text and "String label = 'example'" in text
+    text = text.replace(model_import, model_import + 'import com.blackbuild.klum.ast.Field\n'
+                        'import com.blackbuild.klum.ast.FieldType\n')
+    text = text.replace("String label = 'example'", '''@Field(FieldType.PROTECTED) String label
     @com.blackbuild.klum.ast.Required @Field(FieldType.LINK) CheckoutCatalog catalog
     @com.blackbuild.klum.ast.layer3.AutoCreate void consumeCatalog() {
         assert label == null : 'label already supplied'

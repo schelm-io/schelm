@@ -6,8 +6,17 @@ import io.schelm.renderplan.SourceIdentity;
 /** Execution failure with original cause and the most specific known frame. */
 public final class RenderExecutionException extends RuntimeException {
     public enum Phase { EXECUTION, INSTANTIATION, DECLARATION, SCRIPT, FACTORY, BACKEND, SHARED }
+    /** Origin of a declared or registered Shared Value. */
+    public sealed interface ValueOrigin permits EntryOrigin, PreparationOrigin {}
+
+    public record PreparationOrigin(String packageId, String preparer, String relationship) implements ValueOrigin {
+        @Override public String toString() {
+            return "Package '" + packageId + "', preparer '" + preparer + "', " + relationship;
+        }
+    }
+
     /** Actual selected source and its zero-based position in the final plan. */
-    public record EntryOrigin(SourceIdentity source, String rendererId, int position) {
+    public record EntryOrigin(SourceIdentity source, String rendererId, int position) implements ValueOrigin {
         @Override public String toString() {
             return "renderer '" + rendererId + "', " + source + ", entry " + position;
         }

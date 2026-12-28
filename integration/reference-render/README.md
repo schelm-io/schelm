@@ -14,7 +14,7 @@ applications from loose model files without a root composite build.
    one completed Environment;
 3. read the selected Package's descriptor, validate its Application and
    Environment types, and load the Application script through the concrete
-   factory with its completed Environment LINK; and
+   factory with its completed independently completed Environment; and
 4. invoke the current Package renderer with selected context and require one YAML artifact for this demo.
 
 Both Order and Worker use their Package-owned Scripts and maintained targets.

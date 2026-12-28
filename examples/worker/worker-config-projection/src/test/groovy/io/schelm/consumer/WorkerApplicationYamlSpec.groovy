@@ -3,6 +3,8 @@ package io.schelm.consumer
 
 import io.schelm.ops.OpsEnvironment
 import io.schelm.worker.WorkerApplication
+import io.schelm.worker.WorkerPreparer
+import io.schelm.worker.WorkerPackage
 import groovy.yaml.YamlSlurper
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -13,17 +15,26 @@ class WorkerApplicationYamlSpec extends Specification {
     def 'Worker maps the selected #stage and topic override without flattening scalar types'() {
         given:
         def environment = OpsEnvironment.Create.With(stage) {
-            messaging { bootstrapServers "kafka-$stage:9093" }
+            messaging {
+                bootstrapServers "kafka-$stage:9093"
+                clusterName 'kafka'
+                topicReplicas 1
+                userNaming '{application}'
+                consumerGroupNaming '{user}-cg'
+                credentialManagement io.schelm.api.KafkaCredentialManagement.PLATFORM_GENERATED
+                explicitTopicNaming jobs: "Existing.Jobs"
+            }
         }
-        def application = WorkerApplication.Create.ForEnvironment(environment) {
+        def source = WorkerApplication.Create.With {
             version '0.1.0'
             workload { replicas 1 }
             services { messaging { jobs { partitions 3 } } }
         }
 
         when:
-        def text = WorkerConfigEntriesProjection.applicationYaml(application, [jobs: 'Existing.Jobs'])
-        def data = WorkerConfigEntriesProjection.from(application, [jobs: 'Existing.Jobs'])
+        def application = new WorkerPreparer().prepare(WorkerPackage.METADATA, source, environment)
+        def text = WorkerConfigEntriesProjection.applicationYaml(application)
+        def data = WorkerConfigEntriesProjection.from(application)
         def config = new YamlSlurper().parseText(text)
         def file = new File(directory, 'application.yaml')
         file.setText(text, 'UTF-8')

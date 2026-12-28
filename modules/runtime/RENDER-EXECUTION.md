@@ -122,6 +122,10 @@ to the local type. An explicit `type` allows a narrower provider local or a
 wider consumer local. Dependencies are validated before any body runs.
 Every requirement needs a unique provider at a strictly earlier descriptor
 position. A different Class with the same binary name cannot satisfy it.
+A joint Package can contribute checked AppOp provisions as initial values.
+They share the same name namespace, are ready for the first selected entry,
+and keep their preparation origin. Prepared default keys use the same
+`RunKey.forType` rules as ordinary providers.
 An Application can select a replacement provider with the same contract.
 
 Omit the name or use `Requires.DEFAULT_NAME` to select `RunKey.forType(contractClass)`. The default key uses

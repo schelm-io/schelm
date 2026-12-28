@@ -32,7 +32,7 @@ and does not consume the compiled Worker Model JAR.
 
 Both loose inputs are YAML. `WorkerEnvironments.Create.ForBase(shared, file)`
 copies the selected shared base before applying each Environment's values;
-Worker Application construction receives the exact completed Environment LINK.
+Worker Application and Environment Models complete independently. The preparer borrows the exact selected Environment and its Facts.
 The shared Operations Template remains Groovy.
 
 Run `./gradlew prepareModelAuthoring` after publishing the Schema Packages.

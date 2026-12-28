@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.consumer
 
-import io.schelm.order.OrderApplication
-import io.schelm.order.OrderKafka
+import io.schelm.order.OrderRenderData
 import io.schelm.targets.yaml.ManifestYaml
 import groovy.transform.CompileStatic
 
@@ -13,39 +12,34 @@ final class OrderConfigEntriesProjection {
 
     /**
      * Embeds the same application.yaml used by local application tests.
-     * @param application completed, Environment-bound Order Model
-     * @param topicNames physical names resolved by the selected Kafka Supplier
+     * @param application checked Order render data
      * @return the ConfigMap data with one application.yaml entry
      */
-    static Map<String, String> from(OrderApplication application, Map<String, String> topicNames) {
-        ['application.yaml': applicationYaml(application, topicNames)]
+    static Map<String, String> from(OrderRenderData application) {
+        ['application.yaml': applicationYaml(application)]
     }
 
     /**
      * Renders completed Order inputs as one Spring Boot configuration document.
      * The caller may write these exact bytes to a local file or mount them from a ConfigMap.
-     * @param application completed, Environment-bound Order Model
-     * @param topicNames physical names resolved by the selected Kafka Supplier
+     * @param application checked Order render data
      * @return application.yaml text, including its terminal line feed
      */
-    static String applicationYaml(OrderApplication application, Map<String, String> topicNames) {
-        Map<String, OrderKafka> domains = application.getAllDomains(OrderKafka)
-        if (domains.size() != 1) {
-            throw new IllegalArgumentException("Order configuration requires exactly one OrderKafka Domain; found ${domains.keySet()}")
-        }
-        OrderKafka messaging = domains.values().iterator().next()
+    static String applicationYaml(OrderRenderData application) {
+        def messaging = application.messaging
+        Map<String, String> topicNames = messaging.names
         ManifestYaml.dump([
-            spring: [kafka: ['bootstrap-servers': messaging.facts.bootstrapServers]],
+            spring: [kafka: ['bootstrap-servers': messaging.bootstrapServers]],
             order: [
                 'application-version': application.version,
-                environment: application.environment.name,
+                environment: application.environmentName,
                 'reservation-timeout': application.config.reservationTimeout.toString(),
                 'maximum-order-size': application.config.maximumOrderSize,
-                database: [host: application.database.facts.host, port: application.database.facts.port],
+                database: [host: application.database.host, port: application.database.port],
                 messaging: [
-                    'order-topic': [name: topicNames['orderTopic'], partitions: messaging.orderTopic.partitions],
-                    'result-topic': [name: topicNames['resultTopic'], partitions: messaging.resultTopic.partitions],
-                    'cancellation-topic': [name: topicNames['cancellationTopic'], partitions: messaging.cancellationTopic.partitions]
+                    'order-topic': [name: topicNames['orderTopic'], partitions: messaging.topics['orderTopic'].partitions],
+                    'result-topic': [name: topicNames['resultTopic'], partitions: messaging.topics['resultTopic'].partitions],
+                    'cancellation-topic': [name: topicNames['cancellationTopic'], partitions: messaging.topics['cancellationTopic'].partitions]
                 ]
             ]
         ])

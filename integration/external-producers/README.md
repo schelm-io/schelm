@@ -53,7 +53,7 @@ The Application declares `packageVersion` independently of `project.version`:
 schelmPackage {
     artifactId = 'example-application-package'
     packageVersion = providers.gradleProperty('packageVersion').orElse('1.2.0')
-    descriptor = [kind: 'application', id: 'example-service',
+    descriptor = [kind: 'application', preparation: [mode: 'trivial'], id: 'example-service',
         roots: [application: [type: 'example.app.ServiceApplication'],
                 overrides: [type: 'example.app.Overrides']],
         renderer: [type: 'example.app.ExampleRenderer'],

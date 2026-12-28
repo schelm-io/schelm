@@ -18,13 +18,13 @@ class ProjectionSpec extends Specification {
     def 'projection connects names resource identities and exact ACL operations without changing source Models'() {
         given:
         def selected = AuthorModels.environment()
-        def application = AuthorModels.application(selected)
+        def application = AuthorModels.application()
         def domain = application.messaging
         def topic = domain.deadLetter
         when:
-        def projected = SupplierKafkaProjection.resolve(new PackageMetadata('neutral', [:]), selected, application)
-        def topics = SupplierKafkaProjection.topics(projected).rows
-        def user = SupplierKafkaProjection.user(projected)
+        def projected = AuthorModels.prepare(application, selected).view().messaging
+        def topics = projected.managedTopics.rows
+        def user = projected.user
         then:
         projected.names == [deadLetter: 'events.DLT']
         topics*.topicName == ['events.DLT']
@@ -34,10 +34,10 @@ class ProjectionSpec extends Specification {
         user.authenticationType == 'scram-sha-512'
         user.acls.collect { [it.resourceType, it.resourceName, it.patternType, it.operations, it.host] } ==
             [['topic', 'events.DLT', 'literal', ['Write', 'Describe'], '*']]
-        application.environment.is(selected)
+        !application.hasProperty('environment')
         application.messaging.is(domain)
         domain.deadLetter.is(topic)
-        domain.facts.is(selected.messaging)
+        projected.facts.is(selected.messaging)
         topic.partitions == 1
         selected.messaging.clusterName == 'neutral'
     }
@@ -45,7 +45,7 @@ class ProjectionSpec extends Specification {
     def 'the generated view retains exact donors and the batch snapshots its membership'() {
         given:
         def selected = AuthorModels.environment()
-        def topic = AuthorModels.application(selected).messaging.deadLetter
+        def topic = AuthorModels.application().messaging.deadLetter
         def facts = selected.messaging
         def context = new KafkaRenderContext('neutral', 'test')
         def names = new ResolvedKafkaTopicNames('events.dlt', 'events.DLT')
@@ -100,11 +100,11 @@ class ProjectionSpec extends Specification {
         given:
         def selectedFacts = AuthorModels.environment().messaging
         def topic = GenericTopic.Create.With { partitions 2; access KafkaTopicAccess.WRITE }
-        def domain = SupplierAliasedKafka.Create.With { facts selectedFacts; original topic; alias topic }
+        def domain = SupplierAliasedKafka.Create.With { original topic; alias topic }
         def context = new KafkaRenderContext('neutral', 'test', [original: 'first', alias: 'INVALID'])
 
         when:
-        KafkaTopicAdmission.map(domain, [original: 'Shared', alias: 'Shared'], context) {
+        KafkaTopicAdmission.map(domain, selectedFacts, [original: 'Shared', alias: 'Shared'], context) {
             String resource, String physical, KafkaTopic original, KafkaFacts supplied, KafkaRenderContext selected ->
                 assert resource == 'first' && original.is(topic) && supplied.is(selectedFacts) && selected.is(context)
                 def view = new ManagedKafkaTopic(original, supplied, selected, new ResolvedKafkaTopicNames('', physical))
@@ -117,13 +117,21 @@ class ProjectionSpec extends Specification {
         failure.message == 'resourceName must not be blank'
     }
 
-    def 'a different same-valued Environment cannot replace the selected identity'() {
-        when:
-        SupplierKafkaProjection.resolve(new PackageMetadata('neutral', [:]), AuthorModels.environment(), AuthorModels.application())
-        then:
-        def failure = thrown(IllegalArgumentException)
-        failure.message == 'Application must use the selected Environment'
+    def 'one completed Application can use two independently prepared Environments'() {
+        given:
+        def application = AuthorModels.application()
+        def first = AuthorModels.environment()
+        def second = AuthorModels.environment()
+
+        expect:
+        def a = AuthorModels.prepare(application, first).view().messaging
+        def b = AuthorModels.prepare(application, second).view().messaging
+        a.domain.is(application.messaging) && b.domain.is(application.messaging)
+        a.facts.is(first.messaging) && b.facts.is(second.messaging)
+        !a.facts.is(b.facts)
+        a.topics.deadLetter.is(b.topics.deadLetter)
     }
+
 }
 
 @DSL

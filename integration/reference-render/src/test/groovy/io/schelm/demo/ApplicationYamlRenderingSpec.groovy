@@ -20,14 +20,16 @@ class ApplicationYamlRenderingSpec extends Specification {
         given:
         def shared = ReferenceInputs.sharedEnvironments()
         def environments = name == 'order' ? ReferenceInputs.orderEnvironments(shared) : ReferenceInputs.workerEnvironments(shared)
-        def application = ReferenceInputs.application(name, environments.environments[stage])
-        def kafka = SupplierKafkaProjection.resolve(ReferenceInputs.metadata(name), application.environment, application)
+        def selected = environments.environments[stage]
+        def application = ReferenceInputs.application(name)
+        def view = ReferenceInputs.prepare(name, selected, application).view()
+        def kafka = name == 'order' ? view.messaging : view.services.messaging
         String localConfig = name == 'order'
-            ? OrderConfigEntriesProjection.applicationYaml(application, kafka.names)
-            : WorkerConfigEntriesProjection.applicationYaml(application, kafka.names)
+            ? OrderConfigEntriesProjection.applicationYaml(view)
+            : WorkerConfigEntriesProjection.applicationYaml(view)
 
         when:
-        def yaml = ReferenceInputs.rendered(name, application)
+        def yaml = ReferenceInputs.rendered(name, selected, application)
         def documents = yaml.split('(?m)^---$').findAll { !it.isBlank() }.collect { new YamlSlurper().parseText(it) }
         def data = documents.find { it.kind == 'ConfigMap' }.data
         def file = temporary.resolve('application.yaml')
@@ -48,7 +50,7 @@ class ApplicationYamlRenderingSpec extends Specification {
             assert config.worker.messaging.jobs.name == kafka.names.jobs
             assert config.worker.messaging.jobs.partitions == 2
         }
-        application.environment.is(environments.environments[stage])
+        view.environment.is(selected)
 
         where:
         name     | stage

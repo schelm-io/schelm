@@ -8,4 +8,4 @@ import io.schelm.supplier.SupplierKafkaProjection
 
 @Requires('standard-supplier/kafka-topics') KafkaTopics topics
 @Requires('standard-supplier/kafka-inputs') KafkaRenderInputs kafka
-@Provides('standard-supplier/kafka-user') StrimziKafkaUser user = SupplierKafkaProjection.user(kafka)
+@Provides('standard-supplier/kafka-user') StrimziKafkaUser user = kafka.user

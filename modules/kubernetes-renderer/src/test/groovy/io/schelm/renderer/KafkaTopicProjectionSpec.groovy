@@ -12,14 +12,13 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = platform(null)
         def kafka = ProjectionKafka.Create.With {
-            facts selected
             first { management KafkaTopicManagement.EXTERNAL; access KafkaTopicAccess.READ; pattern KafkaTopicPattern.PREFIX }
             second { management KafkaTopicManagement.EXTERNAL; access KafkaTopicAccess.READ_WRITE }
         }
 
         expect:
-        topics(kafka, [first: 'Sources.', second: 'Control'], context()).empty
-        tuples(StrimziKafkaUserProjection.from(kafka, [first: 'Sources.', second: 'Control'], context())) == [
+        topics(kafka, selected, [first: 'Sources.', second: 'Control'], context()).empty
+        tuples(StrimziKafkaUserProjection.from(kafka, selected, [first: 'Sources.', second: 'Control'], context())) == [
             ['topic', 'Sources.', 'prefix', 'Read', '*'],
             ['topic', 'Sources.', 'prefix', 'Describe', '*'],
             ['topic', 'Control', 'literal', 'Read', '*'],
@@ -33,22 +32,20 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = platform(null)
         def readerWriter = ProjectionKafka.Create.With {
-            facts selected
             first { management KafkaTopicManagement.EXTERNAL; access KafkaTopicAccess.READ_WRITE }
         }
         def writer = ProjectionKafka.Create.With {
-            facts selected
             first { management KafkaTopicManagement.EXTERNAL; access KafkaTopicAccess.WRITE }
         }
 
         expect:
-        tuples(StrimziKafkaUserProjection.from(readerWriter, [first: 'Control'], context())) == [
+        tuples(StrimziKafkaUserProjection.from(readerWriter, selected, [first: 'Control'], context())) == [
             ['topic', 'Control', 'literal', 'Read', '*'],
             ['topic', 'Control', 'literal', 'Write', '*'],
             ['topic', 'Control', 'literal', 'Describe', '*'],
             ['group', 'client-group', 'literal', 'Read', '*']
         ] as Set
-        tuples(StrimziKafkaUserProjection.from(writer, [first: 'Control'], context())) == [
+        tuples(StrimziKafkaUserProjection.from(writer, selected, [first: 'Control'], context())) == [
             ['topic', 'Control', 'literal', 'Write', '*'],
             ['topic', 'Control', 'literal', 'Describe', '*']
         ] as Set
@@ -58,12 +55,11 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = platform(replicas)
         def kafka = ProjectionKafka.Create.With {
-            facts selected
             first { partitions 2; access KafkaTopicAccess.WRITE }
         }
 
         when:
-        topics(kafka, [first: 'Orders'], context())
+        topics(kafka, selected, [first: 'Orders'], context())
 
         then:
         IllegalArgumentException error = thrown()
@@ -77,12 +73,11 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = platform(1)
         def kafka = ProjectionKafka.Create.With {
-            facts selected
             first { management KafkaTopicManagement.EXTERNAL }
         }
 
         when:
-        StrimziKafkaUserProjection.from(kafka, [first: 'Existing'], context())
+        StrimziKafkaUserProjection.from(kafka, selected, [first: 'Existing'], context())
 
         then:
         IllegalArgumentException error = thrown()
@@ -93,21 +88,20 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = namedPlatform(1, strategy)
         def kafka = ProjectionKafka.Create.With {
-            facts selected
             first { partitions 3; access KafkaTopicAccess.WRITE }
             second { management KafkaTopicManagement.EXTERNAL; access KafkaTopicAccess.READ }
         }
-        def names = resolved(kafka)
+        def names = resolved(kafka, selected)
 
         expect:
-        topics(kafka, names, context())*.topicName == ['Shared']
-        tuples(StrimziKafkaUserProjection.from(kafka, names, context())) == [
+        topics(kafka, selected, names, context())*.topicName == ['Shared']
+        tuples(StrimziKafkaUserProjection.from(kafka, selected, names, context())) == [
             ['topic', 'Shared', 'literal', 'Read', '*'],
             ['topic', 'Shared', 'literal', 'Write', '*'],
             ['topic', 'Shared', 'literal', 'Describe', '*'],
             ['group', 'client-group', 'literal', 'Read', '*']
         ] as Set
-        StrimziKafkaUserProjection.from(kafka, names, context()).acls.size() == 2
+        StrimziKafkaUserProjection.from(kafka, selected, names, context()).acls.size() == 2
 
         where:
         strategy << ['shared', 'qualified', 'fallback']
@@ -117,13 +111,12 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = namedPlatform(1, strategy)
         def kafka = ProjectionKafka.Create.With {
-            facts selected
             first { partitions 3; access KafkaTopicAccess.WRITE }
             second { management responsibility; partitions count; access KafkaTopicAccess.READ }
         }
 
         when:
-        resolved(kafka)
+        resolved(kafka, selected)
 
         then:
         IllegalArgumentException error = thrown()
@@ -145,14 +138,13 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = namedPlatform(1, strategy)
         def kafka = ProjectionKafka.Create.With {
-            facts selected
             first { partitions 2; access KafkaTopicAccess.WRITE }
             second { management KafkaTopicManagement.EXTERNAL; pattern KafkaTopicPattern.PREFIX; access KafkaTopicAccess.READ }
         }
 
         expect:
-        topics(kafka, resolved(kafka), context()).size() == 1
-        StrimziKafkaUserProjection.from(kafka, resolved(kafka), context()).acls*.patternType == ['literal', 'prefix', 'literal']
+        topics(kafka, selected, resolved(kafka, selected), context()).size() == 1
+        StrimziKafkaUserProjection.from(kafka, selected, resolved(kafka, selected), context()).acls*.patternType == ['literal', 'prefix', 'literal']
 
         where:
         strategy << ['shared', 'qualified', 'fallback']
@@ -162,20 +154,19 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = namedPlatform(null, strategy)
         def kafka = ProjectionKafka.Create.With {
-            facts selected
             first { management KafkaTopicManagement.EXTERNAL; access KafkaTopicAccess.READ }
             second { management KafkaTopicManagement.EXTERNAL; access KafkaTopicAccess.WRITE }
         }
         def topic = GenericTopic.Create.With { partitions 2; access KafkaTopicAccess.WRITE }
         def aliasFacts = platform(1)
-        def alias = AliasedKafka.Create.With { facts aliasFacts; original topic; alias topic }
+        def alias = AliasedKafka.Create.With { original topic; alias topic }
 
         expect:
-        topics(kafka, resolved(kafka), context()).empty
-        topics(alias, [original: 'Shared', alias: 'Shared'], context()).size() == 1
-        topics(alias, [original: 'Shared', alias: 'Shared'],
+        topics(kafka, selected, resolved(kafka, selected), context()).empty
+        topics(alias, aliasFacts, [original: 'Shared', alias: 'Shared'], context()).size() == 1
+        topics(alias, aliasFacts, [original: 'Shared', alias: 'Shared'],
             new KafkaRenderContext('client', 'test', [original: 'one', alias: 'one']))*.resourceName == ['one']
-        StrimziKafkaUserProjection.from(alias, [original: 'Shared', alias: 'Shared'], context()).acls.size() == 1
+        StrimziKafkaUserProjection.from(alias, aliasFacts, [original: 'Shared', alias: 'Shared'], context()).acls.size() == 1
 
         where:
         strategy << ['shared', 'qualified', 'fallback']
@@ -185,12 +176,12 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = platform(1)
         def topic = GenericTopic.Create.With { partitions 2; access KafkaTopicAccess.WRITE }
-        def kafka = AliasedKafka.Create.With { facts selected; original topic; alias topic }
+        def kafka = AliasedKafka.Create.With { original topic; alias topic }
         def names = [original: 'Shared', alias: 'Shared']
         def overrides = new KafkaRenderContext('client', 'test', [original: 'one', alias: other])
 
         when:
-        topics(kafka, names, overrides)
+        topics(kafka, selected, names, overrides)
 
         then:
         IllegalArgumentException error = thrown()
@@ -206,7 +197,6 @@ class KafkaTopicProjectionSpec extends Specification {
         given:
         def selected = platform(1)
         def kafka = ProjectionKafka.Create.With {
-            facts selected
             first { partitions 2; access KafkaTopicAccess.WRITE }
             second { partitions 3; access KafkaTopicAccess.WRITE }
         }
@@ -214,7 +204,7 @@ class KafkaTopicProjectionSpec extends Specification {
         def constructionFailure = new IllegalArgumentException('first topic construction failed')
 
         when:
-        KafkaTopicAdmission.map(kafka, [first: 'Orders', second: 'Returns'], overrides) {
+        KafkaTopicAdmission.map(kafka, selected, [first: 'Orders', second: 'Returns'], overrides) {
             String resource, String physical, KafkaTopic topic, KafkaFacts facts, KafkaRenderContext input ->
                 assert resource == 'orders' && physical == 'Orders'
                 assert topic.is(kafka.first) && facts.is(selected) && input.is(overrides)
@@ -243,11 +233,11 @@ class KafkaTopicProjectionSpec extends Specification {
             ['group', 'Same', 'literal', '*', ['Read']]]
     }
 
-    private static List<Map<String, String>> topics(Kafka kafka, Map<String, String> names, KafkaRenderContext context) {
-        KafkaTopicAdmission.map(kafka, names, context) {
+    private static List<Map<String, String>> topics(Kafka kafka, KafkaFacts selected, Map<String, String> names, KafkaRenderContext context) {
+        KafkaTopicAdmission.map(kafka, selected, names, context) {
             String resourceName, String topicName, KafkaTopic topic, KafkaFacts facts, KafkaRenderContext input ->
                 assert kafka.topics.values().any { it.is(topic) }
-                assert facts.is(kafka.facts)
+                assert facts.is(selected)
                 assert input.is(context)
                 [resourceName: resourceName, topicName: topicName]
         }
@@ -267,8 +257,8 @@ class KafkaTopicProjectionSpec extends Specification {
         }
     }
 
-    private static Map<String, String> resolved(Kafka kafka) {
-        kafka.resolveTopicNames(ProjectionEnvironment.Create.With('test') {}, 'client')
+    private static Map<String, String> resolved(Kafka kafka, KafkaFacts selected) {
+        KafkaNames.resolve(kafka, ProjectionEnvironment.Create.With('test') {}, selected, 'client')
     }
 
     private static KafkaFacts platform(Integer count) {

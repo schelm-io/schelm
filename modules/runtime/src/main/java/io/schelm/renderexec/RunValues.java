@@ -2,6 +2,7 @@
 package io.schelm.renderexec;
 
 import io.schelm.renderexec.RenderExecutionException.EntryOrigin;
+import io.schelm.renderexec.RenderExecutionException.ValueOrigin;
 import static io.schelm.renderexec.RenderExecutionException.Phase.SHARED;
 
 /** Synchronous shared-value access for one active render entry. */
@@ -50,8 +51,8 @@ public final class RunValues {
         return active;
     }
 
-    RenderExecutionException reject(String operation, RunKey<?> key, EntryOrigin registration,
-                                    EntryOrigin producer, String reason, Throwable cause) {
+    RenderExecutionException reject(String operation, RunKey<?> key, ValueOrigin registration,
+                                    ValueOrigin producer, String reason, Throwable cause) {
         return failure.record(SHARED, origin, null, null, new SharedValueException(operation, key, origin,
             registration, producer, reason, cause));
     }

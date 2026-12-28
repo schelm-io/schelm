@@ -7,7 +7,6 @@ import io.schelm.api.WriteOnlyTopic
 import io.schelm.consumer.OrderConfigEntriesProjection
 import io.schelm.ops.OpsEnvironment
 import io.schelm.order.OrderApplication
-import io.schelm.order.OrderApplicationAssembler
 import io.schelm.order.OrderPackage
 import io.schelm.renderexec.RenderExecutionException
 import io.schelm.renderscript.PackageScriptFailure
@@ -20,7 +19,7 @@ class OrderEvolutionSpec extends Specification {
         given:
         OpsEnvironment selected = environment(stage)
         OrderApplication application = materialize(selected)
-        List<Map> documents = documents(application)
+        List<Map> documents = documents(selected, application)
         String name = 'order-service-cancellationTopic'
         Map config = new YamlSlurper().parseText(documents.find { it.kind == 'ConfigMap' }.data['application.yaml'])
         Map topic = documents.find { it.kind == 'KafkaTopic' && it.spec.topicName == name }
@@ -33,7 +32,7 @@ class OrderEvolutionSpec extends Specification {
         application.messaging.topics.keySet() == ['orderTopic', 'resultTopic', 'cancellationTopic'] as Set
         application.messaging.cancellationTopic instanceof WriteOnlyTopic
         application.messaging.cancellationTopic.partitions == 2
-        application.messaging.topicNaming.is(application.messaging.facts.topicNaming)
+        application.messaging.topicNaming == null
         config.order.messaging['order-topic'].name == 'order-service-orderTopic'
         config.order.messaging['result-topic'].name == 'order-service-resultTopic'
         config.order.messaging['cancellation-topic'].name == name
@@ -63,7 +62,7 @@ class OrderEvolutionSpec extends Specification {
                 }
             }
         }
-        List<Map> documents = documents(application)
+        List<Map> documents = documents(selected, application)
         Map config = new YamlSlurper().parseText(documents.find { it.kind == 'ConfigMap' }.data['application.yaml'])
         Map topic = documents.find {
             it.kind == 'KafkaTopic' && it.spec.topicName == 'Existing.Cancellations'
@@ -102,15 +101,11 @@ class OrderEvolutionSpec extends Specification {
         }
 
         when:
-        documents(application)
+        documents(selected, application)
 
         then:
-        PackageScriptFailure failure = thrown()
-        def execution = failure.cause
-        execution instanceof RenderExecutionException
-        execution.phase() == RenderExecutionException.Phase.SCRIPT
-        execution.source().relativePath() == 'prepare-kafka-inputs.render.groovy'
-        String diagnostic = execution.cause.message
+        IllegalArgumentException failure = thrown()
+        String diagnostic = failure.message
         diagnostic.contains("No explicit Kafka topic name for application 'order-service', topic 'cancellationTopic'")
         diagnostic.contains("Environment '$stage'")
         diagnostic.contains('Configured topics: orderTopic, resultTopic')
@@ -128,12 +123,11 @@ class OrderEvolutionSpec extends Specification {
     }
 
     private static OrderApplication materialize(OpsEnvironment selected, Closure<?> input = {}) {
-        OrderApplicationAssembler.materialize(selected, "postgres-audit-${selected.name}.database.svc", 5432,
-            ReferenceInputs.applicationSource('order'), input)
+        ReferenceInputs.application('order', input) as OrderApplication
     }
 
-    private static List<Map> documents(OrderApplication application) {
-        String yaml = ReferenceInputs.rendered('order', application)
+    private static List<Map> documents(OpsEnvironment selected, OrderApplication application) {
+        String yaml = ReferenceInputs.rendered('order', selected, application)
         yaml.split('(?m)^---$').findAll { !it.isBlank() }.collect {
             new YamlSlurper().parseText(it) as Map
         }

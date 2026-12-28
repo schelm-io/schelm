@@ -23,6 +23,7 @@ class PackagePromoterTest {
                 "kind", operator ? "operator" : "application", "id", "sample", "version", version, "jars", List.of(JAR),
                 "roots", Map.of(operator ? "environment" : "application", Map.of("type", "never.loaded.Root", "jar", JAR))));
         if (!operator) {
+            data.put("preparation", Map.of("mode", "trivial"));
             data.put("renderer", Map.of("type", "never.loaded.Renderer", "jar", JAR));
             data.put("provided", Map.of("operator", Map.of("id", "ops", "version", "3.2.0")));
             data.put("scripts", Map.of("directory", "render", "entries", List.of("main.render.groovy"), "helpers", List.of("helper.groovy")));

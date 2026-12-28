@@ -2,7 +2,7 @@
 package order.render
 
 import io.schelm.api.PackageMetadata
-import io.schelm.order.OrderApplication
+import io.schelm.order.OrderRenderData
 import io.schelm.consumer.OrderConfigEntriesProjection
 import io.schelm.renderer.ConfigMapProjection
 
@@ -11,8 +11,8 @@ class OrderViews {
     String configMapName
     Map<String, String> configEntries
 
-    static OrderViews from(PackageMetadata metadata, Map<String, String> names, OrderApplication application) {
+    static OrderViews from(PackageMetadata metadata, OrderRenderData application) {
         new OrderViews(configMapName: ConfigMapProjection.runtimeName(metadata.id),
-            configEntries: OrderConfigEntriesProjection.from(application, names))
+            configEntries: OrderConfigEntriesProjection.from(application))
     }
 }

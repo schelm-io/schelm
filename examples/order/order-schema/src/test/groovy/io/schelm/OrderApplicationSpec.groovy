@@ -20,7 +20,7 @@ class OrderApplicationSpec extends Specification {
         app.config instanceof OrderConfig
         app.messaging instanceof OrderKafka
         app.database instanceof OrdersDatabase
-        app.database.facts.is(app.environment.database)
+        !app.hasProperty('environment')
         app.database.migration instanceof DdlAccess
         app.database.runtime instanceof DmlAccess
         app.api instanceof PublicApi
@@ -65,7 +65,7 @@ class OrderApplicationSpec extends Specification {
         minimalApplication().messaging.cancellationTopic.partitions == 2
 
         when:
-        OrderApplication.Create.ForEnvironment(minimalEnvironment()) {
+        OrderApplication.Create.With {
             version '1.4.2'
             workload { replicas 2 }
             config {
@@ -84,7 +84,7 @@ class OrderApplicationSpec extends Specification {
 
     def 'cancellation topic permits the supported partition boundary #partitions'(int partitions) {
         when:
-        OrderApplication app = OrderApplication.Create.ForEnvironment(minimalEnvironment()) {
+        OrderApplication app = OrderApplication.Create.With {
             version '1.4.2'
             workload { replicas 2 }
             config {
@@ -103,7 +103,7 @@ class OrderApplicationSpec extends Specification {
 
     def 'cancellation topic rejects unsupported partition count #partitions'(int partitions) {
         when:
-        OrderApplication.Create.ForEnvironment(minimalEnvironment()) {
+        OrderApplication.Create.With {
             version '1.4.2'
             workload { replicas 2 }
             config {
@@ -124,7 +124,7 @@ class OrderApplicationSpec extends Specification {
 
     def 'zero partitions receives the declared default under KlumAST Groovy Truth semantics'() {
         when:
-        OrderApplication app = OrderApplication.Create.ForEnvironment(minimalEnvironment()) {
+        OrderApplication app = OrderApplication.Create.With {
             version '1.4.2'
             workload { replicas 2 }
             config {
@@ -149,7 +149,7 @@ class OrderApplicationSpec extends Specification {
 
     def 'missing required application configuration reports its model path'() {
         when:
-        OrderApplication.Create.ForEnvironment(minimalEnvironment()) {
+        OrderApplication.Create.With {
             version '1.4.2'
             workload { replicas 2 }
             messaging { orderTopic {} }
@@ -164,7 +164,7 @@ class OrderApplicationSpec extends Specification {
 
     def 'an explicit empty Order config still validates its required settings'() {
         when:
-        OrderApplication.Create.ForEnvironment(minimalEnvironment()) {
+        OrderApplication.Create.With {
             version '1.4.2'
             workload { replicas 2 }
             config {}
@@ -197,161 +197,25 @@ class OrderApplicationSpec extends Specification {
         !app.workload.properties.keySet().any { it in ['cpu', 'memory', 'javaOptions', 'jvmOptions'] }
     }
 
-    def 'ForEnvironment links the exact selected OrderEnvironment'() {
+    def 'application templates complete independently and copy original intrinsic values'() {
         given:
-        OrderEnvironment selectedEnvironment = OrderEnvironment.Create.With('test') {
-            messaging { bootstrapServers 'kafka-test:9093' }
-            database { host 'postgres-test.database.svc'; port 5432 }
-            auditDatabase { host 'postgres-audit-test.database.svc' }
-        }
-
-        when:
-        OrderApplication app = minimalApplication(selectedEnvironment)
-
-        then:
-        app.environment.is(selectedEnvironment)
-        app.messaging.facts.is(selectedEnvironment.messaging)
-        app.database.facts.is(selectedEnvironment.database)
-        !app.properties.containsKey('environmentProvider')
-    }
-
-    def 'ForEnvironment materializes a deferred application recipe in one lifecycle'() {
-        given:
-        OrderEnvironment selectedEnvironment = minimalEnvironment()
-        OrderApplication applicationRecipe = OrderApplication.Create.Template.With {
+        def template = OrderApplication.Create.Template.With {
             version '1.4.2'
             workload { replicas 2 }
-            config {
-                reservationTimeout Duration.ofSeconds(30)
-                maximumOrderSize 100
-            }
-            messaging { orderTopic {} }
+            config { reservationTimeout Duration.ofSeconds(30); maximumOrderSize 100 }
         }
 
         when:
-        OrderApplication app = OrderApplication.Template.With(applicationRecipe) {
-            OrderApplication.Create.ForEnvironment(selectedEnvironment)
-        }
+        OrderApplication app = OrderApplication.Template.With(template) { OrderApplication.Create.With {} }
+        OrderApplication copy = OrderApplication.Create.With { copyFrom app }
 
         then:
-        app.environment.is(selectedEnvironment)
-        app.messaging.facts.is(selectedEnvironment.messaging)
-        app.database.facts.is(selectedEnvironment.database)
         app.version == '1.4.2'
         app.config.reservationTimeout == Duration.ofSeconds(30)
         app.messaging.orderTopic.partitions == 8
-    }
-
-    def 'copyFrom selects the completed donor Environment by identity without mutating the receiver'() {
-        given:
-        OrderApplication donor = minimalApplication()
-        OrderEnvironment receiver = OrderEnvironment.Create.With(copyFrom: donor.environment, 'receiver') {
-            messaging { bootstrapServers 'receiver-kafka:9093' }
-        }
-
-        when:
-        OrderApplication copy = OrderApplication.Create.ForEnvironment(receiver) {
-            workload { replicas 7 }
-            copyFrom donor
-        }
-
-        then:
-        copy.environment.is(donor.environment)
-        copy.messaging.facts.is(donor.environment.messaging)
-        copy.database.facts.is(donor.environment.database)
-        !copy.messaging.is(donor.messaging)
-        !copy.workload.is(donor.workload)
-        copy.workload.replicas == donor.workload.replicas
-        receiver.name == 'receiver'
-        receiver.messaging.bootstrapServers == 'receiver-kafka:9093'
-        donor.environment.messaging.bootstrapServers == 'kafka-test:9093'
-    }
-
-    def 'copyFrom with a null donor Environment preserves the selected completed receiver'() {
-        given:
-        OrderEnvironment receiver = minimalEnvironment()
-
-        when:
-        OrderApplication copy = OrderApplication.Create.ForEnvironment(receiver) {
-            copyFrom([
-                environment: null,
-                version: '1.4.2',
-                workload: [replicas: 2],
-                config: [reservationTimeout: Duration.ofSeconds(30), maximumOrderSize: 100]
-            ])
-        }
-
-        then:
-        copy.environment.is(receiver)
-        copy.messaging.facts.is(receiver.messaging)
-        copy.database.facts.is(receiver.database)
-    }
-
-    def 'OrderApplication cannot complete before an Environment is selected'() {
-        when:
-        OrderApplication.Create.With {
-            version '1.4.2'
-            workload { replicas 2 }
-            config {
-                reservationTimeout Duration.ofSeconds(30)
-                maximumOrderSize 100
-            }
-            messaging { orderTopic {} }
-        }
-
-        then:
-        KlumValidationException exception = thrown()
-        exception.message.contains('environment')
-    }
-
-    def 'ForEnvironment reports missing messaging facts at the bound Domain'() {
-        given:
-        OrderEnvironment selectedEnvironment = OrderEnvironment.Create.With('test') {
-            database { host 'postgres-test.database.svc'; port 5432 }
-            auditDatabase { host 'postgres-audit-test.database.svc' }
-        }
-
-        when:
-        minimalApplication(selectedEnvironment)
-
-        then:
-        Exception exception = thrown()
-        FactResolutionException factFailure = exception.cause.cause as FactResolutionException
-        factFailure.message.contains('OrderApplication.messaging')
-        factFailure.factName == 'messaging'
-        factFailure.domainField == 'facts'
-        factFailure.message.contains('Available Facts: auditDatabase')
-    }
-
-    def 'ForEnvironment selects database facts by their Environment field name'() {
-        given:
-        OrderEnvironment selectedEnvironment = minimalEnvironment()
-
-        when:
-        OrderApplication app = minimalApplication(selectedEnvironment)
-
-        then:
-        app.database.facts.is(selectedEnvironment.database)
-        !app.database.facts.is(selectedEnvironment.auditDatabase)
-    }
-
-    def 'ForEnvironment reports missing database facts at the bound Domain'() {
-        given:
-        OrderEnvironment selectedEnvironment = OrderEnvironment.Create.With('test') {
-            messaging { bootstrapServers 'kafka-test:9093' }
-            auditDatabase { host 'postgres-audit-test.database.svc'; port 5432 }
-        }
-
-        when:
-        minimalApplication(selectedEnvironment)
-
-        then:
-        Exception exception = thrown()
-        FactResolutionException factFailure = exception.cause.cause as FactResolutionException
-        factFailure.message.contains('OrderApplication.database')
-        factFailure.factName == 'database'
-        factFailure.domainField == 'facts'
-        factFailure.message.contains('Available Facts: auditDatabase, messaging')
+        !copy.messaging.is(app.messaging)
+        !copy.workload.is(app.workload)
+        copy.workload.replicas == app.workload.replicas
     }
 
     def 'Package metadata maps logical roles to schema root classes'() {
@@ -366,10 +230,8 @@ class OrderApplicationSpec extends Specification {
         metadata.modelType('environment') == EnvironmentProvider
     }
 
-    private static OrderApplication minimalApplication(
-        OrderEnvironment selectedEnvironment = minimalEnvironment()
-    ) {
-        OrderApplication.Create.ForEnvironment(selectedEnvironment) {
+    private static OrderApplication minimalApplication() {
+        OrderApplication.Create.With {
             version '1.4.2'
             workload {
                 replicas 2
@@ -384,11 +246,4 @@ class OrderApplicationSpec extends Specification {
         }
     }
 
-    private static OrderEnvironment minimalEnvironment() {
-        OrderEnvironment.Create.With('test') {
-            messaging { bootstrapServers 'kafka-test:9093' }
-            database { host 'postgres-test.database.svc'; port 5432 }
-            auditDatabase { host 'postgres-audit-test.database.svc' }
-        }
-    }
 }

@@ -6,13 +6,14 @@ plugins {
 }
 
 def productArtifactId = 'order-package'
-def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
+def kafkaPreparation = ['provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
 def kafkaResources = ['2-kafka.render.groovy', '3-kafka-user.render.groovy']
 def productDescriptor = [
     kind: 'application', id: 'order-service',
     roots: [application: [type: 'io.schelm.order.OrderApplication'],
             environment: [type: 'io.schelm.environment.OrderEnvironment'],
             overrides: [type: 'io.schelm.environment.OrderEnvironments']],
+    preparation: [mode: 'joint', type: 'io.schelm.order.OrderPreparer'],
     renderer: [script: [:]],
     scripts: [directory: 'render', entries: kafkaPreparation + ['10-order.render.groovy'] + kafkaResources, helpers: ['OrderViews.groovy', 'SupplierRender.groovy']],
     provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
@@ -30,6 +31,7 @@ schelmPackage {
 dependencies {
     supplierScripts "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
     bundled project(':order-config-projection')
+    preparationOwner project(':order-config-projection')
     providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     applicationOwner project(':order-schema')
     overridesOwner project(':order-schema')

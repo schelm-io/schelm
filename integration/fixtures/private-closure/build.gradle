@@ -20,6 +20,7 @@ if (providers.gradleProperty('operatorMismatch').isPresent()) {
 }
 if (providers.gradleProperty('operatorMismatch').isPresent()) {
     productDescriptor.kind = 'application'
+    productDescriptor.preparation = [mode: 'trivial']
     productDescriptor.roots.application = [type: 'fixture.Root']
     productDescriptor.renderer = [type: 'fixture.Root']
 }

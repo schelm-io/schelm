@@ -13,13 +13,13 @@ class EnvironmentCompositionSpec extends Specification {
         File models = new File(System.getProperty('schelm.keycloak.models'))
         EnvironmentProvider base = ModelFileLoader.load(EnvironmentProvider,
             new File(models, 'base.groovy'), [:], null, FixtureEnvironment.classLoader)
-        def renderer = new KeycloakPackageRenderer()
+        def preparer = new KeycloakPreparer()
         def target = ModelFileLoader.composeEnvironments(KeycloakEnvironments, base, new File(models, 'environments.yaml')).environments.test
-        def application = KeycloakApplication.Create.With { version '26.6.4'; environment target; resourceClass ResourceClass.MEDIUM }
+        def application = KeycloakApplication.Create.With { version '26.6.4'; resourceClass ResourceClass.MEDIUM }
         def metadata = new io.schelm.api.PackageMetadata('keycloak', [:], '0.1.0-SNAPSHOT')
 
         when:
-        renderer.render(metadata, target, application, null)
+        preparer.prepare(metadata, application, target)
 
         then:
         def failure = thrown(IllegalArgumentException)

@@ -3,6 +3,9 @@ package io.schelm.consumer
 
 import io.schelm.environment.OrderEnvironment
 import io.schelm.order.OrderApplication
+import io.schelm.order.OrderPreparer
+import io.schelm.order.OrderPackage
+import io.schelm.order.OrderAppOp
 import groovy.yaml.YamlSlurper
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -16,10 +19,10 @@ class OrderApplicationYamlSpec extends Specification {
     def 'Order maps completed #stage inputs to typed Spring and application settings'() {
         given:
         def application = application(stage)
-        def facts = application.database.facts
+        def facts = application.database
 
         when:
-        def config = new YamlSlurper().parseText(OrderConfigEntriesProjection.applicationYaml(application, TOPICS))
+        def config = new YamlSlurper().parseText(OrderConfigEntriesProjection.applicationYaml(application))
 
         then:
         config.spring.kafka['bootstrap-servers'] == "kafka-$stage:9093"
@@ -32,7 +35,7 @@ class OrderApplicationYamlSpec extends Specification {
         config.order.messaging['order-topic'] == [name: 'orders', partitions: 8]
         config.order.messaging['result-topic'] == [name: 'results', partitions: 4]
         config.order.messaging['cancellation-topic'] == [name: 'cancellations', partitions: 2]
-        application.database.facts.is(facts)
+        application.database.is(facts)
         application.config.reservationTimeout == Duration.ofSeconds(30)
 
         where:
@@ -45,8 +48,8 @@ class OrderApplicationYamlSpec extends Specification {
         def file = new File(directory, 'application.yaml')
 
         when:
-        file.setText(OrderConfigEntriesProjection.applicationYaml(application, TOPICS), 'UTF-8')
-        def data = OrderConfigEntriesProjection.from(application, TOPICS)
+        file.setText(OrderConfigEntriesProjection.applicationYaml(application), 'UTF-8')
+        def data = OrderConfigEntriesProjection.from(application)
 
         then:
         data.keySet() == ['application.yaml'] as Set
@@ -55,16 +58,26 @@ class OrderApplicationYamlSpec extends Specification {
         new YamlSlurper().parse(file).order.database.port == 5432
     }
 
-    private static OrderApplication application(String stage) {
+    private static OrderAppOp application(String stage) {
+        Map<String, String> names = TOPICS
         def environment = OrderEnvironment.Create.With(stage) {
-            messaging { bootstrapServers "kafka-$stage:9093" }
+            messaging {
+                bootstrapServers "kafka-$stage:9093"
+                clusterName 'kafka'
+                topicReplicas 1
+                userNaming '{application}'
+                consumerGroupNaming '{user}-cg'
+                credentialManagement io.schelm.api.KafkaCredentialManagement.PLATFORM_GENERATED
+                explicitTopicNaming names
+            }
             database { host "postgres-$stage"; port 5432 }
             auditDatabase { host 'postgres-audit' }
         }
-        OrderApplication.Create.ForEnvironment(environment) {
+        def source = OrderApplication.Create.With {
             version '1.4.2'
             workload { replicas 2 }
             config { reservationTimeout Duration.ofSeconds(30); maximumOrderSize 100 }
         }
+        new OrderPreparer().prepare(OrderPackage.METADATA, source, environment)
     }
 }

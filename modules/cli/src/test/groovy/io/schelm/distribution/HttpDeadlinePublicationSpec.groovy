@@ -159,6 +159,7 @@ class HttpDeadlinePublicationSpec extends Specification {
             id: kind == 'application' ? 'app' : 'ops', version: '1', jars: ["lib/${kind}.jar".toString()]]
         if (kind == 'application') descriptor.putAll(
             roots: [application: [type: 'example.App', jar: 'lib/application.jar']],
+            preparation: [mode: 'trivial'],
             renderer: [type: 'example.Renderer', jar: 'lib/application.jar'])
         else descriptor.roots = [environment: [type: 'example.Ops', jar: 'lib/operator.jar']]
 

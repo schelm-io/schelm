@@ -26,6 +26,7 @@ final class ProjectionInputs {
 
     private final Constructor<?> constructor;
     private final List<Input> inputs;
+    private final List<ProvidedMethods.Provision<?>> provisions;
 
     ProjectionInputs(Class<?> type) {
         var declared = type.getDeclaredConstructors();
@@ -59,7 +60,10 @@ final class ProjectionInputs {
             }
         }
         inputs = List.copyOf(ordered);
+        provisions = ProvidedMethods.forType(type);
     }
+
+    List<ProvidedMethods.Provision<?>> provisions() { return provisions; }
 
     void declare(Binding binding, Set<RunKey<?>> requires) {
         for (var input : inputs) {

@@ -20,7 +20,8 @@ public final class PackageScripts {
             var root = new InputRoot(inputs.rootId(), inputs.directory());
             var prepared = new RenderPlanner(catalog).plan(inputs.entries().stream()
                     .map(entry -> new SourceSelection(root, entry, "package-groovy")).toList()).prepare();
-            return new RenderExecutor().execute(prepared, binding);
+            return new RenderExecutor().execute(prepared, binding, null,
+                    context.appOp() == null ? null : context.appOp().values());
         } catch (IOException | RuntimeException failure) {
             String selection = "package " + context.packageSource() + ", renderer " + (context.rendererArtifact() == null ? "built-in Script" : context.rendererArtifact())
                     + (context.inputDirectory() == null ? ", packaged inputs" : ", override directory " + context.inputDirectory());

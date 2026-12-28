@@ -13,7 +13,7 @@ subprojects {
     java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 }
 
-def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
+def kafkaPreparation = ['provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
 def neutralEntries = ['10-neutral.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy', '20-options.render.groovy']
 
 // Both neutral consumers deliberately package the reusable Supplier graph.
@@ -28,6 +28,7 @@ subprojects {
         roots: [application: [type: 'io.schelm.supplier.NeutralApplication'],
                 environment: [type: 'io.schelm.supplier.SupplierEnvironment'],
                 environments: [type: 'io.schelm.supplier.SupplierEnvironments']],
+        preparation: [mode: 'joint', type: 'io.schelm.supplier.KafkaAppOpPreparer'],
         renderer: [script: project.name == 'api-service' ? [bundle: 'manifests/resources.yml'] : [:]],
         scripts: [directory: 'render', entries: selectedEntries, helpers: ['SupplierRender.groovy']],
         provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
@@ -45,6 +46,7 @@ subprojects {
         descriptor = productDescriptor
     }
     dependencies {
+        preparationOwner "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
         bundled "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
         providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
         applicationOwner "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"

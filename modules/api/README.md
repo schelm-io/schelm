@@ -104,11 +104,9 @@ responsible for their own custom recursion and root result contract.
 Virtual paths select and describe Domains. They do not select Environment Facts,
 rename physical resources or replace KlumAST Model/construction paths. Binding
 remains explicit Schema policy: the [Worker](../../examples/worker/README.md)
-uses an OWNER-phase root-Environment conversion before the existing FactBinding
-handler. Multi-Domain discovery supports multiple Kafka Domains with distinct
-Fact mappings, while the current Order and Worker renderers explicitly require
-one Kafka Domain. Multi-Kafka Operations input scope and client aggregation are
-separate decisions; `Environment.kafkaDeployments` remains Package-ID keyed.
+mounts scoped Fact selection during joint preparation. Its Application Schema
+completes independently. The [assignment example](../../examples/order/FACT-ASSIGNMENT.md)
+shows Operations-owned role names and reuse across Environments.
 
 ## Kafka topic naming
 
@@ -127,7 +125,7 @@ the ordinary authoring helper. Strategy types are chosen explicitly. Naming
 validates blank/missing names, while the resolved Topic contract owns physical
 identity compatibility; the strategy imposes no unconditional uniqueness rule.
 
-`Kafka.resolveTopicNames(...)` produces an immutable map before consumer
+`KafkaNames.resolve(...)` produces an immutable map before consumer
 projection. Application configuration, Strimzi topics, and user ACLs consume
 the same result. Missing mappings, unknown placeholders, blank names, and
 competing managed identities report actionable errors. Compatible external

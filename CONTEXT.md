@@ -19,6 +19,7 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 | Domain | A semantic part of the Application contract, such as Kafka messaging or HTTP access. A Domain is a leaf of the Domain structure and may contain its own submodels. |
 | DomainProvider | An Application or Supplier grouping that controls which Domains and child Providers it exposes. Provider and Domain are separate recommended roles. |
 | Domain path | Provider-defined virtual path, relative to the queried Provider. It is distinct from KlumAST Model provenance, Fact binding and physical resource identity. |
+| AppOp | A run-scoped joint view binding two independently completed Models and providing checked renderer inputs. |
 | Renderer | The projection that turns a completed Application and its Environment into deployment output. |
 
 The [nested Domain Provider contract](modules/api/README.md#domain-discovery)
@@ -33,6 +34,7 @@ covers managed Topics, external references, literal and prefix selectors, and
 read/write/read-write access. The reference renderers require one Kafka Domain.
 
 The outer `package.yaml` descriptor declares the concrete Model roots,
+Application preparation mode,
 exact defining JARs and authoritative render text. Completed ZIP Packages retain
 original component JARs under `lib/`; incidental thin-JAR descriptors do not
 override the outer contract. Schelm owns YAML parsing, including duplicate-key rejection, and

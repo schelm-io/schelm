@@ -7,14 +7,15 @@ import io.schelm.api.*
 import spock.lang.*
 
 class SchemaSpec extends Specification {
-    def 'ordinary Builder binds the selected Environment and retains immutable source identities'() {
+    def 'ordinary Builder completes independently and preparation retains immutable source identities'() {
         given:
         def selected = AuthorModels.environment()
-        def application = AuthorModels.application(selected)
+        def application = AuthorModels.application()
         expect:
-        application.environment.is(selected)
-        application.messaging.facts.is(selected.messaging)
-        application.messaging.topicNaming.is(selected.messaging.topicNaming)
+        !application.hasProperty('environment')
+        AuthorModels.prepare(application, selected).view().messaging.facts.is(selected.messaging)
+        application.messaging.topicNaming == null
+        AuthorModels.prepare(application, selected).view().messaging.names == [deadLetter: 'events.DLT']
         application.messaging.deadLetter.partitions == 1
         application.messaging.deadLetter.management == KafkaTopicManagement.MANAGED
         application.messaging.deadLetter.pattern == KafkaTopicPattern.LITERAL
@@ -35,9 +36,9 @@ class SchemaSpec extends Specification {
         given:
         def selected = AuthorModels.environment()
         when:
-        def application = NeutralApplication.Create.FromStruct(input, 'neutral-map') { environment selected }
+        def application = NeutralApplication.Create.FromStruct(input, 'neutral-map')
         then:
-        application.environment.is(selected)
+        !application.hasProperty('environment')
         application.optionalOutput?.enabled == enabled
         application.optionalOutput?.value == value
         application.config == [:]

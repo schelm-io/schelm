@@ -17,7 +17,7 @@ class ScriptPackageRendererSpec extends Specification {
 
     static ProductDescriptor descriptor(List<Class<?>> selected) {
         ProductDescriptor.fromStruct([format: '1', representation: 'compiled', runtime: '1',
-            kind: 'application', id: 'neutral', version: '1', jars: ['lib/targets.jar'],
+            kind: 'application', preparation: [mode: 'trivial'], id: 'neutral', version: '1', jars: ['lib/targets.jar'],
             roots: [application: [type: 'neutral.Application', jar: 'lib/targets.jar']], renderer: [script: [:]],
             targets: [[jar: 'lib/targets.jar', types: selected*.name]],
             scripts: [directory: 'render', entries: ['10-neutral.render.groovy']]], 'trusted test declaration')

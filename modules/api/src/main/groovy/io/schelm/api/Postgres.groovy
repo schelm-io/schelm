@@ -2,9 +2,6 @@
 package io.schelm.api
 
 import com.blackbuild.klum.ast.DSL
-import com.blackbuild.klum.ast.Field
-import com.blackbuild.klum.ast.FieldType
-import com.blackbuild.klum.ast.Required
 
 /**
  * Semantic access requirement for a database.
@@ -26,9 +23,4 @@ class DmlAccess extends DatabaseAccess {}
  * specifically named access requirements as fields.
  */
 @DSL
-abstract class Postgres extends Domain {
-    /** Concrete PostgreSQL service selected from the bound Environment. */
-    @Required
-    @Field(FieldType.LINK)
-    PostgresFacts facts
-}
+abstract class Postgres extends Domain {}

@@ -107,6 +107,9 @@ Script/YAML renderer; Keycloak selects a concrete class renderer. The choices
 are mutually exclusive:
 
 ```yaml
+# Each Application declares trivial mode or a joint preparer with its exact bundled JAR.
+preparation: {mode: trivial}
+# preparation: {mode: joint, type: example.DeploymentPreparer, jar: lib/example-preparer.jar}
 renderer:
   script: {bundle: application.yaml}
 # Alternatively, for a class renderer:

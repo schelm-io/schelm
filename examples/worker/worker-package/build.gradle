@@ -5,13 +5,14 @@ plugins {
 }
 
 def productArtifactId = 'worker-package'
-def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
+def kafkaPreparation = ['provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
 def kafkaResources = ['2-kafka.render.groovy', '3-kafka-user.render.groovy']
 def productDescriptor = [
     kind: 'application', id: 'order-worker',
     roots: [application: [type: 'io.schelm.worker.WorkerApplication'],
             environments: [type: 'io.schelm.supplier.SupplierEnvironments'],
             overrides: [type: 'io.schelm.worker.WorkerEnvironments']],
+    preparation: [mode: 'joint', type: 'io.schelm.worker.WorkerPreparer'],
     renderer: [script: [:]],
     scripts: [directory: 'render', entries: kafkaPreparation + ['10-worker.render.groovy'] + kafkaResources, helpers: ['SupplierRender.groovy']],
     provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
@@ -29,6 +30,7 @@ schelmPackage {
 dependencies {
     supplierScripts "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
     bundled project(':worker-config-projection')
+    preparationOwner project(':worker-config-projection')
     targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
     targetLibraries "io.schelm:schelm-manifests-strimzi:${schelmManifestsVersion}"
     providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"

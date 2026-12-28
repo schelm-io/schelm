@@ -77,6 +77,7 @@ final class RenderRuntime {
                 ApplicationPackageRenderer renderer = applicationProduct.descriptor().scriptRenderer()
                     ? PackageRendererLoader.loadScript(applicationProduct, loader)
                     : PackageRendererLoader.load(applicationPackage, applicationProduct.role('rendererJar'), loader)
+                def preparer = AppOpPreparation.admit(applicationProduct, loader)
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.BASE_ENVIRONMENTS
                 EnvironmentDefinition base = ModelFileLoader.load(definitionType, baseSource, [:], null, loader)
@@ -95,17 +96,26 @@ final class RenderRuntime {
                 }
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.APPLICATION_MODEL
-                Application application = ModelFileLoader.load(applicationType, applicationSource, [environment: selected] + inputContext)
+                Application application = ModelFileLoader.load(applicationType, applicationSource, inputContext, null, loader)
                 org.slf4j.LoggerFactory.getLogger(RenderRuntime).trace('Selected application Model completed')
+                diagnostics.clear()
+                stage = ModelRenderFailure.Stage.APP_OP_PREPARATION
+                def appOp = preparer == null ? null : AppOpPreparation.prepare(preparer, applicationPackage, application, selected, loader)
                 stage = ModelRenderFailure.Stage.RENDERING
                 return io.schelm.postprocess.RenderPipeline.finish(
-                    renderer.render(applicationPackage, selected, application, renderContext.withClassLoader(loader)), operations, schelm)
+                    renderer.render(applicationPackage, selected, application, renderContext.forInvocation(loader, appOp)), operations, schelm)
             } catch (Exception | LinkageError | AssertionError failure) {
                 def facts = diagnostics.project(failure)
                 if (facts.empty && stage in [ModelRenderFailure.Stage.BASE_ENVIRONMENTS,
                         ModelRenderFailure.Stage.ENVIRONMENT_OVERRIDES, ModelRenderFailure.Stage.APPLICATION_MODEL,
                         ModelRenderFailure.Stage.DATA_INPUTS])
                     facts = AuthoredConversionDiagnostic.project(failure, loader, packageArtifacts)
+                if (stage == ModelRenderFailure.Stage.APP_OP_PREPARATION) {
+                    facts = facts + [
+                        new ModelRenderFailure.ValidationDiagnostic(applicationSource.absolutePath, 'Application source for AppOp'),
+                        new ModelRenderFailure.ValidationDiagnostic((overrides ?: baseSource).absolutePath, 'Environment source for AppOp')
+                    ]
+                }
                 throw new ModelRenderFailure(stage, facts,
                         stage == ModelRenderFailure.Stage.ENVIRONMENT_SELECTION ? availableEnvironments : [], failure)
             } finally {

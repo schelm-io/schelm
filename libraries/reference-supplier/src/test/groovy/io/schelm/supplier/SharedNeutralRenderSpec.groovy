@@ -74,7 +74,7 @@ class SharedNeutralRenderSpec extends Specification {
 
         then:
         snapshot.artifacts()*.path() == [BUNDLE]
-        snapshot.artifacts().first().origins()*.entryPosition() == [4, 6, 7, 8, 9]
+        snapshot.artifacts().first().origins()*.entryPosition() == [3, 5, 6, 7, 8]
         snapshot.artifacts()*.content() == baseline.artifacts()*.content()
         repeat.artifacts()*.content() == snapshot.artifacts()*.content()
         MessageDigest.getInstance('SHA-256').digest(snapshot.artifacts().first().content().getBytes(UTF_8))
@@ -87,8 +87,8 @@ class SharedNeutralRenderSpec extends Specification {
         probe.selections[0].is(west)
         probe.selections[1].is(secondWest)
         !west.is(secondWest)
-        first.messaging.facts.is(west.messaging)
-        second.messaging.facts.is(secondWest.messaging)
+        first.app.messaging.deadLetter.is(probe.messagingTopics[0])
+        second.app.messaging.deadLetter.is(probe.messagingTopics[1])
         probe.observations.take(4).every { it.is(probe.snapshots[0]) }
         probe.observations.drop(4).every { it.is(probe.snapshots[1]) }
         !probe.snapshots[0].is(probe.snapshots[1])
@@ -246,12 +246,15 @@ class SharedNeutralRenderSpec extends Specification {
         renderer.prepare(new InputRoot('shared-neutral', sources), entries, HELPERS)
     }
 
-    private NeutralApplication application(SupplierEnvironment env, Closure overrides = null) {
-        ModelFixtures.yamlResource(NeutralApplication, getClass().classLoader, 'author/application.yaml', null,
-            [environment: env], overrides)
+    private record Inputs(NeutralApplication app, SupplierEnvironment environment) {}
+
+    private Inputs application(SupplierEnvironment env, Closure overrides = null) {
+        def app = ModelFixtures.yamlResource(NeutralApplication, getClass().classLoader, 'author/application.yaml', null,
+            [:], overrides)
+        new Inputs(app, env)
     }
 
-    private static def run(ScriptRenderTest.PreparedRender prepared, NeutralApplication app, Probe probe,
+    private static def run(ScriptRenderTest.PreparedRender prepared, Inputs inputs, Probe probe,
                            String applicationSetting = 'alpha', int replicaCount = 1) {
         def operations = new ContributionProcessor.Step('operations', { content, origin ->
             new ContributionContent("# operations\n" + content.content(), content.mediaType())
@@ -260,8 +263,8 @@ class SharedNeutralRenderSpec extends Specification {
             assert content.content().startsWith('# operations\n')
             new ContributionContent("# schelm\n" + content.content(), content.mediaType())
         })
-        prepared.render([metadata: new PackageMetadata('neutral', [:]), environment: app.environment, model: app,
-            probe: probe, applicationSetting: applicationSetting, replicaCount: replicaCount], BUNDLE, 'fixture', [operations], [schelm])
+        prepared.render([metadata: new PackageMetadata('neutral', [:]), environment: inputs.environment, model: inputs.app,
+            probe: probe, applicationSetting: applicationSetting, replicaCount: replicaCount], BUNDLE, 'fixture', [operations], [schelm], AuthorModels.prepare(inputs.app, inputs.environment).values())
     }
 
     private static List<Map> documents(def snapshot) {
@@ -275,6 +278,7 @@ class SharedNeutralRenderSpec extends Specification {
     private static String hash(List<Map> docs) { docs[1].spec.template.spec.containers[0].env.find { it.name == 'CONFIG_HASH' }.value }
 
     static final class Probe {
+        List<Object> messagingTopics = []
         int preparations
         int completions
         int defaultProjectionCalls
@@ -286,6 +290,7 @@ class SharedNeutralRenderSpec extends Specification {
         NeutralRenderValues prepare(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app,
                                     String setting, KafkaRenderInputs inputs) {
             selections.add(environment)
+            messagingTopics.add(inputs.topics.deadLetter)
             preparations++
             NeutralRenderValues value = NeutralRenderValues.complete(metadata, environment, inputs.names, app.config + [APPLICATION: setting])
             completions++
@@ -294,9 +299,9 @@ class SharedNeutralRenderSpec extends Specification {
         }
 
         NeutralRenderValues prepareStandalone(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app, String setting) {
-            def inputs = SupplierKafkaProjection.resolve(metadata, environment, app)
-            SupplierKafkaProjection.topics(inputs)
-            SupplierKafkaProjection.user(inputs)
+            def inputs = AuthorModels.prepare(app, environment).view().messaging
+            inputs.managedTopics
+            inputs.user
             prepare(metadata, environment, app, setting, inputs)
         }
 

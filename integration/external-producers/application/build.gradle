@@ -108,7 +108,7 @@ schelmPackage {
     ownTargetLibrary = localTargetLibraries
     artifactId = inheritedTarget ? 'example-inherited-package' : (sharedRun ? 'example-shared-package' : 'example-application-package')
     packageVersion = providers.gradleProperty('packageVersion').orElse('1.2.0')
-    def declaration = [kind: 'application', id: 'example-service',
+    def declaration = [kind: 'application', preparation: [mode: 'trivial'], id: 'example-service',
         roots: [application: [type: 'example.app.ServiceApplication'], overrides: [type: 'example.app.Overrides']],
         renderer: sharedRun ? [script: [:]] : [type: 'example.app.ExampleRenderer'],
         scripts: sharedRun ? [directory: 'render', entries: inheritedTarget ? inheritedEntries : sharedEntries] :

@@ -3,13 +3,43 @@ package example.diagnostics
 
 import com.blackbuild.klum.ast.*
 import io.schelm.api.*
+import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.AppOpProvider
+import io.schelm.renderexec.PreparedValues
+import io.schelm.renderexec.RunKey
+import io.schelm.renderscript.Provides
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 
 /** Neutral Supplier/Application authoring probe; no adopter sources or cron dependency. */
 @DSL class DiagnosticApplication extends Application {
-    @Field(FieldType.LINK) Environment environment
     Supplier supplier
+}
+/** Joint fixture checks the selected pair and provides optional malformed declarations for CLI diagnostics. */
+final class DiagnosticPreparation implements AppOpPreparer<DiagnosticApplication, Environment> {
+    @Override
+    Object prepare(PackageMetadata metadata, DiagnosticApplication application, Environment environment) {
+        if (application.version == 'incompatible' && environment.name == 'test') {
+            throw new IllegalArgumentException('Selected Environment cannot deploy this revision')
+        }
+        switch (application.version) {
+            case 'duplicate-provision': return new DuplicateProvisions()
+            case 'incompatible-provision': return new InvalidProvisions()
+            case 'provider-exception':
+                throw new IllegalStateException('SECRET_PROVIDER_EXCEPTION')
+        }
+        application
+    }
+}
+final class DuplicateProvisions {
+    @Provides String first() { 'SECRET_FIRST_VALUE' }
+    @Provides String second() { 'SECRET_SECOND_VALUE' }
+}
+final class InvalidProvisions implements AppOpProvider {
+    @Override List<PreparedValues.Value> providedViews() {
+        [new PreparedValues.Value(new RunKey('example/invalid', Number), 'SECRET_INVALID_VALUE',
+            'invalid\n\u202e' + ('x' * 160) + 'TRUNCATED_IDENTIFIER')]
+    }
 }
 @DSL class Supplier {
     List<Worker> workers

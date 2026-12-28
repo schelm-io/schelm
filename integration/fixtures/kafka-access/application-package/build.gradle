@@ -4,12 +4,13 @@ plugins {
     id 'java'
 }
 def productArtifactId = 'neutral-source-package'
-def kafkaPreparation = ['prepare-kafka-inputs.render.groovy', 'provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
+def kafkaPreparation = ['provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
 def kafkaResources = ['2-kafka.render.groovy', '3-kafka-user.render.groovy']
 def productDescriptor = [
     kind: 'application', id: 'neutral-source',
     roots: [application: [type: 'neutral.application.SourceApplication'],
             environments: [type: 'neutral.application.SourceEnvironments']],
+    preparation: [mode: 'joint', type: 'io.schelm.supplier.KafkaAppOpPreparer'],
     renderer: [script: [:]],
     scripts: [directory: 'render', entries: kafkaPreparation + ['10-source.render.groovy'] + kafkaResources, helpers: ['SupplierRender.groovy']],
     provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
@@ -26,7 +27,8 @@ schelmPackage {
 }
 dependencies {
     supplierScripts "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
-    bundled project(':application')
+    preparationOwner "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
+        bundled project(':application')
     bundled "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
     providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     applicationOwner project(':application')

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.keycloak
+
+import groovy.transform.CompileStatic
+import groovy.transform.TupleConstructor
+import io.schelm.api.PackageMetadata
+import io.schelm.api.ResourceClassDefinition
+import io.schelm.renderer.AppOpPreparer
+
+@CompileStatic
+final class KeycloakPreparer implements AppOpPreparer<KeycloakApplication, KeycloakEnvironment> {
+    private static final Map<String, String> API_VERSIONS = [
+        '26.4.7': 'v2alpha1',
+        '26.6.4': 'v2beta1'
+    ].asImmutable()
+
+    @Override
+    KeycloakRenderData prepare(PackageMetadata metadata, KeycloakApplication keycloak, KeycloakEnvironment target) {
+        String apiVersion = API_VERSIONS[keycloak.version]
+        if (apiVersion == null || target.operatorVersion != keycloak.version) {
+            throw new IllegalArgumentException(
+                "Package '${metadata.id}' Environment '${target.name}' cannot pair Keycloak " +
+                "'${keycloak.version}' with Operator '${target.operatorVersion}'. " +
+                "Select matching versions from ${API_VERSIONS.keySet()}."
+            )
+        }
+
+        ResourceClassDefinition sizing = target.resolveResourceClass(keycloak.resourceClass)
+        if (!sizing.cpu || !sizing.memory) {
+            throw new IllegalArgumentException(
+                "Environment '${target.name}' must define CPU and memory for ${keycloak.resourceClass}."
+            )
+        }
+        new PreparedKeycloak(keycloak, target, apiVersion, sizing)
+    }
+}
+
+@CompileStatic
+@TupleConstructor
+final class PreparedKeycloak implements KeycloakRenderData {
+    final KeycloakApplication application
+    final KeycloakEnvironment environment
+    final String apiVersion
+    final ResourceClassDefinition sizing
+}

@@ -3,6 +3,7 @@ package io.schelm.renderer
 
 import io.schelm.api.Kafka
 import io.schelm.api.KafkaCredentialManagement
+import io.schelm.api.KafkaNames
 import io.schelm.api.KafkaFacts
 import io.schelm.api.KafkaTopic
 import io.schelm.api.KafkaTopicAccess
@@ -44,19 +45,19 @@ final class StrimziKafkaUserProjection {
      */
     static StrimziKafkaUser from(
         Kafka kafka,
+        KafkaFacts facts,
         Map<String, String> topicNames,
         KafkaRenderContext context
     ) {
         if (kafka == null) {
             throw new IllegalArgumentException('kafka must not be null')
         }
-        KafkaFacts facts = kafka.facts
         if (facts == null) {
             throw new IllegalArgumentException('Kafka Domain must be bound to KafkaFacts before rendering')
         }
         String clusterName = requireText(facts.clusterName, 'KafkaFacts.clusterName')
         String userName = KafkaResourceNameResolver.userName(facts.userNaming, context)
-        kafka.validateResolvedTopics(topicNames)
+        KafkaNames.validateResolvedTopics(kafka, topicNames)
 
         List<StrimziKafkaAcl> acls = []
         boolean consumes = false

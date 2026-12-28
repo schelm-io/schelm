@@ -91,6 +91,121 @@ class EntryDeclarationsSpec extends Specification {
         'wrong type' | 1        | 0        | 'different Class identity'
     }
 
+    def 'prepared named and default values feed the first entry and fresh derived results'() {
+        given:
+        def events = []
+        def plan = prepare('''
+            @Requires('fixture/primary') CharSequence primary
+            @Requires('fixture/archive') CharSequence archive
+            @Requires Integer suffix
+            @Provides('fixture/result') String result = primary.toString() + archive + suffix
+            events << primary
+            events << archive
+        ''', '''
+            @Requires('fixture/result') String result
+            events << result
+        ''')
+        def primary = new StringBuilder('test-')
+        def retention = new StringBuilder('archive-')
+        def prod = new StringBuilder('prod-')
+
+        when:
+        [primary, prod, primary].each { store ->
+            new RenderExecutor().execute(plan, [events: events], null, prepared(store, retention))
+        }
+
+        then:
+        events == [primary, retention, 'test-archive-7', prod, retention, 'prod-archive-7',
+                   primary, retention, 'test-archive-7']
+        events[0].is(primary) && events[1].is(retention) && events[6].is(primary)
+    }
+
+    def 'prepared declaration conflicts and exact missing default fail before any body'() {
+        given:
+        def events = []
+        def plan = prepare(script + '; events << "body"')
+
+        when:
+        new RenderExecutor().execute(plan, [events: events], null, prepared('one', 'two'))
+
+        then:
+        def err = thrown(RenderExecutionException)
+        err.phase() == DECLARATION
+        err.cause.message.contains(reason)
+        events.empty
+
+        where:
+        script                                                            | reason
+        '@Requires CharSequence other'                                    | 'Missing declared provider'
+        "@Requires('fixture/primary') String other"                        | 'different Class identity'
+        "@Provides('fixture/primary') Integer other = 1"                   | 'Duplicate declared provider'
+        '@Provides Integer other = 1'                                     | 'Duplicate declared provider'
+    }
+
+    def 'prepared values reject duplicate default and invalid objects at admission'() {
+        when:
+        new PreparedValues('ledger', 'LedgerPreparer', supplied)
+
+        then:
+        def failure = thrown(PreparedProvisionFailure)
+        failure.reason().name() == reason
+        failure.packageId() == 'ledger'
+        failure.preparer() == 'LedgerPreparer'
+        failure.declaration().relationship() == supplied.last().relationship()
+        failure.declaration().contract() == supplied.last().key().type().name
+        failure.conflicting()?.relationship() == (reason == 'DUPLICATE_KEY' ? 'first' : null)
+        failure.conflicting()?.contract() == (reason == 'DUPLICATE_KEY' ? Integer.name : null)
+
+        where:
+        supplied                                                                        | reason
+        [value(RunKey.forType(Integer), 1, 'first'), value(RunKey.forType(Integer), 2, 'second')] | 'DUPLICATE_KEY'
+        [value(new RunKey('fixture/value', Integer), 1, 'first'),
+         value(new RunKey('fixture/value', String), 'different type', 'second')]         | 'DUPLICATE_KEY'
+        [value(RunKey.forType(Integer), null, 'empty')]                                   | 'NULL_VALUE'
+        [value(RunKey.forType(Integer), 'wrong', 'incompatible')]                         | 'INCOMPATIBLE_VALUE'
+        [value(new RunKey('not-qualified', String), 'value', 'bad name')]                | 'INVALID_KEY'
+    }
+
+    private static PreparedValues.Value value(RunKey<?> key, Object value, String relationship) {
+        new PreparedValues.Value(key, value, relationship)
+    }
+
+    private static PreparedValues prepared(CharSequence primary, CharSequence archive) {
+        new PreparedValues('ledger', 'LedgerPreparer', [
+            value(new RunKey('fixture/primary', CharSequence), primary, 'primary'),
+            value(new RunKey('fixture/archive', CharSequence), archive, 'compliance/archive'),
+            value(RunKey.forType(Integer), 7, 'suffix')
+        ])
+    }
+
+    def 'a prepared contract with a matching binary name from another loader cannot satisfy a requirement'() {
+        given:
+        List events = []
+        def plan = prepare('''
+            class Inventory {}
+            @Requires('fixture/inventory') Inventory input
+            events << input
+        ''')
+        def loader = new GroovyClassLoader(getClass().classLoader)
+        Class<?> other = loader.parseClass('class Inventory {}')
+        def prepared = new PreparedValues('ledger', 'LedgerPreparer', [
+            value(new RunKey('fixture/inventory', other), other.getConstructor().newInstance(), 'inventory')
+        ])
+
+        when:
+        new RenderExecutor().execute(plan, [events: events], null, prepared)
+
+        then:
+        def err = thrown(RenderExecutionException)
+        err.phase() == DECLARATION
+        err.cause.message.contains('different Class identity')
+        err.cause.producer() == new RenderExecutionException.PreparationOrigin('ledger', 'LedgerPreparer', 'inventory')
+        events.empty
+
+        cleanup:
+        loader.close()
+    }
+
     def 'constructor failure retains the authored cause and selected entry'() {
         given:
         def events = []

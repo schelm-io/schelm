@@ -86,12 +86,11 @@ explains what the CLI can identify.
 
 ## Trace the application file and test its mapping
 
-The Supplier's
-[preparation RenderScript](../../libraries/reference-supplier/src/main/render/prepare-kafka-inputs.render.groovy)
-calls [`SupplierKafkaProjection.resolve`](../../libraries/reference-supplier/src/main/groovy/io/schelm/supplier/SupplierKafkaProjection.groovy)
-once per render. It uses the completed Model and selected Environment to
-resolve physical Kafka topic names. Worker configuration, KafkaTopic and
-KafkaUser projections consume those same resolved inputs. The Application
+The [Worker preparer](../../examples/worker/worker-config-projection/src/main/groovy/io/schelm/worker/WorkerPreparer.groovy)
+calls the [Supplier's preparation](../../libraries/reference-supplier/src/main/groovy/io/schelm/supplier/SupplierKafkaProjection.groovy)
+with the completed Models and a scoped binding. The prepared view provides the
+same original inputs and resolved names to configuration, KafkaTopic and KafkaUser
+projections. The Application
 retains ownership of Spring configuration. Its
 [configuration projection](../../examples/worker/worker-config-projection/src/main/groovy/io/schelm/consumer/WorkerConfigEntriesProjection.groovy)
 maps the Kafka endpoint to `spring.kafka.bootstrap-servers` and the jobs

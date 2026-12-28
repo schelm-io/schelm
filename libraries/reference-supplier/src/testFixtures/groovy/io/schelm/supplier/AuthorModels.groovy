@@ -2,6 +2,9 @@
 package io.schelm.supplier
 
 import io.schelm.api.KafkaCredentialManagement
+import io.schelm.api.PackageMetadata
+import io.schelm.renderer.PreparedAppOp
+import io.schelm.runtime.AppOpPreparation
 
 /** Fresh completed values for the Supplier's own neutral Application; no provider file is required. */
 final class AuthorModels {
@@ -19,8 +22,12 @@ final class AuthorModels {
         }
     }
 
-    static NeutralApplication application(SupplierEnvironment selected = environment(), Map values = [:]) {
-        // Environment is a LINK: pass the completed selected instance through the ordinary Builder.
-        NeutralApplication.Create.With([environment: selected, version: '1'] + values) {}
+    static NeutralApplication application(Map values = [:]) {
+        NeutralApplication.Create.With([version: '1'] + values) {}
+    }
+
+    static PreparedAppOp prepare(NeutralApplication app, SupplierEnvironment selected) {
+        AppOpPreparation.prepare(new KafkaAppOpPreparer(), new PackageMetadata('neutral', [:]),
+            app, selected, AuthorModels.classLoader)
     }
 }

@@ -31,10 +31,11 @@ class RenderSupportSpec extends Specification {
         def prepared = renderer.prepare(new InputRoot('supplier', Path.of(System.getProperty('schelm.renderSources'))),
             RenderFixture.ENTRIES, ['SupplierRender.groovy'])
         def application = AuthorModels.application()
+        def selected = AuthorModels.environment()
         when:
         prepared.render(
-            [metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application],
-            'application.yaml', 'fixture', [], [])
+            [metadata: new PackageMetadata('neutral', [:]), environment: selected, model: application],
+            'application.yaml', 'fixture', [], [], AuthorModels.prepare(application, selected).values())
         then:
         def failure = thrown(RenderExecutionException)
         failure.phase() == RenderExecutionException.Phase.FACTORY
@@ -48,9 +49,10 @@ class RenderSupportSpec extends Specification {
             [(ConfigMap): Path.of(ConfigMap.protectionDomain.codeSource.location.toURI())])
         def prepared = RenderFixture.prepare()
         def application = AuthorModels.application()
-        def bindings = [metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application]
+        def selected = AuthorModels.environment()
+        def bindings = [metadata: new PackageMetadata('neutral', [:]), environment: selected, model: application]
         // This plan emits ConfigMap, KafkaTopic and KafkaUser: all three scopes belong to its handle.
-        def snapshot = prepared.render(bindings, 'application.yaml', 'fixture', [], [])
+        def snapshot = prepared.render(bindings, 'application.yaml', 'fixture', [], [], AuthorModels.prepare(application, selected).values())
         assert YamlDocuments.documents(YamlDocuments.artifact(snapshot, 'application.yaml'))*.kind ==
             ['ConfigMap', 'KafkaTopic', 'KafkaUser']
         when:
@@ -76,9 +78,10 @@ class RenderSupportSpec extends Specification {
             [(ConfigMap): Path.of(ConfigMap.protectionDomain.codeSource.location.toURI())])
         def prepared = renderer.prepare(new InputRoot('tree', sources), ['10-secret.render.groovy'], [])
         def application = AuthorModels.application()
+        def selected = AuthorModels.environment()
 
         when:
-        prepared.render([metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application],
+        prepared.render([metadata: new PackageMetadata('neutral', [:]), environment: selected, model: application],
             'application.yaml', 'fixture', [], [])
 
         then:
@@ -102,8 +105,9 @@ class RenderSupportSpec extends Specification {
             [(ConfigMap): Path.of(ConfigMap.protectionDomain.codeSource.location.toURI())])
         def prepared = renderer.prepare(new InputRoot('tree', sources), ['10-secret.render.groovy'], [])
         def application = AuthorModels.application()
+        def selected = AuthorModels.environment()
         def bindings = { List scopeNames ->
-            [metadata: new PackageMetadata('neutral', [:]), environment: application.environment, model: application,
+            [metadata: new PackageMetadata('neutral', [:]), environment: selected, model: application,
              declaredScopes: scopeNames]
         }
 
