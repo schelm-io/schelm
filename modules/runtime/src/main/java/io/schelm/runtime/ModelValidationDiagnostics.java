@@ -7,6 +7,7 @@ import com.blackbuild.klum.ast.Validate;
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException;
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationResult;
 import jakarta.validation.Constraint;
+import io.schelm.api.FactRegistrationFailure;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
@@ -49,7 +50,7 @@ public final class ModelValidationDiagnostics implements AutoCloseable {
     /** Each source role has its own bounded capture. */
     public void clear() { owners.clear(); }
 
-    private record Candidate(Owner owner, String member, Validate.Level level) {}
+    private record Candidate(Owner owner, String member, Validate.Level level, FactRegistrationFailure registration) {}
 
     /** Projection is optional advice: no projection error may replace the actual failure. */
     public List<ModelRenderFailure.ValidationDiagnostic> project(Throwable failure) {
@@ -65,7 +66,9 @@ public final class ModelValidationDiagnostics implements AutoCloseable {
                     for (var issue : result.getIssues()) {
                         if (++issues > 4096) { omitted = true; break scan; }
                         if (issue.getLevel() == null || issue.getLevel() == Validate.Level.NONE) continue;
-                        candidates.add(new Candidate(owners.get(result), issue.getMember(), issue.getLevel()));
+                        // m.5 stores exceptions from authored validation in the issue, outside the cause chain.
+                        var registration = issue.getException() instanceof FactRegistrationFailure fact ? fact : null;
+                        candidates.add(new Candidate(owners.get(result), issue.getMember(), issue.getLevel(), registration));
                         candidates.sort(Comparator.comparing(Candidate::level).reversed());
                         if (candidates.size() > MAX_DIAGNOSTICS) {
                             candidates.removeLast();
@@ -81,7 +84,8 @@ public final class ModelValidationDiagnostics implements AutoCloseable {
         int limit = omitted ? MAX_DIAGNOSTICS - 1 : MAX_DIAGNOSTICS;
         for (var candidate : candidates.subList(0, Math.min(candidates.size(), limit))) {
             try {
-                var diagnostic = diagnostic(candidate.owner, candidate.member);
+                var diagnostic = candidate.registration == null ? diagnostic(candidate.owner, candidate.member)
+                        : registrationDiagnostic(candidate.registration);
                 found.add(new ModelRenderFailure.ValidationDiagnostic(diagnostic.location(),
                         candidate.level.name() + ": " + diagnostic.advice()));
             } catch (Exception | LinkageError | AssertionError unavailable) {
@@ -91,6 +95,14 @@ public final class ModelValidationDiagnostics implements AutoCloseable {
         if (omitted) found.add(new ModelRenderFailure.ValidationDiagnostic("Model",
                 "additional validation diagnostics or declaration metadata omitted (reporting limit)"));
         return List.copyOf(found);
+    }
+
+    private static ModelRenderFailure.ValidationDiagnostic registrationDiagnostic(FactRegistrationFailure failure) {
+        String reason = failure.getRepeatedInstance() ? "Repeated Fact instance" : "Duplicate Fact key";
+        return new ModelRenderFailure.ValidationDiagnostic("Fact inventory", reason + " "
+                + text(Objects.toString(failure.getKey(), "<unknown>"), 512)
+                + " at " + text(Objects.toString(failure.getFirstOrigin(), "<unknown>"), 1026)
+                + " and " + text(Objects.toString(failure.getSecondOrigin(), "<unknown>"), 1026));
     }
 
     private static ModelRenderFailure.ValidationDiagnostic diagnostic(Owner owner, String member) {

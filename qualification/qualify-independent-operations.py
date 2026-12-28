@@ -664,6 +664,9 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
                             local={"regional": {"primary": {"host": "shadow.internal"}}})
     failure("inline-shadow", base_path, duplicate_inline, "test", 5, "Duplicate Fact key",
             "databases.yaml#/regional/primary", "common.yaml#/local/regional/primary")
+    duplicate_inline["local"]["regional"]["backup"] = {"host": "backup.internal"}
+    failure("inline-shadow-during-validation", base_path, duplicate_inline, "prod", 5, "Duplicate Fact key",
+            "prod-main.database.yaml#/", "common.yaml#/local/regional/primary")
     failure("reserved-base", base_path, dict(base, externalFacts={}), "test", 5, "Reserved Environment LINK")
     failure("reserved-overlay", overlay_path, dict(overlay, externalFacts={}), "prod", 5, "externalFacts")
     failure("unknown-overlay", overlay_path, dict(overlay, unexpected=True), "prod", 5, "unexpected")

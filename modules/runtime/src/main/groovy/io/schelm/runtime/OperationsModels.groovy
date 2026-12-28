@@ -15,7 +15,6 @@ import io.schelm.api.FactProvider
 import io.schelm.api.ModelFileLoader
 import io.schelm.distribution.PackagedSchemas
 import io.schelm.distribution.PreparedProduct
-import io.schelm.distribution.PackageResolver
 import io.schelm.distribution.PackageVerificationException
 import org.codehaus.groovy.runtime.InvokerHelper
 
@@ -69,9 +68,8 @@ final class OperationsModels {
     }
 
     /** Link without initialization to check the same compiled Builder contract during schema export. */
-    static void verifyOverlay(PackageResolver.Resolved products) {
-        def operator = products.operator()
-        URL[] urls = (products.application().jars() + operator.jars()).collect { it.toURI().toURL() } as URL[]
+    static void verifyOverlay(PreparedProduct application, PreparedProduct operator) {
+        URL[] urls = (application.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[]
         new URLClassLoader(urls, OperationsModels.class.classLoader).withCloseable { loader ->
             try {
                 def type = operator.metadata().rootType('environment', Environment, loader)

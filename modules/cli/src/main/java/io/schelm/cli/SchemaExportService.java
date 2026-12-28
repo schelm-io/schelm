@@ -65,7 +65,7 @@ public final class SchemaExportService {
         });
         if (!operator.getSchemas().contains(environmentBody))
             throw new IllegalArgumentException("Operator root must declare its generated keyed body schema: " + environmentBody);
-        if (overlays) OperationsModels.verifyOverlay(resolved);
+        if (overlays) OperationsModels.verifyOverlay(resolved.application(), resolved.operator());
         var snapshot = PackagedSchemas.extract(resolved, hostSchemas, overlays);
         var artifacts = new ArrayList<>(snapshot.artifacts());
         String associations = ManifestYaml.dump(new TreeMap<>(Map.of("files", files, "patterns", patterns)));
