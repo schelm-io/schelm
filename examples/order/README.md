@@ -126,9 +126,11 @@ target and ordered Script/helper selections. The producer emits
 stage Environment, and Order's preparer selects the shared database and Kafka
 Facts for the deployment.
 
-After publishing `api`, `ops-schema`, the maintained target artifacts and
-`kubernetes-renderer` with the same isolated Maven repository, run from this project
-directory:
+After publishing the Engine and the maintained targets and Supplier into the
+same isolated Maven repository, run from this project directory with the
+corresponding Engine and Manifests versions. Order's projection tests use the
+reference platform Schema as a fixture. The Application Package build uses
+the Engine Fact contracts.
 
 ```sh
 ./gradlew clean check publishToMavenLocal
@@ -136,11 +138,8 @@ directory:
 
 Import this directory as one Gradle project so IntelliJ sees both modules. The
 Order Schema publishes portable GDSL metadata for external
-`*.acme-order-application.groovy` Models and typed
-`*.acme-order-environments.groovy` Operations input. These Schema IDs keep the
-root selection unambiguous when Worker metadata is available in the same IDE.
-The current Application and typed Operations inputs are YAML and use generated JSON Schemas
-embedded in this Package; the GDSL mappings remain available for Groovy input.
+`*.acme-order-application.groovy` Models. The reference Application input is
+YAML and uses the generated JSON Schema from this Package. Operations inputs
+use the selected Operator's schema.
 
-See `../RENDER-SPIKE-STORY.md` for the end-to-end
-ownership story.
+See the [Order render journey](RENDER-JOURNEY.md) for the full delivery example.

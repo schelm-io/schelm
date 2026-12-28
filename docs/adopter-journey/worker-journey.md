@@ -31,11 +31,12 @@ sets the version and workload replica count. Your copy adds the
 Operations supplies the Kafka endpoint, cluster and topic replication in the
 [Test Environment](../../examples/gitops/environment-model/models/test.environment.groovy)
 and [Prod Environment](../../examples/gitops/environment-model/models/prod.yaml).
-The Prod Environment owns the production client identity and existing password Secret reference.
+The Prod Environment's `kafkaDeployments.order-worker` entry supplies the
+production client identity and existing password Secret reference.
 The [Worker Prod assignments](../../examples/gitops/worker-model/models/worker-prod-assignments.yaml)
-select that client for this deployment.
-Select `test` or `prod` when rendering. The Worker Schema binds the Kafka
-Domain to the selected Environment's messaging Fact. Workload replicas and
+bind `services.messaging` to the Environment's `messaging` Fact.
+Select `test` or `prod` when rendering. The Worker preparer binds the Kafka
+Domain to an original Fact in the selected Environment. Workload replicas and
 Kafka partitions are separate inputs.
 
 ## Use the editor schema and check a rejected Model
@@ -140,7 +141,8 @@ It is an application input. The Application and Operator Package coordinates
 in the checkout identify the build artifacts used to render that input.
 
 The [checkout descriptor](../../modules/cli/fixtures/worker/schelm.yaml)
-selects the Worker and Operator ZIPs and the three Model files. Review
+selects the Worker and Operator ZIPs, both Environment Models, the Worker
+Application Model and Prod Fact assignments. Review
 `$checkout/schelm.lock` with the descriptor and Model changes. The lock
 records Package identities and content digests. The CLI renders with those
 verified Packages. Changing the partition count changes a Model; changing
