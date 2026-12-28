@@ -59,7 +59,7 @@ public final class FailureDiagnostic {
                 summary = verification.getMessage();
             summary += " [" + operation.stage().name() + "]";
         } else if (failure instanceof io.schelm.distribution.PackagedSchemas.SchemaProblem schema) {
-            summary = schema.problem() + "; owner=" + identifier(schema.owner(), 320) + "; resource=" + identifier(schema.resource());
+            summary = identifier(schema.problem(), 512) + "; owner=" + identifier(schema.owner(), 320) + "; resource=" + identifier(schema.resource());
             if (schema.conflictingOwner() != null) summary += "; conflicting owner=" + identifier(schema.conflictingOwner(), 320);
         } else if (failure instanceof ModelRenderFailure model) {
             summary = "Cannot complete " + model.stage().name() + "; check the selected Package and Model source role";
@@ -82,7 +82,7 @@ public final class FailureDiagnostic {
                         + " " + identifier(fact.getKey()) + " at " + identifier(fact.getFirstOrigin(), 1026)
                         + " and " + identifier(fact.getSecondOrigin(), 1026));
             if (current instanceof io.schelm.api.FactReplacementFailure replacement)
-                err.println("schelm: " + replacement.getMessage() + "; key=" + identifier(replacement.getKey())
+                err.println("schelm: " + identifier(replacement.getMessage(), 512) + "; key=" + identifier(replacement.getKey())
                         + "; stage=" + identifier(replacement.getOrigin(), 1026)
                         + "; other=" + identifier(replacement.getSharedOrigin(), 1026));
             if (current instanceof io.schelm.runtime.OperationsSourceFailure input)

@@ -432,6 +432,7 @@ def build_typed_operator(args, c1):
     info["fragments"] = {
         "postgres": dict(role="fact", type=f"{owner}.Endpoint", keyed=True),
         "databaseGroup": dict(role="group", type=f"{owner}.RegionalServices", keyed=False),
+        "otherEndpoint": dict(role="fact", type=f"{owner}.AlternateEndpoint", keyed=False),
     }
     info["overrides"] = ["registryBasePath", "archivePolicy"]
     source = ops_source("typed", "RegionStage", "RegionalServices", "host", "regional")
@@ -446,6 +447,11 @@ import java.security.MessageDigest""")
     }
 
     @Struct.Ignore int completions
+    @PostCreate void seedPolicyIfSelected() {
+        if (Boolean.getBoolean('schelm.qualify.defaultArchivePolicy'))
+            archivePolicy { databaseKey 'backup' }
+    }
+
     @PostTree void countCompletion() { completions = completions + 1 }
 
     @Validate void checkStage() {
@@ -457,7 +463,7 @@ import java.security.MessageDigest""")
         }
         assert externalFacts != null
         assert externalFacts.facts.primary.class.is(Endpoint)
-        assert externalFacts.origin('primary').contains('/inventory/')
+        assert externalFacts.origin('primary').startsWith('inventory/')
         assert Endpoint.protectionDomain.codeSource.location == RegionStage.protectionDomain.codeSource.location
         assert AuditFacts.is(Endpoint.superclass)
         assert hashOf(AuditFacts) == 'CONTRACT_DIGEST'
@@ -471,6 +477,10 @@ import java.security.MessageDigest""")
     source += """
 @DSL class ArchivePolicy {
     @Struct.Required @NotBlank String databaseKey
+}
+
+@DSL class AlternateEndpoint extends AuditFacts {
+    @NotBlank String host
 }
 """
     package = project(args, "typed", version, source, [f"{GROUP}:records-contract:1.0"], info)
@@ -575,17 +585,37 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     assert f"application.sha256={digest(apps['orders'].read_bytes())}" in (
         checkout / "deployments/orders/schelm.lock").read_text()
 
-    def failure(label, path, value, stage, status, *tokens, verb="render"):
+    def failure(label, path, value, stage, status, *tokens, verb="render", environment=render_environment):
         original = path.read_bytes()
         write_yaml(path, value)
         before = read_tree(checkout)
         try:
             extra = ["-e", stage] if verb == "render" else []
             run(args, "typed-reject-" + label, cli, verb, checkout, *orders, *extra,
-                expected=status, contains=tokens, environment=render_environment)
+                expected=status, contains=tokens, environment=environment)
             assert read_tree(checkout) == before
         finally:
             path.write_bytes(original)
+
+    alias_checkout = checkout / "renamed"
+    alias_checkout.mkdir()
+    target = alias_checkout / "payload.yaml"
+    write_yaml(target, payload)
+    selected_alias = checkout / "inventory/selected.database.yaml"
+    selected_alias.symlink_to(target)
+    changed = copy.deepcopy(plan)
+    changed["stages"]["test"]["fragments"][0]["path"] = "inventory/selected.database.yaml"
+    write_yaml(project_path, changed)
+    try:
+        run(args, "typed-schemas-logical-alias", cli, "schemas", checkout, *orders)
+        aliased = yaml.safe_load((schemas / "associations.yaml").read_text())["files"]
+        assert aliased["inventory/selected.database.yaml"] == associated["inventory/test-audit.database.yaml"]
+        assert "renamed/payload.yaml" not in aliased
+        run(args, "typed-render-logical-alias", cli, "render", checkout, *orders, "-e", "test",
+            environment=render_environment)
+        assert (checkout / "published/orders/application.yaml").read_bytes() == equivalent["test"]
+    finally:
+        write_yaml(project_path, plan)
 
     changed = copy.deepcopy(plan)
     changed["routes"] = []
@@ -598,7 +628,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     failure("unknown-root", project_path, changed, "test", 4, "Unknown Operator fragment root")
     changed = copy.deepcopy(plan)
     changed["stages"]["test"]["fragments"][0]["path"] = "inventory/../inventory/test-audit.database.yaml"
-    failure("traversal", project_path, changed, "test", 4, "MODEL_SOURCES")
+    failure("traversal", project_path, changed, "test", 3, "OUTPUT_PROTECTION")
     path_alias = checkout / "inventory/alias.database.yaml"
     path_alias.symlink_to(payload_path)
     changed["stages"]["test"]["fragments"] = plan["stages"]["test"]["fragments"] + [
@@ -607,7 +637,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     path_alias.unlink()
     path_alias.symlink_to(args.output / "typed-archived-inputs.json")
     changed["stages"]["test"]["fragments"] = [dict(path="inventory/alias.database.yaml", key="alternate")]
-    failure("symlink-escape", project_path, changed, "test", 4, "MODEL_SOURCES")
+    failure("symlink-escape", project_path, changed, "test", 3, "OUTPUT_PROTECTION")
     path_alias.unlink()
     changed = copy.deepcopy(plan)
     changed["stages"]["test"]["fragments"][0]["key"] = "primary"
@@ -621,6 +651,13 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     changed["stages"]["prod"]["fragments"][1].update(key="primary", replaces=["primary"])
     failure("repeated-replacement", project_path, changed, "prod", 5, "Repeated stage replacement")
 
+    changed = copy.deepcopy(plan)
+    changed["routes"].append(dict(suffix=".alternate.yaml", root="otherEndpoint"))
+    changed["stages"]["prod"]["fragments"][0]["path"] = "inventory/wrong.alternate.yaml"
+    write_yaml(checkout / "inventory/wrong.alternate.yaml", {"host": "primary.prod.internal"})
+    failure("wrong-replacement-Class", project_path, changed, "prod", 5, "Replacement must have the same Class",
+            "wrong.alternate.yaml#/", "databases.yaml#/regional/primary")
+
     failure("keyed-body-key", payload_path, dict(payload, inventoryKey="other"), "test", 5, "Root key comes from")
     failure("invalid-fragment", payload_path, dict(host=""), "test", 5, "ENVIRONMENT_MODEL", "host")
     duplicate_inline = dict(siteName="documents", registryBasePath="registry.test",
@@ -632,14 +669,54 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     failure("unknown-overlay", overlay_path, dict(overlay, unexpected=True), "prod", 5, "unexpected")
     failure("child-overlap", base_path, dict(base, archivePolicy={"databaseKey": "backup"}), "prod", 5,
             "Owned child also occurs", "common.yaml", "prod.yaml")
+    failure("builder-child-overlap", overlay_path, overlay, "prod", 5,
+            "Owned child is already present", "common.yaml", "prod.yaml",
+            environment=dict(render_environment, SCHELM_OPTS=render_environment["SCHELM_OPTS"]
+                             + " -Dschelm.qualify.defaultArchivePolicy=true"))
     failure("missing-reference", overlay_path, dict(overlay, archivePolicy={"databaseKey": "missing"}), "prod", 5,
             "ENVIRONMENT_MODEL")
 
     deployment_path = checkout / "deployments/orders/schelm.yaml"
     deployment = yaml.safe_load(deployment_path.read_text())
-    for i, output in enumerate(["inventory", "deployments/billing", "published/orders/../billing"]):
+    (checkout / "inventory-alias").symlink_to(checkout / "inventory", target_is_directory=True)
+    for i, output in enumerate(["inventory", "inventory-alias", "deployments/billing", "published/orders/../billing"]):
         failure(f"output-overlap-{i}", deployment_path, dict(deployment, render=dict(defaultNamespace="orders", output=output)),
                 "test", 3, "OUTPUT_PROTECTION")
+
+
+    def negative_fragment_declaration(label, change, reject_resolve=False, schema=False, overlay=False):
+        candidate = checkout_for(args, f"typed-{label}", apps["orders"], operator)
+        staged = candidate / "packages" / package.name
+        altered = copy.deepcopy(descriptor)
+        change(altered["roots"])
+        with ZipFile(package) as original, ZipFile(staged, "w") as archive:
+            for entry in original.infolist():
+                content = yaml.safe_dump(altered, sort_keys=False).encode() if entry.filename == "package.yaml" else original.read(entry)
+                archive.writestr(entry, content)
+        selection = ["--deployment", "orders"]
+        run(args, f"typed-{label}-resolve", cli, "resolve", candidate, *selection,
+            expected=6 if reject_resolve else 0, contains=("RESOLUTION",) if reject_resolve else ())
+        if reject_resolve:
+            assert not (candidate / "deployments/orders/schelm.lock").exists()
+            return
+        if overlay:
+            candidate_plan = candidate / "ops.schelm.yaml"
+            config = yaml.safe_load(candidate_plan.read_text())
+            config["stages"]["test"]["overlay"] = "stages/wrong-overlay.yaml"
+            write_yaml(candidate / "stages/wrong-overlay.yaml", {})
+            write_yaml(candidate_plan, config)
+        if schema:
+            run(args, f"typed-{label}-schemas", cli, "schemas", candidate, *selection, expected=6)
+        run(args, f"typed-{label}-render", cli, "render", candidate, *selection, "-e", "test",
+            expected=6, contains=("PACKAGE_LOADING",))
+
+    negative_fragment_declaration("wrong-fragment-Class", lambda roots: roots["fragments"]["postgres"].update(role="group"))
+    negative_fragment_declaration("wrong-fragment-owner", lambda roots: roots["fragments"]["postgres"].update(
+        jar=descriptor["providesContracts"][CONTRACT]["jar"]), reject_resolve=True)
+    negative_fragment_declaration("missing-fragment-schema", lambda roots: roots["fragments"]["postgres"]["schemas"].append(
+        "records.ops.typed.Endpoint.extra.schema.json"), schema=True)
+    negative_fragment_declaration("unsupported-overlay-member", lambda roots: roots["environment"].update(
+        stageOverrideMembers=["local", "registryBasePath", "archivePolicy"]), schema=True, overlay=True)
 
 
 def read_tree(directory):

@@ -92,13 +92,12 @@ final class RenderRuntime {
                 Map<String, Object> inputContext = constructedInputs.context()
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.ENVIRONMENT_MODEL
-                def completed = operationsModels.construct(operationsSources, environmentName, loader)
-                Environment selected = completed.environment()
+                Environment selected = operationsModels.construct(operationsSources, checkout, environmentName, loader)
                 stage = ModelRenderFailure.Stage.FACT_ASSIGNMENTS
                 FactAssignments assignments = assignmentSource == null ? null : ModelFileLoader.fromMap(
                     FactAssignments, ModelFileLoader.readYaml(assignmentSource), assignmentSource.absolutePath, applicationPackage.id)
                 stage = ModelRenderFailure.Stage.FACT_INVENTORY
-                FactBindings bindings = FactBindings.forPackage(selected, applicationPackage.id, assignments, environmentSource.absolutePath, completed.inlineSources())
+                FactBindings bindings = FactBindings.forPackage(selected, applicationPackage.id, assignments, environmentSource.absolutePath)
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.APPLICATION_MODEL
                 Application application = ModelFileLoader.load(applicationType, applicationSource, inputContext, null, loader)

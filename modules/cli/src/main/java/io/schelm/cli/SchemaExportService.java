@@ -6,9 +6,12 @@ import io.schelm.artifact.Artifact;
 import io.schelm.artifact.ArtifactPublisher;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.distribution.PackagedSchemas;
+import io.schelm.runtime.OperationsModels;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -35,32 +38,34 @@ public final class SchemaExportService {
                 () -> new OperationsFilePlan(deployment, resolved.operator().descriptor()));
         String environmentBody = plan.environmentBody();
         var files = new TreeMap<String, String>();
+        var physical = new LinkedHashMap<Path, String>();
         var patterns = new TreeMap<String, String>();
         var models = deployment.deployment().getModels();
-        associate(deployment, files, models.getApplication(), application.applicationType() + ".schema.json");
+        associate(deployment, files, physical, models.getApplication(), application.applicationType() + ".schema.json");
         for (var entry : models.getInputs().entrySet()) {
             var declaration = application.inputs().get(entry.getKey());
             if (declaration == null) throw new IllegalArgumentException("Unknown models.inputs entry: " + entry.getKey());
-            associate(deployment, files, entry.getValue(), declaration.getType() + ".schema.json");
+            associate(deployment, files, physical, entry.getValue(), declaration.getType() + ".schema.json");
         }
         String assignmentBody = "io.schelm.api.FactAssignments.builder-body.schema.json";
-        for (var path : models.getFactAssignments().values()) associate(deployment, files, path, assignmentBody);
+        for (var path : models.getFactAssignments().values()) associate(deployment, files, physical, path, assignmentBody);
         boolean overlays = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             boolean selectedOverlay = false;
             var stages = deployment.project().getStages().keySet();
             if (stages.isEmpty()) {
                 patterns.put("environments/*.yaml", environmentBody);
-                associateOperations(deployment, files, plan.defaultFragmentSchemas());
+                associateOperations(deployment, files, physical, plan.defaultFragmentSchemas());
             }
             for (String name : stages) {
                 var stage = plan.select(name);
                 selectedOverlay |= stage.sources().overlay() != null;
-                associateOperations(deployment, files, stage.schemas());
+                associateOperations(deployment, files, physical, stage.schemas());
             }
             return selectedOverlay;
         });
         if (!operator.getSchemas().contains(environmentBody))
             throw new IllegalArgumentException("Operator root must declare its generated keyed body schema: " + environmentBody);
+        if (overlays) OperationsModels.verifyOverlay(resolved);
         var snapshot = PackagedSchemas.extract(resolved, hostSchemas, overlays);
         var artifacts = new ArrayList<>(snapshot.artifacts());
         String associations = ManifestYaml.dump(new TreeMap<>(Map.of("files", files, "patterns", patterns)));
@@ -75,17 +80,26 @@ public final class SchemaExportService {
     }
 
     private static void associateOperations(CheckoutDeployment deployment, Map<String, String> files,
-                                            Map<Path, String> associations) throws IOException {
+                                            Map<Path, String> physical, Map<Path, String> associations) throws IOException {
         for (var association : associations.entrySet())
-            associate(deployment, files, deployment.checkout().relativize(association.getKey()).toString(), association.getValue());
+            associate(deployment, files, physical, deployment.checkout().relativize(association.getKey()).toString(), association.getValue());
     }
 
-    private static void associate(CheckoutDeployment deployment, Map<String, String> files, String value, String schema) throws IOException {
+    private static void associate(CheckoutDeployment deployment, Map<String, String> files, Map<Path, String> physical, String value, String schema) throws IOException {
         if (!value.endsWith(".yaml") && !value.endsWith(".yml") && !value.endsWith(".json")) return;
-        var path = RenderOutputPolicy.resolvedPath(deployment.local(value));
-        String relative = deployment.checkout().toRealPath().relativize(path).toString().replace(java.io.File.separatorChar, '/');
-        String previous = files.putIfAbsent(relative, schema);
+        var path = deployment.local(value);
+        String relative = deployment.checkout().relativize(path).toString().replace(java.io.File.separatorChar, '/');
+        Path real = RenderOutputPolicy.resolvedPath(path);
+        String previous = physical.putIfAbsent(real, schema);
         if (previous != null && !previous.equals(schema))
             throw new IllegalArgumentException("Conflicting authoring schemas for " + relative);
+        if (previous == null && Files.exists(real)) {
+            for (var entry : physical.entrySet()) {
+                if (!schema.equals(entry.getValue()) && Files.exists(entry.getKey())
+                        && Files.isSameFile(real, entry.getKey()))
+                    throw new IllegalArgumentException("Conflicting authoring schemas for " + relative);
+            }
+        }
+        files.put(relative, schema);
     }
 }

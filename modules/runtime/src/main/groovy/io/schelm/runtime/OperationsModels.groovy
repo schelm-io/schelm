@@ -15,26 +15,28 @@ import io.schelm.api.FactProvider
 import io.schelm.api.ModelFileLoader
 import io.schelm.distribution.PackagedSchemas
 import io.schelm.distribution.PreparedProduct
+import io.schelm.distribution.PackageResolver
+import io.schelm.distribution.PackageVerificationException
+import org.codehaus.groovy.runtime.InvokerHelper
 
 import java.lang.reflect.Modifier
+import java.nio.file.Path
 
 /** Admits compiled Operations roots, then completes the selected original documents. */
 final class OperationsModels {
     private record Root(Class<?> type, boolean keyed, String keyMember) {}
-    record Completed(Environment environment, Map<String, String> inlineSources) {}
+    private record Overlay(Map<String, Boolean> members, Map<String, String> childMembers) {}
     private final Root environment
     private final Map<String, Root> fragments
     private final Map<String, String> roles
-    private final Map<String, Boolean> overrides
-    private final Map<String, String> childMembers
+    private final Overlay override
 
     private OperationsModels(Root environment, Map<String, Root> fragments, Map<String, String> roles,
-                             Map<String, Boolean> overrides, Map<String, String> childMembers) {
+                             Overlay override) {
         this.environment = environment
         this.fragments = fragments
         this.roles = roles
-        this.overrides = overrides
-        this.childMembers = childMembers
+        this.override = override
     }
 
     static OperationsModels admit(PreparedProduct product, Class<?> environment, ClassLoader loader, OperationsSources sources) {
@@ -54,59 +56,93 @@ final class OperationsModels {
         }
         Root stage = root(environment, loader)
         if (!stage.keyed()) throw new IllegalArgumentException('Environment requires a keyed factory')
-        def overrides = sources.overlay() == null ? [:] : PackagedSchemas.overlayMembers(product, roots.environment)
-        Map<String, String> childMembers = [:]
-        overrides.each { name, child ->
-            String storage = admitOverride(environment, loader, name, child)
-            if (child) childMembers[name] = storage
-        }
-        new OperationsModels(stage, fragments, roles, overrides, childMembers)
+        def override = sources.overlay() == null ? null : overlay(product, environment, loader)
+        new OperationsModels(stage, fragments, roles, override)
     }
 
-    Completed construct(OperationsSources sources, String stage, ClassLoader loader) {
+    /** Link without initialization to check the same compiled Builder contract during schema export. */
+    static void verifyOverlay(PackageResolver.Resolved products) {
+        def operator = products.operator()
+        URL[] urls = (products.application().jars() + operator.jars()).collect { it.toURI().toURL() } as URL[]
+        new URLClassLoader(urls, OperationsModels.class.classLoader).withCloseable { loader ->
+            try {
+                def type = operator.metadata().rootType('environment', Environment, loader)
+                PackageRendererLoader.requireRootSource(type, operator.role('environmentJar'), 'environmentJar')
+                root(type, loader)
+                overlay(operator, type, loader)
+            } catch (PackagedSchemas.SchemaProblem failure) {
+                throw failure
+            } catch (Exception | LinkageError failure) {
+                throw new PackageVerificationException('Cannot admit the compiled Environment stage overlay', failure)
+            }
+        }
+    }
+
+    private static Overlay overlay(PreparedProduct product, Class<?> environment, ClassLoader loader) {
+        def members = PackagedSchemas.overlayMembers(product, product.descriptor().schema().roots.environment)
+        Map<String, String> children = [:]
+        members.each { name, child ->
+            String storage = admitOverride(environment, loader, name, child)
+            if (child) children[name] = storage
+        }
+        new Overlay(members, Map.copyOf(children))
+    }
+
+    Environment construct(OperationsSources sources, Path checkout, String stage, ClassLoader loader) {
         def collector = new FactInventory.Collector()
         sources.shared().each { fragment ->
             if (!fragment.replaces().empty) throw new IllegalArgumentException('Only stage fragments can replace shared Facts')
-            collector.shared(fragment.source().absolutePath, entries(fragment))
+            collector.shared(origin(checkout, fragment.source()), entries(fragment))
         }
         sources.stage().each { fragment ->
-            collector.stage(fragment.source().absolutePath, entries(fragment), fragment.replaces())
+            collector.stage(origin(checkout, fragment.source()), entries(fragment), fragment.replaces())
         }
         File baseFile = sources.environment()
         File overlayFile = sources.overlay()
-        Map<String, ?> context = [externalFacts: collector.finish()]
+        String baseOrigin = origin(checkout, baseFile)
         if (!ModelFileLoader.isYaml(baseFile)) {
             if (overlayFile != null) throw new IllegalArgumentException('An overlay requires a YAML Environment')
-            Environment model = ModelFileLoader.loadKeyed(environment.type(), baseFile, stage, loader, context) as Environment
-            return new Completed(model, [:])
+            return ModelFileLoader.loadKeyed(environment.type(), baseFile, stage, loader,
+                [externalFacts: collector.finish(baseOrigin)]) as Environment
         }
         Map base = ModelFileLoader.readYaml(baseFile)
         requireUnkeyedPayload(environment, base, baseFile)
         if (base.containsKey('externalFacts'))
             throw new OperationsSourceFailure(baseFile, 'externalFacts', 'Reserved Environment LINK')
-        if (overlayFile == null) {
-            Environment model = ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, context) as Environment
-            return new Completed(model, [:])
-        }
-        Map overlay = ModelFileLoader.readYaml(overlayFile)
+        if (overlayFile == null)
+            return ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage,
+                [externalFacts: collector.finish(baseOrigin)]) as Environment
+
+        Map input = ModelFileLoader.readYaml(overlayFile)
         Map<String, String> inlineSources = [:]
-        overlay.each { name, value ->
-            if (!overrides.containsKey(name))
+        input.each { name, value ->
+            if (!override.members().containsKey(name))
                 throw new OperationsSourceFailure(overlayFile, name, 'Member is not a declared stage override')
-            if (overrides[name]) {
+            if (override.members()[name]) {
                 if (!(value instanceof Map))
                     throw new OperationsSourceFailure(overlayFile, name, 'Owned child requires a complete mapping')
                 if (base.containsKey(name))
                     throw new OperationsSourceFailure(overlayFile, name, 'Owned child also occurs in the base Environment', baseFile)
-                inlineSources[childMembers[name]] = overlayFile.absolutePath
+                inlineSources[override.childMembers()[name]] = origin(checkout, overlayFile)
             } else if (value == null || value instanceof Map || value instanceof Collection) {
                 throw new OperationsSourceFailure(overlayFile, name, 'Overlay requires a scalar value')
             }
         }
-        Environment model = ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, context) {
-            (delegate as KlumBuilder).applyStruct(overlay, overlayFile.absolutePath)
+        def inventory = collector.finish(baseOrigin, inlineSources)
+        ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, [externalFacts: inventory]) {
+            KlumBuilder builder = delegate as KlumBuilder
+            override.childMembers().each { name, storage ->
+                if (input.containsKey(name) && InvokerHelper.getProperty(builder, storage) != null)
+                    throw new OperationsSourceFailure(overlayFile, name, 'Owned child is already present on the active Environment Builder', baseFile)
+            }
+            builder.applyStruct(input, overlayFile.absolutePath)
         } as Environment
-        new Completed(model, Map.copyOf(inlineSources))
+    }
+
+    private static String origin(Path checkout, File source) {
+        Path root = checkout.toAbsolutePath().normalize()
+        Path path = source.toPath().toAbsolutePath().normalize()
+        (path.startsWith(root) ? root.relativize(path) : path).toString().replace(File.separatorChar, '/' as char)
     }
 
     private Iterable<FactEntry> entries(OperationsSources.Fragment fragment) {

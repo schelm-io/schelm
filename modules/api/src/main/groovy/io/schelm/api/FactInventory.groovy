@@ -7,21 +7,27 @@ import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 final class FactInventory {
     final Map<String, Fact> facts
     private final Map<String, Registration> registrations
+    private final String baseSource
+    private final Map<String, String> memberSources
 
-    private FactInventory(Map<String, Registration> registrations) {
+    private FactInventory(Map<String, Registration> registrations, String baseSource, Map<String, String> memberSources) {
         this.registrations = Collections.unmodifiableMap(new LinkedHashMap<>(registrations))
         this.facts = Collections.unmodifiableMap(registrations.collectEntries { key, value -> [(key): value.fact()] })
+        this.baseSource = baseSource
+        this.memberSources = Map.copyOf(memberSources)
     }
 
     static FactInventory collect(String source, Iterable<FactEntry> entries) {
         new Collector().shared(source, entries).finish()
     }
 
-    FactInventory withInline(String source, Iterable<FactEntry> entries, Map<String, String> memberSources) {
+    FactInventory withInline(String source, Iterable<FactEntry> entries) {
         def collector = new Collector(this)
-        for (FactEntry entry : entries)
-            collector.shared(memberSources.getOrDefault(entry.members().first(), source), [entry])
-        collector.finish()
+        for (FactEntry entry : entries) {
+            String origin = entry.members().isEmpty() ? null : memberSources[entry.members().first()]
+            collector.shared(origin ?: baseSource ?: source, [entry])
+        }
+        collector.finish(baseSource, memberSources)
     }
 
     String origin(String key) { registrations[key]?.origin() }
@@ -71,7 +77,9 @@ final class FactInventory {
                 throw new FactReplacementFailure('Unused replacement', bounded(pending.first()), bounded(source))
         }
 
-        FactInventory finish() { new FactInventory(shared + stage) }
+        FactInventory finish(String baseSource = null, Map<String, String> memberSources = [:]) {
+            new FactInventory(shared + stage, baseSource, memberSources)
+        }
 
         private void register(Map<String, Registration> tier, FactEntry entry, String origin, String replaced) {
             rejectInstance(entry, origin)

@@ -222,7 +222,9 @@ before preparation. Each stage replacement must export the key it declares.
 An overlay is a YAML partial Struct for a YAML Environment. The allowed
 commands are scalar replacements and a complete new unkeyed owned child.
 The base must leave that child absent. The reserved `externalFacts` LINK is
-supplied by the host. The generated Builder handles both documents with
+supplied by the host. YAML reserves the LINK as an input member. A trusted
+Groovy Environment can use the seeded LINK and must retain that exact object
+after completion. The generated Builder handles both documents with
 their respective source paths. KlumAST m.5 calls `@PostApply` for both
 applications of commands. The assembled graph reaches `@PostTree` and final
 validation once, after both documents have applied. The
@@ -231,8 +233,9 @@ validation once, after both documents have applied. The
 once,” asserts those lifecycle counts and the selected object identities.
 
 `schelm schemas` uses the same file routes as `schelm render`. It associates
-explicit fragment paths with the original group or single-Fact payload
-schemas. The partial Environment schema projects the allowed properties
+explicit checkout-relative fragment paths with the original group or
+single-Fact payload schemas. Overlay admission reads the compiled Builder
+metadata without initializing Package classes. The partial Environment schema projects the allowed properties
 of the generated Environment body. Root members become optional in the
 partial view, and required child members retain their constraints. The
 loader checks cross-document rules such as child absence in the base.
