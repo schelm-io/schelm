@@ -44,10 +44,18 @@ final class ModelFileLoader {
     }
 
     /** Complete a keyed stage or assignment using the key selected by the caller. */
-    static <T> T loadKeyed(Class<T> schema, File source, String key, ClassLoader loader) {
+    static <T> T loadKeyed(Class<T> schema, File source, String key, ClassLoader loader, Map<String, ?> context = [:]) {
         requireSource(source)
-        if (isYaml(source)) return fromMap(schema, readYaml(source), source.absolutePath, key)
-        if (source.name.endsWith('.groovy')) return schema.Create.From(source, { File ignored -> key }, loader) as T
+        if (isYaml(source)) return fromMap(schema, readYaml(source), source.absolutePath, key, context)
+        if (source.name.endsWith('.groovy')) {
+            Closure construction = { schema.Create.From(source, { File ignored -> key }, loader) }
+            if (context.isEmpty()) return construction.call() as T
+            if (linkedContext(schema, context).keySet() != context.keySet())
+                throw new IllegalArgumentException('Keyed Groovy context requires direct LINK fields')
+            T result = schema.Template.With(schema.Create.Template.With(context), construction) as T
+            requireContext(result, context, source.absolutePath)
+            return result
+        }
         throw new IllegalArgumentException("Unsupported model input '${source.absolutePath}'; use .groovy, .yaml or .yml")
     }
 

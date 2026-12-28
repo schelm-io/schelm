@@ -4,6 +4,7 @@ package io.schelm.cli;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.distribution.RepositoryAuthentication;
 import io.schelm.runtime.RenderRuntime;
+import io.schelm.runtime.OperationsSources;
 import io.schelm.targets.yaml.KubernetesOwnership;
 
 import java.io.File;
@@ -59,22 +60,25 @@ public final class GitOpsRenderer {
 
         var sources = stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             var application = CheckoutDeployment.requireInput(input.local(models.getApplication()));
-            var environment = CheckoutDeployment.requireInput(input.environment(environmentName));
+            var operations = new OperationsFilePlan(input, resolved.operator().descriptor()).select(environmentName).sources();
+            var operationFiles = new ArrayList<File>();
+            operationFiles.add(operations.environment());
+            if (operations.overlay() != null) operationFiles.add(operations.overlay());
+            for (var fragment : operations.shared()) operationFiles.add(fragment.source());
+            for (var fragment : operations.stage()) operationFiles.add(fragment.source());
+            for (var file : operationFiles) CheckoutDeployment.requireInput(file.toPath());
             String selectedAssignments = models.getFactAssignments().get(environmentName);
             File assignments = selectedAssignments == null ? null : CheckoutDeployment.requireInput(input.local(selectedAssignments));
-            var selected = new ArrayList<>(List.of(input.descriptor(), application.toPath(), environment.toPath()));
+            var selected = new ArrayList<>(List.of(input.descriptor(), application.toPath()));
+            for (var file : operationFiles) selected.add(file.toPath());
             if (input.projectFile() != null) selected.add(input.projectFile());
             if (assignments != null) selected.add(assignments.toPath());
             for (String value : models.getInputs().values()) {
                 Path path = input.local(value);
                 if (Files.isRegularFile(path)) selected.add(path);
             }
-            for (int i = 0; i < selected.size(); i++)
-                for (int j = 0; j < i; j++)
-                    if (Files.isSameFile(selected.get(i), selected.get(j)))
-                        throw new IllegalArgumentException("Model input names select the same file: "
-                                + selected.get(i) + " and " + selected.get(j));
-            return new ModelFiles(application, environment, assignments);
+            OperationsFilePlan.requireDistinct(selected);
+            return new ModelFiles(application, operations, assignments);
         });
 
         var render = input.deployment().getRender();
@@ -83,13 +87,13 @@ public final class GitOpsRenderer {
             return RenderSelectionResolver.resolve(input.checkout(), resolved.application(),
                     render == null ? null : render.getInputs(), render == null ? null : render.getDefaultNamespace());
         });
-        return RenderRuntime.render(resolved.application(), resolved.operator(), sources.environment(), sources.assignments(),
+        return RenderRuntime.render(resolved.application(), resolved.operator(), sources.operations(), sources.assignments(),
                 sources.application(), input.checkout(), models.getInputs(), environmentName, context, List.of(),
                 List.of(new KubernetesOwnership(new KubernetesOwnership.Context(
                         input.deployment().getDeploymentId(), metadata.getId(), metadata.getVersion(), environmentName)).step()));
     }
 
-    private record ModelFiles(File application, File environment, File assignments) {}
+    private record ModelFiles(File application, OperationsSources operations, File assignments) {}
 
     static <T> T stage(OperationFailure.Stage phase, Callable<T> action) {
         try {

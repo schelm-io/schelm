@@ -81,6 +81,15 @@ public final class FailureDiagnostic {
                 err.println("schelm: " + (fact.getRepeatedInstance() ? "Repeated Fact instance" : "Duplicate Fact key")
                         + " " + identifier(fact.getKey()) + " at " + identifier(fact.getFirstOrigin(), 1026)
                         + " and " + identifier(fact.getSecondOrigin(), 1026));
+            if (current instanceof io.schelm.api.FactReplacementFailure replacement)
+                err.println("schelm: " + replacement.getMessage() + "; key=" + identifier(replacement.getKey())
+                        + "; stage=" + identifier(replacement.getOrigin(), 1026)
+                        + "; other=" + identifier(replacement.getSharedOrigin(), 1026));
+            if (current instanceof io.schelm.runtime.OperationsSourceFailure input)
+                err.println("schelm: " + identifier(input.getMessage(), 512)
+                        + "; source=" + identifier(input.source().getPath())
+                        + (input.member() == null ? "" : "; member=" + identifier(input.member()))
+                        + (input.relatedSource() == null ? "" : "; other=" + identifier(input.relatedSource().getPath())));
             if (current instanceof io.schelm.runtime.DeclaredInputFailure input) {
                 String context = "schelm: declared input=" + identifier(input.name());
                 if (input.source() != null) context += "; source=" + identifier(new java.io.File(input.source()).getName())

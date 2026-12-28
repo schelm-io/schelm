@@ -139,3 +139,102 @@ same registration and identity assertion.
 The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
 builds Orders and Billing with different Supplier releases and selects one frozen
 Orders ZIP with three independently compiled Operator products.
+
+## Composing a stage
+
+An Operator can declare independently completed roots under
+`roots.fragments`. Each alias names a `fact` or `group` role, a concrete
+type and its exact original bundled JAR. For example, an Operator producer
+can include these entries in its existing `schelmPackage.descriptor`.
+
+```groovy
+roots.fragments = [
+    postgres: [role: 'fact', type: 'team.ops.Endpoint', jar: 'lib/team-ops-2.0.jar'],
+    databaseGroup: [role: 'group', type: 'team.ops.Endpoints', jar: 'lib/team-ops-2.0.jar']
+]
+roots.environment.stageOverrideMembers = ['registryBasePath', 'archivePolicy']
+```
+
+Generate each root's schema and the builder-body schema for each keyed
+root. Put the generated resources in that root's defining JAR. The Gradle
+Package producer records the resources from the exact selected member. A
+group follows the explicit `FactProvider` pattern above. Keyed Facts can be
+authored directly in ordinary typed maps when the concrete Schema supports
+keys. A single-Fact file uses the explicit key supplied by the plan,
+including when its concrete type is unkeyed.
+
+Declare the selected files in the Operations project alongside the Operator
+profiles. Paths are relative to the checkout. Basenames and dot suffixes are
+case-sensitive. Each selected fragment needs exactly one route. With no
+`routes` member, `databases.yaml` selects `databaseGroup` and
+`*.database.yaml` selects `postgres` when the selected Operator offers those
+aliases. An explicit routes list supplies the entire route table.
+
+```yaml
+shared:
+  - {path: inventory/databases.yaml}
+routes:
+  - {fileName: databases.yaml, root: databaseGroup}
+  - {suffix: .database.yaml, root: postgres}
+stages:
+  test:
+    environment: stages/common.yaml
+  prod:
+    environment: stages/common.yaml
+    overlay: stages/prod.yaml
+    fragments:
+      - {path: inventory/main.database.yaml, key: pg-main, replaces: [pg-main]}
+```
+
+```yaml
+# inventory/databases.yaml
+endpoints:
+  pg-main: {host: database.test}
+  pg-archive: {host: archive.test}
+```
+
+```yaml
+# inventory/main.database.yaml
+host: database.prod
+```
+
+```yaml
+# stages/common.yaml
+registryBasePath: registry.test
+primary:
+  endpoints:
+    backup: {host: backup.internal}
+```
+
+```yaml
+# stages/prod.yaml
+registryBasePath: registry.prod
+archivePolicy: {databaseKey: backup}
+```
+
+In Prod, the `pg-main` replacement has the same concrete Class as the
+shared Fact. Bindings see the new original instance while provenance also
+retains the shared origin. `pg-archive` continues to refer to its original
+instance, and the final Environment resolves the new archive policy against
+its inline `backup` Fact. The host rejects repeated keys and instances
+before preparation. Each stage replacement must export the key it declares.
+
+An overlay is a YAML partial Struct for a YAML Environment. The allowed
+commands are scalar replacements and a complete new unkeyed owned child.
+The base must leave that child absent. The reserved `externalFacts` LINK is
+supplied by the host. The generated Builder handles both documents with
+their respective source paths. KlumAST m.5 calls `@PostApply` for both
+applications of commands. The assembled graph reaches `@PostTree` and final
+validation once, after both documents have applied. The
+[documentary test](../../modules/api/src/test/groovy/io/schelm/api/FactInventorySpec.groovy),
+“shared and stage sources preserve replacements and compose the Environment
+once,” asserts those lifecycle counts and the selected object identities.
+
+`schelm schemas` uses the same file routes as `schelm render`. It associates
+explicit fragment paths with the original group or single-Fact payload
+schemas. The partial Environment schema projects the allowed properties
+of the generated Environment body. Root members become optional in the
+partial view, and required child members retain their constraints. The
+loader checks cross-document rules such as child absence in the base.
+Use complete Environment documents for other shapes. Unlisted fragments
+are ignored.

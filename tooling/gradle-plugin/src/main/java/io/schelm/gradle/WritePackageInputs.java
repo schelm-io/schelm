@@ -81,34 +81,45 @@ public abstract class WritePackageInputs extends DefaultTask {
             // Exact producer root names select only their generated resources in the finished owner JAR.
             // No classloading, arbitrary private-resource discovery or consumer-side inference.
             if (owner.getKey().startsWith("roots.") && !declaration.containsKey("schemas")) {
-                List<String> schemas = new ArrayList<>();
-                try (ZipFile jar = new ZipFile(file)) {
-                    for (String suffix : List.of(".schema.json", ".builder-body.schema.json")) {
-                        String name = declaration.get("type") + suffix;
-                        if (jar.getEntry("META-INF/schelm/json-schema/" + name) != null) schemas.add(name);
-                    }
-                }
+                var schemas = rootSchemas(declaration, file, true);
                 if (!schemas.isEmpty()) declaration.put("schemas", schemas);
             }
         }
-        // Checkout input declarations use explicit existing lib members, without another Package role/configuration.
-        Object inputDeclarations = descriptor.get("inputs");
-        if (inputDeclarations instanceof Map<?, ?> declarations) for (var entry : declarations.entrySet()) {
-            if (!(entry.getValue() instanceof Map<?, ?>)) throw new GradleException("inputs needs typed declarations");
-            Map<String, Object> declaration = (Map<String, Object>) entry.getValue();
-            File owner = selected.get(declaration.get("jar"));
-            if (owner == null) throw new GradleException("inputs." + entry.getKey() + ".jar must identify a selected bundled JAR");
-            if (!declaration.containsKey("schemas")) {
-                List<String> schemas = new ArrayList<>();
-                try (ZipFile jar = new ZipFile(owner)) {
-                    String name = declaration.get("type") + ".schema.json";
-                    if (jar.getEntry("META-INF/schelm/json-schema/" + name) != null) schemas.add(name);
-                }
-                declaration.put("schemas", schemas);
-            }
-        }
+        var roots = descriptor.get("roots");
+        if (roots instanceof Map<?, ?> fields)
+            declareSchemas(fields.get("fragments"), selected, "roots.fragments", true);
+        declareSchemas(descriptor.get("inputs"), selected, "inputs", false);
         write(getDescriptorInput().get().getAsFile(), JsonOutput.toJson(descriptor));
         write(getEvidenceFile().get().getAsFile(), JsonOutput.toJson(evidence));
+    }
+
+    /** Resolve resources in the exact bundled member named by each typed declaration. */
+    @SuppressWarnings("unchecked")
+    private static void declareSchemas(Object declarations, Map<String, File> selected,
+                                       String role, boolean includeBody) throws java.io.IOException {
+        if (!(declarations instanceof Map<?, ?> entries)) return;
+        for (var entry : entries.entrySet()) {
+            if (!(entry.getValue() instanceof Map<?, ?> fields))
+                throw new GradleException(role + " needs typed declarations");
+            Map<String, Object> declaration = (Map<String, Object>) fields;
+            File owner = selected.get(declaration.get("jar"));
+            if (owner == null)
+                throw new GradleException(role + "." + entry.getKey() + ".jar must identify a selected bundled JAR");
+            if (!declaration.containsKey("schemas")) declaration.put("schemas", rootSchemas(declaration, owner, includeBody));
+        }
+    }
+
+    private static List<String> rootSchemas(Map<String, Object> declaration, File owner,
+                                            boolean includeBody) throws java.io.IOException {
+        List<String> schemas = new ArrayList<>();
+        try (ZipFile jar = new ZipFile(owner)) {
+            var suffixes = includeBody ? List.of(".schema.json", ".builder-body.schema.json") : List.of(".schema.json");
+            for (String suffix : suffixes) {
+                String name = declaration.get("type") + suffix;
+                if (jar.getEntry("META-INF/schelm/json-schema/" + name) != null) schemas.add(name);
+            }
+        }
+        return schemas;
     }
 
     private static void checkContractAnchors(File artifact, List<String> types) throws java.io.IOException {

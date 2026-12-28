@@ -62,7 +62,7 @@ class PackageSchema {
         assert jars.every { it ==~ /lib\/[A-Za-z0-9][A-Za-z0-9._+-]*\.jar/ }: 'Expected declared lib/*.jar membership'
         if (kind == PackageKind.APPLICATION) {
             assert roots.application != null && renderer != null: 'Application requires application root and renderer'
-            assert roots.environment == null && providesContracts.isEmpty(): 'Application cannot declare Operator roots or contract offers'
+            assert roots.environment == null && roots.fragments.isEmpty() && providesContracts.isEmpty(): 'Application cannot declare Operator roots or contract offers'
             assert preparation != null: 'Application requires explicit preparation mode'
             if (renderer.script != null) {
                 assert !targets.isEmpty(): 'Script renderer requires declared targets'
@@ -80,7 +80,7 @@ class PackageSchema {
         def owners = targets*.jar
         assert owners.size() == owners.toSet().size(): 'Duplicate target owner group'
         owners.each { assert jars.contains(it): 'Target owner is not a declared member: ' + it }
-        ([roots.application?.jar, roots.environment?.jar, preparation?.jar, renderer?.jar] + inputs.values()*.jar + providesContracts.values()*.jar).findAll { it != null }.each {
+        ([roots.application?.jar, roots.environment?.jar, preparation?.jar, renderer?.jar] + inputs.values()*.jar + roots.fragments.values()*.jar + providesContracts.values()*.jar).findAll { it != null }.each {
             assert jars.contains(it): 'Role jar is not a declared member: ' + it
         }
     }

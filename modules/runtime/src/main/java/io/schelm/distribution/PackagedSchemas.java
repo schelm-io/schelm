@@ -5,6 +5,9 @@ import io.schelm.api.FactAssignments;
 import io.schelm.artifact.Artifact;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.distribution.schema.RootDeclaration;
+import io.schelm.distribution.schema.EnvironmentDeclaration;
+import io.schelm.distribution.schema.TypeDeclaration;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -47,6 +50,11 @@ public final class PackagedSchemas {
     }
 
     public static ArtifactSnapshot extract(PackageResolver.Resolved products, Map<String, byte[]> hostSchemas) {
+        return extract(products, hostSchemas, false);
+    }
+
+    public static ArtifactSnapshot extract(PackageResolver.Resolved products, Map<String, byte[]> hostSchemas,
+                                           boolean includeOverlay) {
         var export = new PackagedSchemas();
         hostSchemas.forEach((name, bytes) -> export.add("ScHelm CLI", name, bytes));
         for (String name : List.of("io.schelm.api.FactAssignments.schema.json",
@@ -57,6 +65,10 @@ public final class PackagedSchemas {
         }
         export.product(products.application(), true);
         export.product(products.operator(), false);
+        if (includeOverlay) {
+            var environment = products.operator().descriptor().schema().getRoots().getEnvironment();
+            export.addOverlay(export.resource(products.operator(), environment, environment.getType() + ".builder-body.schema.json"), environment);
+        }
         export.resources.values().forEach(resource -> export.references(resource, resource.json()));
         return new ArtifactSnapshot(export.resources.values().stream().map(resource ->
                 new Artifact(resource.name(), "application/schema+json", resource.text(), List.of())).toList(), List.of());
@@ -78,21 +90,105 @@ public final class PackagedSchemas {
         String rootResource = required.getType() + ".schema.json";
         if (!required.getSchemas().contains(rootResource))
             throw problem(identity, rootResource, "Root authoring resource is not declared in roots schemas", null);
-        // A shared owner/list can occur in two root roles; read each exact member once.
         Set<String> seen = new HashSet<>();
         for (var root : descriptor.authoringDeclarations()) {
             for (String name : root.getSchemas()) {
-                String key = root.getJar() + "/" + name;
-                if (!seen.add(key)) continue;
-                String owner = identity + " / " + root.getJar();
-                try (JarFile jar = new JarFile(product.directory().resolve(root.getJar()).toFile())) {
-                    var entry = jar.getJarEntry(PREFIX + name);
-                    if (entry == null || entry.isDirectory())
-                        throw problem(owner, name, "Missing declared schema in its owning JAR", null);
-                    try (InputStream stream = jar.getInputStream(entry)) { add(owner, name, read(stream, owner, name)); }
-                } catch (IOException failure) { throw problem(owner, name, "Cannot read declared schema", failure); }
+                if (seen.add(root.getJar() + "/" + name)) load(product, root, name);
             }
         }
+    }
+
+    /** Verify exact schema resources for runtime-selected fragment roles without loading Package types. */
+    public static void verifyFragmentSchemas(PreparedProduct product) {
+        var schemas = new PackagedSchemas();
+        var seen = new HashSet<String>();
+        for (var fragment : product.descriptor().schema().getRoots().getFragments().values()) {
+            for (String name : fragment.getSchemas()) {
+                if (seen.add(fragment.getJar() + "/" + name)) schemas.load(product, fragment, name);
+                var resource = schemas.resource(product, fragment, name);
+                schemas.references(resource, resource.json());
+            }
+        }
+    }
+
+    public static String overlayName(EnvironmentDeclaration root) { return root.getType() + ".stage-overlay.schema.json"; }
+
+    /** The projected property shapes are also used to admit runtime overlay commands. */
+    public static Map<String, Boolean> overlayMembers(PreparedProduct product, EnvironmentDeclaration root) {
+        var schemas = new PackagedSchemas();
+        String body = root.getType() + ".builder-body.schema.json";
+        schemas.load(product, root, body);
+        return schemas.addOverlay(schemas.resource(product, root, body), root);
+    }
+
+    private Map<String, Boolean> addOverlay(Resource source, EnvironmentDeclaration root) {
+        references(source, source.json());
+        JsonNode full = source.json();
+        if (full.has("$ref")) {
+            if (!keywordsWithin(full, Set.of("$schema", "$defs", "$ref", "title", "description")))
+                throw problem(source.owner(), source.name(), "Unsupported generated overlay root shape", null);
+            full = full.at(URI.create(full.get("$ref").textValue()).getFragment());
+        }
+        if (!"object".equals(full.path("type").asText()) || !full.path("additionalProperties").isBoolean()
+                || full.path("additionalProperties").booleanValue() || !full.path("properties").isObject()
+                || !keywordsWithin(full, Set.of("$schema", "$defs", "type", "additionalProperties", "properties", "required", "title", "description")))
+            throw problem(source.owner(), source.name(), "Unsupported generated overlay root shape", null);
+        var members = new LinkedHashMap<String, Boolean>();
+        ObjectNode partial = JSON.createObjectNode();
+        partial.put("$schema", source.json().path("$schema").asText("https://json-schema.org/draft/2020-12/schema"));
+        partial.put("type", "object");
+        partial.put("additionalProperties", false);
+        var properties = partial.putObject("properties");
+        if (source.json().has("$defs")) partial.set("$defs", source.json().get("$defs"));
+        for (String member : root.getStageOverrideMembers()) {
+            JsonNode property = full.path("properties").path(member);
+            boolean child = property.has("$ref");
+            if (Set.of("externalFacts", "facts", "factInventory", "factAssignments", "assignments").contains(member)
+                    || (child ? !isOwnedObject(source.json(), property)
+                              : !Set.of("string", "integer", "number", "boolean").contains(property.path("type").asText())))
+                throw problem(source.owner(), source.name(), "Unsupported stage override member " + member, null);
+            members.put(member, child);
+            properties.set(member, property);
+        }
+        if (members.isEmpty() || members.values().stream().filter(Boolean::booleanValue).count() > 1)
+            throw problem(source.owner(), source.name(), "Stage overlay requires declared members and supports at most one owned child", null);
+        add(source.owner(), overlayName(root), partial.toPrettyString().getBytes(StandardCharsets.UTF_8));
+        return Collections.unmodifiableMap(members);
+    }
+
+    private static boolean isOwnedObject(JsonNode document, JsonNode property) {
+        return keywordsWithin(property, Set.of("$ref", "title", "description", "deprecated", "examples"))
+                && "object".equals(document.at(URI.create(property.get("$ref").textValue()).getFragment()).path("type").asText());
+    }
+
+    private static boolean keywordsWithin(JsonNode schema, Set<String> supported) {
+        var names = schema.fieldNames();
+        while (names.hasNext()) if (!supported.contains(names.next())) return false;
+        return true;
+    }
+
+    private void load(PreparedProduct product, TypeDeclaration declaration, String name) {
+        String owner = owner(product, declaration);
+        if (!declaration.getSchemas().contains(name))
+            throw problem(owner, name, "Schema resource is not declared for the selected root", null);
+        try (JarFile jar = new JarFile(product.directory().resolve(declaration.getJar()).toFile())) {
+            var entry = jar.getJarEntry(PREFIX + name);
+            if (entry == null || entry.isDirectory()) throw problem(owner, name, "Missing declared schema in its owning JAR", null);
+            try (InputStream stream = jar.getInputStream(entry)) { add(owner, name, read(stream, owner, name)); }
+        } catch (IOException failure) { throw problem(owner, name, "Cannot read declared schema", failure); }
+    }
+
+    private Resource resource(PreparedProduct product, TypeDeclaration declaration, String name) {
+        String owner = owner(product, declaration);
+        var resource = resources.get(name.toLowerCase(Locale.ROOT));
+        if (resource == null || !resource.owner().equals(owner) || !resource.name().equals(name))
+            throw problem(owner, name, "Missing declared schema in its owning JAR", null);
+        return resource;
+    }
+
+    private static String owner(PreparedProduct product, TypeDeclaration declaration) {
+        var descriptor = product.descriptor();
+        return descriptor.kind() + " Package " + descriptor.id() + ":" + descriptor.version() + " / " + declaration.getJar();
     }
 
     private static byte[] read(InputStream stream, String owner, String name) throws IOException {

@@ -3,6 +3,10 @@ package io.schelm.api
 
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Key
+import com.blackbuild.klum.ast.PostApply
+import com.blackbuild.klum.ast.PostTree
+import com.blackbuild.klum.ast.Validate
+import com.blackbuild.klum.ast.runtime.KlumBuilder
 import spock.lang.Specification
 import spock.lang.Issue
 import spock.lang.See
@@ -33,6 +37,68 @@ class FactInventorySpec extends Specification {
 
         then:
         noExceptionThrown()
+    }
+
+    @Tag('documentary')
+    @Issue('https://github.com/schelm-io/schelm/issues/116')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/independent-operations.md#composing-a-stage')
+    def 'shared and stage sources preserve replacements and compose the Environment once'() {
+        given:
+        def group = ModelFileLoader.loadYaml(InventoryEndpoints,
+            'endpoints: {pg-main: {host: database.test}, pg-archive: {host: archive.test}}',
+            'inventory/databases.yaml', null)
+        def replacement = ModelFileLoader.loadYaml(InventoryEndpoint, 'host: database.prod',
+            'inventory/main.database.yaml', 'pg-main')
+        def collector = new FactInventory.Collector()
+        collector.shared('inventory/databases.yaml', group.factEntries())
+        collector.stage('inventory/main.database.yaml', [new FactEntry('pg-main', replacement, [])], ['pg-main'])
+        def inventory = collector.finish()
+
+        when:
+        def environment = ModelFileLoader.fromMap(InventoryEnvironment,
+            [registryBasePath: 'registry.test', primary: [endpoints: [backup: [host: 'backup.internal']]]],
+            'stages/common.yaml', 'prod', [externalFacts: inventory]) {
+            (delegate as KlumBuilder).applyStruct(
+                [registryBasePath: 'registry.prod', archivePolicy: [databaseKey: 'backup']], 'stages/prod.yaml')
+        }
+        def effective = environment.factInventory('stages/common.yaml')
+
+        then:
+        environment.externalFacts.is(inventory)
+        environment.registryBasePath == 'registry.prod'
+        environment.applied == 2
+        environment.completions == 1
+        environment.facts.backup.is(environment.primary.endpoints.backup)
+        effective.facts['pg-main'].is(replacement)
+        effective.facts['pg-main'].getClass().is(InventoryEndpoint)
+        effective.facts['pg-archive'].is(group.endpoints['pg-archive'])
+        effective.origin('pg-main') == 'inventory/main.database.yaml#/'
+        effective.replacedOrigin('pg-main') == 'inventory/databases.yaml#/endpoints/pg-main'
+        effective.origin('backup') == 'stages/common.yaml#/primary/endpoints/backup'
+
+        when:
+        effective.facts.remove('pg-main')
+
+        then:
+        thrown(UnsupportedOperationException)
+    }
+
+    def 'a replaced original still cannot be registered again from another fragment'() {
+        given:
+        def original = InventoryEndpoint.Create.With('first') { host 'database.test' }
+        def replacement = InventoryEndpoint.Create.With('first') { host 'database.prod' }
+        def collector = new FactInventory.Collector()
+        collector.shared('inventory/test#source.yaml', [new FactEntry('first', original, ['entry/~first'])])
+        collector.stage('inventory/prod.yaml', [new FactEntry('first', replacement, [])], ['first'])
+
+        when:
+        collector.stage('inventory/other.yaml', [new FactEntry('second', original, ['entry/~second'])], [])
+
+        then:
+        def failure = thrown(FactRegistrationFailure)
+        failure.repeatedInstance
+        failure.firstOrigin == 'inventory/test%23source.yaml#/entry~1~0first'
+        failure.secondOrigin == 'inventory/other.yaml#/entry~1~0second'
     }
 
     def 'a matching Fact type name from a foreign loader cannot select an original Fact'() {
@@ -100,6 +166,20 @@ class FactInventorySpec extends Specification {
 class InventoryEnvironment extends Environment {
     InventoryEndpoints primary
     InventoryEndpoints archive
+    InventoryArchivePolicy archivePolicy
+    Integer applied = 0
+    Integer completions = 0
+
+    @PostApply
+    void countApply() { applied = applied + 1 }
+
+    @PostTree
+    void countCompletion() { completions = completions + 1 }
+
+    @Validate
+    void archivePolicyReferencesInlineFact() {
+        if (archivePolicy != null) assert facts[archivePolicy.databaseKey].is(primary.endpoints[archivePolicy.databaseKey])
+    }
 
     @Override
     protected Map<String, FactProvider> factGroups() {
@@ -121,4 +201,10 @@ class InventoryEndpoints implements FactProvider {
 class InventoryEndpoint extends Fact {
     @Key String inventoryKey
     String host
+}
+
+
+@DSL
+class InventoryArchivePolicy {
+    String databaseKey
 }

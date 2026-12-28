@@ -12,7 +12,7 @@ import subprocess
 from zipfile import ZipFile
 
 import yaml
-from jsonschema import Draft4Validator
+from jsonschema import Draft4Validator, Draft202012Validator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,7 +94,10 @@ dependencies {{
         root = product["type"]
         role = "application" if app else "environment"
         contract = f"{GROUP}:records-contract:{contract_version}"
-        body_root = f"bodyRootTypes.add('{root}')" if not app else ""
+        extra_roots = product.get("fragments", {})
+        root_types = [root] + [fragment["type"] for fragment in extra_roots.values()]
+        body_types = [] if app else [root] + [fragment["type"] for fragment in extra_roots.values() if fragment["keyed"]]
+        quoted = lambda names: ", ".join(f"'{name}'" for name in names)
         preparation = "[mode: 'joint', type: 'records.apps.Preparer']" if joint else "[mode: 'trivial']"
         owner = "preparationOwner files(tasks.named('jar'))" if joint else ""
         build += f"""
@@ -104,8 +107,8 @@ dependencies {{
 }}
 configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
 klumSchema.jsonSchema {{
-    rootTypes.add('{root}')
-    {body_root}
+    rootTypes.addAll({quoted(root_types)})
+    {f"bodyRootTypes.addAll({quoted(body_types)})" if body_types else ""}
 }}
 tasks.named('jar') {{
     dependsOn tasks.named('generateKlumJsonSchema')
@@ -141,6 +144,13 @@ String applicationName = model.name
 render(ConfigMap) { metadata { name applicationName } }
 '''))
         else:
+            if extra_roots:
+                build += f"    schema.roots.environment.stageOverrideMembers = {product['overrides']!r}\n"
+                build += "    schema.roots.fragments = [\n"
+                for alias, fragment in extra_roots.items():
+                    build += (f"        {alias}: [role: '{fragment['role']}', type: '{fragment['type']}', "
+                              f"jar: 'lib/{name}-{version}.jar'],\n")
+                build += "    ]\n"
             build += f"""
     contractExports = {shared}
     descriptor = schema
@@ -414,6 +424,207 @@ def checkout_for(args, name, app, operator, billing=None):
     return checkout
 
 
+def build_typed_operator(args, c1):
+    owner = "records.ops.typed"
+    version = "2.1.0-rc.1"
+    info = definition("operator", "standard-ops", version, f"{owner}.RegionStage")
+    info["fragments"] = {
+        "postgres": dict(role="fact", type=f"{owner}.Endpoint", keyed=True),
+        "databaseGroup": dict(role="group", type=f"{owner}.RegionalServices", keyed=False),
+    }
+    info["overrides"] = ["registryBasePath", "archivePolicy"]
+    source = ops_source("typed", "RegionStage", "RegionalServices", "host", "regional")
+    source = source.replace("import com.blackbuild.klum.ast.DSL", """import com.blackbuild.klum.ast.*
+import com.blackbuild.klum.ast.runtime.KlumObjectSupport
+import java.security.MessageDigest""")
+    source = source.replace("    KafkaFacts unrelated", """    KafkaFacts unrelated
+    @Struct.Required String registryBasePath
+    ArchivePolicy archivePolicy
+
+    @Struct.Ignore int completions
+    @PostTree void countCompletion() { completions = completions + 1 }
+
+    @Validate void checkStage() {
+        assert completions == 1
+        if (archivePolicy != null) {
+            assert archivePolicy.databaseKey in local.regional.keySet()
+            assert facts[archivePolicy.databaseKey].is(local.regional[archivePolicy.databaseKey])
+            assert registryBasePath == 'registry.prod'
+        }
+        assert externalFacts != null
+        assert externalFacts.facts.primary.class.is(Endpoint)
+        assert facts.primary.is(externalFacts.facts.primary)
+        assert KlumObjectSupport.of(facts.primary).constructionPath.contains('inventory/')
+        assert Endpoint.protectionDomain.codeSource.location == RegionStage.protectionDomain.codeSource.location
+        assert AuditFacts.is(Endpoint.superclass)
+        def original = new File(AuditFacts.protectionDomain.codeSource.location.toURI())
+        assert HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(original.bytes)) == 'CONTRACT_DIGEST'
+    }""".replace("CONTRACT_DIGEST", digest(c1.read_bytes())))
+    source += """
+@DSL class ArchivePolicy {
+    @Struct.Required @NotBlank String databaseKey
+}
+"""
+    package = project(args, "typed", version, source, [f"{GROUP}:records-contract:1.0"], info)
+    with ZipFile(package) as archive:
+        descriptor = yaml.safe_load(archive.read("package.yaml"))
+        offer = descriptor["providesContracts"][CONTRACT]
+        assert archive.read(offer["jar"]) == c1.read_bytes()
+        roots = descriptor["roots"]
+        for alias, fragment in roots["fragments"].items():
+            assert fragment["type"] == info["fragments"][alias]["type"]
+            assert fragment["jar"] == roots["environment"]["jar"]
+    return package, info, "regional"
+
+
+def exercise_typed_files(args, cli, apps, operator, equivalent):
+    checkout = checkout_for(args, "a2-files", apps["orders"], operator, apps["billing"])
+    project_path = checkout / "ops.schelm.yaml"
+    plan = yaml.safe_load(project_path.read_text())
+    plan.update(shared=[dict(path="inventory/databases.yaml")], routes=[
+        dict(fileName="databases.yaml", root="databaseGroup"), dict(suffix=".database.yaml", root="postgres")],
+        stages={
+            "test": dict(environment="stages/common.yaml",
+                         fragments=[dict(path="inventory/test-audit.database.yaml", key="audit")]),
+            "prod": dict(environment="stages/common.yaml", overlay="stages/prod.yaml", fragments=[
+                dict(path="inventory/prod-main.database.yaml", key="primary", replaces=["primary"]),
+                dict(path="inventory/prod-audit.database.yaml", key="audit")])})
+    write_yaml(project_path, plan)
+    base_path = checkout / "stages/common.yaml"
+    overlay_path = checkout / "stages/prod.yaml"
+    group_path = checkout / "inventory/databases.yaml"
+    payload_path = checkout / "inventory/test-audit.database.yaml"
+    replacement_path = checkout / "inventory/prod-main.database.yaml"
+    base = dict(registryBasePath="registry.test", local={"regional": {"backup": {"host": "backup.internal"}}})
+    overlay = dict(registryBasePath="registry.prod", archivePolicy={"databaseKey": "backup"})
+    group = dict(regional={"primary": {"host": "primary.test.internal"}})
+    payload = dict(host="archive.test.internal")
+    write_yaml(base_path, base)
+    write_yaml(overlay_path, overlay)
+    write_yaml(group_path, group)
+    write_yaml(payload_path, payload)
+    write_yaml(replacement_path, dict(host="primary.prod.internal"))
+    write_yaml(checkout / "inventory/prod-audit.database.yaml", dict(host="archive.prod.internal"))
+    (checkout / "inventory/ignored.database.yaml").write_text("not: [valid")
+    orders = ["--deployment", "orders"]
+    billing = ["--deployment", "billing"]
+    for name, selection in [("orders", orders), ("billing", billing)]:
+        run(args, f"typed-{name}-resolve", cli, "resolve", checkout, *selection)
+    run(args, "typed-billing-render", cli, "render", checkout, *billing, "-e", "test")
+    neighbor = read_tree(checkout / "deployments/billing"), read_tree(checkout / "published/billing")
+    run(args, "typed-schemas", cli, "schemas", checkout, *orders)
+    schemas = checkout / "deployments/orders/schemas"
+    associated = yaml.safe_load((schemas / "associations.yaml").read_text())["files"]
+    assert "inventory/ignored.database.yaml" not in associated
+    assert associated["inventory/databases.yaml"].endswith("RegionalServices.schema.json")
+    assert associated["inventory/test-audit.database.yaml"].endswith("Endpoint.builder-body.schema.json")
+    assert associated["stages/common.yaml"].endswith("RegionStage.builder-body.schema.json")
+    assert associated["stages/prod.yaml"].endswith("RegionStage.stage-overlay.schema.json")
+    assert associated["assignments/orders-test.yaml"].endswith("FactAssignments.builder-body.schema.json")
+    package = operator[0]
+    with ZipFile(package) as archive:
+        descriptor = yaml.safe_load(archive.read("package.yaml"))
+        root = descriptor["roots"]["environment"]
+        operator_pin = digest(package.read_bytes())
+        prepared = checkout / ".schelm/prepared" / operator_pin
+        with ZipFile(io.BytesIO(archive.read(root["jar"]))) as implementation:
+            resources = root["schemas"] + [name for fragment in descriptor["roots"]["fragments"].values()
+                                            for name in fragment["schemas"]]
+            for name in resources:
+                assert (schemas / name).read_bytes() == implementation.read(f"META-INF/schelm/json-schema/{name}")
+        hashes = {}
+        for member in [root["jar"], descriptor["providesContracts"][CONTRACT]["jar"]]:
+            hashes[member] = digest((prepared / member).read_bytes())
+            assert hashes[member] == digest(archive.read(member))
+    (args.output / "typed-archived-inputs.json").write_text(json.dumps({
+        "engine": args.engine, "manifests": args.manifests,
+        "cliArchiveSha256": digest(args.archive.read_bytes()),
+        "applicationSha256": digest(apps["orders"].read_bytes()),
+        "operatorSha256": operator_pin, "loadedOwnerMembers": hashes,
+    }, indent=2) + "\n")
+
+    def validator(path):
+        return Draft202012Validator(json.loads((schemas / associated[path]).read_text()))
+
+    for path, model in [("inventory/databases.yaml", group), ("inventory/test-audit.database.yaml", payload),
+                        ("stages/common.yaml", base), ("stages/prod.yaml", overlay)]:
+        validator(path).validate(model)
+    overlay_validator = validator("stages/prod.yaml")
+    overlay_validator.validate({})
+    for invalid in [{"archivePolicy": {}}, {"unknown": "value"}, {"externalFacts": {}}, {"name": "prod"}]:
+        assert not overlay_validator.is_valid(invalid)
+    assert not validator("inventory/test-audit.database.yaml").is_valid(dict(payload, inventoryKey="audit"))
+    for phase, stage in [("test", "test"), ("prod", "prod"), ("replay", "test")]:
+        run(args, f"typed-{phase}", cli, "render", checkout, *orders, "-e", stage)
+        actual = (checkout / "published/orders/application.yaml").read_bytes()
+        assert actual == equivalent[stage]
+        assert (read_tree(checkout / "deployments/billing"), read_tree(checkout / "published/billing")) == neighbor
+    assert f"application.sha256={digest(apps['orders'].read_bytes())}" in (
+        checkout / "deployments/orders/schelm.lock").read_text()
+
+    def failure(label, path, value, stage, status, *tokens, verb="render"):
+        original = path.read_bytes()
+        write_yaml(path, value)
+        before = read_tree(checkout)
+        try:
+            extra = ["-e", stage] if verb == "render" else []
+            run(args, "typed-reject-" + label, cli, verb, checkout, *orders, *extra,
+                expected=status, contains=tokens)
+            assert read_tree(checkout) == before
+        finally:
+            path.write_bytes(original)
+
+    changed = copy.deepcopy(plan)
+    changed["routes"] = []
+    failure("no-default-fallback", project_path, changed, "test", 4, "No fragment route")
+    changed["routes"] = plan["routes"] + [dict(suffix=".yaml", root="databaseGroup")]
+    for verb in ["render", "schemas"]:
+        failure(f"ambiguous-{verb}", project_path, changed, "test", 4, "Ambiguous fragment routes",
+                "fileName=databases.yaml", "suffix=.yaml", verb=verb)
+    changed["routes"] = [dict(fileName="databases.yaml", root="absent")]
+    failure("unknown-root", project_path, changed, "test", 4, "Unknown Operator fragment root")
+    changed = copy.deepcopy(plan)
+    changed["stages"]["test"]["fragments"][0]["path"] = "inventory/../inventory/test-audit.database.yaml"
+    failure("traversal", project_path, changed, "test", 4, "MODEL_SOURCES")
+    path_alias = checkout / "inventory/alias.database.yaml"
+    path_alias.symlink_to(payload_path)
+    changed["stages"]["test"]["fragments"] = plan["stages"]["test"]["fragments"] + [
+        dict(path="inventory/alias.database.yaml", key="alternate")]
+    failure("alias", project_path, changed, "test", 4, "select the same file")
+    path_alias.unlink()
+    path_alias.symlink_to(args.output / "typed-archived-inputs.json")
+    changed["stages"]["test"]["fragments"] = [dict(path="inventory/alias.database.yaml", key="alternate")]
+    failure("symlink-escape", project_path, changed, "test", 4, "MODEL_SOURCES")
+    path_alias.unlink()
+    changed = copy.deepcopy(plan)
+    changed["stages"]["test"]["fragments"][0]["key"] = "primary"
+    failure("duplicate", project_path, changed, "test", 5, "Duplicate Fact key",
+            "databases.yaml#/regional/primary", "test-audit.database.yaml#/")
+    changed["stages"]["test"]["fragments"][0].update(key="audit", replaces=["audit"])
+    failure("missing-replacement", project_path, changed, "test", 5, "Replacement has no shared Fact")
+    changed["stages"]["test"]["fragments"][0]["replaces"] = ["unused"]
+    failure("unused-replacement", project_path, changed, "test", 5, "Unused replacement")
+    changed = copy.deepcopy(plan)
+    changed["stages"]["prod"]["fragments"][1].update(key="primary", replaces=["primary"])
+    failure("repeated-replacement", project_path, changed, "prod", 5, "Repeated stage replacement")
+
+    failure("keyed-body-key", payload_path, dict(payload, inventoryKey="other"), "test", 5, "Root key comes from")
+    failure("invalid-fragment", payload_path, dict(host=""), "test", 5, "ENVIRONMENT_MODEL", "host")
+    failure("reserved-base", base_path, dict(base, externalFacts={}), "test", 5, "Reserved Environment LINK")
+    failure("reserved-overlay", overlay_path, dict(overlay, externalFacts={}), "prod", 5, "externalFacts")
+    failure("unknown-overlay", overlay_path, dict(overlay, unexpected=True), "prod", 5, "unexpected")
+    failure("child-overlap", base_path, dict(base, archivePolicy={"databaseKey": "backup"}), "prod", 5,
+            "Owned child also occurs", "common.yaml", "prod.yaml")
+    failure("missing-reference", overlay_path, dict(overlay, archivePolicy={"databaseKey": "missing"}), "prod", 5,
+            "ENVIRONMENT_MODEL")
+
+    deployment_path = checkout / "deployments/orders/schelm.yaml"
+    deployment = yaml.safe_load(deployment_path.read_text())
+    for i, output in enumerate(["inventory", "deployments/billing", "published/orders/../billing"]):
+        failure(f"output-overlap-{i}", deployment_path, dict(deployment, render=dict(defaultNamespace="orders", output=output)),
+                "test", 3, "OUTPUT_PROTECTION")
+
+
 def read_tree(directory):
     return {entry.relative_to(directory): entry.read_bytes() for entry in directory.rglob("*") if entry.is_file()}
 
@@ -653,6 +864,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("engine")
     parser.add_argument("manifests")
+    parser.add_argument("--typed-files-from", type=Path,
+                        help="Replay only the typed-files layer against a retained parent control checkout")
     args = parser.parse_args()
     args.archive = args.archive.resolve()
     args.repository = args.repository.resolve()
@@ -661,8 +874,21 @@ def main():
     # The companion archive qualification checks extraction membership and exact launcher bytes.
     subprocess.run(["tar", "-xzf", args.archive, "-C", args.output], check=True)
     launcher = args.output / args.archive.name.removesuffix(".tar.gz") / "bin/schelm"
-    apps, operators, frozen = prepare_products(args)
-    exercise(args, launcher, apps, operators, frozen)
+    c1 = args.repository.joinpath(*GROUP.split("."), "records-contract/1.0/records-contract-1.0.jar")
+    if args.typed_files_from is None:
+        apps, operators, frozen = prepare_products(args)
+        exercise(args, launcher, apps, operators, frozen)
+        equivalent = {stage: (args.output / f"a1-{stage}.yaml").read_bytes() for stage in ("test", "prod")}
+    else:
+        control = args.typed_files_from.resolve()
+        apps = {"orders": control / f"a2/packages/orders-package-{ORDERS_VERSION}.zip",
+                "billing": control / "a2/packages/billing-package-1.0.zip"}
+        equivalent = {stage: (control / f"a1-{stage}.yaml").read_bytes() for stage in ("test", "prod")}
+        with ZipFile(apps["orders"]) as archive:
+            descriptor = yaml.safe_load(archive.read("package.yaml"))
+            assert descriptor["requiresContracts"][CONTRACT]["sha256"] == digest(c1.read_bytes())
+    operator = build_typed_operator(args, c1)
+    exercise_typed_files(args, launcher, apps, operator, equivalent)
     print("Independent Operations qualification passed for archived CLI and unchanged Orders package")
 
 

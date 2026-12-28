@@ -133,6 +133,7 @@ public record ProductDescriptor(PackageSchema schema) {
         var roots = schema.getRoots();
         for (var root : Arrays.asList(roots.getApplication(), roots.getEnvironment()))
             if (root != null) declarations.add(root);
+        declarations.addAll(roots.getFragments().values());
         declarations.addAll(inputs().values());
         return List.copyOf(declarations);
     }
