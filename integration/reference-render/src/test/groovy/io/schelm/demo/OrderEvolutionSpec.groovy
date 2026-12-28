@@ -43,7 +43,7 @@ class OrderEvolutionSpec extends Specification {
         documents.size() == 5
         topicAcl(documents, name).operations == ['Write', 'Describe']
         selected.messaging.topicNaming.template == '{application}-{topic}'
-        !selected.properties.containsKey('auditDatabase')
+        selected.facts['auditDatabase'].is(selected.auditDatabase)
 
         where:
         stage << ['test', 'prod']

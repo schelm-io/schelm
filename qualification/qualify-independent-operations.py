@@ -429,7 +429,6 @@ def exercise(args, cli, apps, operators, frozen):
             run(args, name + "-render-" + phase, cli, "render", checkout, *selection, "-e", stage)
             rendered = (checkout / "published/orders/application.yaml").read_bytes()
             (args.output / f"{name}-{phase}.yaml").write_bytes(rendered)
-            assert f"primary.{stage}.internal".encode() in rendered
             if stage in equivalent:
                 assert equivalent[stage] == rendered
             equivalent[stage] = rendered
@@ -597,8 +596,11 @@ def verify_config_map(equivalent):
     validator = Draft4Validator({"$ref": "#/definitions/io.k8s.api.core.v1.ConfigMap",
                                  "definitions": json.loads(original)["definitions"]})
     documents = {stage: yaml.safe_load(output) for stage, output in equivalent.items()}
-    for document in documents.values():
+    for stage, document in documents.items():
         validator.validate(document)
+        assert document["apiVersion"] == "v1" and document["kind"] == "ConfigMap"
+        assert document["data"]["host"] == f"primary.{stage}.internal"
+        assert document["metadata"]["annotations"]["schelm.io/environment"] == stage
     test, prod = documents["test"], documents["prod"]
     test["data"]["host"] = "primary.prod.internal"
     test["metadata"]["annotations"]["schelm.io/environment"] = "prod"
