@@ -6,7 +6,7 @@
 | --- | --- |
 | Supplier | Reusable semantic Schemas, defaults/constraints, projections and renderer helpers extracted from the common Chart. |
 | Application Development | Concrete Application Schema, Supplier composition, application-specific rendering and the completed Application Package. |
-| Operations | Environment/platform contract, concrete deployment Models, selected Package versions and deployment identity. |
+| Operations | Concrete Environment Schema, Operations Models, stage and Fact selections, and a reviewed lock for each deployment. |
 | ScHelm | Verified Package consumption, Model construction/binding and the render/postprocess/check/publication pipeline. |
 
 This separation is about responsibilities, not a requirement for a repository
@@ -32,8 +32,13 @@ packages the unchanged text at the Supplier resource path. Application producers
 can select those bytes with `schelmRender.fromSupplier`. Dynamic DSL calls still
 need rendering tests.
 
-Publish ordinary thin JARs for the Application build to consume. Split Schema
-and client/renderer modules only where the dependency direction warrants it.
+Publish ordinary thin JARs for the Application build to consume. Use the Engine
+Fact types when they express the integration's needs. When independently built
+Applications and Operators share an additional Fact type, publish it in a main
+JAR both can compile against. Reuse an existing contract JAR if its dependencies
+fit both sides. A renderer-bearing Supplier can keep renderer code in its own
+JAR and share just the contract. Application-only Supplier types and renderers
+can stay together.
 Supplier libraries do not become a third runtime Package selected beside
 Application and Operator, and should not embed another copy of runtime/API or
 Operator-owned types.
@@ -57,7 +62,7 @@ renderer capability.
 
 The [Order Application](../../examples/order/README.md) is the more
 complete Script/target reference; [Worker](../../examples/worker/README.md)
-shows a smaller Application using the shared Operations Environment directly.
+shows a smaller Application using the Engine's Environment and Kafka Fact types.
 Map their module names onto your own project, for example:
 
 ```text
@@ -170,44 +175,55 @@ export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$ma
   publishToMavenLocal
 ```
 
-### Minimal Operator producer
+### Build independently and select the pair at deployment
 
-The engine build publishes the thin reference platform Schema. Build the
-[separate Operator ZIP](../../examples/reference-operator/build.gradle) against
-the published Schema:
+Publish any additional shared contract JAR first. Then publish Supplier
+releases against that contract. An Application build needs the Engine API,
+the shared contracts it consumes and its chosen Supplier and target libraries.
+An Operator build needs the Engine API, the contracts it offers and its own
+concrete Environment implementation. Once their respective compile artifacts
+are available, the Application and Operator builds can run independently.
+An Operator can build while the Supplier publishes, and an Application can
+ship before any concrete Operator Package is built.
 
-```bash
-./examples/reference-operator/gradlew -p examples/reference-operator \
-  "-Dmaven.repo.local=$schelm_adopter_maven" publishToMavenLocal
-```
+For a complete custom-contract producer graph, see the
+[independent producer declarations in `project()`](../../qualification/qualify-independent-operations.py#L52)
+and the [publications in `prepare_products()`](../../qualification/qualify-independent-operations.py#L254).
+The Application Package declares `contractRequirements` and passes the actual
+consumer `compileClasspath` to `contractCompileClasspath`. If a different
+project compiles the consumer, pass that project's configuration. The Operator
+declares `contractExports` and bundles the original main contract JAR. The
+Application bundles its own code and chosen Supplier implementation. Assembly
+checks the exact compile artifact against the bundled graph and subtracts that
+contract JAR alone from the Application. The two sides use the same defining
+JAR at runtime. See the [shared contract declaration and custody rules](../contracts/independent-operations.md#publishing-a-shared-contract).
 
-The Schema is `io.schelm:schelm-reference-platform-schema` at the Engine version. The completed
-product has ID `reference-ops` and Environment type
-`io.schelm.ops.OpsEnvironment`; its local ZIP is
-`examples/reference-operator/build/distributions/ops-package-0.1.0-SNAPSHOT.zip`.
-Publication also places it under
-`$schelm_adopter_maven/io/schelm/ops-package/0.1.0-SNAPSHOT/ops-package-0.1.0-SNAPSHOT.zip`.
-The complete-product publication runs the existing assembly verification.
+The [Worker walkthrough](first-render.md#build-the-cli-and-worker-packages)
+shows one publication sequence. The Engine build publishes the reference
+platform Schema, `io.schelm:schelm-reference-platform-schema`. The
+[reference Operator producer](../../examples/reference-operator/build.gradle)
+bundles that JAR and declares `io.schelm.ops.OpsEnvironment` as its root.
+The [Worker producer](../../examples/worker/worker-package/build.gradle) uses
+the built-in Engine contracts and the reference Supplier, so it needs no
+custom shared contract JAR or reference Operator on its classpath.
 
-Reuse this contract when its Environment/Fact types fit and the Application is
-compiled against that same Schema. Different concrete test/prod values alone
-do not require another contract. Define a concrete Operator contract when the
-platform needs different shared Fact types or Environment structure.
-Application-specific Environment extensions can stay in the Application Schema,
-as Order demonstrates; they need not become shared Operations policy.
-
-Build the selected Operator before Applications compiled against it, then publish
-the Supplier libraries and Application artifacts into the same isolated
-repository. An external producer build must explicitly declare that
-repository; use the same `-Dmaven.repo.local` option when following the example
-settings. Follow the plugin's `verifyPackageAssembly`/publication path,
-including its SBOM and repeat-assembly checks. The normal ZIP is the consumption
-contract, regardless of how its producer was built.
+Follow the plugin's `verifyPackageAssembly` and publication path, including
+its SBOM and repeat-assembly checks. Operations selects the finished ZIPs at
+deployment. `resolve` verifies the selected artifacts before writing a lock.
+For each custom contract, admission matches the contract ID, Class anchors,
+exact main JAR coordinate and digest. A publisher's API compatibility claim
+does not admit a different artifact. The
+[archived CLI check](../../qualification/qualify-independent-operations.py)
+builds the example producers and exercises shared-contract admission, multiple
+Operator implementations and exact replay. Follow the
+[independent delivery journey](independent-delivery.md) to see how teams
+adopt each release on their own schedules.
 
 Use the [Order checkout descriptor](../../modules/cli/fixtures/order/schelm.yaml)
 and [Models](../../examples/gitops/order-model/models) as concrete
 input-shape references. Select your actual Package IDs/versions/local locations,
-Environment base/overrides, Application input and stable `deploymentId`. Keep
+Operator profile and stage paths, Application input, stage Fact assignments
+and stable `deploymentId`. Keep
 names, namespaces, image references and Secret references consistent across
-projections. Do not confuse the concrete Environment type with its typed input
-wrapper, or the Supplier dependency with an extra runtime selection.
+projections. The Operator owns the concrete type used to load each stage, and
+the Application carries the Supplier code selected at build time.

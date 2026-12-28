@@ -46,7 +46,8 @@ See [independent Operations delivery](../../docs/contracts/independent-operation
 AutoCreate completes the intrinsic `messaging` Domain. The
 [`WorkerPreparer`](worker-config-projection/src/main/groovy/io/schelm/worker/WorkerPreparer.groovy)
 mounts `services` and the Supplier selects the original Kafka Fact. Operations
-can set `services.messaging` in the Package's Environment assignments.
+can assign `services.messaging` to a Fact key in the deployment's stage
+assignments. See the [Prod assignment](../gitops/worker-model/models/worker-prod-assignments.yaml).
 The checked nested view supplies original topic objects and resolved names.
 The nested Domain remains independently authorable:
 

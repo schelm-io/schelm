@@ -246,8 +246,11 @@ are ignored.
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
 reuses the deployment lock's Operator pin and the same typed file plan.
+Use a matching reviewed deployment lock and local Operator cache. The
+workbench can operate with the Operator bytes alone.
 `ops validate` admits and completes the Operator Models and checks the effective
-inventory. `ops schemas` exports Operator authoring resources and path
+inventory. Pair-specific assignments and joint checks run when rendering.
+`ops schemas` exports Operator authoring resources and path
 associations with the same data-only boundary as full schema export.
 `ops template` also links the compiled roots without initializing them before
 creating an incomplete YAML outline. Editor mapping output uses the same

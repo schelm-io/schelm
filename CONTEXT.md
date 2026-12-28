@@ -12,7 +12,8 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 | Schema | KlumAST types that define the inputs, generated Builders, and JSON Schema for authoring. |
 | Model | Concrete input authored as a Groovy or YAML file. Operations supplies deployment-specific Models. |
 | Application Package | The application maintainer's versioned integration, including the concrete Schema and application-specific rendering. |
-| Operator Package | The Operations-owned package providing the shared Environment Schema and platform contract. |
+| Operator Package | The Operations-owned package providing its concrete Environment Schema and any original shared Fact contract JARs it offers. |
+| Operations Project | Typed configuration for Operator profiles, stages and Environment file selection. Deployments can share it and keep independent selections, assignments and locks. |
 | Supplier Recipe | A reusable Schema or Model library for Application Development. |
 | Environment | The selected deployment context. It supplies Facts and Operations inputs to the application. |
 | Fact | Typed information about the platform or a dependency, such as Kafka or PostgreSQL. |
@@ -42,4 +43,5 @@ uses KlumAST's generated `FromStruct` factories and Builder `applyStruct` for
 construction and overlays. Schema JARs expose editor schemas under
 `META-INF/schelm/json-schema/`. `@Struct.Required` controls field presence in
 the editor schema. KlumAST and Bean Validation enforce completed-Model
-constraints. YAML input
+constraints. See the [independent Operations delivery contract](docs/contracts/independent-operations.md)
+for exact artifact admission, Fact assignments and the Operations workbench.

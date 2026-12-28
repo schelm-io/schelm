@@ -25,6 +25,28 @@ ScHelm builds its Application and Environment models with
 rules, defaults and documentation together. KlumAST supplies the Builders,
 validation and generated JSON Schemas used to author and check concrete Models.
 
+## One Application release, multiple independent operators
+
+An application team builds once against the Engine API and any shared Fact
+contracts it needs. It can test with representative fixtures and publish
+without an operator's concrete schema or production data. Each operator owns
+its Environment Schema, file layout, stage inputs and deployment selections.
+Supplier authors can publish reusable improvements for each Application to
+adopt on its own schedule.
+
+```mermaid
+flowchart LR
+    S[Supplier release] --> A[One finished Application Package]
+    A --> D1[Operator A deployment and lock]
+    A --> D2[Operator B deployment and lock]
+    O1[Operator A Package and stage inputs] --> D1
+    O2[Operator B Package and stage inputs] --> D2
+```
+
+See [Package authoring](docs/adopter-journey/package-authoring.md) for the
+producer builds and the [independent delivery journey](docs/adopter-journey/independent-delivery.md)
+for local upgrades, Fact assignments and replay.
+
 ## Why ScHelm?
 
 - **Application developers and architects** work with PostgreSQL access,
@@ -37,7 +59,8 @@ validation and generated JSON Schemas used to author and check concrete Models.
   across applications. A deployment file can focus on the version and
   application-specific overrides while the shared environment supplies the
   Kafka endpoint or database host. Review those settings with the generated
-  input schema and use validation diagnostics before producing manifests.
+  input schema and validate the selected stage with the
+  [Operations workbench](modules/cli/README.md#operations-workbench).
 - **Supplier authors** implement, test and version an integration with its
   domain types, naming rules, permissions and renderers. Order and Worker,
   for example, reuse the same Kafka rendering code. Building and maintaining
@@ -116,7 +139,7 @@ descriptions drawn from their Javadocs. For example, the generated Order
 schema describes what `reservationTimeout` and `maximumOrderSize` mean
 alongside their input types and constraints. The `$schema` modeline lets a
 compatible YAML editor use that schema for completion, inline documentation
-and validation. The [Order authoring build](examples/gitops/order-model/README.md#yaml-schema-association)
+and validation. The [Order authoring build](examples/gitops/order-model/README.md)
 prepares the path shown above. The CLI can also
 [export editor schemas](docs/adopter-journey/build-cli.md#editor-schemas) from
 the resolved Packages.
@@ -202,22 +225,15 @@ the application before testing the cluster deployment.
 ## How it works
 
 The **Application Package** defines the application's inputs and rendering.
-The **Operator Package** defines the shared platform contract and environment
-schema. A **Supplier** publishes reusable types and render code that an
-Application Package can include.
-
-```mermaid
-flowchart LR
-    A[Application schema and deployment values] --> C[Validated model]
-    B[Operations environment] --> C
-    C --> D[Application and Supplier rendering]
-    D --> E[Runtime settings and deployment resources]
-```
-
-The CLI records content pins for the Application and Operator Packages in
-`schelm.lock`. Review the lock alongside the deployment Model and inspect the
-output before your deployment tooling applies it. See the [CLI contract](modules/cli/README.md)
-and [domain vocabulary](CONTEXT.md).
+The **Operator Package** defines the concrete Environment Schema and carries
+any custom shared Fact contracts the deployment uses. The CLI admits those
+contracts by exact artifact and records both ZIP digests in `schelm.lock`.
+Review that lock alongside the deployment's authored Models and assignments.
+`ops validate` checks the selected Operations Model and inventory in isolation.
+When you render, ScHelm completes both Models and runs any Fact binding and
+joint checks required by the Application before generating output. Inspect that
+output before your deployment tooling applies it. See the
+[CLI contract](modules/cli/README.md) and [domain vocabulary](CONTEXT.md).
 
 ## Build from source
 

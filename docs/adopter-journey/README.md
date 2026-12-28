@@ -5,6 +5,9 @@ before trying an integration of your own. Then [follow Worker from Schema to dep
 to see how application and environment inputs become runtime configuration
 and deployment resources.
 
+See [independent delivery](independent-delivery.md) for a worked example of
+multiple operators adopting the same finished Application at different times.
+
 Use a concrete, already built Helm Chart to try ScHelm with real configuration.
 Extract the reusable common-Chart behavior into a Supplier library and embed it
 in one Application Package. Compare the resulting manifests locally and feed
@@ -44,9 +47,9 @@ dropping them.
 
 The completed runtime inputs remain an Application Package, an Operator Package
 and concrete checkout-authored Models. Supplier libraries are producer
-dependencies embedded in the Application product. Reuse a suitable existing
-Operator contract for the first experiment, or define the small concrete
-contract the example needs; a universal Environment redesign is unnecessary.
+dependencies embedded in the Application product. Start with Engine Fact
+types where they fit. Publish a small reusable contract JAR if both the
+Application and separate Operator builds need a shared Fact type.
 
 Use [Author testing](author-testing.md) for fast Schema, projection and original-text
 render checks before widening to the completed Package/CLI boundary.

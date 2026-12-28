@@ -2,23 +2,20 @@
 
 ## Provided by
 
-This project is the reference Package provided by the Operations team. It
-shows how Operations can extend the ScHelm API with concrete facts and an
-Environment shape that Application Development can consume.
+This library supplies the concrete Environment Schema bundled by the
+[reference Operator Package](../../examples/reference-operator/README.md).
+Applications such as Order and Worker consume the Engine's shared Fact types.
 
 It currently provides:
 
 - `OpsEnvironment`, the general Environment available to applications;
-- reusable Kafka and PostgreSQL Facts based on the API contracts;
+- Kafka and PostgreSQL Fact fields using the Engine's built-in types;
 - network and Vault Facts; and
 - Operations defaults such as resource-class definitions.
 
-Operations owns platform facts and their meaning. This Package contains no
-knowledge of the Order application, temporary Order-only requirements,
-application configuration projection, or Kubernetes rendering. The temporary
-Order audit-database contract therefore stays in the Order Application Schema
-until Operations adopts it as a broadly supported platform concern; its
-concrete values belong to the Operations Deployment Model.
+Operations owns this Schema and the authored platform Facts. The Order
+Application owns its own preparation and application-specific checks. Its
+audit database assignment selects a Fact from the reference Environment.
 
 ## Position in the flow
 
@@ -29,7 +26,7 @@ Reference Operations Schema
     ↓
 concrete test/prod Environment Models
     ↓
-Application Package materialization
+Selected deployment and joint preparation
 ```
 
 In the current demo, the concrete test and production instances live in the
@@ -41,13 +38,13 @@ remaining under Operations responsibility.
 
 The closest Helm counterpart is an organization-owned library chart plus the
 shared values conventions that every application chart must understand. The
-Operations Schema makes those platform facts and policies explicit without
-embedding one application's release values.
+Operations Schema makes those platform Facts and policies explicit.
+Application release values belong to each deployment.
 
 ## Published boundary
 
 From the engine root, run `./gradlew :schelm-reference-platform-schema:check
 :schelm-reference-platform-schema:publishToMavenLocal`. The library publishes
-`io.schelm:schelm-reference-platform-schema` with its input schemas and thin
-Operator metadata. See the [reference Operator build](../../examples/reference-operator/README.md)
+`io.schelm:schelm-reference-platform-schema` with its generated input schemas.
+See the [reference Operator build](../../examples/reference-operator/README.md)
 for assembly from the finished published Schema JAR.

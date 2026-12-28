@@ -1,8 +1,8 @@
 # Render the Worker example from source
 
 Build the ScHelm CLI and the two Packages for Worker, then render the same
-deployment Model for test and production. The result is YAML you can inspect
-locally. You need Git, a Java 21 JDK, a POSIX shell and access to the repositories
+Application Model with the Test and Prod Environments. The result is YAML you
+can inspect locally. You need Git, a Java 21 JDK, a POSIX shell and access to the repositories
 and Gradle dependencies. This walkthrough runs the build and Package assembly
 tasks needed for Worker. It needs no Kubernetes cluster.
 
@@ -30,35 +30,43 @@ cd schelm
 
 Run the remaining blocks from the Engine checkout in one shell. Use a fresh
 Maven repository for this run so all producers see the same local build
-artifacts. The commands below use `main` for both detached revisions. For a
-different qualified branch, create the corresponding local tracking branch
-and use the reference branch recorded for that repository in the receipt.
+artifacts. Both detached revisions default to using `main` for version
+calculation. For a different qualified branch, create its local tracking
+branch and set `SCHELM_ENGINE_REFERENCE_BRANCH` or
+`SCHELM_MANIFESTS_REFERENCE_BRANCH` from the receipt.
 
 ```sh
 set -e
 demo="$(mktemp -d "${TMPDIR:-/tmp}/schelm-first-render.XXXXXX")"
 repo="-Dmaven.repo.local=$demo/maven"
 manifests=../schelm-manifests
+engine_branch=${SCHELM_ENGINE_REFERENCE_BRANCH:-main}
+manifests_branch=${SCHELM_MANIFESTS_REFERENCE_BRANCH:-main}
 
-export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q -PreferenceBranch=main :printVersion)"
-export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q -PreferenceBranch=main :printVersion)"
-./gradlew "$repo" -PreferenceBranch=main publishToMavenLocal :schelm-cli:shadowJar
-"$manifests/gradlew" -p "$manifests" "$repo" -PreferenceBranch=main \
+ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q "-PreferenceBranch=$engine_branch" :printVersion)"
+ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q "-PreferenceBranch=$manifests_branch" :printVersion)"
+export ORG_GRADLE_PROJECT_schelmEngineVersion ORG_GRADLE_PROJECT_schelmManifestsVersion
+./gradlew "$repo" "-PreferenceBranch=$engine_branch" publishToMavenLocal :schelm-cli:shadowJar
+"$manifests/gradlew" -p "$manifests" "$repo" "-PreferenceBranch=$manifests_branch" \
   "-PschelmQualificationEngineVersion=$ORG_GRADLE_PROJECT_schelmEngineVersion" \
   publishToMavenLocal
 ./libraries/reference-supplier/gradlew -p libraries/reference-supplier "$repo" \
   publishToMavenLocal
-./examples/reference-operator/gradlew -p examples/reference-operator "$repo" packageZip
-./examples/worker/gradlew -p examples/worker "$repo" :worker-package:packageZip
+./examples/reference-operator/gradlew -p examples/reference-operator "$repo" publishToMavenLocal
+./examples/worker/gradlew -p examples/worker "$repo" :worker-package:publishToMavenLocal
 ```
 
 The Engine supplies the CLI and build dependencies. Manifests supplies typed
 Kubernetes and Strimzi resources. The Supplier build provides shared Kafka
-schemas and rendering. The last two builds assemble the Operator and Worker ZIPs.
+schemas and rendering. The last two builds assemble and publish the Operator
+and Worker ZIPs.
 
 ## Prepare and render the checkout
 
-Copy the existing checkout descriptor, its Models and the ZIPs you just built.
+Copy the existing checkout descriptor, its Models and the published ZIPs.
+The descriptor selects `models/test.environment.groovy` and `models/prod.yaml`
+from the shared Environment project. The Worker project supplies the
+Application Model and Prod Fact assignments.
 `resolve` creates the content pins in `schelm.lock`. Keep that file for the
 test and production renders.
 
@@ -67,10 +75,11 @@ checkout="$demo/worker"
 cli=modules/cli/build/libs/schelm-cli.jar
 mkdir -p "$checkout/models" "$checkout/packages"
 cp modules/cli/fixtures/worker/schelm.yaml "$checkout/"
-cp examples/gitops/environment-model/models/*.groovy \
+cp examples/gitops/environment-model/models/test.environment.groovy \
+  examples/gitops/environment-model/models/prod.yaml \
   examples/gitops/worker-model/models/*.yaml "$checkout/models/"
-cp examples/reference-operator/build/distributions/ops-package-0.1.0-SNAPSHOT.zip \
-  examples/worker/worker-package/build/distributions/worker-package-0.1.0-SNAPSHOT.zip \
+cp "$demo/maven/io/schelm/ops-package/0.1.0-SNAPSHOT/ops-package-0.1.0-SNAPSHOT.zip" \
+  "$demo/maven/io/schelm/worker-package/0.1.0-SNAPSHOT/worker-package-0.1.0-SNAPSHOT.zip" \
   "$checkout/packages/"
 
 java -jar "$cli" resolve "$checkout"
@@ -83,7 +92,10 @@ Both outputs contain a ConfigMap, a KafkaTopic and a KafkaUser. Compare
 `spring.kafka.bootstrap-servers` inside each ConfigMap's
 `data['application.yaml']` document. It uses
 `kafka-bootstrap.kafka-test.svc:9093` in test and
-`kafka-bootstrap.kafka-prod.svc:9093` in production.
+`kafka-bootstrap.kafka-prod.svc:9093` in production. The Worker rows of the
+[executable JAR test](../../modules/cli/src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy),
+**external package renders from an independent working directory**, check both
+outputs using the same descriptor and Models.
 
 ## Change a Model and render again
 

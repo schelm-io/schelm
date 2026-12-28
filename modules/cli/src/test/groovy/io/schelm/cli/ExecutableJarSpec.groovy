@@ -3,8 +3,11 @@ package io.schelm.cli
 
 import io.schelm.artifact.ArtifactPublisher
 import groovy.yaml.YamlSlurper
+import spock.lang.Issue
+import spock.lang.See
 import spock.lang.Shared
 import spock.lang.Specification
+import spock.lang.Tag
 import spock.lang.TempDir
 
 import java.util.concurrent.TimeUnit
@@ -19,6 +22,9 @@ class ExecutableJarSpec extends Specification {
     @Shared private final Map<String, PreviousPublication> previousPublications =
         [test: new PreviousPublication(), prod: new PreviousPublication()].asImmutable()
 
+    @Tag('documentary')
+    @Issue('https://github.com/schelm-io/schelm/issues/116')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/first-render.md#prepare-and-render-the-checkout')
     def 'external #application package renders #environment from an independent working directory'() {
         when:
         def result = runJar(fixture(application), environment)
@@ -38,7 +44,9 @@ class ExecutableJarSpec extends Specification {
                 'schelm.io/package-version': '0.1.0-SNAPSHOT',
                 'schelm.io/environment': environment]
         }
-        new YamlSlurper().parseText(documents[0].data['application.yaml'])[application].environment == environment
+        def configuration = new YamlSlurper().parseText(documents[0].data['application.yaml'])
+        configuration[application].environment == environment
+        configuration.spring.kafka['bootstrap-servers'] == "kafka-bootstrap.kafka-${environment}.svc:9093".toString()
 
         where:
         application | environment | topics
