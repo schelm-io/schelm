@@ -48,10 +48,12 @@ public final class RenderOutputPolicy {
 
     static void protectPaths(Path checkout, Path output, List<Path> protectedInputs) throws IOException {
         protectCheckout(checkout, output);
+        for (Path path : publicationFootprint(output)) protectPath(path, protectedInputs);
+    }
+
+    static List<Path> publicationFootprint(Path output) throws IOException {
         var planned = ArtifactPublisher.publicationPaths(output);
-        for (Path path : List.of(planned.destination(), planned.staging(), planned.backup())) {
-            protectPath(path, protectedInputs);
-        }
+        return List.of(planned.destination(), planned.staging(), planned.backup());
     }
 
     static void protectPath(Path affected, List<Path> protectedInputs) throws IOException {
@@ -85,8 +87,7 @@ public final class RenderOutputPolicy {
         Path logicalRoot = checkout.toAbsolutePath().normalize();
         Path root = resolvedPath(checkout);
         Path cache = resolvedPath(checkout.resolve(".schelm"));
-        ArtifactPublisher.PublicationPaths planned = ArtifactPublisher.publicationPaths(output);
-        for (Path affected : List.of(planned.destination(), planned.staging(), planned.backup())) {
+        for (Path affected : publicationFootprint(output)) {
             Path selected = resolvedPath(affected);
             if (logicalRoot.startsWith(affected) || root.startsWith(selected))
                 throw new IllegalArgumentException("Output directory must not replace the checkout or an ancestor through its publication paths: " + affected);

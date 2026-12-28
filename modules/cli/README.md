@@ -470,7 +470,10 @@ schelm ops ide ./gitops --editor intellij
   outline and an empty mapping. It defaults to the stage's Environment. To
   create a listed group, keyed Fact body or partial overlay instead, pass
   `--file <checkout-relative-path>` for that stage. The project plan supplies
-  keyed root identities. Fill in the applicable fields before running validation.
+  keyed root identities. Reusing the file in another stage requires the same
+  authoring schema. Template creation reserves known render and schema output
+  directories, including their staging and backup paths. Fill in the
+  applicable fields before running validation.
 - **Schemas** writes the generated `ops-schemas/` directory beside the selected
   deployment descriptor. It includes the original Operator schema resources,
   partial stage schema when used, and checkout-relative `associations.yaml`.

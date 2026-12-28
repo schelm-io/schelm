@@ -160,6 +160,17 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
             paths.add(Path.of(URI.create(repository)));
     }
 
+    void addPublicationFootprints(List<Path> paths) throws IOException {
+        addPublicationFootprints(paths, descriptor, deployment.getRender());
+    }
+
+    private void addPublicationFootprints(List<Path> paths, Path owner, RenderSelection render) throws IOException {
+        paths.addAll(RenderOutputPolicy.publicationFootprint(owner.resolveSibling("schemas")));
+        paths.addAll(RenderOutputPolicy.publicationFootprint(owner.resolveSibling("ops-schemas")));
+        if (render != null && render.getOutput() != null)
+            paths.addAll(RenderOutputPolicy.publicationFootprint(local(render.getOutput())));
+    }
+
     List<Path> neighbors() throws IOException {
         return neighbors(null);
     }
@@ -170,8 +181,6 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
         if (!descriptor.equals(rootDescriptor) && !Files.notExists(rootDescriptor, LinkOption.NOFOLLOW_LINKS)) {
             paths.add(rootDescriptor);
             paths.add(rootDescriptor.resolveSibling("schelm.lock"));
-            paths.add(rootDescriptor.resolveSibling("schemas"));
-            paths.add(rootDescriptor.resolveSibling("ops-schemas"));
             addNeighborInputs(paths, rootDescriptor, template);
         }
         Path deployments = checkout.resolve("deployments");
@@ -214,10 +223,9 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
             for (var value : input.getModels().getInputs().values()) paths.add(local(value));
             for (var value : input.getModels().getFactAssignments().values()) paths.add(local(value));
             addPackageSource(paths, input.getApplicationPackage(), input.getRepository());
-            if (input.getRender() != null) {
-                if (input.getRender().getOutput() != null) paths.add(local(input.getRender().getOutput()));
-                if (input.getRender().getInputs() != null) paths.add(local(input.getRender().getInputs()));
-            }
+            addPublicationFootprints(paths, sibling, input.getRender());
+            if (input.getRender() != null && input.getRender().getInputs() != null)
+                paths.add(local(input.getRender().getInputs()));
         } catch (Exception | LinkageError | AssertionError failure) {
             throw new NeighborPublicationProblem(checkout.relativize(sibling), checkout.relativize(source), failure);
         }

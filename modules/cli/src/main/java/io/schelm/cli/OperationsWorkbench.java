@@ -71,6 +71,7 @@ final class OperationsWorkbench {
             var target = request.getFile() == null ? stage.sources().environment().toPath() : deployment.local(request.getFile());
             var payload = stage.payloads().get(target);
             if (payload == null) throw new WorkbenchProblem("Template path must be a YAML file selected by the stage plan");
+            SchemaExportService.requireCompatibleTemplate(plan, target, payload.schema());
             return new Template(target, payload, stage);
         });
         var sources = selection.stage().sources();
@@ -88,12 +89,9 @@ final class OperationsWorkbench {
             var checkout = deployment.checkout();
             var protectedPaths = deployment.protectedInputs(template);
             protectedPaths.addAll(deployment.neighbors(template));
-            protectedPaths.add(deployment.schemaDirectory());
-            protectedPaths.add(deployment.operationsSchemaDirectory());
+            deployment.addPublicationFootprints(protectedPaths);
             for (String reserved : new String[]{".git", ".schelm", ".idea", ".vscode"})
                 protectedPaths.add(checkout.resolve(reserved));
-            var render = deployment.deployment().getRender();
-            if (render != null && render.getOutput() != null) protectedPaths.add(deployment.local(render.getOutput()));
             if (!file.startsWith(checkout) || file.equals(checkout)
                     || !RenderOutputPolicy.resolvedPath(file).equals(checkout.toRealPath().resolve(checkout.relativize(file))))
                 throw new WorkbenchProblem("Operations files must use their own checkout paths");

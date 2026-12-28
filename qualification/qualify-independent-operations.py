@@ -866,10 +866,41 @@ def exercise_workbench(args, cli, control, full_associations, environment):
     reject("template-unlisted", "template", ["-e", "test", "--file", "inventory/ignored.database.yaml"], 4,
            "selected by the stage plan")
     reject("template-traversal", "template", ["-e", "test", "--file", "stages/../stages/common.yaml"], 4)
-    for label, destination in [("sibling", "deployments/billing/new.yaml"), ("neighbor-output", "published/billing/new.yaml"),
-                               ("alias", "stage-alias/new.yaml")]:
-        if label == "alias":
-            (checkout / "stage-alias").symlink_to(checkout / "stages", target_is_directory=True)
+    conflicted = "stages/dual-role.yaml"
+    changed = copy.deepcopy(project)
+    changed["stages"]["test"]["environment"] = conflicted
+    changed["stages"]["prod"]["overlay"] = conflicted
+    write_yaml(project_path, changed)
+    reject("template-cross-stage-conflict", "template", ["-e", "test"], 4, "Conflicting authoring schemas")
+    assert not (checkout / conflicted).exists()
+    (checkout / conflicted).write_bytes((checkout / "stages/common.yaml").read_bytes())
+    # Validation still checks just the selected Test stage.
+    run(args, "workbench-validate-stage-in-conflicting-project", cli, "ops", "validate", checkout, *orders,
+        "-e", "test", environment=environment)
+    (checkout / conflicted).unlink()
+
+    stage_alias = checkout / "stage-alias"
+    stage_alias.symlink_to(checkout / "stages", target_is_directory=True)
+    changed["stages"]["prod"]["overlay"] = "stage-alias/dual-role.yaml"
+    write_yaml(project_path, changed)
+    reject("template-cross-stage-alias", "template", ["-e", "test"], 4, "Conflicting authoring schemas")
+    assert not (checkout / conflicted).exists()
+
+    alias_target = checkout / "protected-alias-target"
+    alias_target.mkdir()
+    (alias_target / "marker.txt").write_text("prior output")
+    (checkout / "published/.billing.schelm-staging").symlink_to(alias_target, target_is_directory=True)
+    blocked = {
+        "sibling": "deployments/billing/new.yaml",
+        "neighbor-output": "published/billing/new.yaml",
+        "alias": "stage-alias/new.yaml",
+        "ops-staging": "deployments/orders/.ops-schemas.schelm-staging/new.yaml",
+        "schema-backup": "deployments/orders/.schemas.schelm-backup/new.yaml",
+        "render-staging": "published/.orders.schelm-staging/new.yaml",
+        "neighbor-backup": "published/.billing.schelm-backup/new.yaml",
+        "neighbor-staging-alias": "protected-alias-target/new.yaml",
+    }
+    for label, destination in blocked.items():
         changed = copy.deepcopy(project)
         changed["stages"]["test"]["environment"] = destination
         write_yaml(project_path, changed)

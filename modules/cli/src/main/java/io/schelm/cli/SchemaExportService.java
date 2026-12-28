@@ -8,6 +8,7 @@ import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.distribution.PackagedSchemas;
 import io.schelm.distribution.PreparedProduct;
 import io.schelm.runtime.OperationsModels;
+import io.schelm.runtime.OperationsSourceFailure;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -114,18 +115,33 @@ public final class SchemaExportService {
                                                Map<String, String> patterns) {
         return GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             boolean overlays = false;
-            var stages = deployment.project().getStages().keySet();
+            var stages = plan.configuredStages();
             if (stages.isEmpty()) {
                 patterns.put("environments/*.yaml", plan.environmentBody());
                 associateOperations(deployment, files, physical, plan.defaultFragmentSchemas());
             }
-            for (String name : stages) {
-                var stage = plan.select(name);
+            for (var stage : stages) {
                 overlays |= stage.sources().overlay() != null;
                 associateOperations(deployment, files, physical, stage.payloads());
             }
             return overlays;
         });
+    }
+
+    static void requireCompatibleTemplate(OperationsFilePlan plan, Path template, String schema) throws IOException {
+        Path resolved = RenderOutputPolicy.resolvedPath(template);
+        for (var stage : plan.configuredStages()) {
+            for (var association : stage.payloads().entrySet()) {
+                if (!schema.equals(association.getValue().schema())
+                        && samePhysicalFile(resolved, RenderOutputPolicy.resolvedPath(association.getKey())))
+                    throw new OperationsSourceFailure(template.toFile(), null,
+                            "Conflicting authoring schemas for the template path", association.getKey().toFile());
+            }
+        }
+    }
+
+    private static boolean samePhysicalFile(Path first, Path second) throws IOException {
+        return first.equals(second) || Files.exists(first) && Files.exists(second) && Files.isSameFile(first, second);
     }
 
     private static void publish(Path output, ArtifactSnapshot snapshot, Map<String, String> files,
@@ -159,8 +175,7 @@ public final class SchemaExportService {
             throw new IllegalArgumentException("Conflicting authoring schemas for " + relative);
         if (previous == null && Files.exists(real)) {
             for (var entry : physical.entrySet()) {
-                if (!schema.equals(entry.getValue()) && Files.exists(entry.getKey())
-                        && Files.isSameFile(real, entry.getKey()))
+                if (!schema.equals(entry.getValue()) && samePhysicalFile(real, entry.getKey()))
                     throw new IllegalArgumentException("Conflicting authoring schemas for " + relative);
             }
         }

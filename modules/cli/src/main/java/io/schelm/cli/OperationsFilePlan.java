@@ -87,6 +87,12 @@ final class OperationsFilePlan {
         return new Stage(new OperationsSources(base.toFile(), overlay == null ? null : overlay.toFile(), shared, stage), Map.copyOf(schemas));
     }
 
+    List<Stage> configuredStages() throws IOException {
+        var stages = new ArrayList<Stage>();
+        for (String name : deployment.project().getStages().keySet()) stages.add(select(name));
+        return stages;
+    }
+
     Map<Path, Payload> defaultFragmentSchemas() throws IOException {
         var selected = new ArrayList<Path>();
         var schemas = new LinkedHashMap<Path, Payload>();
