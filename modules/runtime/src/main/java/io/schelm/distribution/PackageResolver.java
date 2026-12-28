@@ -52,15 +52,43 @@ public final class PackageResolver {
         return execute(checkout, lock, applicationRepository, application, operatorRepository, operator, operatorProfile,
                 false, false, Duration.ofSeconds(60), null);
     }
+    /** Replay the Operator pin of a matching deployment lock without opening the Application archive. */
+    public static PreparedProduct cachedOperator(Path checkout, Path lock, Selection application,
+                                                 String operatorRepository, Selection operator, String operatorProfile) {
+        try {
+            Path root = checkout.toAbsolutePath().normalize();
+            Path lockFile = lockPath(root, lock);
+            if (!Files.exists(lockFile)) throw missingLock(lockFile);
+            var pins = readLock(lockFile, application, operator, operatorProfile);
+            var location = source(root, operatorRepository, operator, false);
+            var product = materialize(root, location, operator, "operator", pins.get("operator.sha256"), false,
+                    new ProductArchive.Budget(), false, Duration.ZERO, null);
+            selected(product, operator, "operator");
+            validateClasses(List.of(product));
+            return product.prepared();
+        } catch (IOException failure) {
+            throw new PackageVerificationException("Operator Package verification failed; inspect the local cache", failure);
+        }
+    }
+
+    private static Path lockPath(Path root, Path lock) throws IOException {
+        Path path = lock.toAbsolutePath().normalize();
+        if (!path.startsWith(root) || !path.getParent().toRealPath().startsWith(root.toRealPath()))
+            throw new IllegalArgumentException("Deployment lock must be inside the checkout");
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+            throw new IllegalArgumentException("Deployment lock must be a regular file: " + path);
+        return path;
+    }
+
+    private static IllegalArgumentException missingLock(Path lock) {
+        return new IllegalArgumentException("Missing " + lock + "; run 'schelm resolve <checkout>' and review/commit the lock");
+    }
+
     private static Resolved execute(Path checkout, Path lock, String applicationRepository, Selection application,
                                     String operatorRepository, Selection operator, String operatorProfile, boolean create, boolean retrieve,
                                     Duration deadline, RepositoryAuthentication authentication) {
         try {
-            Path root = checkout.toAbsolutePath().normalize(), lockFile = lock.toAbsolutePath().normalize();
-            if (!lockFile.startsWith(root) || !lockFile.getParent().toRealPath().startsWith(root.toRealPath()))
-                throw new IllegalArgumentException("Deployment lock must be inside the checkout");
-            if (Files.exists(lockFile, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(lockFile, LinkOption.NOFOLLOW_LINKS))
-                throw new IllegalArgumentException("Deployment lock must be a regular file: " + lockFile);
+            Path root = checkout.toAbsolutePath().normalize(), lockFile = lockPath(root, lock);
             URI appSource, opsSource;
             try {
                 appSource = source(root, applicationRepository, application, authentication != null);
@@ -72,8 +100,7 @@ public final class PackageResolver {
                 throw failure;
             }
             Map<String, String> pins = Files.exists(lockFile) ? readLock(lockFile, application, operator, operatorProfile) : null;
-            if (pins == null && !create)
-                throw new IllegalArgumentException("Missing " + lockFile + "; run 'schelm resolve <checkout>' and review/commit the lock");
+            if (pins == null && !create) throw missingLock(lockFile);
             ProductArchive.Budget budget = new ProductArchive.Budget();
             Product app = materialize(root, appSource, application, "application", pins == null ? null : pins.get("application.sha256"), create, budget, retrieve, deadline, authentication);
             Product ops = materialize(root, opsSource, operator, "operator", pins == null ? null : pins.get("operator.sha256"), create, budget, retrieve, deadline, authentication);

@@ -4,6 +4,9 @@ package io.schelm.cli
 import groovy.json.JsonSlurper
 import groovy.yaml.YamlBuilder
 import groovy.yaml.YamlSlurper
+import spock.lang.Issue
+import spock.lang.See
+import spock.lang.Tag
 import spock.lang.Specification
 import spock.lang.TempDir
 
@@ -142,6 +145,120 @@ class SchemaExportSpec extends Specification {
 
         where:
         application << ['order', 'worker']
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#operations-workbench')
+    @Issue('https://github.com/schelm-io/schelm/issues/116')
+    def 'author and validate Operations from a reviewed deployment lock without Application bytes'() {
+        given:
+        prepare()
+        resolve()
+        def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
+        Path environment = checkout.resolve(descriptor.operations.stages.prod.environment)
+        def original = Files.readAllBytes(environment)
+        Files.delete(checkout.resolve(descriptor.models.application))
+        Files.delete(checkout.resolve(descriptor.applicationPackage.location))
+        def appHash = Files.readAllLines(checkout.resolve('schelm.lock'))
+            .find { it.startsWith('application.sha256=') }.split('=')[1]
+        Files.delete(checkout.resolve(".schelm/packages/${appHash}/product.zip"))
+        Path settings = Files.createDirectories(checkout.resolve('.vscode')).resolve('settings.json')
+        Files.writeString(settings, '{"editor.tabSize": 2}')
+        Path idea = Files.createDirectories(checkout.resolve('.idea')).resolve('jsonSchemas.xml')
+        Files.writeString(idea, '<project/>')
+
+        when:
+        def beforeValidation = digests(checkout)
+        def validated = invoke(['ops', 'validate', checkout.toString(), '-e', 'prod'])
+
+        then:
+        validated.status == 0
+        def report = new YamlSlurper().parseText(validated.out)
+        report.validated == 'operations'
+        report.stage == 'prod'
+        report.operatorProfile == 'default'
+        report.factKeys == ['auditDatabase', 'database', 'messaging', 'network', 'vault']
+        digests(checkout) == beforeValidation
+
+        when:
+        def initialized = invoke(['ops', 'init', checkout.toString()])
+        Files.delete(environment)
+        def template = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
+
+        then:
+        initialized.status == 0
+        new YamlSlurper().parse(checkout.resolve('ops.schelm.yaml').toFile()) == descriptor.operations
+        template.status == 0
+        def created = Files.readString(environment)
+        created.contains('OpsEnvironment.builder-body.schema.json')
+        new YamlSlurper().parseText(created) == [:]
+        when:
+        def collision = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
+
+        then:
+        collision.status == 3
+        Files.readString(environment) == created
+
+        when:
+        Files.write(environment, original)
+        def exported = invoke(['ops', 'schemas', checkout.toString()])
+        def output = checkout.resolve('ops-schemas')
+        def beforeEditors = digests(checkout)
+        def vscode = invoke(['ops', 'ide', checkout.toString(), '--editor', 'vscode'])
+        def ideaMapping = invoke(['ops', 'ide', checkout.toString(), '--editor', 'intellij'])
+
+        then:
+        exported.status == 0
+        def schema = 'io.schelm.ops.OpsEnvironment.builder-body.schema.json'
+        Files.isRegularFile(output.resolve(schema))
+        vscode.status == 0
+        vscode.out.contains("File: ${descriptor.operations.stages.prod.environment}\n"
+            + "# yaml-language-server: \$schema=../ops-schemas/${schema}")
+        ideaMapping.status == 0
+        ideaMapping.out.contains("Schema file: ops-schemas/${schema}")
+        ideaMapping.out.contains("File: ${descriptor.operations.stages.prod.environment}")
+        digests(checkout) == beforeEditors
+    }
+
+    def 'template rejects #shape without creating an authored file'() {
+        given:
+        prepare()
+        def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
+        Path archive = checkout.resolve(descriptor.operations.operatorProfiles.default.package.location)
+        def product = unzip(Files.readAllBytes(archive))
+        def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
+        def owner = contract.roots.environment.jar
+        def resource = prefix + contract.roots.environment.schemas.find { it.endsWith('.builder-body.schema.json') }
+        def entries = unzip(product[owner])
+        def schema = new JsonSlurper().parse(entries[resource]) as Map
+        if (shape == 'a schema outside the root declaration') {
+            contract.roots.environment.schemas.remove(resource.substring(prefix.length()))
+            def yaml = new YamlBuilder()
+            yaml.call(contract)
+            product['package.yaml'] = yaml.toString().getBytes('UTF-8')
+        } else {
+            schema.allOf = [['$ref': schema.remove('$ref')]]
+            entries[resource] = groovy.json.JsonOutput.toJson(schema).getBytes('UTF-8')
+            product[owner] = zip(entries)
+        }
+        Files.write(archive, zip(product))
+        resolve()
+        Files.delete(checkout.resolve(descriptor.operations.stages.prod.environment))
+        def before = digests(checkout)
+
+        when:
+        def result = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
+
+        then:
+        result.status == 6
+        result.out.empty
+        result.err.contains(diagnosis)
+        digests(checkout) == before
+
+        where:
+        shape                                  | diagnosis
+        'a schema outside the root declaration' | 'Schema resource is not declared for the selected root'
+        'an ambiguous schema root'             | 'Unsupported Operations skeleton shape'
     }
 
     def 'actual packaged KlumAST projections use self-contained definition references'() {

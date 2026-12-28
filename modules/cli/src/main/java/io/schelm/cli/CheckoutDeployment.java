@@ -3,6 +3,7 @@ package io.schelm.cli;
 
 import io.schelm.api.ModelFileLoader;
 import io.schelm.distribution.PackageResolver;
+import io.schelm.distribution.PreparedProduct;
 import io.schelm.distribution.RepositoryAuthentication;
 
 import java.io.File;
@@ -18,7 +19,7 @@ import java.util.Map;
 
 /** One deployment and its authoritative Operations plan, both relative to one checkout. */
 record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deployment, Path projectFile,
-                          OperationsProject project, PackageSelection operator, boolean explicitRoutes) {
+                          OperationsProject project, PackageSelection operator, Map<?, ?> projectInput) {
     static CheckoutDeployment read(File directory, String name) {
         var checkout = directory.toPath().toAbsolutePath().normalize();
         if (name != null && !validName(name))
@@ -40,7 +41,7 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
                     : OperationsProject.Create.FromStruct(projectInput, projectFile.toString());
             var profile = project.getOperatorProfiles().get(deployment.getOperatorProfile());
             if (profile == null) throw new IllegalArgumentException("Selected Operator profile is absent from the Operations project");
-            return new CheckoutDeployment(checkout, descriptor, deployment, projectFile, project, profile.getSelection(), projectInput.containsKey("routes"));
+            return new CheckoutDeployment(checkout, descriptor, deployment, projectFile, project, profile.getSelection(), projectInput);
         } catch (Exception | LinkageError | AssertionError failure) {
             throw new OperationFailure(OperationFailure.Stage.DESCRIPTOR,
                     DescriptorDiagnostics.describe(descriptor.toFile(), input, failure));
@@ -54,6 +55,8 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
 
     Path lock() { return descriptor.resolveSibling("schelm.lock"); }
     Path schemaDirectory() { return descriptor.resolveSibling("schemas"); }
+    Path operationsSchemaDirectory() { return descriptor.resolveSibling("ops-schemas"); }
+    boolean explicitRoutes() { return projectInput.containsKey("routes"); }
 
     PackageResolver.Resolved resolve(RepositoryAuthentication authentication) throws IOException {
         return PackageResolver.resolve(checkout, lock(), deployment.getRepository(), selection(deployment.getApplicationPackage()),
@@ -65,12 +68,28 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
                 project.getRepository(), selection(operator), deployment.getOperatorProfile());
     }
 
+    PreparedProduct cachedOperator() throws IOException {
+        var application = deployment.getApplicationPackage();
+        return PackageResolver.cachedOperator(checkout, lock(),
+                new PackageResolver.Selection(application.getId(), application.getVersion(), application.getLocation()),
+                project.getRepository(), selection(operator), deployment.getOperatorProfile());
+    }
+
     Path environment(String stage) throws IOException {
         if (!validName(stage)) throw new IllegalArgumentException("Invalid stage name");
         if (project.getStages().isEmpty()) return local("environments/" + stage + ".yaml");
         var selected = project.getStages().get(stage);
         if (selected == null) throw new IllegalArgumentException("Stage is absent from the Operations plan: " + stage);
         return local(selected.getEnvironment());
+    }
+
+    boolean isConventionalEnvironment(Path resolvedFile) throws IOException {
+        if (!project.getStages().isEmpty()) return false;
+        String filename = resolvedFile.getFileName().toString();
+        if (!filename.endsWith(".yaml")) return false;
+        String stage = filename.substring(0, filename.length() - ".yaml".length());
+        return validName(stage) && RenderOutputPolicy.samePortablePath(
+                resolvedFile, RenderOutputPolicy.resolvedPath(environment(stage)));
     }
 
     Path local(String value) throws IOException { return local(checkout, value); }
@@ -107,8 +126,12 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
     }
 
     List<Path> protectedInputs() throws IOException {
+        return protectedInputs(null);
+    }
+
+    List<Path> protectedInputs(Path template) throws IOException {
         var paths = new ArrayList<>(List.of(descriptor, lock(), local(deployment.getModels().getApplication())));
-        addProjectInputs(paths, projectFile, project);
+        addProjectInputs(paths, projectFile, project, template);
         for (var value : deployment.getModels().getInputs().values()) paths.add(local(value));
         for (var value : deployment.getModels().getFactAssignments().values()) paths.add(local(value));
         if (deployment.getRender() != null && deployment.getRender().getInputs() != null)
@@ -117,17 +140,25 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
         return paths;
     }
 
-    private void addProjectInputs(List<Path> paths, Path projectPath, OperationsProject plan) throws IOException {
+    private void addProjectInputs(List<Path> paths, Path projectPath, OperationsProject plan, Path template) throws IOException {
         if (projectPath != null) paths.add(projectPath);
-        if (plan.getStages().isEmpty()) paths.add(local("environments"));
-        for (var fragment : plan.getShared()) paths.add(local(fragment.getPath()));
+        if (plan.getStages().isEmpty()) {
+            var environments = local("environments");
+            if (template == null || !template.startsWith(environments)) paths.add(environments);
+        }
+        for (var fragment : plan.getShared()) addModelPath(paths, fragment.getPath(), template);
         for (var stage : plan.getStages().values()) {
-            paths.add(local(stage.getEnvironment()));
-            if (stage.getOverlay() != null) paths.add(local(stage.getOverlay()));
-            for (var fragment : stage.getFragments()) paths.add(local(fragment.getPath()));
+            addModelPath(paths, stage.getEnvironment(), template);
+            if (stage.getOverlay() != null) addModelPath(paths, stage.getOverlay(), template);
+            for (var fragment : stage.getFragments()) addModelPath(paths, fragment.getPath(), template);
         }
         for (var profile : plan.getOperatorProfiles().values())
             addPackageSource(paths, profile.getSelection(), plan.getRepository());
+    }
+
+    private void addModelPath(List<Path> paths, String name, Path template) throws IOException {
+        Path path = local(name);
+        if (!path.equals(template)) paths.add(path);
     }
 
     private void addPackageSource(List<Path> paths, PackageSelection selection, String repository) throws IOException {
@@ -138,14 +169,28 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
             paths.add(Path.of(URI.create(repository)));
     }
 
+    void addPublicationFootprints(List<Path> paths) throws IOException {
+        addPublicationFootprints(paths, descriptor, deployment.getRender());
+    }
+
+    private void addPublicationFootprints(List<Path> paths, Path owner, RenderSelection render) throws IOException {
+        paths.addAll(RenderOutputPolicy.publicationFootprint(owner.resolveSibling("schemas")));
+        paths.addAll(RenderOutputPolicy.publicationFootprint(owner.resolveSibling("ops-schemas")));
+        if (render != null && render.getOutput() != null)
+            paths.addAll(RenderOutputPolicy.publicationFootprint(local(render.getOutput())));
+    }
+
     List<Path> neighbors() throws IOException {
+        return neighbors(null);
+    }
+
+    List<Path> neighbors(Path template) throws IOException {
         var paths = new ArrayList<Path>();
         var rootDescriptor = checkout.resolve("schelm.yaml");
         if (!descriptor.equals(rootDescriptor) && !Files.notExists(rootDescriptor, LinkOption.NOFOLLOW_LINKS)) {
             paths.add(rootDescriptor);
             paths.add(rootDescriptor.resolveSibling("schelm.lock"));
-            paths.add(rootDescriptor.resolveSibling("schemas"));
-            addNeighborInputs(paths, rootDescriptor);
+            addNeighborInputs(paths, rootDescriptor, template);
         }
         Path deployments = checkout.resolve("deployments");
         if (Files.isDirectory(deployments)) {
@@ -153,7 +198,7 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
                 for (Path sibling : entries.sorted().toList()) {
                     if (sibling.equals(descriptor.getParent())) continue;
                     paths.add(sibling);
-                    if (Files.isDirectory(sibling)) addNeighborInputs(paths, sibling.resolve("schelm.yaml"));
+                    if (Files.isDirectory(sibling)) addNeighborInputs(paths, sibling.resolve("schelm.yaml"), template);
                 }
             }
         }
@@ -172,7 +217,7 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
         throw new IllegalArgumentException("Publish inside the named deployment directory or select the declared render.output");
     }
 
-    private void addNeighborInputs(List<Path> paths, Path sibling) {
+    private void addNeighborInputs(List<Path> paths, Path sibling, Path template) {
         if (Files.notExists(sibling, LinkOption.NOFOLLOW_LINKS)) return;
         Path source = sibling;
         try {
@@ -180,16 +225,16 @@ record CheckoutDeployment(Path checkout, Path descriptor, GitOpsDescriptor deplo
             var input = GitOpsDescriptor.Create.FromStruct(ModelFileLoader.readYaml(requireInput(sibling)), sibling.toString());
             var projectPath = input.getOperationsProject() == null ? null : local(input.getOperationsProject());
             if (projectPath != null) source = projectPath;
-            addProjectInputs(paths, projectPath, readProject(input, projectPath));
+            addProjectInputs(paths, projectPath, readProject(input, projectPath),
+                    projectPath != null && projectPath.equals(projectFile) ? template : null);
             source = sibling;
             paths.add(local(input.getModels().getApplication()));
             for (var value : input.getModels().getInputs().values()) paths.add(local(value));
             for (var value : input.getModels().getFactAssignments().values()) paths.add(local(value));
             addPackageSource(paths, input.getApplicationPackage(), input.getRepository());
-            if (input.getRender() != null) {
-                if (input.getRender().getOutput() != null) paths.add(local(input.getRender().getOutput()));
-                if (input.getRender().getInputs() != null) paths.add(local(input.getRender().getInputs()));
-            }
+            addPublicationFootprints(paths, sibling, input.getRender());
+            if (input.getRender() != null && input.getRender().getInputs() != null)
+                paths.add(local(input.getRender().getInputs()));
         } catch (Exception | LinkageError | AssertionError failure) {
             throw new NeighborPublicationProblem(checkout.relativize(sibling), checkout.relativize(source), failure);
         }

@@ -6,6 +6,7 @@ import io.schelm.distribution.PackagedSchemas;
 import io.schelm.distribution.ProductDescriptor;
 import io.schelm.distribution.schema.EnvironmentDeclaration;
 import io.schelm.distribution.schema.FragmentDeclaration;
+import io.schelm.distribution.schema.TypeDeclaration;
 import io.schelm.runtime.OperationsSources;
 import io.schelm.runtime.OperationsSourceFailure;
 
@@ -43,7 +44,24 @@ final class OperationsFilePlan {
                         : deployment.projectFile().toFile(), "routes", "Unknown Operator fragment root in route " + route);
     }
 
-    record Stage(OperationsSources sources, Map<Path, String> schemas) {}
+    record Payload(TypeDeclaration declaration, String schema) {}
+
+    record Stage(OperationsSources sources, Map<Path, Payload> payloads) {
+        List<Path> paths() {
+            var paths = new ArrayList<Path>();
+            paths.add(sources.environment().toPath());
+            if (sources.overlay() != null) paths.add(sources.overlay().toPath());
+            sources.shared().forEach(fragment -> paths.add(fragment.source().toPath()));
+            sources.stage().forEach(fragment -> paths.add(fragment.source().toPath()));
+            return paths;
+        }
+
+        List<Path> requireFiles() throws IOException {
+            var paths = paths();
+            for (var path : paths) CheckoutDeployment.requireInput(path);
+            return paths;
+        }
+    }
 
     Stage select(String name) throws IOException {
         var config = deployment.project().getStages().get(name);
@@ -51,15 +69,15 @@ final class OperationsFilePlan {
         Path overlay = config == null || config.getOverlay() == null ? null : deployment.local(config.getOverlay());
         var selected = new ArrayList<Path>();
         selected.add(base);
-        var schemas = new LinkedHashMap<Path, String>();
-        if (ModelFileLoader.isYaml(base.toFile())) schemas.put(base, environmentBody());
+        var schemas = new LinkedHashMap<Path, Payload>();
+        if (ModelFileLoader.isYaml(base.toFile())) schemas.put(base, new Payload(environment, environmentBody()));
         if (overlay != null) {
             requireYaml(base);
             requireYaml(overlay);
             if (environment.getStageOverrideMembers().isEmpty())
                 throw new IllegalArgumentException("Operator Environment does not declare stageOverrideMembers: " + overlay);
             selected.add(overlay);
-            schemas.put(overlay, PackagedSchemas.overlayName(environment));
+            schemas.put(overlay, new Payload(environment, PackagedSchemas.overlayName(environment)));
         }
         var shared = shared(selected, schemas);
         var stage = new ArrayList<OperationsSources.Fragment>();
@@ -69,25 +87,31 @@ final class OperationsFilePlan {
         return new Stage(new OperationsSources(base.toFile(), overlay == null ? null : overlay.toFile(), shared, stage), Map.copyOf(schemas));
     }
 
-    Map<Path, String> defaultFragmentSchemas() throws IOException {
+    List<Stage> configuredStages() throws IOException {
+        var stages = new ArrayList<Stage>();
+        for (String name : deployment.project().getStages().keySet()) stages.add(select(name));
+        return stages;
+    }
+
+    Map<Path, Payload> defaultFragmentSchemas() throws IOException {
         var selected = new ArrayList<Path>();
-        var schemas = new LinkedHashMap<Path, String>();
+        var schemas = new LinkedHashMap<Path, Payload>();
         shared(selected, schemas);
         requireDistinct(selected);
         return schemas;
     }
 
-    private List<OperationsSources.Fragment> shared(List<Path> selected, Map<Path, String> schemas) throws IOException {
+    private List<OperationsSources.Fragment> shared(List<Path> selected, Map<Path, Payload> schemas) throws IOException {
         var shared = new ArrayList<OperationsSources.Fragment>();
         for (var source : deployment.project().getShared())
             shared.add(fragment(source, List.of(), selected, schemas));
         return shared;
     }
 
-    String environmentBody() { return environment.getType() + ".builder-body.schema.json"; }
+    String environmentBody() { return PackagedSchemas.environmentBody(environment); }
 
     private OperationsSources.Fragment fragment(SharedOperationsFragment source, List<String> replaces,
-                                               List<Path> selected, Map<Path, String> schemas) throws IOException {
+                                               List<Path> selected, Map<Path, Payload> schemas) throws IOException {
         Path path = deployment.local(source.getPath());
         requireYaml(path);
         String basename = path.getFileName().toString();
@@ -101,7 +125,7 @@ final class OperationsFilePlan {
             throw new OperationsSourceFailure(path.toFile(), "key",
                     needsKey ? "Explicit fragment key required" : "Unkeyed group cannot select a root key");
         selected.add(path);
-        schemas.put(path, declaration.authoringSchema());
+        schemas.put(path, new Payload(declaration, declaration.authoringSchema()));
         return new OperationsSources.Fragment(path.toFile(), declaration.getAlias(), source.getKey(), replaces);
     }
 

@@ -48,17 +48,27 @@ public final class RenderOutputPolicy {
 
     static void protectPaths(Path checkout, Path output, List<Path> protectedInputs) throws IOException {
         protectCheckout(checkout, output);
+        for (Path path : publicationFootprint(output)) protectPath(path, protectedInputs);
+    }
+
+    static List<Path> publicationFootprint(Path output) throws IOException {
         var planned = ArtifactPublisher.publicationPaths(output);
+        return List.of(planned.destination(), planned.staging(), planned.backup());
+    }
+
+    static void protectPath(Path affected, List<Path> protectedInputs) throws IOException {
+        Path selected = resolvedPath(affected);
         for (Path protectedInput : protectedInputs) {
             Path original = protectedInput.toAbsolutePath().normalize();
             Path resolved = resolvedPath(original);
-            for (Path affected : List.of(planned.destination(), planned.staging(), planned.backup())) {
-                Path selected = resolvedPath(affected);
-                if (overlaps(affected, original) || overlaps(selected, resolved)
-                        || Files.exists(selected) && Files.exists(resolved) && Files.isSameFile(selected, resolved))
-                    throw new IllegalArgumentException("Output publication overlaps a protected checkout path: " + original);
-            }
+            if (overlaps(affected, original) || overlaps(selected, resolved)
+                    || Files.exists(selected) && Files.exists(resolved) && Files.isSameFile(selected, resolved))
+                throw new IllegalArgumentException("Output publication overlaps a protected checkout path: " + original);
         }
+    }
+
+    static boolean samePortablePath(Path first, Path second) {
+        return first.getNameCount() == second.getNameCount() && portableStartsWith(first, second);
     }
 
     private static boolean overlaps(Path first, Path second) {
@@ -81,8 +91,7 @@ public final class RenderOutputPolicy {
         Path logicalRoot = checkout.toAbsolutePath().normalize();
         Path root = resolvedPath(checkout);
         Path cache = resolvedPath(checkout.resolve(".schelm"));
-        ArtifactPublisher.PublicationPaths planned = ArtifactPublisher.publicationPaths(output);
-        for (Path affected : List.of(planned.destination(), planned.staging(), planned.backup())) {
+        for (Path affected : publicationFootprint(output)) {
             Path selected = resolvedPath(affected);
             if (logicalRoot.startsWith(affected) || root.startsWith(selected))
                 throw new IllegalArgumentException("Output directory must not replace the checkout or an ancestor through its publication paths: " + affected);

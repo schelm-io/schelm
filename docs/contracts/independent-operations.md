@@ -241,3 +241,14 @@ partial view, and required child members retain their constraints. The
 loader checks cross-document rules such as child absence in the base.
 Use complete Environment documents for other shapes. Unlisted fragments
 are ignored.
+
+## Operations-only authoring
+
+The [Operations workbench](../../modules/cli/README.md#operations-workbench)
+reuses the deployment lock's Operator pin and the same typed file plan.
+`ops validate` admits and completes the Operator Models and checks the effective
+inventory. `ops schemas` exports Operator authoring resources and path
+associations with the same data-only boundary as full schema export.
+`ops template` also links the compiled roots without initializing them before
+creating an incomplete YAML outline. Editor mapping output uses the same
+associations and is available by explicit request.

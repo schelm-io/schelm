@@ -49,7 +49,6 @@ final class RenderRuntime {
         File environmentSource = operationsSources.environment()
         org.slf4j.LoggerFactory.getLogger(RenderRuntime).debug('Rendering selected Package and Models')
         PackageMetadata applicationPackage = applicationProduct.metadata()
-        PackageMetadata operatorPackage = operatorProduct.metadata()
         List<File> packageArtifacts = applicationProduct.jars() + operatorProduct.jars()
         URL[] urls = packageArtifacts.collect { it.toURI().toURL() } as URL[]
         new URLClassLoader(urls, RenderRuntime.class.classLoader).withCloseable { loader ->
@@ -61,20 +60,12 @@ final class RenderRuntime {
             try {
                 PackageRendererLoader.requireRendererSelection(applicationProduct, renderContext.rendererArtifact())
                 Class<?> applicationType = applicationPackage.rootType('application', Application, loader)
-                Class<?> environmentType = operatorPackage.rootType('environment', Environment, loader)
                 // Validate every declared root's defining artifact before renderer construction or Model evaluation.
                 PackageRendererLoader.requireRootSource(applicationType, applicationProduct.role('applicationJar'), 'applicationJar')
-                PackageRendererLoader.requireRootSource(environmentType, operatorProduct.role('environmentJar'), 'environmentJar')
-                def operationsModels = OperationsModels.admit(operatorProduct, environmentType, loader, operationsSources)
+                def operationsModels = OperationsModels.admit(operatorProduct, loader, operationsSources)
                 PackageRendererLoader.requireTargetSelection(applicationProduct.targetOwners(), renderContext.targetOwners())
                 PackageRendererLoader.requireTargetSources(applicationProduct, loader)
 
-                operatorProduct.descriptor().providesContracts().each { id, offer ->
-                    offer.types.each { name ->
-                        PackageRendererLoader.requireRootSource(Class.forName(name, false, loader),
-                            operatorProduct.directory().resolve(offer.jar), "contract $id")
-                    }
-                }
                 if (!applicationProduct.descriptor().scriptRenderer()) {
                     Class<?> type = Class.forName(applicationPackage.renderEntryPoint, false, loader)
                         .asSubclass(ApplicationPackageRenderer)

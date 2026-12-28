@@ -36,7 +36,7 @@ class InvocationCliSpec extends Specification {
 
     def 'concrete command declarations own the grammar and selected child has parent scope'() {
         expect:
-        InvocationCli.commandTypes() == [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation]
+        InvocationCli.commandTypes() == [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation, ops: OpsInvocation]
 
         when:
         def cli = InvocationCli.grammar(out, err)
@@ -45,7 +45,7 @@ class InvocationCliSpec extends Specification {
 
         then:
         handled.empty
-        completed.model.commands.keySet() == ['resolve', 'render', 'schemas', 'promote'] as Set
+        completed.model.commands.keySet() == ['resolve', 'render', 'schemas', 'promote', 'ops'] as Set
         def child = completed.model.commands.render
         completed.selected.is(child)
         child instanceof RenderInvocation
@@ -79,6 +79,8 @@ class InvocationCliSpec extends Specification {
         ['--version']                             | 'schelm '
         ['render', '--help']                       | '--environment'
         ['resolve', '--help']                      | '<checkout>'
+        ['ops', '--help']                           | 'Validate or author Operations'
+        ['ops', '--version']                        | 'schelm '
         ['schemas', '--help']                      | 'checkout schemas directory'
         ['schemas', '--version']                   | 'schelm '
         ['render', '--version']                    | 'schelm '
@@ -97,6 +99,28 @@ class InvocationCliSpec extends Specification {
         contexts*.level == [DiagnosticLevel.ERROR]
         output.toString().empty
         diagnostic.toString().empty
+    }
+
+    def 'ops validates the action options before constructing a handler'() {
+        expect:
+        run(['ops', 'validate', 'checkout', '--deployment', 'orders', '-e', 'test']) == 0
+        with(handled.first() as OpsInvocation) {
+            action == OpsAction.VALIDATE
+            checkout == 'checkout'
+            deployment == 'orders'
+            environment == 'test'
+        }
+
+        when:
+        def before = dependencies.size()
+
+        then:
+        run(['ops', 'validate', 'checkout']) == 3
+        run(['ops', 'init', 'checkout', '-e', 'test']) == 3
+        run(['ops', 'ide', 'checkout']) == 3
+        run(['ops', 'schemas', 'checkout', '--unknown']) == 2
+        run(['ops', 'unknown', 'checkout']) != 0
+        dependencies.size() == before
     }
 
     def 'compiled documentation and semantic defaults and enum tokens feed help consistently'() {

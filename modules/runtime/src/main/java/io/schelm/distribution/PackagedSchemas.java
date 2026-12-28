@@ -55,6 +55,16 @@ public final class PackagedSchemas {
 
     public static ArtifactSnapshot extract(PackageResolver.Resolved products, Map<String, byte[]> hostSchemas,
                                            boolean includeOverlay) {
+        return export(products.application(), products.operator(), hostSchemas, includeOverlay).snapshot();
+    }
+
+    public static ArtifactSnapshot extractOperations(PreparedProduct operator, Map<String, byte[]> hostSchemas,
+                                                     boolean includeOverlay) {
+        return export(null, operator, hostSchemas, includeOverlay).snapshot();
+    }
+
+    private static PackagedSchemas export(PreparedProduct application, PreparedProduct operator,
+                                          Map<String, byte[]> hostSchemas, boolean includeOverlay) {
         var export = new PackagedSchemas();
         hostSchemas.forEach((name, bytes) -> export.add("ScHelm CLI", name, bytes));
         for (String name : List.of("io.schelm.api.FactAssignments.schema.json",
@@ -63,15 +73,72 @@ public final class PackagedSchemas {
                 "io.schelm.api.KafkaDeploymentInput.builder-body.schema.json")) {
             export.add("ScHelm API", name, trusted(FactAssignments.class, name));
         }
-        export.product(products.application(), true);
-        export.product(products.operator(), false);
+        if (application != null) export.product(application, true);
+        export.product(operator, false);
         if (includeOverlay) {
-            var environment = products.operator().descriptor().schema().getRoots().getEnvironment();
-            export.addOverlay(export.resource(products.operator(), environment, environment.getType() + ".builder-body.schema.json"), environment);
+            var environment = operator.descriptor().schema().getRoots().getEnvironment();
+            export.addOverlay(export.resource(operator, environment, environmentBody(environment)), environment);
         }
         export.resources.values().forEach(resource -> export.references(resource, resource.json()));
-        return new ArtifactSnapshot(export.resources.values().stream().map(resource ->
+        return export;
+    }
+
+    private ArtifactSnapshot snapshot() {
+        return new ArtifactSnapshot(resources.values().stream().map(resource ->
                 new Artifact(resource.name(), "application/schema+json", resource.text(), List.of())).toList(), List.of());
+    }
+
+    /** Illustrate only top-level members from a supported generated Struct mapping. */
+    public static String operationsSkeleton(PreparedProduct operator, TypeDeclaration declaration, String name) {
+        var schemas = new PackagedSchemas();
+        Resource resource;
+        if (declaration instanceof EnvironmentDeclaration environment && name.equals(overlayName(environment))) {
+            String body = environmentBody(environment);
+            schemas.load(operator, environment, body);
+            var original = schemas.resource(operator, environment, body);
+            schemas.addOverlay(original, environment);
+            resource = schemas.resources.get(name.toLowerCase(Locale.ROOT));
+        } else {
+            schemas.load(operator, declaration, name);
+            resource = schemas.resource(operator, declaration, name);
+        }
+        schemas.references(resource, resource.json());
+        var document = resource.json();
+        var body = document;
+        if (document.has("$ref") && keywordsWithin(document,
+                Set.of("$schema", "$defs", "$ref", "title", "description", "x-klum-unsupported"))) {
+            var ref = URI.create(document.get("$ref").textValue());
+            if (ref.getRawPath().isEmpty() && ref.getFragment() != null) body = document.at(ref.getFragment());
+        }
+        var allowed = Set.of("$schema", "$defs", "type", "additionalProperties", "properties", "required",
+                "title", "description", "x-klum-unsupported");
+        if (!"object".equals(body.path("type").asText()) || !body.path("additionalProperties").isBoolean()
+                || body.path("additionalProperties").booleanValue() || !body.path("properties").isObject()
+                || !keywordsWithin(body, allowed))
+            throw problem(resource.owner(), name, "Unsupported Operations skeleton shape", null);
+
+        Set<String> required = new HashSet<>();
+        body.path("required").forEach(member -> required.add(member.asText()));
+        var text = new StringBuilder("# Operations payload schema: ").append(name)
+                .append("\n# Replace {} with a mapping using the applicable fields below.\n")
+                .append("# Only fields described by the generated schema are listed.\n")
+                .append("# Complete and check the authored model with schelm ops validate.\n");
+        var fields = new TreeMap<String, JsonNode>();
+        body.path("properties").fields().forEachRemaining(field -> fields.put(field.getKey(), field.getValue()));
+        for (var field : fields.entrySet()) {
+            var value = field.getValue();
+            String shape = switch (value.path("type").asText()) {
+                case "string", "integer", "number", "boolean", "object", "array" -> value.get("type").textValue();
+                default -> "";
+            };
+            if (value.has("additionalProperties") && value.get("additionalProperties").isObject()) shape = "map";
+            if (value.has("$ref")) shape = "see schema";
+            text.append("# ").append(JSON.getNodeFactory().textNode(field.getKey())).append(':');
+            if (!shape.isEmpty()) text.append(' ').append(shape);
+            if (required.contains(field.getKey())) text.append(" (required by schema)");
+            text.append('\n');
+        }
+        return text.append("{}\n").toString();
     }
 
     /** Read a fixed resource from the trusted host, including from the ordinary shaded executable. */
@@ -90,6 +157,8 @@ public final class PackagedSchemas {
         String rootResource = required.getType() + ".schema.json";
         if (!required.getSchemas().contains(rootResource))
             throw problem(identity, rootResource, "Root authoring resource is not declared in roots schemas", null);
+        if (required instanceof EnvironmentDeclaration environment && !required.getSchemas().contains(environmentBody(environment)))
+            throw problem(owner(product, required), environmentBody(environment), "Missing declared Environment body schema", null);
         Set<String> seen = new HashSet<>();
         for (var root : descriptor.authoringDeclarations()) {
             for (String name : root.getSchemas()) {
@@ -111,12 +180,16 @@ public final class PackagedSchemas {
         }
     }
 
+    public static String environmentBody(EnvironmentDeclaration root) {
+        return root.getType() + ".builder-body.schema.json";
+    }
+
     public static String overlayName(EnvironmentDeclaration root) { return root.getType() + ".stage-overlay.schema.json"; }
 
     /** The projected property shapes are also used to admit runtime overlay commands. */
     public static Map<String, Boolean> overlayMembers(PreparedProduct product, EnvironmentDeclaration root) {
         var schemas = new PackagedSchemas();
-        String body = root.getType() + ".builder-body.schema.json";
+        String body = environmentBody(root);
         schemas.load(product, root, body);
         return schemas.addOverlay(schemas.resource(product, root, body), root);
     }

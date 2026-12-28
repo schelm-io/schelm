@@ -218,7 +218,7 @@ public final class InvocationCli {
         } catch (InputFailure expected) {
             if (cli.getParseResult().subcommand() == null) {
                 selectRecognizedDiagnostics(cli.getParseResult());
-                return report("Select resolve, render, schemas or promote; use --help", expected, err, ExitStatus.USAGE);
+                return report("Select resolve, render, schemas, promote or ops; use --help", expected, err, ExitStatus.USAGE);
             }
             return report(expected.getMessage(), expected, err, ExitStatus.USAGE);
         } catch (KlumValidationException expected) {
