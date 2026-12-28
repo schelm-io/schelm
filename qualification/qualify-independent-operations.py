@@ -889,6 +889,10 @@ def exercise_workbench(args, cli, control, full_associations, environment):
     run(args, "workbench-init", cli, "ops", "init", checkout, *orders, environment=authoring)
     assert yaml.safe_load(project_path.read_text()) == descriptor["operations"]
     reject("init-collision", "init", [], 3, "already exists")
+    conventional = run(args, "workbench-conventional-editor", cli, "ops", "ide", checkout, *orders,
+                       "--editor", "vscode", environment=authoring)
+    assert b"Files matching at the checkout root: environments/*.yaml" in conventional
+    assert b"$schema=../deployments/orders/ops-schemas/records.ops.typed.RegionStage.builder-body.schema.json" in conventional
     (args.output / "workbench-qualification.json").write_text(json.dumps({
         "engine": args.engine, "manifests": args.manifests,
         "archiveSha256": digest(args.archive.read_bytes()), "unavailableApplicationSha256": app_hash,

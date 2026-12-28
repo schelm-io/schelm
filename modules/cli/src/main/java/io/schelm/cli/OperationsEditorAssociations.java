@@ -42,9 +42,16 @@ final class OperationsEditorAssociations {
         var text = new StringBuilder("VS Code YAML modelines (add the comment to each named file)\n");
         mappings.forEach((schema, matches) -> {
             for (var match : matches) {
-                var parent = Path.of(match.path()).getParent();
-                var relative = (parent == null ? Path.of(schema) : parent.relativize(Path.of(schema))).toString()
-                        .replace(java.io.File.separatorChar, '/');
+                if (match.path().endsWith(".json")) {
+                    text.append("\nJSON file (select schema manually): ").append(match.path())
+                            .append("\nSchema file: ").append(schema).append('\n');
+                    continue;
+                }
+                int separator = match.path().lastIndexOf('/');
+                Path target = Path.of(schema);
+                // Parse only directory names, even when the last segment is a convention glob.
+                if (separator >= 0) target = Path.of(match.path().substring(0, separator)).relativize(target);
+                String relative = target.toString().replace(java.io.File.separatorChar, '/');
                 text.append(match.pattern() ? "\nFiles matching at the checkout root: " : "\nFile: ").append(match.path())
                         .append("\n# yaml-language-server: $schema=").append(relative).append('\n');
             }

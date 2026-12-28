@@ -482,11 +482,13 @@ schelm ops ide ./gitops --editor intellij
 
 Run `ops schemas` before using the printed editor associations. Open the checkout
 root as the workspace or project. For VS Code, review and add each printed
-modeline at the top of its named YAML file. For a conventional stage path, use
-the comment for files in the indicated checkout-root-relative pattern. The
-Red Hat YAML extension resolves the schema relative to each YAML file. For
-IntelliJ IDEA, use the printed **Schema file**, **File**, and **File path
-pattern** values in **JSON Schema Mappings**. Both commands print to stdout
+modeline at the top of its named YAML file. Replace an existing schema modeline
+if the file already declares one. For a conventional stage path, use the
+comment for files in the indicated checkout-root-relative pattern. The Red Hat
+YAML extension resolves the schema relative to each YAML file. A JSON project
+file is listed with its schema for manual association. For IntelliJ IDEA, use
+the printed **Schema file**, **File**, and **File path pattern** values in
+**JSON Schema Mappings** and select the draft declared by each schema. Both commands print to stdout
 and leave editor settings under your control.
 [Red Hat YAML modelines](https://github.com/redhat-developer/vscode-yaml#using-a-modeline)
 [JetBrains JSON Schema mappings](https://www.jetbrains.com/help/idea/json.html#create-a-custom-json-schema-association)
