@@ -585,6 +585,8 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     assert f"application.sha256={digest(apps['orders'].read_bytes())}" in (
         checkout / "deployments/orders/schelm.lock").read_text()
 
+    exercise_workbench(args, cli, checkout, associated, render_environment)
+
     def failure(label, path, value, stage, status, *tokens, verb="render", environment=render_environment):
         original = path.read_bytes()
         write_yaml(path, value)
@@ -594,6 +596,10 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
             run(args, "typed-reject-" + label, cli, verb, checkout, *orders, *extra,
                 expected=status, contains=tokens, environment=environment)
             assert read_tree(checkout) == before
+            if label in {"duplicate", "missing-replacement", "invalid-fragment", "unknown-overlay", "missing-reference"}:
+                run(args, "workbench-reject-" + label, cli, "ops", "validate", checkout, *orders, "-e", stage,
+                    expected=status, contains=tokens, environment=environment)
+                assert read_tree(checkout) == before
         finally:
             path.write_bytes(original)
 
@@ -712,6 +718,21 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
             run(args, f"typed-{label}-schemas", cli, "schemas", candidate, *selection, expected=6)
         run(args, f"typed-{label}-render", cli, "render", candidate, *selection, "-e", "test",
             expected=6, contains=("PACKAGE_LOADING",))
+        if label == "wrong-fragment-Class":
+            candidate_plan = candidate / "ops.schelm.yaml"
+            config = yaml.safe_load(candidate_plan.read_text())
+            config["stages"]["test"]["fragments"] = [dict(path="wrong.database.yaml", key="wrong")]
+            write_yaml(candidate_plan, config)
+            (candidate / "wrong.database.yaml").write_text("deliberately: [unreadable")
+            run(args, "workbench-role-schemas", cli, "ops", "schemas", candidate, *selection)
+            generated = candidate / "deployments/orders/ops-schemas"
+            assert yaml.safe_load((generated / "associations.yaml").read_text())["files"]["wrong.database.yaml"].endswith(
+                "Endpoint.builder-body.schema.json")
+            before = read_tree(candidate)
+            run(args, "workbench-role-validate", cli, "ops", "validate", candidate, *selection, "-e", "test",
+                expected=6, contains=("PACKAGE_LOADING",))
+            assert read_tree(candidate) == before
+
 
     negative_fragment_declaration("wrong-fragment-Class", lambda roots: roots["fragments"]["postgres"].update(role="group"))
     negative_fragment_declaration("wrong-fragment-owner", lambda roots: roots["fragments"]["postgres"].update(
@@ -720,6 +741,152 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
         "records.ops.typed.Endpoint.extra.schema.json"), schema=True)
     negative_fragment_declaration("unsupported-overlay-member", lambda roots: roots["environment"].update(
         stageOverrideMembers=["local", "registryBasePath", "archivePolicy"]), schema=True, overlay=True)
+
+
+def exercise_workbench(args, cli, control, full_associations, environment):
+    checkout = args.output / "workbench"
+    shutil.copytree(control, checkout, symlinks=True)
+    orders = ["--deployment", "orders"]
+    descriptor_path = checkout / "deployments/orders/schelm.yaml"
+    lock_path = descriptor_path.with_name("schelm.lock")
+    descriptor = yaml.safe_load(descriptor_path.read_text())
+    project_path = checkout / descriptor["operationsProject"]
+    project = yaml.safe_load(project_path.read_text())
+    # The frozen Application preparer would reject this role assignment. A renderer override is
+    # also deliberately unusable. Both stay outside the Operations-only invocation.
+    assignments = checkout / descriptor["models"]["factAssignments"]["test"]
+    good_assignment = assignments.read_bytes()
+    write_yaml(assignments, {"roles": {"database": "absent", "records.audit": "audit"}})
+    run(args, "workbench-preparer-control", cli, "render", checkout, *orders, "-e", "test", expected=5,
+        contains=("APP_OP_PREPARATION",), environment=environment)
+    assignments.write_bytes(good_assignment)
+    descriptor["render"]["inputs"] = "render-trap"
+    write_yaml(descriptor_path, descriptor)
+    scripts = checkout / "render-trap"
+    scripts.mkdir()
+    (scripts / "records.render.groovy").write_text(
+        "System.err.println('WORKBENCH_RENDER_TRAP')\nthrow new IllegalStateException('renderer trap')\n")
+    run(args, "workbench-render-trap-control", cli, "render", checkout, *orders, "-e", "test", expected=9,
+        contains=("RENDERING", "WORKBENCH_RENDER_TRAP"), environment=environment)
+    write_yaml(assignments, {"roles": {"database": "absent", "records.audit": "audit"}})
+    (checkout / descriptor["models"]["application"]).unlink()
+    (checkout / descriptor["applicationPackage"]["location"]).unlink()
+    app_hash = next(line.split("=", 1)[1] for line in lock_path.read_text().splitlines()
+                    if line.startswith("application.sha256="))
+    for directory in ("packages", "prepared"):
+        shutil.rmtree(checkout / ".schelm" / directory / app_hash)
+    run(args, "workbench-pair-cache-missing", cli, "render", checkout, *orders, "-e", "test", expected=6,
+        contains=("LOCK",), environment=environment)
+
+    for name in (".vscode/settings.json", ".idea/jsonSchemas.xml"):
+        file = checkout / name
+        file.parent.mkdir()
+        file.write_text("authored-settings")
+    before = read_tree(checkout)
+    for stage in ("test", "prod"):
+        result = yaml.safe_load(run(args, "workbench-validate-" + stage, cli, "ops", "validate", checkout, *orders,
+                                    "-e", stage, environment=environment))
+        assert result == dict(validated="operations", stage=stage, operatorProfile="default",
+                              factKeys=["audit", "backup", "primary"])
+        assert read_tree(checkout) == before
+
+    def reject(label, action, options, status, *tokens):
+        saved = read_tree(checkout)
+        run(args, "workbench-" + label, cli, "ops", action, checkout, *orders, *options, expected=status,
+            contains=tokens, environment=environment)
+        assert read_tree(checkout) == saved
+
+    reject("unknown-stage", "validate", ["-e", "unknown"], 4, "MODEL_SOURCES")
+    lock = lock_path.read_bytes()
+    lock_path.unlink()
+    reject("missing-lock", "validate", ["-e", "test"], 6, "LOCK")
+    lock_path.write_bytes(lock.replace(b"operator.profile=default", b"operator.profile=wrong"))
+    reject("wrong-lock", "validate", ["-e", "test"], 6, "LOCK")
+    lock_path.write_bytes(lock)
+    for path, replacement, stage in [("stages/prod.yaml", b"archivePolicy: {}\n", "prod"),
+                                     ("inventory/test-audit.database.yaml", b"host: [broken\n", "test")]:
+        file = checkout / path
+        original = file.read_bytes()
+        file.write_bytes(replacement)
+        reject("invalid-" + file.stem, "validate", ["-e", stage], 5, "ENVIRONMENT_MODEL")
+        file.write_bytes(original)
+
+    authoring = dict(environment, SCHELM_OPTS=environment["SCHELM_OPTS"] + " -Dschelm.qualify.noOperatorInitialization=true")
+    generated = checkout / "deployments/orders/ops-schemas"
+    generated.mkdir()
+    (generated / "marker.txt").write_text("unrelated directory")
+    reject("unowned-schema-dir", "schemas", [], 3, "already in use")
+    shutil.rmtree(generated)
+    run(args, "workbench-schemas", cli, "ops", "schemas", checkout, *orders, environment=authoring)
+    assert {key: value for key, value in read_tree(checkout).items() if not key.is_relative_to(
+        generated.relative_to(checkout))} == before
+    files = yaml.safe_load((generated / "associations.yaml").read_text())["files"]
+    assert files["ops.schelm.yaml"] == "io.schelm.cli.OperationsProject.schema.json"
+    assert all(files[path] == schema for path, schema in full_associations.items()
+               if path.startswith(("inventory/", "stages/")))
+    for name in files.values():
+        assert (generated / name).is_file()
+    before = read_tree(checkout)
+    run(args, "workbench-schemas-replay", cli, "ops", "schemas", checkout, *orders, environment=authoring)
+    for language in ("vscode", "intellij"):
+        outputs = [run(args, f"workbench-{language}-{index}", cli, "ops", "ide", checkout, *orders,
+                       "--editor", language, environment=authoring) for index in (1, 2)]
+        assert outputs[0] == outputs[1]
+        assert str(checkout).encode() not in outputs[0]
+        if language == "vscode":
+            assert {path[1:]: key.split("/")[-1] for key, paths in json.loads(outputs[0])["yaml.schemas"].items()
+                    for path in paths} == files
+        else:
+            assert all(f"File: {path}".encode() in outputs[0] for path in files)
+    assert read_tree(checkout) == before
+
+    for stage, name, field in [("test", "stages/common.yaml", "siteName"),
+                               ("test", "inventory/databases.yaml", "regional"),
+                               ("test", "inventory/test-audit.database.yaml", "host"),
+                               ("prod", "stages/prod.yaml", "archivePolicy")]:
+        file = checkout / name
+        original = file.read_bytes()
+        file.unlink()
+        run(args, "workbench-template-" + file.stem, cli, "ops", "template", checkout, *orders,
+            "-e", stage, "--file", name, environment=authoring)
+        template = file.read_text()
+        assert yaml.safe_load(template) == {}
+        assert f'# "{field}":' in template and files[name] in template
+        assert 'inventoryKey' not in template
+        reject("template-collision-" + file.stem, "template", ["-e", stage, "--file", name], 3, "already exists")
+        file.write_bytes(original)
+    assert read_tree(checkout) == before
+    reject("template-unlisted", "template", ["-e", "test", "--file", "inventory/ignored.database.yaml"], 4,
+           "selected by the stage plan")
+    reject("template-traversal", "template", ["-e", "test", "--file", "stages/../stages/common.yaml"], 4)
+    for label, destination in [("sibling", "deployments/billing/new.yaml"), ("neighbor-output", "published/billing/new.yaml"),
+                               ("alias", "stage-alias/new.yaml")]:
+        if label == "alias":
+            (checkout / "stage-alias").symlink_to(checkout / "stages", target_is_directory=True)
+        changed = copy.deepcopy(project)
+        changed["stages"]["test"]["environment"] = destination
+        write_yaml(project_path, changed)
+        reject("template-" + label, "template", ["-e", "test"], 3, "OUTPUT_PROTECTION")
+        assert not (checkout / destination).exists()
+    write_yaml(project_path, project)
+    billing_path = checkout / "deployments/billing/schelm.yaml"
+    billing = yaml.safe_load(billing_path.read_text())
+    billing["operationsProject"] = "billing-ops.schelm.yaml"
+    write_yaml(checkout / billing["operationsProject"], project)
+    write_yaml(billing_path, billing)
+    project_path.unlink()
+    descriptor.pop("operationsProject")
+    # Use the embedded stock stage convention while retaining the admitted profile.
+    descriptor["operations"] = {"operatorProfiles": project["operatorProfiles"]}
+    write_yaml(descriptor_path, descriptor)
+    run(args, "workbench-init", cli, "ops", "init", checkout, *orders, environment=authoring)
+    assert yaml.safe_load(project_path.read_text()) == descriptor["operations"]
+    reject("init-collision", "init", [], 3, "already exists")
+    (args.output / "workbench-qualification.json").write_text(json.dumps({
+        "engine": args.engine, "manifests": args.manifests,
+        "archiveSha256": digest(args.archive.read_bytes()), "unavailableApplicationSha256": app_hash,
+        "operatorOnlyStages": ["test", "prod"],
+    }, indent=2) + "\n")
 
 
 def read_tree(directory):

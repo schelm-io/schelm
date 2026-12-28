@@ -18,6 +18,7 @@ class Invocation {
     RenderInvocation render
     SchemasInvocation schemas
     PromoteInvocation promote
+    OpsInvocation ops
 
     @Cluster(includeNulls = false)
     Map<String, Operation> getCommands() { [:] }
@@ -119,6 +120,58 @@ class RenderInvocation extends CheckoutOperation {
     /** Complete output directory; omission selects one YAML artifact on stdout. */
     @Validate({ it == null || !it.isBlank() })
     String output
+}
+
+/** Validate or author Operations from a reviewed deployment selection. */
+@DSL
+class OpsInvocation extends Operation {
+    /** Select validate, init, template, schemas or ide. */
+    @CliSyntax(position = 0)
+    @Struct.Required @Required
+    OpsAction action
+
+    /** GitOps checkout containing the selected deployment. */
+    @CliSyntax(position = 1)
+    @Struct.Required
+    @Validate({ it != null && !it.isBlank() })
+    String checkout
+
+    /** Select deployments/<name>/schelm.yaml, with its own schelm.lock. */
+    @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
+    String deployment
+
+    /** Stage required by validate and template. */
+    @CliSyntax(options = ['-e', '--environment'])
+    @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
+    String environment
+
+    /** Checkout-relative YAML file selected by the stage plan. Template defaults to the Environment file. */
+    @Validate({ it == null || !it.isBlank() })
+    String file
+
+    /** Reviewable association output for vscode or intellij. Required by ide. */
+    OpsEditor editor
+
+    @Validate
+    void optionsForAction() {
+        assert (environment != null) == (action in [OpsAction.VALIDATE, OpsAction.TEMPLATE]):
+            'Select --environment for validate or template'
+        assert file == null || action == OpsAction.TEMPLATE: 'Use --file with template'
+        assert (editor != null) == (action == OpsAction.IDE): 'Select --editor for ide'
+    }
+}
+
+enum OpsAction {
+    @Struct.Name('validate') VALIDATE,
+    @Struct.Name('init') INIT,
+    @Struct.Name('template') TEMPLATE,
+    @Struct.Name('schemas') SCHEMAS,
+    @Struct.Name('ide') IDE
+}
+
+enum OpsEditor {
+    @Struct.Name('vscode') VSCODE,
+    @Struct.Name('intellij') INTELLIJ
 }
 
 /** Promote a finished local compiled Package without rebuilding executable components. */

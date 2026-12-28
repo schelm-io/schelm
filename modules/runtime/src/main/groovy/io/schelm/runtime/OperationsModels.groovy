@@ -46,7 +46,15 @@ final class OperationsModels {
         this.override = override
     }
 
-    static OperationsModels admit(PreparedProduct product, Class<?> environment, ClassLoader loader, OperationsSources sources) {
+    static OperationsModels admit(PreparedProduct product, ClassLoader loader, OperationsSources sources) {
+        Class<?> environment = product.metadata().rootType('environment', Environment, loader)
+        PackageRendererLoader.requireRootSource(environment, product.role('environmentJar'), 'environmentJar')
+        product.descriptor().providesContracts().each { id, offer ->
+            offer.types.each { name ->
+                PackageRendererLoader.requireRootSource(Class.forName(name, false, loader),
+                    product.directory().resolve(offer.jar), "contract $id")
+            }
+        }
         def roots = product.descriptor().schema().roots
         PackagedSchemas.verifyFragmentSchemas(product)
         Map<String, Root> fragments = [:]
@@ -68,9 +76,8 @@ final class OperationsModels {
     }
 
     /** Link without initialization to check the same compiled Builder contract during schema export. */
-    static void verifyOverlay(PreparedProduct application, PreparedProduct operator) {
-        URL[] urls = (application.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[]
-        new URLClassLoader(urls, OperationsModels.class.classLoader).withCloseable { loader ->
+    static void verifyOverlay(PreparedProduct operator) {
+        withOperatorLoader(operator) { loader ->
             try {
                 def type = operator.metadata().rootType('environment', Environment, loader)
                 PackageRendererLoader.requireRootSource(type, operator.role('environmentJar'), 'environmentJar')
@@ -80,6 +87,48 @@ final class OperationsModels {
                 throw failure
             } catch (Exception | LinkageError failure) {
                 throw new PackageVerificationException('Cannot admit the compiled Environment stage overlay', failure)
+            }
+        }
+    }
+
+    /** Check the runtime roots for a template without running Package constructors or Model defaults. */
+    static void verifyTemplateRoots(PreparedProduct operator, OperationsSources sources) {
+        try {
+            withOperatorLoader(operator) { loader -> admit(operator, loader, sources) }
+        } catch (Exception | LinkageError | AssertionError failure) {
+            throw new ModelRenderFailure(ModelRenderFailure.Stage.PACKAGE_LOADING, [], failure)
+        }
+    }
+
+    private static <T> T withOperatorLoader(PreparedProduct operator, Closure<T> action) {
+        URL[] urls = operator.jars().collect { it.toURI().toURL() } as URL[]
+        new URLClassLoader(urls, OperationsModels.class.classLoader).withCloseable(action)
+    }
+
+    /** Complete the same Environment and effective inventory as render using only Operator JARs. */
+    static List<String> validate(PreparedProduct operator, OperationsSources sources, Path checkout, String stageName) {
+        def jars = operator.jars()
+        withOperatorLoader(operator) { loader ->
+            Thread thread = Thread.currentThread()
+            ClassLoader previous = thread.contextClassLoader
+            thread.contextClassLoader = loader
+            def diagnostics = ModelValidationDiagnostics.capture()
+            def stage = ModelRenderFailure.Stage.PACKAGE_LOADING
+            try {
+                def models = admit(operator, loader, sources)
+                diagnostics.clear()
+                stage = ModelRenderFailure.Stage.ENVIRONMENT_MODEL
+                def environment = models.construct(sources, checkout, stageName, loader)
+                stage = ModelRenderFailure.Stage.FACT_INVENTORY
+                return environment.factInventory(sources.environment().absolutePath).facts.keySet().sort()
+            } catch (Exception | LinkageError | AssertionError failure) {
+                def facts = diagnostics.project(failure)
+                if (facts.empty && stage == ModelRenderFailure.Stage.ENVIRONMENT_MODEL)
+                    facts = AuthoredConversionDiagnostic.project(failure, loader, jars)
+                throw new ModelRenderFailure(stage, facts, failure)
+            } finally {
+                diagnostics.close()
+                thread.contextClassLoader = previous
             }
         }
     }

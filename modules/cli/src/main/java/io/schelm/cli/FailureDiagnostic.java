@@ -77,6 +77,8 @@ public final class FailureDiagnostic {
         var visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         Throwable current = failure;
         for (int depth = 0; current != null && depth < 12 && visited.add(current); depth++, current = current.getCause()) {
+            if (current instanceof WorkbenchProblem problem)
+                err.println("schelm: " + problem.getMessage());
             if (current instanceof io.schelm.api.FactRegistrationFailure fact)
                 err.println("schelm: " + (fact.getRepeatedInstance() ? "Repeated Fact instance" : "Duplicate Fact key")
                         + " " + identifier(fact.getKey()) + " at " + identifier(fact.getFirstOrigin(), 1026)

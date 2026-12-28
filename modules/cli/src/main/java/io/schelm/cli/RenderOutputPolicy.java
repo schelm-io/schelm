@@ -49,15 +49,19 @@ public final class RenderOutputPolicy {
     static void protectPaths(Path checkout, Path output, List<Path> protectedInputs) throws IOException {
         protectCheckout(checkout, output);
         var planned = ArtifactPublisher.publicationPaths(output);
+        for (Path path : List.of(planned.destination(), planned.staging(), planned.backup())) {
+            protectPath(path, protectedInputs);
+        }
+    }
+
+    static void protectPath(Path affected, List<Path> protectedInputs) throws IOException {
+        Path selected = resolvedPath(affected);
         for (Path protectedInput : protectedInputs) {
             Path original = protectedInput.toAbsolutePath().normalize();
             Path resolved = resolvedPath(original);
-            for (Path affected : List.of(planned.destination(), planned.staging(), planned.backup())) {
-                Path selected = resolvedPath(affected);
-                if (overlaps(affected, original) || overlaps(selected, resolved)
-                        || Files.exists(selected) && Files.exists(resolved) && Files.isSameFile(selected, resolved))
-                    throw new IllegalArgumentException("Output publication overlaps a protected checkout path: " + original);
-            }
+            if (overlaps(affected, original) || overlaps(selected, resolved)
+                    || Files.exists(selected) && Files.exists(resolved) && Files.isSameFile(selected, resolved))
+                throw new IllegalArgumentException("Output publication overlaps a protected checkout path: " + original);
         }
     }
 

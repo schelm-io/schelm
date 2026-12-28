@@ -431,3 +431,56 @@ that request with the selected level, and the same policy applies before a Model
 exists when parsing fails. The host binds the validated operation to a typed
 handler. The checkout's `schelm.yaml` is read by the selected service as a
 separate `GitOpsDescriptor` Model.
+
+## Operations workbench
+
+Run `resolve` and review the deployment's `schelm.lock` once before using the
+workbench. Every command uses the selected deployment's lock and verified local
+Operator cache, with the same embedded or standalone Operations project and
+Operator profile as render. Add `--deployment orders` to select
+`deployments/orders/schelm.yaml` in a shared checkout.
+
+```sh
+schelm ops validate ./gitops -e prod
+schelm ops init ./gitops
+schelm ops template ./gitops -e prod
+schelm ops schemas ./gitops
+schelm ops ide ./gitops --editor vscode
+schelm ops ide ./gitops --editor intellij
+```
+
+- **Validate** completes the selected Environment and its listed shared and
+  stage fragments, applies its optional overlay, and verifies the effective Fact
+  inventory. A successful report includes `validated: operations`, the stage,
+  Operator profile and effective Fact keys. Application inputs, role assignments,
+  joint preparation and renderer output are outside this result.
+- **Init** copies an embedded project to `ops.schelm.yaml` for review. Stock
+  conventions such as `environments/<stage>.yaml` stay implicit unless the
+  embedded plan declares explicit paths. A deployment selects the standalone
+  file once you replace its embedded `operations` block with
+  `operationsProject: ops.schelm.yaml`. An already selected standalone project is
+  reported by path.
+- **Template** creates one **missing** YAML Model with a schema-derived field
+  outline and an empty mapping. It defaults to the stage's Environment. To
+  create a listed group, keyed Fact body or partial overlay instead, pass
+  `--file <checkout-relative-path>` for that stage. The project plan supplies
+  keyed root identities. Fill in the applicable fields before running validation.
+- **Schemas** writes the generated `ops-schemas/` directory beside the selected
+  deployment descriptor. It includes the original Operator schema resources,
+  partial stage schema when used, and checkout-relative `associations.yaml`.
+  Schema export verifies data and schema ownership, plus compiled overlay
+  metadata where selected. Runtime role, factory and Model checks run under
+  `ops validate`. Use the top-level `schelm schemas` for the whole deployment.
+
+Run `ops schemas` before using the printed editor associations. Open the checkout
+root as the workspace or project. For VS Code, review and copy the entries into
+the existing `yaml.schemas` workspace setting used by the Red Hat YAML
+extension. For IntelliJ IDEA, use the printed **Schema file**, **File**, and
+**File path pattern** values in **JSON Schema Mappings**. Both commands print to
+stdout and leave editor settings under your control.
+[Red Hat YAML association formats](https://github.com/redhat-developer/vscode-yaml#using-yamlschemas)
+[JetBrains JSON Schema mappings](https://www.jetbrains.com/help/idea/json.html#ws_json_using_schemas)
+
+The [executable authoring example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
+covers these commands in **author and validate Operations from a reviewed
+deployment lock without Application bytes**.

@@ -6,6 +6,7 @@ import io.schelm.cli.invocation.DiagnosticLevel;
 import io.schelm.cli.invocation.Invocation;
 import io.schelm.cli.invocation.InvocationCli;
 import io.schelm.cli.invocation.Operation;
+import io.schelm.cli.invocation.OpsInvocation;
 import io.schelm.cli.invocation.PromoteHandler;
 import io.schelm.cli.invocation.PromoteInvocation;
 import io.schelm.cli.invocation.RenderHandler;
@@ -118,6 +119,7 @@ public final class SchelmCli {
                         request.getPasswordEnv(), request.getPasswordFile(), environment);
                 GitOpsRenderer.resolve(checkout, request.getDeployment(), authentication);
             });
+            case OpsInvocation request -> context -> new OperationsWorkbench().execute(request, context.out());
             case SchemasInvocation request -> new SchemasHandler(request, GitOpsRenderer::schemas);
             case RenderInvocation request -> RenderHandler.selectedDeployment(request, GitOpsRenderer::renderTo, new RenderOutputPolicy());
             default -> throw new IllegalStateException("No explicitly bound handler");

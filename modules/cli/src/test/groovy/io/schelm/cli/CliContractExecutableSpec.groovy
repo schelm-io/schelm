@@ -458,7 +458,7 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
         then:
         result.code == 2
         result.out.empty
-        result.err.contains('Select resolve, render, schemas or promote')
+        result.err.contains('Select resolve, render, schemas, promote or ops')
         result.err.contains('\tat ')
         result.err.contains('KlumCli$InputFailure')
         !result.err.contains('SECRET_')

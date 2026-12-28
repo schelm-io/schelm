@@ -46,6 +46,7 @@ public final class GitOpsRenderer {
         List<Path> protectedInputs = destination == null ? List.of() : stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
             var exclusions = input.protectedInputs();
             exclusions.add(input.schemaDirectory());
+            exclusions.add(input.operationsSchemaDirectory());
             exclusions.addAll(input.neighbors());
             input.requireOwnedOutput(destination);
             return exclusions;
@@ -60,17 +61,12 @@ public final class GitOpsRenderer {
 
         var sources = stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             var application = CheckoutDeployment.requireInput(input.local(models.getApplication()));
-            var operations = new OperationsFilePlan(input, resolved.operator().descriptor()).select(environmentName).sources();
-            var operationFiles = new ArrayList<File>();
-            operationFiles.add(operations.environment());
-            if (operations.overlay() != null) operationFiles.add(operations.overlay());
-            for (var fragment : operations.shared()) operationFiles.add(fragment.source());
-            for (var fragment : operations.stage()) operationFiles.add(fragment.source());
-            for (var file : operationFiles) CheckoutDeployment.requireInput(file.toPath());
+            var operations = new OperationsFilePlan(input, resolved.operator().descriptor()).select(environmentName);
+            var operationFiles = operations.requireFiles();
             String selectedAssignments = models.getFactAssignments().get(environmentName);
             File assignments = selectedAssignments == null ? null : CheckoutDeployment.requireInput(input.local(selectedAssignments));
             var selected = new ArrayList<>(List.of(input.descriptor(), application.toPath()));
-            for (var file : operationFiles) selected.add(file.toPath());
+            selected.addAll(operationFiles);
             if (input.projectFile() != null) selected.add(input.projectFile());
             if (assignments != null) selected.add(assignments.toPath());
             for (String value : models.getInputs().values()) {
@@ -78,7 +74,7 @@ public final class GitOpsRenderer {
                 if (Files.isRegularFile(path)) selected.add(path);
             }
             OperationsFilePlan.requireDistinct(selected);
-            return new ModelFiles(application, operations, assignments);
+            return new ModelFiles(application, operations.sources(), assignments);
         });
 
         var render = input.deployment().getRender();

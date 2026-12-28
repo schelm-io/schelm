@@ -43,7 +43,22 @@ final class OperationsFilePlan {
                         : deployment.projectFile().toFile(), "routes", "Unknown Operator fragment root in route " + route);
     }
 
-    record Stage(OperationsSources sources, Map<Path, String> schemas) {}
+    record Stage(OperationsSources sources, Map<Path, String> schemas) {
+        List<Path> paths() {
+            var paths = new ArrayList<Path>();
+            paths.add(sources.environment().toPath());
+            if (sources.overlay() != null) paths.add(sources.overlay().toPath());
+            sources.shared().forEach(fragment -> paths.add(fragment.source().toPath()));
+            sources.stage().forEach(fragment -> paths.add(fragment.source().toPath()));
+            return paths;
+        }
+
+        List<Path> requireFiles() throws IOException {
+            var paths = paths();
+            for (var path : paths) CheckoutDeployment.requireInput(path);
+            return paths;
+        }
+    }
 
     Stage select(String name) throws IOException {
         var config = deployment.project().getStages().get(name);
