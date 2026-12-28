@@ -100,6 +100,39 @@ class AppOpPreparationSpec extends Specification {
             [RunKey.forType(DatabaseDetails).name(), 'example/other-database'] as Set
     }
 
+    def 'invalid Provides declarations report the authored member before invocation: #view.class.simpleName'() {
+        when:
+        prepareView(view)
+
+        then:
+        def failure = thrown(PreparedProvisionFailure)
+        failure.reason() == reason
+        failure.packageId() == 'example'
+        failure.conflicting() == null
+        failure.declaration().relationship() == view.class.name + '#database'
+        failure.declaration().contract() == contract.name
+
+        where:
+        view                        | reason                                               | contract
+        new PrivateGetterView()     | PreparedProvisionFailure.Reason.INVALID_METHOD       | DatabaseDetails
+        new StaticGetterView()      | PreparedProvisionFailure.Reason.INVALID_METHOD       | DatabaseDetails
+        new ParameterizedView()     | PreparedProvisionFailure.Reason.INVALID_METHOD       | DatabaseDetails
+        new PrimitiveGetterView()   | PreparedProvisionFailure.Reason.INVALID_METHOD       | Integer.TYPE
+        new ContradictoryTypeView() | PreparedProvisionFailure.Reason.INCOMPATIBLE_RETURN  | DatabaseDetails
+    }
+
+    def 'a failing Provides getter preserves the original authored runtime failure'() {
+        given:
+        def expected = new IllegalStateException('database unavailable')
+
+        when:
+        prepareView(new FailingDatabaseView(failure: expected))
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.is(expected)
+    }
+
     def 'a class from another loader reports the rejected provision using the nominal contract'() {
         given:
         def exporting = new GroovyClassLoader(getClass().classLoader)
@@ -172,6 +205,33 @@ class AppOpPreparationSpec extends Specification {
 
     static final class ConflictingDatabaseView implements DatabaseProvider, OtherDatabaseProvider {
         @Override DatabaseDetails getDatabaseDetails() { throw new AssertionError('conflict reached the getter') }
+    }
+
+    static final class PrivateGetterView {
+        @Provides private DatabaseDetails database() { throw new AssertionError('private getter was invoked') }
+    }
+
+    static final class StaticGetterView {
+        @Provides static DatabaseDetails database() { throw new AssertionError('static getter was invoked') }
+    }
+
+    static final class ParameterizedView {
+        @Provides DatabaseDetails database(String name) { throw new AssertionError('parameterized getter was invoked') }
+    }
+
+    static final class PrimitiveGetterView {
+        @Provides int database() { throw new AssertionError('primitive getter was invoked') }
+    }
+
+    static final class ContradictoryTypeView {
+        @Provides(type = DatabaseDetails)
+        String database() { throw new AssertionError('incompatible getter was invoked') }
+    }
+
+    static final class FailingDatabaseView implements DatabaseProvider {
+        RuntimeException failure
+
+        @Override DatabaseDetails getDatabaseDetails() { throw failure }
     }
 
     static final class Preparer implements AppOpPreparer<Source, Platform> {

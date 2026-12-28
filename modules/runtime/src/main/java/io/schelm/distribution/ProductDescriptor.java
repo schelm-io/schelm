@@ -138,6 +138,7 @@ public record ProductDescriptor(PackageSchema schema) {
     public String environmentType() { return schema.getRoots().getEnvironment() == null ? null : schema.getRoots().getEnvironment().getType(); }
     public String environmentsType() { return schema.getRoots().getEnvironments() == null ? null : schema.getRoots().getEnvironments().getType(); }
     public String overridesType() { return schema.getRoots().getOverrides() == null ? null : schema.getRoots().getOverrides().getType(); }
+    @SuppressWarnings("java:S2583") // A valid Operator Package has no preparation declaration.
     public String preparerType() { return schema.getPreparation() == null ? null : schema.getPreparation().getType(); }
     public boolean scriptRenderer() { return schema.getRenderer() != null && schema.getRenderer().getScript() != null; }
     public String scriptBundle() { return scriptRenderer() ? schema.getRenderer().getScript().getBundle() : null; }
@@ -159,11 +160,16 @@ public record ProductDescriptor(PackageSchema schema) {
             case "environmentJar" -> schema.getRoots().getEnvironment() == null ? null : schema.getRoots().getEnvironment().getJar();
             case "environmentsJar" -> schema.getRoots().getEnvironments() == null ? null : schema.getRoots().getEnvironments().getJar();
             case "overridesJar" -> schema.getRoots().getOverrides() == null ? null : schema.getRoots().getOverrides().getJar();
-            case "preparerJar" -> schema.getPreparation() == null ? null : schema.getPreparation().getJar();
+            case "preparerJar" -> preparerJar();
             case "rendererJar" -> schema.getRenderer() == null ? null : schema.getRenderer().getJar();
             default -> throw new IllegalArgumentException("Unknown product JAR role: " + role);
         };
     }
+    @SuppressWarnings("java:S2583") // A valid Operator Package has no preparation JAR to report.
+    private String preparerJar() {
+        return schema.getPreparation() == null ? null : schema.getPreparation().getJar();
+    }
+
     public PackageMetadata metadata() {
         Map<String, String> roots = new LinkedHashMap<>();
         if (applicationType() != null) roots.put("application", applicationType());

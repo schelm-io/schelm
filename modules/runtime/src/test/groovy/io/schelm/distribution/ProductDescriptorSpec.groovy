@@ -203,6 +203,8 @@ class ProductDescriptorSpec extends Specification {
         application.toStruct().keySet().toList() == ['format', 'representation', 'runtime', 'kind', 'id', 'version',
                                                    'jars', 'roots', 'preparation', 'renderer', 'targets', 'scripts']
         operator.toStruct() == operatorInput
+        operator.preparerType() == null
+        operator.roleJar('preparerJar') == null
         !operator.toStruct().containsKey('renderer')
         !operator.toStruct().containsKey('provided')
         !operator.toStruct().roots.containsKey('application')
