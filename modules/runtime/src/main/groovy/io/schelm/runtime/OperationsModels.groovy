@@ -135,9 +135,10 @@ final class OperationsModels {
             }
         }
         def inventory = collector.finish(baseOrigin, inlineSources)
+        def childSlots = override.childMembers
         ModelFileLoader.fromMap(environment.type(), base, baseFile.absolutePath, stage, [externalFacts: inventory]) {
             KlumBuilder builder = delegate as KlumBuilder
-            override.childMembers.each { name, storage ->
+            childSlots.each { name, storage ->
                 if (input.containsKey(name) && InvokerHelper.getProperty(builder, storage) != null)
                     throw new OperationsSourceFailure(overlayFile, name, 'Owned child is already present on the active Environment Builder', baseFile)
             }
