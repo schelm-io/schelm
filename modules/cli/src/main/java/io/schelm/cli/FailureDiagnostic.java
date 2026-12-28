@@ -73,8 +73,8 @@ public final class FailureDiagnostic {
         for (int depth = 0; current != null && depth < 12 && visited.add(current); depth++, current = current.getCause()) {
             if (current instanceof io.schelm.api.FactRegistrationFailure fact)
                 err.println("schelm: " + (fact.getRepeatedInstance() ? "Repeated Fact instance" : "Duplicate Fact key")
-                        + " '" + identifier(fact.getKey()) + "' at " + identifier(fact.getFirstOrigin())
-                        + " and " + identifier(fact.getSecondOrigin()));
+                        + " " + identifier(fact.getKey()) + " at " + identifier(fact.getFirstOrigin(), 1026)
+                        + " and " + identifier(fact.getSecondOrigin(), 1026));
             if (current instanceof io.schelm.runtime.DeclaredInputFailure input) {
                 String context = "schelm: declared input=" + identifier(input.name());
                 if (input.source() != null) context += "; source=" + identifier(new java.io.File(input.source()).getName())

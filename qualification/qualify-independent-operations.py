@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Build once, then run independently compiled Operations products against the installed CLI."""
 import argparse
-import hashlib
 import copy
+import hashlib
+import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 from zipfile import ZipFile
 
 import yaml
+from jsonschema import Draft4Validator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -187,6 +190,8 @@ final class Preparer implements AppOpPreparer<Orders, Environment> {{
     Object prepare(PackageMetadata metadata, Orders app, Environment selected, FactBindings bindings) {{
         AuditFacts primary = bindings.require('database', 'database', null, AuditFacts)
         assert selected.facts.values().any {{ it.is(primary) }}
+        assert primary.class.packageName == selected.class.packageName
+        assert primary.class.protectionDomain.codeSource.location == selected.class.protectionDomain.codeSource.location
         assert AuditFacts.is(Class.forName(AuditFacts.name, false, Thread.currentThread().contextClassLoader))
         assert new File(AuditFacts.protectionDomain.codeSource.location.toURI()).name == 'records-contract-1.0.jar'
         assert RecordsSupplier.release() == '{'2.0' if audit else '1.0'}'
@@ -293,7 +298,10 @@ final class RecordsSupplier {{
             descriptor = yaml.safe_load(archive.read("package.yaml"))
             offer = descriptor["providesContracts"][CONTRACT]
             assert archive.read(offer["jar"]) == (c1 if contract_version == "1.0" else c2).read_bytes()
-            assert descriptor["roots"]["environment"]["type"] == qualified
+            owner = descriptor["roots"]["environment"]
+            assert owner["type"] == qualified
+            with ZipFile(io.BytesIO(archive.read(owner["jar"]))) as implementation:
+                assert f"records/ops/{name}/Endpoint.class" in implementation.namelist()
         operators[name] = (package, info, member)
     assert application["orders"].read_bytes() == frozen
     application["inventory-only"] = project(args, "inventory-only", ORDERS_VERSION, app_source(False),
@@ -420,6 +428,7 @@ def exercise(args, cli, apps, operators, frozen):
         for phase, stage in [("test", "test"), ("prod", "prod"), ("replay-test", "test")]:
             run(args, name + "-render-" + phase, cli, "render", checkout, *selection, "-e", stage)
             rendered = (checkout / "published/orders/application.yaml").read_bytes()
+            (args.output / f"{name}-{phase}.yaml").write_bytes(rendered)
             assert f"primary.{stage}.internal".encode() in rendered
             if stage in equivalent:
                 assert equivalent[stage] == rendered
@@ -519,7 +528,9 @@ def exercise(args, cli, apps, operators, frozen):
                      dict(original, local={"databases": {"primary": {"host": "other.test"}}}), "Duplicate Fact key")]:
                 write_yaml(assignment, {"roles": roles})
                 write_yaml(source, document)
-                run(args, f"rejected-{label}", cli, "render", checkout, "-e", "test", expected=5, contains=(advice,))
+                origins = ("#/inventory/databases/primary", "#/local/databases/primary") if label == "duplicates" else ()
+                run(args, f"rejected-{label}", cli, "render", checkout, "-e", "test", expected=5,
+                    contains=(advice, *origins))
                 assert read_tree(published) == before
             write_yaml(source, original)
             write_yaml(assignment, {"roles": {"database": "primary", "records.audit": "audit"}})
@@ -572,9 +583,26 @@ def exercise(args, cli, apps, operators, frozen):
     write_yaml(zero / "stages/test.yaml", dict(stage_document("test", "services"),
         local={"services": {"primary": {"host": "other.test"}}}))
     run(args, "zero-consumers-eager-duplicates", cli, "render", zero, "--deployment", "orders", "-e", "test",
-        expected=5, contains=("FACT_INVENTORY", "Duplicate Fact key"))
+        expected=5, contains=("FACT_INVENTORY", "Duplicate Fact key", "#/inventory/services/primary", "#/local/services/primary"))
     assert read_tree(zero / "published/orders") == prior
+    verify_config_map(equivalent)
     verify_promotion(args, cli, apps["orders"], operators["a2"], equivalent["test"])
+
+
+def verify_config_map(equivalent):
+    definitions = Path(os.environ["SCHELM_MANIFESTS_DIR"]) / "libraries/kubernetes/definitions"
+    pin, = json.loads((definitions / "sources.json").read_text())
+    original = (definitions / pin["file"]).read_bytes()
+    assert digest(original) == pin["sha256"]
+    validator = Draft4Validator({"$ref": "#/definitions/io.k8s.api.core.v1.ConfigMap",
+                                 "definitions": json.loads(original)["definitions"]})
+    documents = {stage: yaml.safe_load(output) for stage, output in equivalent.items()}
+    for document in documents.values():
+        validator.validate(document)
+    test, prod = documents["test"], documents["prod"]
+    test["data"]["host"] = "primary.prod.internal"
+    test["metadata"]["annotations"]["schelm.io/environment"] = "prod"
+    assert test == prod
 
 
 def verify_promotion(args, cli, application, operator, expected):
