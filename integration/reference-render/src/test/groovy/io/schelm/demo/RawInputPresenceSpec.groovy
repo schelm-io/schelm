@@ -31,7 +31,7 @@ class RawInputPresenceSpec extends Specification {
         given:
         File source = new File(directory, 'application.yaml')
         source.text = 'workload: {replicas: 2}\n'
-        def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
+        def selected = ReferenceInputs.environment('test')
 
         when:
         def application = ModelFileLoader.load(OrderApplication, source, [:]) {
@@ -48,7 +48,7 @@ class RawInputPresenceSpec extends Specification {
 
     def 'active Builder application does not enforce JSON Schema input presence'() {
         given:
-        def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
+        def selected = ReferenceInputs.environment('test')
 
         when:
         def application = OrderApplication.Create.With {

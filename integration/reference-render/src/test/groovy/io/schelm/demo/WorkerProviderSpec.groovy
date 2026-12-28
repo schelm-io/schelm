@@ -20,7 +20,7 @@ import spock.lang.Specification
 class WorkerProviderSpec extends Specification {
     def 'Worker resource consumer honors child visibility and rejects #count exposed Kafka paths'() {
         given:
-        def selected = ReferenceInputs.workerEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
+        def selected = ReferenceInputs.environment('test')
         def worker = ReferenceInputs.application('worker')
         def app = RenderQueryApplication.Create.With {
             version '1'
@@ -32,7 +32,7 @@ class WorkerProviderSpec extends Specification {
         }
 
         when:
-        SupplierKafkaProjection.prepare(WorkerPackage.METADATA, selected, app, FactBindings.forPackage(selected, 'order-worker'))
+        SupplierKafkaProjection.prepare(WorkerPackage.METADATA, selected, app, FactBindings.forPackage(selected, 'order-worker', null))
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -46,8 +46,7 @@ class WorkerProviderSpec extends Specification {
 
     def 'nested Worker Domain preserves selected Facts and provenance in #stage'() {
         given:
-        def shared = ReferenceInputs.sharedEnvironments()
-        def selected = ReferenceInputs.workerEnvironments(shared).environments[stage]
+        def selected = ReferenceInputs.environment(stage)
         def application = ReferenceInputs.application('worker')
         def view = ReferenceInputs.prepare('worker', selected, application).view()
         def messaging = application.services.messaging
@@ -73,7 +72,6 @@ class WorkerProviderSpec extends Specification {
         support.structure.owningRelationship.orElseThrow() == relationship
         support.constructionPath == constructionPath
         support.modelPath == modelPath
-        !selected.is(shared.environments[stage])
 
         where:
         stage << ['test', 'prod']

@@ -16,7 +16,7 @@ class DeclaredInputContractSpec extends Specification {
     def 'dependencies distinguish selected bytes source and omitted optional input before Application construction'() {
         expect:
         withPlan { plan, source ->
-            def constructed = plan.construct(directory.resolve('schelm.yaml'), [topicCatalog:'topics.json'])
+            def constructed = plan.construct(directory, [topicCatalog:'topics.json'])
             def dependencies = constructed.dependencies()
             assert dependencies*.name() == ['topicCatalog','extraCatalog']
             assert dependencies[0].source() == source.toPath()
@@ -33,7 +33,7 @@ class DeclaredInputContractSpec extends Specification {
     def 'shared relative sources use the descriptor directory independently of process cwd'() {
         expect:
         withPlan { plan, source ->
-            def result = plan.construct(directory.resolve('deployments/north/schelm.yaml'), [topicCatalog:'../../topics.json'])
+            def result = plan.construct(directory, [topicCatalog:'topics.json'])
             assert result.dependencies()[0].source() == source.toPath()
             true
         }
@@ -41,7 +41,7 @@ class DeclaredInputContractSpec extends Specification {
 
     def 'selection never interprets #path as a local relative data source'() {
         when:
-        withPlan { plan, source -> plan.construct(directory.resolve('schelm.yaml'), [topicCatalog:path]) }
+        withPlan { plan, source -> plan.construct(directory, [topicCatalog:path]) }
         then:
         def failure = thrown(DeclaredInputFailure)
         failure.kind() == DeclaredInputFailure.Kind.SOURCE_SELECTION
@@ -53,7 +53,7 @@ class DeclaredInputContractSpec extends Specification {
         when:
         withPlan { plan, source ->
             source.text='{"entries":{"events":{"partitions":0}}}'
-            plan.construct(directory.resolve('schelm.yaml'), selections)
+            plan.construct(directory, selections)
         }
         then:
         def failure = thrown(DeclaredInputFailure)
@@ -74,12 +74,12 @@ class DeclaredInputContractSpec extends Specification {
         File source=directory.resolve('topics.json').toFile()
         source.text='{"entries":{"events":{"partitions":3}}}'
         def declaration=[type:'example.checkoutinputs.TopicCatalog',jar:'lib/inputs.jar',schemas:['example.checkoutinputs.TopicCatalog.schema.json']]
-        def descriptor=ProductDescriptor.fromStruct([format:'1',representation:'compiled',runtime:'1',kind:'application',preparation:[mode:'trivial'],id:'neutral',version:'1',
+        def descriptor=ProductDescriptor.fromStruct([format:'2',representation:'compiled',runtime:'2',kind:'application',preparation:[mode:'trivial'],id:'neutral',version:'1',
             jars:['lib/inputs.jar'],roots:[application:[type:'example.checkoutinputs.CatalogApplication',jar:'lib/inputs.jar']],
             renderer:[type:'example.Renderer',jar:'lib/inputs.jar'],
             inputs:[topicCatalog:declaration+[required:true],extraCatalog:declaration+[required:false]]], 'fixture')
         String pinSource='file:///neutral/application.zip#sha256='+'a'*64
-        def product=new PreparedProduct(descriptor,directory,pinSource)
+        def product=new PreparedProduct(descriptor,directory,pinSource,[:])
 
         new URLClassLoader([jar.toUri().toURL()] as URL[],DeclaredInputs.classLoader).withCloseable { loader ->
             Class app=Class.forName('example.checkoutinputs.CatalogApplication',false,loader)

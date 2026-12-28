@@ -31,8 +31,8 @@ silently left stale. Numeric component evidence retains exact decimal precision,
 that would underflow a binary floating-point representation. Component records
 and dependency evidence remain complete
 and unchanged; promotion does not infer identities or graphs from filenames.
-The finished BOM is schema-validated and its inventory hashes, references and
-provided Operator identity are checked against the actual product.
+The finished BOM is schema-validated. Its inventory hashes, references and
+shared contract identities are checked against the actual product.
 
 The only changed archive members are `package.yaml` and
 `metadata/sbom.cdx.json`. Package id/kind/runtime, defining owners, root types,
@@ -64,52 +64,29 @@ Quiet does not suppress this result. Diagnostics use stderr; failure uses the
 [exit-status catalog](../reference/exit-status.md) (argument syntax errors remain 2). There is no upload,
 publication, GitOps edit, lock refresh or nested CLI call.
 
-## Exact Operator requirements and thin compile metadata
+## Exact shared contracts and compile artifacts
 
-Promotion preserves Application `provided.operator` requirements and their BOM
-component exactly. An Application requiring `ops:3.2.0-rc.1` cannot consume
-promoted `ops:3.2.0`. A compatible Application must explicitly select the latter
-contract before it is built; promotion never retargets that requirement. Images,
-workloads, thin JARs, Maven/Gradle projects and Application/Operator versions
-remain independently owned.
+Promotion preserves shared contract requirements, Operator offers, original JARs
+and their BOM identities and dependency edges.
 
-The outer release designation and the version embedded in the immutable thin
-owner JAR have separate responsibilities.
-
-- The plugin generates thin `version` from the actual compile-artifact identity
-  (its matching thin publication, or project identity when unpublished). Package
-  `packageVersion` does not change that resource or the component's SBOM identity.
-- An Operator producer checks a present thin descriptor's id and Environment type
-  against its outer Environment role. An Application producer checks its required
-  Operator id against the selected thin descriptor and checks that descriptor's
-  Environment type exists in its exact declaring compile JAR. These checks read
-  resources; they do not load the selected classes or claim ABI equivalence.
-- Application `provided.operator.version` independently declares the exact outer
-  product it needs. Ordinary Runtime pair selection enforces that requirement.
-  Producer evidence and BOM retain the original resolved compile dependency
-  coordinate/version; no Final component compilation is claimed.
-
-Thus an Operator Package `3.2.0-rc.1`, whose thin artifact is `2.4.0`, can be
-promoted to `3.2.0` without changing that JAR. A newly built Application can
-explicitly require outer `3.2.0` while compiling against the same unchanged
-`2.4.0` JAR. An Application still requiring outer `3.2.0-rc.1` is rejected against
-Final, including after its own metadata promotion. No aliases, automatic
-requirement retargeting, ABI fingerprints or compatibility registry are involved.
+The outer release designation can advance independently of the bundled JAR
+versions and their SBOM component identities. For example, an Operator Package
+`3.2.0-rc.1` can promote to `3.2.0` with its Environment JAR still at `2.4.0`.
+Operations can select the promoted Operator for an existing Application with a
+new reviewed lock when it offers the exact original shared JARs that Application
+requires.
 
 ## CI release journey
 
 1. Build and qualify an Operator candidate with the normal published Gradle
    Package plugin, for example the external example's
    `-PoperatorPackageVersion=3.2.0-rc.1`. Promote it with target `3.2.0` and retain
-   both products/evidence. Its compile JAR and thin metadata stay `2.4.0`.
-   Build the Application explicitly requiring this Final Operator
-   (`-PrequiredOperatorVersion=3.2.0`, also the example default), against that
-   unchanged thin artifact. Qualify the resulting candidate using ordinary CLI
-   resolve/render with the promoted Operator.
+   both products and their evidence. Its Environment JAR stays at `2.4.0`.
+   Select the promoted Operator in Operations and qualify it with the existing
+   Application using ordinary CLI resolve and render.
    For example the external Application producer under
    `integration/external-producers` accepts
-   `-PpackageVersion=1.2.0-rc.1`; its project/JAR version remains `9.0.0` and its
-   explicit Operator requirement remains `example-ops:3.2.0`.
+   `-PpackageVersion=1.2.0-rc.1`; its project/JAR version remains `9.0.0`.
 2. Retain the qualified candidate ZIP and its qualification evidence. Run the
    command above with target `1.2.0`; retain the resulting ZIP and JSON digest.
    Repeat into a different new output and compare ZIP bytes when qualifying a

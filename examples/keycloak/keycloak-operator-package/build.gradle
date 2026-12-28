@@ -14,6 +14,9 @@ schelmPackage {
     artifactId = productArtifactId
     packageVersion = project.version.toString()
     descriptor = productDescriptor
+    contractExports = ['keycloak.deployment': [
+        artifact: "io.schelm:schelm-keycloak-contract:${schelmEngineVersion}".toString(),
+        types: ['io.schelm.keycloak.contract.KeycloakDeploymentFact']]]
 }
 dependencies {
     bundled project(':operator-fixture')

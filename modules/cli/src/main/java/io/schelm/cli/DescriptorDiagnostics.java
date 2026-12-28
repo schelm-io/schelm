@@ -20,7 +20,7 @@ import java.util.Set;
 /** Bounded advice after the descriptor Schema rejects input. */
 final class DescriptorDiagnostics {
     private static final Set<Class<?>> SECTIONS = Set.of(GitOpsDescriptor.class, PackageSelection.class,
-            ModelSources.class, RenderSelection.class);
+            ModelSources.class, RenderSelection.class, OperationsProject.class);
 
     private DescriptorDiagnostics() {}
 
@@ -53,7 +53,7 @@ final class DescriptorDiagnostics {
     private static void describeSection(Class<?> schema, Map<?, ?> input, String prefix, List<String> facts) {
         var fields = Arrays.stream(schema.getDeclaredFields())
                 .filter(field -> !field.isSynthetic() && !Modifier.isStatic(field.getModifiers()))
-                .filter(field -> field.getType() == String.class || SECTIONS.contains(field.getType()))
+                .filter(field -> field.getType() == String.class || SECTIONS.contains(field.getType()) || field.getType() == Map.class)
                 .sorted(Comparator.comparing(Field::getName)).toList();
         var admitted = fields.stream().map(Field::getName).toList();
         if (input.keySet().stream().anyMatch(key -> !(key instanceof String) || !admitted.contains(key))) {
@@ -73,7 +73,7 @@ final class DescriptorDiagnostics {
                 if (!(value instanceof String string)) facts.add(member + " must be text");
                 else if (mandatoryText && string.isBlank()) facts.add(member + " must not be blank");
             } else if (value instanceof Map<?, ?> section) {
-                describeSection(field.getType(), section, member, facts);
+                if (field.getType() != Map.class) describeSection(field.getType(), section, member, facts);
             } else {
                 facts.add(member + " must be a mapping");
             }

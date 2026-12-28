@@ -1,0 +1,2 @@
+# $schema: ../build/generated/schelm-json-schema/io.schelm.api.FactAssignments.builder-body.schema.json
+roles: {services.messaging: messaging}

@@ -48,21 +48,19 @@ class PackagedSchemasSpec extends Specification {
         then:
         exported[root] == rootBytes
         exported[override] == overrideBytes
-        exported.keySet().containsAll([ops, body, 'io.schelm.api.EnvironmentProvider.schema.json',
+        exported.keySet().containsAll([ops, body, 'io.schelm.api.FactAssignments.builder-body.schema.json',
             'io.schelm.api.KafkaDeploymentInput.builder-body.schema.json'])
         products.application().jars().every { it.bytes == before[it.name] }
     }
 
-    def 'declared concrete Environment inputs cannot silently omit their actual authoring root'() {
+    def 'the Application declares its complete authoring root'() {
         when:
-        PackagedSchemas.extract(products([:], [:], [
-            'roots.overrides': [type: 'example.Inputs', jar: 'lib/app.jar'],
-            'roots.application.schemas': [root]]), [:])
+        PackagedSchemas.extract(products([:], [:], ['roots.application.schemas': [override]]), [:])
 
         then:
         def failure = thrown(PackagedSchemas.SchemaProblem)
-        failure.resource() == override
-        failure.problem().contains('Concrete Environment input authoring resource is not declared')
+        failure.resource() == root
+        failure.problem().contains('Root authoring resource is not declared')
     }
 
     def 'missing declared #resource identifies owning Package and never uses a private same-name resource'() {

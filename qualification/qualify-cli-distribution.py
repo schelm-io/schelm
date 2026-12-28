@@ -63,8 +63,11 @@ def prepare_checkout(checkout, repository):
             shutil.copyfile(model, destination)
     descriptor = yaml.safe_load((checkout / "schelm.yaml").read_text())
     products = {}
-    for role, module in (("applicationPackage", "order-package"), ("operatorPackage", "ops-package")):
-        selected = descriptor[role]
+    selections = {
+        "applicationPackage": (descriptor["applicationPackage"], "order-package"),
+        "operatorPackage": (descriptor["operations"]["operatorProfiles"]["default"]["package"], "ops-package"),
+    }
+    for role, (selected, module) in selections.items():
         package = repository / "io/schelm" / module / selected["version"] / Path(selected["location"]).name
         destination = checkout / selected["location"]
         destination.parent.mkdir(exist_ok=True)
@@ -94,16 +97,16 @@ def prepare_checkout(checkout, repository):
         schema_name, = application_root["schemas"]
         with zipfile.ZipFile(BytesIO(application.read(application_jar))) as schema_jar:
             schema = schema_jar.read(f"META-INF/schelm/json-schema/{schema_name}")
-    model = next((checkout / "models").glob("*.groovy"))
+    model = checkout / "models/test.environment.groovy"
     original = model.read_text()
-    marker = "def defaultEnvironment"
-    assert original.count(marker) == 1
-    tracer = f"""def operatorType = SupplierEnvironment.superclass
+    tracer = f"""
+def loader = Thread.currentThread().contextClassLoader
+def operatorType = Class.forName('{root["type"]}', false, loader)
 assert operatorType.name == '{root["type"]}'
 def definingJar = new File(operatorType.protectionDomain.codeSource.location.toURI())
 assert definingJar.name == '{Path(defining_jar).name}'
 assert java.security.MessageDigest.getInstance('SHA-256').digest(definingJar.bytes).encodeHex().toString() == '{expected}'
-def applicationType = SupplierEnvironment.classLoader.loadClass('{application_root["type"]}')
+def applicationType = Class.forName('{application_root["type"]}', false, loader)
 def applicationJar = new File(applicationType.protectionDomain.codeSource.location.toURI())
 assert applicationJar.name == '{Path(application_jar).name}'
 assert java.security.MessageDigest.getInstance('SHA-256').digest(applicationJar.bytes).encodeHex().toString() == '{application_sha}'
@@ -112,7 +115,7 @@ println 'archive Groovy Model: ' + System.getProperty('schelm.distribution.first
 if (System.getenv('SCHELM_TEST_CANCEL') == 'true') throw new java.util.concurrent.CancellationException()
 if (System.getenv('SCHELM_TEST_SIGNAL') == 'true') Thread.sleep(60_000)
 """
-    model.write_text(original.replace(marker, tracer + "\n" + marker))
+    model.write_text(original + tracer)
     return {path.name: sha256(path.read_bytes()) for path in products.values()}, schema_name, schema
 
 

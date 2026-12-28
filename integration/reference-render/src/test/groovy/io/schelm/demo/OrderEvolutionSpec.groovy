@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.demo
 
-import io.schelm.api.EnvironmentProvider
 import io.schelm.api.ExplicitNamingStrategy
 import io.schelm.api.WriteOnlyTopic
 import io.schelm.consumer.OrderConfigEntriesProjection
@@ -86,7 +85,7 @@ class OrderEvolutionSpec extends Specification {
         OpsEnvironment selected = environment(stage)
         Map<String, String> previousNames = [orderTopic: 'Existing.Orders', resultTopic: 'Existing.Results']
         if (location == 'Fact') {
-            selected = io.schelm.supplier.SupplierEnvironment.Create.With(copyFrom: selected, stage) {
+            selected = io.schelm.ops.OpsEnvironment.Create.With(copyFrom: selected, stage) {
                 messaging {
                     topicNaming ExplicitNamingStrategy.Create.AsBuilder().With { names previousNames }
                 }
@@ -119,7 +118,7 @@ class OrderEvolutionSpec extends Specification {
     }
 
     private static OpsEnvironment environment(String stage) {
-        ReferenceInputs.sharedEnvironments().environments[stage] as OpsEnvironment
+        ReferenceInputs.environment(stage) as OpsEnvironment
     }
 
     private static OrderApplication materialize(OpsEnvironment selected, Closure<?> input = {}) {

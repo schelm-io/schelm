@@ -25,13 +25,10 @@ subprojects {
     def selectedEntries = kafkaPreparation + (project.name == 'sync-service' ? ['main.render.groovy'] : supplierPreparation) + neutralEntries
     def productDescriptor = [
         kind: 'application', id: project.name,
-        roots: [application: [type: 'io.schelm.supplier.NeutralApplication'],
-                environment: [type: 'io.schelm.supplier.SupplierEnvironment'],
-                environments: [type: 'io.schelm.supplier.SupplierEnvironments']],
-        preparation: [mode: 'joint', type: 'io.schelm.supplier.KafkaAppOpPreparer'],
+        roots: [application: [type: 'io.schelm.supplier.NeutralApplication']],
+        preparation: [mode: 'joint', type: 'io.schelm.supplier.NeutralAppOpPreparer'],
         renderer: [script: project.name == 'api-service' ? [bundle: 'manifests/resources.yml'] : [:]],
         scripts: [directory: 'render', entries: selectedEntries, helpers: ['SupplierRender.groovy']],
-        provided: [operator: [id: 'reference-ops', version: project.version.toString()]]
     ]
     configurations { supplierScripts { transitive = false; canBeConsumed = false } }
     dependencies { supplierScripts "io.schelm:schelm-reference-supplier:${schelmEngineVersion}" }
@@ -48,10 +45,7 @@ subprojects {
     dependencies {
         preparationOwner "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
         bundled "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
-        providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
         applicationOwner "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
-        environmentOwner "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
-        environmentsOwner "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
         targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
         targetLibraries "io.schelm:schelm-manifests-strimzi:${schelmManifestsVersion}"
     }

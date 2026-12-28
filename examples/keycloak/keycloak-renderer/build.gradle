@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
     api project(':keycloak-schema')
+    implementation "io.schelm:schelm-keycloak-contract:${schelmEngineVersion}"
     implementation "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
 
     testImplementation project(':operator-fixture')

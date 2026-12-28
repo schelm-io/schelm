@@ -50,7 +50,7 @@ final class DeclaredInputs {
         new DeclaredInputs(product, types)
     }
 
-    Construction construct(Path descriptor, Map<String, String> selections) {
+    Construction construct(Path checkout, Map<String, String> selections) {
         Map declarations = product.descriptor().inputs()
         Set unknown = selections.keySet() - types.keySet()
         if (!unknown.empty) {
@@ -68,7 +68,10 @@ final class DeclaredInputs {
             try {
                 if (value == null || value.isBlank() || Path.of(value).isAbsolute() || value ==~ /^[A-Za-z][A-Za-z0-9+.-]*:.*/)
                     throw new IllegalArgumentException('Expected an explicit relative local file')
-                sources[name] = descriptor.toAbsolutePath().parent.resolve(value).normalize().toFile()
+                Path relative = Path.of(value)
+                if (relative.any { it.toString() == '..' })
+                    throw new IllegalArgumentException('Input path must stay inside the checkout')
+                sources[name] = checkout.toAbsolutePath().resolve(relative).normalize().toFile()
             } catch (IllegalArgumentException failure) {
                 throw new DeclaredInputFailure(SOURCE_SELECTION, name, null, failure)
             }
@@ -80,6 +83,8 @@ final class DeclaredInputs {
                     throw new DeclaredInputFailure(FORMAT, name, source, new IllegalArgumentException("Declared data requires .yaml, .yml or .json"))
                 if (!source.isFile() || !source.canRead())
                     throw new DeclaredInputFailure(SOURCE_ACCESS, name, source, new java.nio.file.NoSuchFileException(source.toString()))
+                if (!source.toPath().toRealPath().startsWith(checkout.toRealPath()))
+                    throw new DeclaredInputFailure(SOURCE_SELECTION, name, source, new IllegalArgumentException('Input alias escapes the checkout'))
             }
         }
         List<Dependency> dependencies = types.collect { name, type ->

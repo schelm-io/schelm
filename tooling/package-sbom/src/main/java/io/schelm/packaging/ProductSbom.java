@@ -28,7 +28,7 @@ import java.util.zip.ZipFile;
 /** Producer-only standard BOM generation. No Model execution or consumer dependency resolution. */
 public final class ProductSbom {
     public static final String PATH = "metadata/sbom.cdx.json";
-    private static final String SUBJECT = "schelm-package", OPERATOR = "required-operator";
+    private static final String SUBJECT = "schelm-package";
 
     /** Resolver/publication identity, never inferred from a filename. PURL may be absent. */
     public record Identity(String group, String name, String version, String purl) {}
@@ -72,7 +72,7 @@ public final class ProductSbom {
         Map<String, Component> components = new TreeMap<>();
         Set<String> locations = new HashSet<>();
         for (Artifact artifact : evidence.artifacts()) {
-            require(!Set.of(SUBJECT, OPERATOR).contains(artifact.ref()), "Reserved artifact reference");
+            require(!SUBJECT.equals(artifact.ref()), "Reserved artifact reference");
             boolean external = artifact.location() == null;
             require(external == (artifact.file() == null), "Artifact needs both location and source file");
             Component c = component(artifact.ref(), Component.Type.LIBRARY,
@@ -84,6 +84,13 @@ public final class ProductSbom {
             if (external) {
                 require(artifact.suppliedBy() != null && !artifact.suppliedBy().isEmpty(), "External requirement has no provider");
                 c.setDescription("Required from " + String.join(", ", new TreeSet<>(artifact.suppliedBy())) + "; not bundled or deployment-pinned");
+                if (artifact.suppliedBy().contains("shared contract")) {
+                    var digests = descriptor.requiresContracts().values().stream()
+                            .filter(requirement -> requirement.getArtifact().equals(coordinate(c)))
+                            .map(requirement -> requirement.getSha256()).distinct().toList();
+                    require(digests.size() == 1, "Missing or inconsistent exact shared contract digest for " + coordinate(c));
+                    c.setHashes(List.of(new Hash(Hash.Algorithm.SHA_256, digests.getFirst())));
+                }
             } else {
                 require(locations.add(artifact.location()), "Duplicate bundled location");
                 require(artifact.suppliedBy() == null || artifact.suppliedBy().isEmpty(), "Bundled artifact also provided");
@@ -104,19 +111,12 @@ public final class ProductSbom {
                 roots.add(location);
             }
         }
-        if (descriptor.operatorId() != null) {
-            Component operator = component(OPERATOR, Component.Type.APPLICATION, descriptor.operatorId(), true);
-            operator.setVersion(descriptor.operatorVersion());
-            operator.setDescription("Required Operator product; whole-product pin belongs to the GitOps lock");
-            components.put(OPERATOR, operator); roots.add(OPERATOR);
-        }
         Map<String, Set<String>> graph = new TreeMap<>();
         for (Edge edge : evidence.dependencies()) {
             require(components.containsKey(edge.ref()), "Unknown dependency parent " + edge.ref());
             graph.computeIfAbsent(edge.ref(), ignored -> new TreeSet<>()).addAll(edge.dependsOn());
         }
         graph.put(SUBJECT, new TreeSet<>(roots));
-        // Operator product contents are unknown here. Do not claim an empty closure.
         for (var entry : graph.entrySet()) for (String ref : entry.getValue())
             require(components.containsKey(ref), "Unknown dependency child " + ref);
         bom.setComponents(new ArrayList<>(components.values()));
@@ -125,6 +125,7 @@ public final class ProductSbom {
             dependency.setDependencies(entry.getValue().stream().map(Dependency::new).toList());
             return dependency;
         }).toList());
+        verifyContracts(descriptor, bom);
         byte[] bytes = new BomJsonGenerator(bom, Version.VERSION_17).toJsonBytes(false);
         validate(bytes);
         return bytes;
@@ -138,6 +139,7 @@ public final class ProductSbom {
             validate(bytes);
             Bom bom = new JsonParser().parse(bytes);
             verifyInventory(zip, bom);
+            verifyContracts(descriptor, bom);
             // Fresh original inputs and resolver evidence qualify identity, graph and canonical bytes.
             require(Arrays.equals(bytes, generate(descriptor, evidence, renderDirectory)), "BOM differs from producer evidence/original inputs");
         }
@@ -168,13 +170,41 @@ public final class ProductSbom {
                     require(refs.contains(child.getRef()), "Unknown BOM dependency child");
             }
             require(parents.contains(SUBJECT), "Missing Package dependency evidence");
-            Component operator = bom.getComponents().stream().filter(c -> OPERATOR.equals(c.getBomRef())).findFirst().orElse(null);
-            require((descriptor.operatorId() != null) == (operator != null), "BOM Operator requirement differs from descriptor");
-            if (operator != null) require(Boolean.TRUE.equals(operator.getIsExternal())
-                    && operator.getType() == Component.Type.APPLICATION
-                    && descriptor.operatorId().equals(operator.getName()) && descriptor.operatorVersion().equals(operator.getVersion()),
-                    "BOM Operator identity differs from descriptor");
+            verifyContracts(descriptor, bom);
         }
+    }
+
+    private static String coordinate(Component component) {
+        return component.getGroup() + ":" + component.getName() + ":" + component.getVersion();
+    }
+
+    private static void verifyContracts(ProductDescriptor descriptor, Bom bom) {
+        Set<String> required = new HashSet<>();
+        descriptor.requiresContracts().forEach((id, contract) -> {
+            var matches = bom.getComponents().stream().filter(component -> Boolean.TRUE.equals(component.getIsExternal())
+                    && coordinate(component).equals(contract.getArtifact())).toList();
+            require(matches.size() == 1, "Expected one external BOM component for shared contract " + id);
+            var component = matches.getFirst();
+            require(component.getType() == Component.Type.LIBRARY && component.getHashes() != null
+                    && component.getHashes().size() == 1 && component.getHashes().getFirst().getAlgorithm().equals("SHA-256")
+                    && component.getHashes().getFirst().getValue().equals(contract.getSha256()),
+                    "BOM differs from compiled-against shared contract " + id);
+            required.add(component.getBomRef());
+        });
+        for (var component : bom.getComponents()) if (Boolean.TRUE.equals(component.getIsExternal())
+                && component.getHashes() != null && !component.getHashes().isEmpty())
+            require(required.contains(component.getBomRef()), "Unexpected external hash in BOM: " + component.getBomRef());
+        Set<String> children = new HashSet<>();
+        for (var edge : bom.getDependencies()) if (edge.getDependencies() != null)
+            for (var child : edge.getDependencies()) children.add(child.getRef());
+        require(children.containsAll(required), "BOM graph omits shared contract dependencies");
+        descriptor.providesContracts().forEach((id, offer) -> {
+            var matches = bom.getComponents().stream().filter(component -> coordinate(component).equals(offer.getArtifact())
+                    && !Boolean.TRUE.equals(component.getIsExternal()) && component.getEvidence() != null
+                    && component.getEvidence().getOccurrences().stream().anyMatch(found -> offer.getJar().equals(found.getLocation()))).toList();
+            require(matches.size() == 1 && matches.getFirst().getType() == Component.Type.LIBRARY,
+                    "BOM differs from bundled shared contract " + id);
+        });
     }
 
     /** Preserve the complete standard document as data; only the declared Subject fields can change. */
@@ -236,7 +266,7 @@ public final class ProductSbom {
         Set<String> reported = new HashSet<>();
         for (Component component : bom.getComponents()) {
             if (Boolean.TRUE.equals(component.getIsExternal())) {
-                require(component.getHashes() == null && component.getEvidence() == null,
+                require(component.getEvidence() == null,
                         "External requirement claims bundled bytes");
                 require(component.getScope() == Component.Scope.REQUIRED, "Provided component is not required");
                 continue;

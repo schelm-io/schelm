@@ -77,10 +77,10 @@ try:
 finally:
     application.write_text(original)
 # The typed complete Environment is loaded by the platform, not a renderer adapter.
-environment_path = output / 'checkout/models/environments.yaml'
+environment_path = output / 'checkout/models/test.yaml'
 environment_text = environment_path.read_text()
 environment_model = yaml.safe_load(environment_text)
-environment_schemas = list((output / 'checkout/schemas').rglob('neutral.application.SourceEnvironments.schema.json'))
+environment_schemas = list((output / 'checkout/schemas').rglob('io.schelm.ops.OpsEnvironment.builder-body.schema.json'))
 assert len(environment_schemas) == 1, environment_schemas
 schema_document = json.loads(environment_schemas[0].read_text())
 Draft202012Validator.check_schema(schema_document)
@@ -95,7 +95,7 @@ try:
             for key, values in case['model'].items():
                 shared_model['messaging'][key].update(values)
             selected = copy.deepcopy(environment_model)
-            facts = selected['environments']['test']['messaging']
+            facts = selected['messaging']
             facts.pop('explicitTopicNaming', None)
             facts.pop('applicationTopicNaming', None)
             if mode == 'shared':
@@ -125,8 +125,8 @@ from zipfile import ZipFile
 with ZipFile(output / 'checkout/packages/neutral-source-package-0.1.0-SNAPSHOT.zip') as product:
     descriptor = yaml.safe_load(product.read('package.yaml'))
     assert descriptor['renderer'] == {'script': {'bundle': 'application.yaml'}}
-    assert descriptor['roots']['environments']['type'] == 'neutral.application.SourceEnvironments'
-    assert 'overrides' not in descriptor['roots']
+    assert set(descriptor['roots']) == {'application'}
+    assert descriptor['roots']['application']['type'] == 'neutral.application.SourceApplication'
     supplier_jar = next(p for p in product.namelist() if p.startswith('lib/schelm-reference-supplier-'))
     with ZipFile(BytesIO(product.read(supplier_jar))) as supplier:
         assert product.read('render/SupplierRender.groovy') == supplier.read('META-INF/schelm/supplier/SupplierRender.groovy')

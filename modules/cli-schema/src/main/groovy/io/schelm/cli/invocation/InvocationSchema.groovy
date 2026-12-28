@@ -76,6 +76,11 @@ abstract class CheckoutOperation extends Operation {
     @Struct.Required
     @Validate({ it != null && !it.isBlank() })
     String checkout
+
+    /** Select deployments/<name>/schelm.yaml, with its own schelm.lock. */
+    @CliSyntax(options = ['--deployment'])
+    @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
+    String deployment
 }
 
 /** Resolve and verify Package products for a checkout. Optional credential references apply to admitted retrieval. */

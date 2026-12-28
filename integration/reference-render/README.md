@@ -7,29 +7,19 @@ harness beside the packaged CLI. It proves that independently published
 Operations, Application Package and renderer artifacts can render two different
 applications from loose model files without a root composite build.
 
-`RenderApplications` performs the visible Package invocation:
-
-1. load the shared `EnvironmentProvider` script from its explicit file path;
-2. supply it to the application's typed Operations Environment input and select
-   one completed Environment;
-3. read the selected Package's descriptor, validate its Application and
-   Environment types, and load the Application script through the concrete
-   factory with its completed independently completed Environment; and
-4. invoke the current Package renderer with selected context and require one YAML artifact for this demo.
-
-Both Order and Worker use their Package-owned Scripts and maintained targets.
-Their application-owned projections render the embedded configuration file. Both reuse the same naming, Kafka, ACL and
-credential policies, and both return checked artifacts. Gradle supplies explicit
-Schema/renderer/target JAR paths and the Operations directory. The harness has no
-compiled Model JARs; local GitOps descriptor loading is exercised by the product
-CLI's separate executable tests.
+`RenderApplications` reads the finished outer descriptors and checks the
+original members used by its callable classpath. It completes one Operator
+Environment with the selected stage key and completes the Application from
+its own Model. The callable invoker then uses the AppOp and original selected
+Package Scripts to produce a single YAML artifact. The archived CLI tests
+exercise Package pair admission, locks and the verified cache separately.
 
 ## Reuse demonstrated
 
 | Application | Application-owned work | Shared product/platform work |
 | --- | --- | --- |
-| Order | Typed Order Environment contract, recipe binding and configuration keys | Operations input selection, ConfigMap target, Kafka topics, Kafka user, YAML |
-| Worker | Typed base Environment input, recipe binding and configuration keys | the same Operations input selection, ConfigMap target, Kafka topics, Kafka user, YAML |
+| Order | Recipe binding and Order configuration keys | Operations input selection, ConfigMap target, Kafka topics, Kafka user, YAML |
+| Worker | Recipe binding and Worker configuration keys | the same Operations input selection, ConfigMap target, Kafka topics, Kafka user, YAML |
 
 Worker has no PostgreSQL or HTTP Domain. The shared renderer imports neither
 `OrderApplication` nor `WorkerApplication` and contains no application branch.
@@ -64,12 +54,10 @@ The same `applicationYaml` methods produce local application-test files;
 `ApplicationYamlRenderingSpec` compares their bytes to the finished Package's
 ConfigMap entry. Numeric settings remain YAML numbers.
 
-`environments.acme-order-environments.yaml` and `environments.acme-worker-environments.yaml` supply typed
-Operations values. `Environment.kafkaDeployments` contains user, consumer-group,
-Kubernetes resource, metadata and password Secret overrides keyed by Package
-identity. `KafkaRenderContext` is derived from those completed values. General
-Env-file layering and a schema-typed `--set` adapter are not implemented.
-Only the two-argument application/environment path is supported. Both Order and
+`test.environment.groovy` and `prod.yaml` supply complete typed stage Environments.
+The deployment's optional assignment file selects Facts for its own roles.
+`KafkaRenderContext` is derived from the completed stage values and Kafka selections.
+The demo accepts the Application and stage as two arguments. Both Order and
 Worker execute their finished Package Scripts and targets through
 `ScriptPackageRenderer`. Their application-owned projections supply the embedded
 configuration text; Supplier Scripts continue to author the Kubernetes resources.

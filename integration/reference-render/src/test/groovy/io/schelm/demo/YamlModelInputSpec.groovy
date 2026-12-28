@@ -6,7 +6,7 @@ import io.schelm.api.KafkaNames
 import io.schelm.api.ModelFileLoader
 import io.schelm.api.TemplateNamingStrategy
 import io.schelm.worker.WorkerApplication
-import io.schelm.worker.WorkerEnvironments
+import io.schelm.ops.OpsEnvironment
 import groovy.json.JsonSlurper
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -19,7 +19,7 @@ class YamlModelInputSpec extends Specification {
 
     def 'Order YAML supplies Duration configuration and accepts ordinary deployment overrides'() {
         given:
-        def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
+        def selected = ReferenceInputs.environment('test')
 
         when:
         def application = ReferenceInputs.application('order') { config { maximumOrderSize 250 } }
@@ -33,8 +33,7 @@ class YamlModelInputSpec extends Specification {
 
     def 'YAML application input binds the selected Environment and accepts ordinary Builder overrides'() {
         given:
-        def shared = ReferenceInputs.sharedEnvironments()
-        def selected = ReferenceInputs.workerEnvironments(shared).environments.test
+        def selected = ReferenceInputs.environment('test')
 
         when:
         def application = ReferenceInputs.application('worker') { workload { replicas 3 } }
@@ -44,12 +43,12 @@ class YamlModelInputSpec extends Specification {
         application.workload.replicas == 3
         !application.hasProperty('environment')
         ReferenceInputs.prepare('worker', selected, application).view().services.messaging.facts.is(selected.messaging)
-        shared.environments.test.messaging.topicNaming instanceof TemplateNamingStrategy
+        selected.messaging.topicNaming instanceof TemplateNamingStrategy
     }
 
     def 'YAML domain helper #operation selects an explicit strategy without polymorphic input'() {
         given:
-        def selected = ReferenceInputs.sharedEnvironments().environments.test
+        def selected = ReferenceInputs.environment('test')
         File source = yaml("version: '0.1.0'\nworkload: {replicas: 1}\nservices:\n  messaging:\n    $operation: $value\n")
 
         when:
@@ -67,25 +66,19 @@ class YamlModelInputSpec extends Specification {
         'explicitTopicNaming' | '{jobs: Existing.Jobs}'      | ExplicitNamingStrategy   | 'Existing.Jobs'
     }
 
-    def 'YAML Fact helper #operation overrides copied defaults without changing the base'() {
+    def 'YAML Fact helper #operation selects the typed strategy in a complete stage'() {
         given:
-        def shared = ReferenceInputs.sharedEnvironments()
-        File source = yaml("environments:\n  test:\n    messaging:\n      $operation: $value\n")
+        File source = yaml("messaging:\n  $operation: $value\n")
 
         when:
-        def inputs = WorkerEnvironments.Create.ForBase(shared, source)
-        def selected = inputs.environments.test
+        def selected = ModelFileLoader.loadKeyed(OpsEnvironment, source, 'test', OpsEnvironment.classLoader)
         def application = ModelFileLoader.load(WorkerApplication,
             ReferenceInputs.applicationSource('worker'))
 
         then:
-        inputs.sourceEnvironments.is(shared)
-        !selected.is(shared.environments.test)
         selected.messaging.topicNaming.class == strategy
         application.services.messaging.topicNaming == null
         KafkaNames.resolve(application.services.messaging, selected, selected.messaging, 'order-worker').jobs == physicalName
-        selected.resourceClasses.MEDIUM.cpu == '250m'
-        shared.environments.test.messaging.topicNaming.template == '{application}-{topic}'
 
         where:
         operation             | value                       | strategy                 | physicalName
@@ -96,7 +89,7 @@ class YamlModelInputSpec extends Specification {
     def 'invalid YAML #reason identifies its source and rejected input'() {
         given:
         File source = yaml(text)
-        def selected = ReferenceInputs.sharedEnvironments().environments.test
+        def selected = ReferenceInputs.environment('test')
 
         when:
         ModelFileLoader.load(WorkerApplication, source)
@@ -115,24 +108,6 @@ class YamlModelInputSpec extends Specification {
         'context injection' | 'environment: {name: prod}\n'            | '/environment'
         'malformed YAML'    | 'workload: [\n'                           | '#/workload (line '
         'subtype selection' | 'services:\n  messaging:\n    topicNaming: {template: x}\n' | '/services/messaging/topicNaming'
-    }
-
-    def 'unknown Environment selection and unknown envelope fields fail before composition'() {
-        given:
-        def shared = ReferenceInputs.sharedEnvironments()
-
-        when:
-        WorkerEnvironments.Create.ForBase(shared, yaml(text))
-
-        then:
-        IllegalArgumentException failure = thrown()
-        failure.message.contains(detail)
-        shared.environments.keySet() == ['test', 'prod'] as Set
-
-        where:
-        text                                      | detail
-        'environments: {missing: {}}\n'            | "unknown base Environment 'missing'"
-        'environments: {}\nsourceEnvironments: {}\n' | "expected only an 'environments' map"
     }
 
     def '#relativeSource links to the schema extracted from its exact Package binary'() {
@@ -156,8 +131,8 @@ class YamlModelInputSpec extends Specification {
         relativeSource                                                      | packageName
         'order-model/models/application.acme-order-application.yaml'          | 'order'
         'worker-model/models/application.acme-worker-application.yaml'        | 'worker'
-        'worker-model/models/environments.acme-worker-environments.yaml'      | 'worker'
-        'order-model/models/environments.acme-order-environments.yaml'        | 'order'
+        'environment-model/models/test.yaml'                                 | 'operator'
+        'environment-model/models/prod.yaml'                                 | 'operator'
     }
 
     private File yaml(String text) {

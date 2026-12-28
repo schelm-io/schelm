@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.supplier
 
+
+import io.schelm.ops.OpsEnvironment
 import io.schelm.api.PackageMetadata
 import io.schelm.postprocess.ContributionProcessor
 import io.schelm.renderexec.ContributionContent
@@ -246,9 +248,9 @@ class SharedNeutralRenderSpec extends Specification {
         renderer.prepare(new InputRoot('shared-neutral', sources), entries, HELPERS)
     }
 
-    private record Inputs(NeutralApplication app, SupplierEnvironment environment) {}
+    private record Inputs(NeutralApplication app, OpsEnvironment environment) {}
 
-    private Inputs application(SupplierEnvironment env, Closure overrides = null) {
+    private Inputs application(OpsEnvironment env, Closure overrides = null) {
         def app = ModelFixtures.yamlResource(NeutralApplication, getClass().classLoader, 'author/application.yaml', null,
             [:], overrides)
         new Inputs(app, env)
@@ -283,22 +285,22 @@ class SharedNeutralRenderSpec extends Specification {
         int completions
         int defaultProjectionCalls
         String producedText
-        final List<SupplierEnvironment> selections = []
+        final List<OpsEnvironment> selections = []
         final List<NeutralRenderValues> snapshots = []
         final List<NeutralRenderValues> observations = []
 
-        NeutralRenderValues prepare(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app,
+        NeutralRenderValues prepare(PackageMetadata metadata, OpsEnvironment environment, NeutralApplication app,
                                     String setting, KafkaRenderInputs inputs) {
             selections.add(environment)
             messagingTopics.add(inputs.topics.deadLetter)
             preparations++
-            NeutralRenderValues value = NeutralRenderValues.complete(metadata, environment, inputs.names, app.config + [APPLICATION: setting])
+            NeutralRenderValues value = NeutralRenderValues.complete(metadata, environment.platform, inputs.names, app.config + [APPLICATION: setting])
             completions++
             snapshots.add(value)
             value
         }
 
-        NeutralRenderValues prepareStandalone(PackageMetadata metadata, SupplierEnvironment environment, NeutralApplication app, String setting) {
+        NeutralRenderValues prepareStandalone(PackageMetadata metadata, OpsEnvironment environment, NeutralApplication app, String setting) {
             def inputs = AuthorModels.prepare(app, environment).view().messaging
             inputs.managedTopics
             inputs.user

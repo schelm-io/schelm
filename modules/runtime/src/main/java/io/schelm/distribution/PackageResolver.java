@@ -29,47 +29,91 @@ public final class PackageResolver {
         return resolve(checkout, repository, application, operator, null);
     }
     public static Resolved resolve(Path checkout, String repository, Selection application, Selection operator, RepositoryAuthentication authentication) {
-        return execute(checkout, repository, application, operator, true, true, Duration.ofSeconds(60), authentication);
+        return resolve(checkout, checkout.resolve("schelm.lock"), repository, application, repository, operator, "default", authentication);
+    }
+    public static Resolved resolve(Path checkout, Path lock, String applicationRepository, Selection application,
+                                   String operatorRepository, Selection operator, String operatorProfile, RepositoryAuthentication authentication) {
+        return execute(checkout, lock, applicationRepository, application, operatorRepository, operator, operatorProfile,
+                true, true, Duration.ofSeconds(60), authentication);
     }
     public static Resolved locked(Path checkout, String repository, Selection application, Selection operator) {
         return locked(checkout, repository, application, operator, Duration.ofSeconds(60));
     }
     static Resolved locked(Path checkout, String repository, Selection application, Selection operator, Duration deadline) {
-        return execute(checkout, repository, application, operator, false, true, deadline, null);
+        return execute(checkout, checkout.resolve("schelm.lock"), repository, application, repository, operator, "default",
+                false, true, deadline, null);
     }
     /** Verify a reviewed selection using local archives only; never retrieve or create a lock. */
     public static Resolved cached(Path checkout, String repository, Selection application, Selection operator) {
-        return execute(checkout, repository, application, operator, false, false, Duration.ofSeconds(60), null);
+        return cached(checkout, checkout.resolve("schelm.lock"), repository, application, repository, operator, "default");
     }
-    private static Resolved execute(Path checkout, String repository, Selection application, Selection operator, boolean create, boolean retrieve, Duration deadline, RepositoryAuthentication authentication) {
+    public static Resolved cached(Path checkout, Path lock, String applicationRepository, Selection application,
+                                  String operatorRepository, Selection operator, String operatorProfile) {
+        return execute(checkout, lock, applicationRepository, application, operatorRepository, operator, operatorProfile,
+                false, false, Duration.ofSeconds(60), null);
+    }
+    private static Resolved execute(Path checkout, Path lock, String applicationRepository, Selection application,
+                                    String operatorRepository, Selection operator, String operatorProfile, boolean create, boolean retrieve,
+                                    Duration deadline, RepositoryAuthentication authentication) {
         try {
-            Path root = checkout.toAbsolutePath().normalize(), lockFile = root.resolve("schelm.lock");
+            Path root = checkout.toAbsolutePath().normalize(), lockFile = lock.toAbsolutePath().normalize();
+            if (!lockFile.startsWith(root) || !lockFile.getParent().toRealPath().startsWith(root.toRealPath()))
+                throw new IllegalArgumentException("Deployment lock must be inside the checkout");
+            if (Files.exists(lockFile, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(lockFile, LinkOption.NOFOLLOW_LINKS))
+                throw new IllegalArgumentException("Deployment lock must be a regular file: " + lockFile);
             URI appSource, opsSource;
             try {
-                appSource = source(root, repository, application, authentication != null);
-                opsSource = source(root, repository, operator, authentication != null);
+                appSource = source(root, applicationRepository, application, authentication != null);
+                opsSource = source(root, operatorRepository, operator, authentication != null);
                 if (authentication != null) authentication.requireSelected(appSource, opsSource);
             } catch (CredentialFailure failure) { throw failure; }
             catch (RuntimeException failure) {
                 if (authentication != null) throw new CredentialFailure(CredentialFailure.Kind.CONFIGURATION, failure);
                 throw failure;
             }
-            Map<String, String> pins = Files.exists(lockFile) ? readLock(lockFile, application, operator) : null;
+            Map<String, String> pins = Files.exists(lockFile) ? readLock(lockFile, application, operator, operatorProfile) : null;
             if (pins == null && !create)
                 throw new IllegalArgumentException("Missing " + lockFile + "; run 'schelm resolve <checkout>' and review/commit the lock");
             ProductArchive.Budget budget = new ProductArchive.Budget();
             Product app = materialize(root, appSource, application, "application", pins == null ? null : pins.get("application.sha256"), create, budget, retrieve, deadline, authentication);
             Product ops = materialize(root, opsSource, operator, "operator", pins == null ? null : pins.get("operator.sha256"), create, budget, retrieve, deadline, authentication);
             selected(app, application, "application"); selected(ops, operator, "operator");
-            if (app.descriptor().operatorId() != null && (!app.descriptor().operatorId().equals(ops.descriptor().id())
-                    || !app.descriptor().operatorVersion().equals(ops.descriptor().version())))
-                throw new IllegalArgumentException("Provided Operator contract mismatch: Application requires " + app.descriptor().operatorId()
-                        + ":" + app.descriptor().operatorVersion() + ", selected " + ops.descriptor().id() + ":" + ops.descriptor().version());
+            validateContracts(app, ops);
             validateClasses(List.of(app, ops));
-            if (pins == null) writeLock(lockFile, application, operator, app.digest(), ops.digest());
+            validateDistinctMembers(app.prepared(), ops.prepared());
+            if (pins == null) writeLock(lockFile, application, operator, operatorProfile, app.digest(), ops.digest());
             return new Resolved(app.prepared(), ops.prepared());
         } catch (IOException failure) {
             throw new PackageVerificationException("Package resolution failed; inspect selected sources and local cache", failure);
+        }
+    }
+
+    private static void validateContracts(Product application, Product operator) {
+        for (var entry : application.descriptor().requiresContracts().entrySet()) {
+            String id = entry.getKey();
+            var required = entry.getValue();
+            var offered = operator.descriptor().providesContracts().get(id);
+            String selection = "Application " + safe(application.descriptor().id()) + ":" + safe(application.descriptor().version())
+                    + " requires contract " + id + " artifact " + required.getArtifact() + "; selected Operator "
+                    + safe(operator.descriptor().id()) + ":" + safe(operator.descriptor().version());
+            if (offered == null)
+                throw new PackageVerificationException(selection + " does not offer " + id);
+            if (!required.getArtifact().equals(offered.getArtifact()))
+                throw new PackageVerificationException(selection + " offers artifact " + offered.getArtifact());
+            if (!required.getSha256().equals(operator.prepared().memberDigests().get(offered.getJar())))
+                throw new PackageVerificationException(selection + " supplies a different contract digest for " + offered.getJar());
+            if (!offered.getTypes().containsAll(required.getTypes()))
+                throw new PackageVerificationException(selection + " does not provide every required contract anchor in " + offered.getJar());
+        }
+    }
+
+    private static void validateDistinctMembers(PreparedProduct application, PreparedProduct operator) {
+        Map<String, String> digests = new HashMap<>();
+        for (String member : application.descriptor().jars()) digests.put(application.memberDigests().get(member), member);
+        for (String member : operator.descriptor().jars()) {
+            String previous = digests.get(operator.memberDigests().get(member));
+            if (previous != null) throw new IllegalArgumentException("Duplicate original JAR in selected Packages: "
+                    + previous + " and " + member);
         }
     }
     private static URI source(Path root, String repository, Selection selection, boolean credentialAdmission) {
@@ -373,10 +417,11 @@ public final class PackageResolver {
                 throw new IllegalArgumentException("Package class collides with provided runtime: " + name + " in " + owner);
         }
     }
-    private static Map<String, String> headers(Selection application, Selection operator) {
+    private static Map<String, String> headers(Selection application, Selection operator, String operatorProfile) {
         Map<String, String> headers = new TreeMap<>();
         headers.put("format", ProductDescriptor.FORMAT); headers.put("runtime", ProductDescriptor.RUNTIME);
         headers.put("application.id", application.id()); headers.put("application.version", application.version());
+        headers.put("operator.profile", operatorProfile);
         headers.put("operator.id", operator.id()); headers.put("operator.version", operator.version());
         return headers;
     }
@@ -390,10 +435,10 @@ public final class PackageResolver {
         result.load(new InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8));
         return result;
     }
-    private static Map<String, String> readLock(Path path, Selection application, Selection operator) throws IOException {
+    private static Map<String, String> readLock(Path path, Selection application, Selection operator, String operatorProfile) throws IOException {
         Properties properties;
         try (InputStream stream = Files.newInputStream(path)) { properties = readProperties(stream, path.toString()); }
-        Map<String, String> headers = headers(application, operator);
+        Map<String, String> headers = headers(application, operator, operatorProfile);
         Set<String> expected = new HashSet<>(headers.keySet()); expected.addAll(Set.of("application.sha256", "operator.sha256"));
         if (!properties.stringPropertyNames().equals(expected))
             throw new IllegalArgumentException("schelm.lock must pin exactly the two selected products and format/runtime context");
@@ -408,8 +453,8 @@ public final class PackageResolver {
         }
         return Map.copyOf(pins);
     }
-    private static void writeLock(Path path, Selection application, Selection operator, String appHash, String opsHash) throws IOException {
-        Map<String, String> entries = new TreeMap<>(headers(application, operator));
+    private static void writeLock(Path path, Selection application, Selection operator, String operatorProfile, String appHash, String opsHash) throws IOException {
+        Map<String, String> entries = new TreeMap<>(headers(application, operator, operatorProfile));
         entries.put("application.sha256", appHash); entries.put("operator.sha256", opsHash);
         StringBuilder text = new StringBuilder("# Schelm finished product lock; review and commit with schelm.yaml.\n");
         entries.forEach((key, value) -> text.append(escape(key)).append('=').append(escape(value)).append('\n'));

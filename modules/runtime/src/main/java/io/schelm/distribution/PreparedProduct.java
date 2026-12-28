@@ -10,7 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Verified, completely materialized data; classloading receives only declared member JARs. */
-public record PreparedProduct(ProductDescriptor descriptor, Path directory, String source) {
+public record PreparedProduct(ProductDescriptor descriptor, Path directory, String source, Map<String, String> memberDigests) {
+    public PreparedProduct {
+        memberDigests = Map.copyOf(memberDigests);
+    }
     public PackageMetadata metadata() { return descriptor.metadata(); }
     public List<File> jars() { return descriptor.jars().stream().map(n -> directory.resolve(n).toFile()).toList(); }
     public Path role(String key) {

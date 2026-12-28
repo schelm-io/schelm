@@ -4,6 +4,7 @@ package io.schelm.cli
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.Struct
+import com.blackbuild.klum.ast.Validate
 
 /** Selects the Packages and model files for a Schelm render from a GitOps checkout. */
 @DSL
@@ -17,14 +18,27 @@ class GitOpsDescriptor {
     /** Application Package root artifact. */
     @Required @Struct.Required PackageSelection applicationPackage
 
-    /** Operator Package supplying the shared Environment Schema. */
-    @Required @Struct.Required PackageSelection operatorPackage
+    /** Standalone Operations project file relative to the checkout. */
+    String operationsProject
+
+    /** Same Operations project model, embedded for a single deployment. */
+    OperationsProject operations
+
+    /** Select a profile from the Operations project. */
+    String operatorProfile = 'default'
 
     /** Package rendering inputs; required members depend on the selected Package. */
     RenderSelection render
 
     /** Model inputs for this deployment. */
     @Required @Struct.Required ModelSources models
+
+    @Validate
+    void operationsSelection() {
+        assert (operations == null) != (operationsProject == null):
+            'Select exactly one of operations or operationsProject'
+        assert operatorProfile ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/: 'Invalid Operator profile name'
+    }
 }
 
 /** Selects a finished product independently of its retrieval location. */
@@ -43,7 +57,7 @@ class PackageSelection {
     String location
 }
 
-/** File paths are resolved relative to schelm.yaml. */
+/** File paths are resolved relative to the checkout root. */
 @DSL
 class ModelSources {
     /** Explicit files for Application Package-owned typed declarations. */
@@ -52,12 +66,8 @@ class ModelSources {
     @MandatoryInput
     String application
 
-    /** Shared Environment base model. */
-    @MandatoryInput
-    String environments
-
-    /** Optional typed Environment overrides applied after the complete Environment definition. */
-    String overrides
+    /** Optional deployment-specific Fact assignment document for each stage. */
+    Map<String, String> factAssignments
 }
 
 /** Explicit rendering inputs. Packages validate the inputs they require. */
@@ -67,4 +77,6 @@ class RenderSelection {
     String defaultNamespace
     /** Optional directory replacing the Package's declared Script/helper bytes. */
     String inputs
+    /** Optional checkout-relative directory reserved for this deployment's published output. */
+    String output
 }

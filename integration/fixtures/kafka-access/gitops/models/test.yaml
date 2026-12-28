@@ -1,0 +1,18 @@
+messaging:
+  clusterName: test-kafka
+  topicReplicas: 1
+  explicitTopicNaming:
+    deadLetter: Orders.DLT
+    existing: Existing.Orders
+    source: Sources.
+    control: Orders.Control
+  userNaming: '{application}-{environment}'
+  consumerGroupNaming: '{user}-cg'
+  credentialManagement: PLATFORM_GENERATED
+kafkaDeployments:
+  neutral-source:
+    userName: neutral-reader
+    consumerGroupName: neutral-readers
+    labels: {neutral.example/team: integration}
+    annotations: {neutral.example/purpose: qualification}
+    topicResourceNames: {deadLetter: neutral-dlt, control: neutral-control}

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.supplier
 
+
+import io.schelm.ops.OpsEnvironment
 import io.schelm.api.ModelFileLoader
 import spock.lang.*
 
@@ -14,8 +16,7 @@ class ModelFilesSpec extends Specification {
         File applicationFile = new File(temporary, 'application.' + extension)
         applicationFile.setText(applicationText, 'UTF-8')
         when:
-        def definition = ModelFileLoader.load(SupplierEnvironments, environments)
-        def selected = definition.environments.test
+        def selected = ModelFileLoader.loadKeyed(OpsEnvironment, environments, 'test', OpsEnvironment.classLoader)
         def application = ModelFileLoader.load(NeutralApplication, applicationFile)
         then:
         selected.platform.zone == 'west'
@@ -26,21 +27,19 @@ class ModelFilesSpec extends Specification {
         application.messaging.deadLetter.partitions == 1
         where:
         extension | environmentText | applicationText
-        'yaml' | '''environments:
-  test:
-    platform: {zone: west}
-    messaging:
-      bootstrapServers: 'kafka.example:9093'
-      clusterName: neutral
-      topicReplicas: 1
-      explicitTopicNaming: {deadLetter: events.DLT}
-      userNaming: '{application}-{environment}-kafka'
-      credentialManagement: PLATFORM_GENERATED
+        'yaml' | '''platform: {zone: west}
+messaging:
+  bootstrapServers: 'kafka.example:9093'
+  clusterName: neutral
+  topicReplicas: 1
+  explicitTopicNaming: {deadLetter: events.DLT}
+  userNaming: '{application}-{environment}-kafka'
+  credentialManagement: PLATFORM_GENERATED
 ''' | '''version: '1'
 config: {MESSAGE: 'false', COUNT: '0'}
 optionalOutput: {enabled: false}
 '''
-        'groovy' | '''environment('test') {
+        'groovy' | '''
     platform { zone 'west' }
     messaging {
         bootstrapServers 'kafka.example:9093'
@@ -50,7 +49,7 @@ optionalOutput: {enabled: false}
         userNaming '{application}-{environment}-kafka'
         credentialManagement io.schelm.api.KafkaCredentialManagement.PLATFORM_GENERATED
     }
-}''' | "version '1'\nconfig MESSAGE: 'false', COUNT: '0'\noptionalOutput { enabled false }"
+''' | "version '1'\nconfig MESSAGE: 'false', COUNT: '0'\noptionalOutput { enabled false }"
     }
 
     def 'YAML rejects duplicate keys and Environment input on the independent Application'() {

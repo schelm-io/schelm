@@ -6,6 +6,8 @@ import io.schelm.api.Environment
 import io.schelm.api.PackageMetadata
 import io.schelm.api.ResourceClassDefinition
 import io.schelm.api.SecretReference
+import io.schelm.keycloak.contract.KeycloakDatabase
+import io.schelm.keycloak.contract.KeycloakDeploymentFact
 import io.schelm.renderer.ApplicationPackageRenderer
 import io.schelm.renderer.PackageRenderContext
 import io.schelm.renderer.KubernetesArtifacts
@@ -21,7 +23,7 @@ final class KeycloakPackageRenderer implements ApplicationPackageRenderer {
     RenderOutput render(PackageMetadata metadata, Environment environment, Application application, PackageRenderContext context) {
         KeycloakRenderData view = context.requireAppOp(KeycloakRenderData)
         KeycloakApplication keycloak = view.application
-        KeycloakEnvironment target = view.environment
+        KeycloakDeploymentFact target = view.target
         String apiVersion = view.apiVersion
         ResourceClassDefinition sizing = view.sizing
         KeycloakDatabase database = target.database

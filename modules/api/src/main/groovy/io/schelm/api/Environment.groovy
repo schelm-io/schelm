@@ -30,10 +30,6 @@ abstract class Environment {
     @Field(members = 'kafkaDeployment')
     Map<String, KafkaDeploymentInput> kafkaDeployments
 
-    /** Explicit requirement assignments scoped by deployment Package identity. */
-    @Field(members = 'factAssignment')
-    Map<String, FactAssignments> factAssignments
-
     /** Concrete meanings of the semantic ResourceClass vocabulary. */
     @Field(members = 'resourceClass')
     Map<String, ResourceClassDefinition> resourceClasses
@@ -44,7 +40,25 @@ abstract class Environment {
      * instances and are not copied into a second catalog.
      */
     @Cluster
-    Map<String, Fact> getFacts() { [:] }
+    protected Map<String, Fact> getDirectFacts() { [:] }
+
+    /** A root can nominate its authored group members for Fact registration. */
+    protected Map<String, FactProvider> factGroups() { [:] }
+
+    Map<String, Fact> getFacts() { factInventory(null).facts }
+
+    FactInventory factInventory(String source) {
+        List<FactEntry> entries = []
+        getDirectFacts().each { key, fact ->
+            if (fact != null) entries.add(new FactEntry(key, fact, [key]))
+        }
+        factGroups().each { member, group ->
+            group?.factEntries()?.each { entry ->
+                entries.add(new FactEntry(entry.key(), entry.fact(), [member] + entry.members()))
+            }
+        }
+        FactInventory.collect(source, entries)
+    }
 
     /**
      * Resolves an application-facing semantic ResourceClass to this

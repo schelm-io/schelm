@@ -24,9 +24,9 @@ klumSchema {
     gdsl {
         publish = true
         mappings {
-            create('acme-platform-environments') {
-                fileNameSuffix = '.acme-platform-environments.groovy'
-                modelType = 'io.schelm.api.EnvironmentProvider'
+            create('stage-environment') {
+                fileNameSuffix = '.environment.groovy'
+                modelType = 'io.schelm.api.Environment'
             }
         }
     }
@@ -64,7 +64,8 @@ tasks.register('probeNestedConfig', JavaExec) {
 
 // The Package owns publication of its generated input schemas.
 klumSchema.jsonSchema {
-    rootTypes.add('io.schelm.api.EnvironmentProvider')
+    rootTypes.add('io.schelm.api.FactAssignments')
+    bodyRootTypes.add('io.schelm.api.FactAssignments')
     rootTypes.add('io.schelm.api.KafkaDeploymentInput')
     bodyRootTypes.add('io.schelm.api.KafkaDeploymentInput')
 }

@@ -12,14 +12,12 @@ applicationPackage:
   id: app
   version: '1'
   location: SECRET_LOCATOR_SENTINEL
-operatorPackage:
-  id: ops
-  version: '1'
-  location: SECRET_LOCATOR_SENTINEL
+operations:
+  operatorProfiles:
+    default:
+      package: {id: ops, version: '1', location: ops.zip}
 models:
   application: SECRET_MODEL_SENTINEL
-  environments: SECRET_MODEL_SENTINEL
-  overrides: SECRET_MODEL_SENTINEL
 render:
   inputs: SECRET_INPUT_SENTINEL
 '''
@@ -55,7 +53,7 @@ render:
         'wrong section shape'    | { it.replaceFirst('models:\n(?:  .*\n)*', 'models: SECRET_VALUE_SENTINEL\n') }  | 'models must be a mapping'
         'wrong optional type'    | { it.replace('inputs: SECRET_INPUT_SENTINEL', 'inputs: [SECRET_VALUE_SENTINEL]') } | 'render.inputs must be text'
         'unknown root member'    | { it + 'SECRET_UNKNOWN_MEMBER_SENTINEL: SECRET_VALUE_SENTINEL\n' }              | 'unknown member under <root>; admitted members:'
-        'unknown nested member'  | { it.replace('models:\n', 'models:\n  SECRET_UNKNOWN_MEMBER_SENTINEL: SECRET_VALUE_SENTINEL\n') } | 'unknown member under models; admitted members: application, environments, overrides'
+        'unknown nested member'  | { it.replace('models:\n', 'models:\n  SECRET_UNKNOWN_MEMBER_SENTINEL: SECRET_VALUE_SENTINEL\n') } | 'unknown member under models; admitted members: application, factAssignments, inputs'
     }
 
     def 'unparseable #problem keeps safe YAML location advice and the parser cause'() {

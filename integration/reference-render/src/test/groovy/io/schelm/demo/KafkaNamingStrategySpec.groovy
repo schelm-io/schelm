@@ -5,7 +5,6 @@ import io.schelm.api.Application
 import io.schelm.api.Environment
 import io.schelm.api.Kafka
 import io.schelm.api.KafkaNames
-import io.schelm.api.EnvironmentProvider
 import io.schelm.api.ExplicitNamingStrategy
 import io.schelm.api.PackageMetadata
 import io.schelm.api.TemplateNamingStrategy
@@ -48,7 +47,7 @@ class KafkaNamingStrategySpec extends Specification {
         given:
         Map<String, String> names = explicitNames(applicationName)
         OpsEnvironment source = environment('test')
-        OpsEnvironment selected = io.schelm.supplier.SupplierEnvironment.Create.With(copyFrom: source, source.name) {
+        OpsEnvironment selected = io.schelm.ops.OpsEnvironment.Create.With(copyFrom: source, source.name) {
             messaging {
                 topicNaming ExplicitNamingStrategy.Create.AsBuilder().With { delegate.names names }
             }
@@ -216,7 +215,7 @@ class KafkaNamingStrategySpec extends Specification {
     }
 
     private static OpsEnvironment environment(String stage) {
-        ReferenceInputs.sharedEnvironments().environments[stage] as OpsEnvironment
+        ReferenceInputs.environment(stage) as OpsEnvironment
     }
 
     private static Application materialize(

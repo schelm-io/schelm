@@ -4,12 +4,12 @@ plugins {
     id 'java'
 }
 
+evaluationDependsOn(':keycloak-renderer')
+
 def productArtifactId = 'keycloak-package'
 def productDescriptor = [
     kind: 'application', preparation: [mode: 'joint', type: 'io.schelm.keycloak.KeycloakPreparer'], id: 'keycloak',
-    roots: [application: [type: 'io.schelm.keycloak.KeycloakApplication'],
-            environment: [type: 'io.schelm.keycloak.KeycloakEnvironment'],
-            overrides: [type: 'io.schelm.keycloak.KeycloakEnvironments']],
+    roots: [application: [type: 'io.schelm.keycloak.KeycloakApplication']],
     renderer: [type: 'io.schelm.keycloak.KeycloakPackageRenderer']
 ]
 schelmPackage {
@@ -17,12 +17,14 @@ schelmPackage {
     artifactId = productArtifactId
     packageVersion = project.version.toString()
     descriptor = productDescriptor
+    contractRequirements = ['keycloak.deployment': [
+        artifact: "io.schelm:schelm-keycloak-contract:${schelmEngineVersion}".toString(),
+        types: ['io.schelm.keycloak.contract.KeycloakDeploymentFact']]]
+    contractCompileClasspath(project(':keycloak-renderer').configurations.compileClasspath)
 }
 dependencies {
     bundled project(':keycloak-renderer')
     applicationOwner project(':keycloak-schema')
-    overridesOwner project(':keycloak-schema')
-    environmentOwner project(':keycloak-schema')
     rendererOwner project(':keycloak-renderer')
     preparationOwner project(':keycloak-renderer')
 }

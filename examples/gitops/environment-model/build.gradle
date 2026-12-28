@@ -34,7 +34,6 @@ klumModel {
 sourceSets.main.groovy.setSrcDirs(['models'])
 
 dependencies {
-    implementation "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
     klumGdsl 'io.schelm:schelm-api'
 }
 

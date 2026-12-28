@@ -1,0 +1,30 @@
+# $schema: ../build/generated/schelm-json-schema/io.schelm.ops.OpsEnvironment.builder-body.schema.json
+registryBasePath: registry.test.example.com/apps
+resourceClasses:
+  LOW: {cpu: '125m', memory: 256Mi}
+  MEDIUM:
+    cpu: 250m
+    memory: 512Mi
+    maxMemory: 768Mi
+    jvm: {initialRamPercentage: 50, maxRamPercentage: 75}
+  LARGE: {cpu: 500m, memory: 1Gi}
+messaging:
+  templateTopicNaming: '{application}-{topic}'
+  userNaming: '{application}-{environment}-kafka'
+  consumerGroupNaming: '{user}-cg'
+  credentialManagement: PLATFORM_GENERATED
+  bootstrapServers: kafka-bootstrap.kafka-test.svc:9093
+  clusterName: test-kafka
+  topicReplicas: 1
+database: {host: postgres-test.database.svc, port: 5432}
+auditDatabase: {host: postgres-audit-test.database.svc, port: 5432}
+network: {baseDomain: test.example.com}
+vault: {address: 'https://vault.example.com', root: applications/test}
+kafkaDeployments:
+  order-service:
+    userName: order-test-client
+    consumerGroupName: order-test-consumers
+    topicResourceNames:
+      cancellationTopic: order-test-cancellations
+    labels:
+      app.kubernetes.io/part-of: order-test

@@ -7,8 +7,9 @@ API, which owns `RenderOutput`, `ArtifactSnapshot` and JDK-only artifact/provena
 Packages return deferred `RenderOutput`; the runtime applies [postprocessing](POSTPROCESSING.md),
 forms artifacts and runs every required check before returning a snapshot.
 
-`RenderRuntime.render(...)` receives two `PreparedProduct` values from verified outer descriptors, Model sources,
-Environment name and `PackageRenderContext`, and returns `ArtifactSnapshot`.
+`RenderRuntime.render(...)` receives two `PreparedProduct` values from verified outer descriptors,
+the complete stage Environment, Application and optional assignment sources,
+the stage key and `PackageRenderContext`, and returns `ArtifactSnapshot`.
 There is one signature and one invocation path. The context's renderer and target
 artifacts must match the exact owners in the outer descriptor. The renderer's
 actual defining code source is then checked against that owner before instantiation;
@@ -17,8 +18,9 @@ supplies its selected loader to the Package, closes that URL loader and restores
 TCCL after successful or failed input/preparation/render/check work.
 
 The [distribution boundary](../../docs/contracts/package-distribution.md) retrieves
-and verifies exactly two completed products and their provided contracts before
-execution. The [GitOps adapter](../cli/README.md) selects product identities/locations; the [Order adapter](../../examples/order/RENDER-JOURNEY.md) owns its explicit
+and verifies exactly two completed products and matching requirements and offers for
+the original shared contract JARs before execution. The [GitOps adapter](../cli/README.md)
+selects the deployment, stage and Operator profile. The [Order adapter](../../examples/order/RENDER-JOURNEY.md) owns its explicit
 outer Script/target owner selection and complete checked bundle. Worker and Keycloak return
 artifacts through the same current contract. The CLI owns the one-YAML-artifact
 stdout boundary and rejects incompatible result shapes without discarding output.

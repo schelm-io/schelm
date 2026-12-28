@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.api
 
-import com.blackbuild.klum.ast.runtime.KlumBuilder
 import com.blackbuild.klum.ast.runtime.KlumFactory
 import org.codehaus.groovy.runtime.InvokerHelper
 
@@ -44,6 +43,14 @@ final class ModelFileLoader {
         fromMap(schema, readYaml(text, sourceName), sourceName, key, context, overrides)
     }
 
+    /** Complete a keyed stage or assignment using the key selected by the caller. */
+    static <T> T loadKeyed(Class<T> schema, File source, String key, ClassLoader loader) {
+        requireSource(source)
+        if (isYaml(source)) return fromMap(schema, readYaml(source), source.absolutePath, key)
+        if (source.name.endsWith('.groovy')) return schema.Create.From(source, { File ignored -> key }, loader) as T
+        throw new IllegalArgumentException("Unsupported model input '${source.absolutePath}'; use .groovy, .yaml or .yml")
+    }
+
     /** Explicit root identity; context LINKs are seeded before authored Struct commands. */
     static <T> T fromMap(Class<T> schema, Map input, String sourceName, String key,
                          Map<String, ?> context = [:], Closure<?> overrides = null) {
@@ -77,46 +84,6 @@ final class ModelFileLoader {
             throw new IllegalArgumentException("YAML input '${source.absolutePath}' must be applied to an active Builder; use load")
         }
         schema.Create.Template.From(source, loader) as T
-    }
-
-    /**
-     * Fixed Operations workflow: copy one selected completed base, then apply its YAML overrides.
-     * The typed input Schema fixes child types; this does not define general file layering or merge rules.
-     */
-    static <T> T loadEnvironmentOverrides(Class<T> schema, EnvironmentDefinition base, File source) {
-        Objects.requireNonNull(base, 'sourceEnvironments')
-        Map input = readYaml(source)
-        if (input.keySet() != (['environments'] as Set) || !(input.environments instanceof Map)) {
-            throw new IllegalArgumentException("${source.absolutePath}: expected only an 'environments' map")
-        }
-        Map entries = input.environments
-        entries.each { name, values ->
-            if (!(name instanceof String) || !(values instanceof Map)) {
-                throw new IllegalArgumentException("${source.absolutePath}: each Environment needs a String instance key and a mapping")
-            }
-            if (!base.environments.containsKey(name)) {
-                throw new IllegalArgumentException(
-                    "${source.absolutePath}: unknown base Environment '$name'. Available: ${base.environments.keySet().sort()}"
-                )
-            }
-        }
-        schema.Create.With(sourceEnvironments: base) {
-            def root = delegate
-            entries.each { name, values ->
-                root.environment(name) {
-                    copyFrom base.environments[name]
-                    String location = source.absolutePath + '#/environments/' + name.replace('~', '~0').replace('/', '~1')
-                    (delegate as KlumBuilder).applyStruct(values, location)
-                }
-            }
-        } as T
-    }
-
-    /** One composition path for declared typed roots, preserving the original completed source. */
-    static <T> T composeEnvironments(Class<T> schema, EnvironmentDefinition base, File source) {
-        Objects.requireNonNull(base, 'sourceEnvironments')
-        if (isYaml(source)) return loadEnvironmentOverrides(schema, base, source)
-        load(schema, source, [sourceEnvironments: base])
     }
 
     static boolean isYaml(File source) {

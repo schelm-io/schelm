@@ -41,6 +41,7 @@ tasks.named('test') {
 dependencies {
     klumGdsl 'io.schelm:schelm-api'
     klumGdsl 'io.schelm:order-schema'
+    testImplementation "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     testImplementation 'io.schelm:order-config-projection:0.1.0-SNAPSHOT'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

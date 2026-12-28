@@ -26,8 +26,8 @@ class DeclaredInputJourneySpec extends Specification {
         String jar = 'lib/diagnostic-fixtures.jar'
         entries[jar] = Files.readAllBytes(Path.of(System.getProperty('schelm.cli.diagnosticFixtures')))
         descriptor.jars.add(jar)
-        descriptor.roots = [application: root('CatalogApplication', jar), environment: root('CatalogEnvironment', jar),
-                            environments: root('CatalogEnvironments', jar)]
+        descriptor.roots = [application: root('CatalogApplication', jar)]
+        descriptor.preparation.type = 'io.schelm.supplier.KafkaAppOpPreparer'
         descriptor.inputs = [topicCatalog: root('TopicCatalog', jar) + [required: true],
                              extraCatalog: root('TopicCatalog', jar) + [required: false]]
         String supplierHelper = descriptor.scripts.helpers.find { it == 'SupplierRender.groovy' }
@@ -52,16 +52,14 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
         entries['package.yaml'] = yaml(descriptor).getBytes('UTF-8')
         writeArchive(prepared.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip'), entries)
         Files.deleteIfExists(prepared.resolve('schelm.lock'))
-        Files.writeString(prepared.resolve('models/environment.yaml'), '''environments:
-  test:
-    messaging:
-      bootstrapServers: kafka.neutral.svc:9093
-      clusterName: neutral
-      topicReplicas: 1
-      templateTopicNaming: '{environment}-{application}-{topic}'
-      userNaming: '{application}-{environment}-kafka'
-      consumerGroupNaming: '{user}-cg'
-      credentialManagement: PLATFORM_GENERATED
+        Files.writeString(prepared.resolve('models/environment.yaml'), '''messaging:
+  bootstrapServers: kafka.neutral.svc:9093
+  clusterName: neutral
+  topicReplicas: 1
+  templateTopicNaming: '{environment}-{application}-{topic}'
+  userNaming: '{application}-{environment}-kafka'
+  consumerGroupNaming: '{user}-cg'
+  credentialManagement: PLATFORM_GENERATED
 ''')
         Files.writeString(prepared.resolve('models/application.yaml'), "version: '1'\n")
         Files.createDirectories(prepared.resolve('generated'))
@@ -129,19 +127,24 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
         def owners = []
         expect:
         ['north','south','east','west'].every { name ->
-            Path checkout = root.resolve('deployments/' + name)
-            Files.createDirectories(checkout)
-            Files.createDirectories(checkout.resolve('generated'))
-            Files.writeString(checkout.resolve('generated/topics.json'), JsonOutput.toJson([entries:[(name+'-events'):[partitions:3]]]))
-            String descriptor = Files.readString(root.resolve('schelm.yaml'))
-                .replace('neutral-sync-service', 'neutral-' + name)
-                .replace('defaultNamespace: neutral', 'defaultNamespace: neutral-' + name)
-                .replace('packages/', '../../packages/').replace('models/', '../../models/')
-            Files.writeString(checkout.resolve('schelm.yaml'), descriptor)
-            ResolvedFixture.copyState(root, checkout)
-            def result = render(checkout, temporary.resolve('output-' + name))
+            Path deployment = root.resolve('deployments/' + name)
+            Files.createDirectories(deployment)
+            Files.writeString(root.resolve("generated/${name}.json"), JsonOutput.toJson([entries:[(name+'-events'):[partitions:3]]]))
+            def descriptor = new YamlSlurper().parse(root.resolve('schelm.yaml').toFile()) as Map
+            Path project = root.resolve('ops.schelm.yaml')
+            if (!Files.exists(project)) Files.writeString(project, yaml(descriptor.operations as Map))
+            descriptor.remove('operations')
+            descriptor.operationsProject = 'ops.schelm.yaml'
+            descriptor.deploymentId = 'neutral-' + name
+            descriptor.render.defaultNamespace = 'neutral-' + name
+            descriptor.models.inputs.topicCatalog = "generated/${name}.json".toString()
+            Files.writeString(deployment.resolve('schelm.yaml'), yaml(descriptor))
+            def resolved = invokeAt(temporary, ['resolve', root.toString(), '--deployment', name])
+            assert resolved.status == 0 : resolved.err
+            def result = invokeAt(temporary, ['render', root.toString(), '--deployment', name, '-e', 'test',
+                '-o', deployment.resolve('rendered').toString()])
             assert result.status == 0 : result.err
-            String output = Files.readString(temporary.resolve('output-' + name + '/application.yaml'))
+            String output = Files.readString(deployment.resolve('rendered/application.yaml'))
             assert output.contains('neutral-' + name)
             owners << output
             true
@@ -184,8 +187,9 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
         given:
         Path checkout = copyCheckout()
         changeProduct(checkout) { it.inputs.extraCatalog.required = true }
+        Files.copy(checkout.resolve('generated/topics.json'), checkout.resolve('generated/extra.json'))
         Files.writeString(checkout.resolve('schelm.yaml'), Files.readString(checkout.resolve('schelm.yaml'))
-            .replace('topicCatalog: generated/topics.json', 'topicCatalog: generated/topics.json, extraCatalog: generated/topics.json'))
+            .replace('topicCatalog: generated/topics.json', 'topicCatalog: generated/topics.json, extraCatalog: generated/extra.json'))
         assert invokeAt(temporary, ['resolve', checkout.toString()]).status == 0
         when:
         def result = render(checkout, temporary.resolve('output'))

@@ -155,7 +155,7 @@ class HttpDeadlinePublicationSpec extends Specification {
                 jar.putNextEntry(new JarEntry(name)); jar.write([0, 1] as byte[]); jar.closeEntry()
             }
         }
-        def descriptor = [format: '1', representation: 'compiled', runtime: '1', kind: kind,
+        def descriptor = [format: '2', representation: 'compiled', runtime: '2', kind: kind,
             id: kind == 'application' ? 'app' : 'ops', version: '1', jars: ["lib/${kind}.jar".toString()]]
         if (kind == 'application') descriptor.putAll(
             roots: [application: [type: 'example.App', jar: 'lib/application.jar']],

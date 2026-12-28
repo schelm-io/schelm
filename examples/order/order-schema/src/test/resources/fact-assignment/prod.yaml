@@ -1,0 +1,2 @@
+pgA: { host: pg-a.prod.internal, port: 5432 }
+pgC: { host: pg-c.prod.internal, port: 5432 }

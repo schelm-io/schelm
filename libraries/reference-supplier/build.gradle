@@ -23,18 +23,18 @@ group = 'io.schelm'
 version = schelmEngineVersion
 
 dependencies {
-    api "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
+    api "io.schelm:schelm-api:${schelmEngineVersion}"
     compileOnly "io.schelm:schelm-runtime:${schelmEngineVersion}"
     compileOnly "io.schelm:schelm-projection-compiler:${schelmEngineVersion}"
     implementation "io.schelm:schelm-target-yaml:${schelmEngineVersion}"
     implementation "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
     // Public fixture signatures expose the Supplier projection's resolved value types.
+    testFixturesApi "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     testFixturesApi "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"
     testImplementation "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
     testImplementation "io.schelm:schelm-manifests-strimzi:${schelmManifestsVersion}"
 }
 klumSchema.jsonSchema {
-    rootTypes.add('io.schelm.supplier.SupplierEnvironments')
     rootTypes.add('io.schelm.supplier.NeutralApplication')
 }
 tasks.named('jar') {

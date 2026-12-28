@@ -23,7 +23,7 @@ class SupplierProjectionRenderingSpec extends Specification {
 
     def 'the #producer producer reproduces every fixed #stage byte through ownership and publication'() {
         given:
-        def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments[stage]
+        def selected = ReferenceInputs.environment(stage)
         def application = ReferenceInputs.application('order')
         def messaging = application.messaging
         def topic = messaging.orderTopic
@@ -74,7 +74,7 @@ def input = CompiledProjectionProducer.from(metadata, order)
 
     def 'explicitly disabled and valid empty enabled Kafka retain their distinct output contracts'() {
         given:
-        def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
+        def selected = ReferenceInputs.environment('test')
         def application = ReferenceInputs.application('order')
         when:
         def snapshot = render(selected, application, adhoc(selection), selection != 'kafkaEnabled false')
@@ -92,7 +92,7 @@ def input = CompiledProjectionProducer.from(metadata, order)
 
     def 'invalid enabled or undecided projection fails before publishing #selection'() {
         given:
-        def selected = ReferenceInputs.orderEnvironments(ReferenceInputs.sharedEnvironments()).environments.test
+        def selected = ReferenceInputs.environment('test')
         def application = ReferenceInputs.application('order')
         Path destination = Files.createDirectory(temporary.resolve('published'))
         Files.writeString(destination.resolve('previous.yaml'), 'previous complete output')

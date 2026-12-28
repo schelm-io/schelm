@@ -1,0 +1,35 @@
+# $schema: ../build/generated/schelm-json-schema/io.schelm.ops.OpsEnvironment.builder-body.schema.json
+registryBasePath: registry.prod.example.com/apps
+resourceClasses:
+  LOW: {cpu: '500m', memory: 1Gi}
+  MEDIUM:
+    cpu: '1'
+    memory: 2Gi
+    nodeSelector: application
+    jvm: {initialRamPercentage: 50, maxRamPercentage: 75}
+  LARGE: {cpu: '2', memory: 4Gi, nodeSelector: application-large}
+messaging:
+  templateTopicNaming: '{application}-{topic}'
+  userNaming: '{application}-{environment}-kafka'
+  consumerGroupNaming: '{user}-cg'
+  credentialManagement: OPERATOR_PROVIDED
+  bootstrapServers: kafka-bootstrap.kafka-prod.svc:9093
+  clusterName: prod-kafka
+  topicReplicas: 3
+database: {host: postgres-prod.database.svc, port: 5432}
+auditDatabase: {host: postgres-audit-prod.database.svc, port: 5432}
+network: {baseDomain: example.com}
+vault: {address: 'https://vault.example.com', root: applications/prod}
+kafkaDeployments:
+  order-service:
+    userName: order-prod-client
+    consumerGroupName: order-prod-consumers
+    credentialSecret: {name: order-prod-kafka-credentials, key: password}
+    annotations:
+      schelm.example.com/input: operations-model
+  order-worker:
+    userName: worker-prod-client
+    consumerGroupName: worker-prod-consumers
+    topicResourceNames:
+      jobs: worker-prod-jobs
+    credentialSecret: {name: worker-prod-kafka-credentials, key: password}

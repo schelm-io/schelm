@@ -74,11 +74,7 @@ dependencies {
         bundled 'ordinary:helper:2'
         providedRuntime 'ordinary:helper:1'
     }
-    if (providers.gradleProperty('operatorMismatch').isPresent()) providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
-    if (providers.gradleProperty('operatorMismatch').isPresent()) {
-        applicationOwner 'ordinary:private-library:1'
-        rendererOwner 'ordinary:private-library:1'
-    }
+
 }
 if (providers.gradleProperty('standaloneOperator').isPresent()) {
     configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)

@@ -32,7 +32,8 @@ class WorkerApplicationYamlSpec extends Specification {
         }
 
         when:
-        def application = new WorkerPreparer().prepare(WorkerPackage.METADATA, source, environment)
+        def application = new WorkerPreparer().prepare(WorkerPackage.METADATA, source, environment,
+            io.schelm.api.FactBindings.forPackage(environment, WorkerPackage.METADATA.id, null))
         def text = WorkerConfigEntriesProjection.applicationYaml(application)
         def data = WorkerConfigEntriesProjection.from(application)
         def config = new YamlSlurper().parseText(text)

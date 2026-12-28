@@ -53,12 +53,10 @@ public final class FailureDiagnostic {
                 summary = verification.getMessage();
             summary += " [" + operation.stage().name() + "]";
         } else if (failure instanceof io.schelm.distribution.PackagedSchemas.SchemaProblem schema) {
-            summary = schema.problem() + "; owner=" + identifier(schema.owner()) + "; resource=" + identifier(schema.resource());
-            if (schema.conflictingOwner() != null) summary += "; conflicting owner=" + identifier(schema.conflictingOwner());
+            summary = schema.problem() + "; owner=" + identifier(schema.owner(), 320) + "; resource=" + identifier(schema.resource());
+            if (schema.conflictingOwner() != null) summary += "; conflicting owner=" + identifier(schema.conflictingOwner(), 320);
         } else if (failure instanceof ModelRenderFailure model) {
             summary = "Cannot complete " + model.stage().name() + "; check the selected Package and Model source role";
-            if (!model.availableEnvironments().isEmpty()) summary += "; available Environments: "
-                    + model.availableEnvironments().stream().map(FailureDiagnostic::identifier).toList();
         } else if (failure instanceof java.util.concurrent.CancellationException || failure instanceof InterruptedException) {
             summary = "Invocation interrupted; inspect publication state before retrying";
         }
@@ -73,6 +71,10 @@ public final class FailureDiagnostic {
         var visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         Throwable current = failure;
         for (int depth = 0; current != null && depth < 12 && visited.add(current); depth++, current = current.getCause()) {
+            if (current instanceof io.schelm.api.FactRegistrationFailure fact)
+                err.println("schelm: " + (fact.getRepeatedInstance() ? "Repeated Fact instance" : "Duplicate Fact key")
+                        + " '" + identifier(fact.getKey()) + "' at " + identifier(fact.getFirstOrigin())
+                        + " and " + identifier(fact.getSecondOrigin()));
             if (current instanceof io.schelm.runtime.DeclaredInputFailure input) {
                 String context = "schelm: declared input=" + identifier(input.name());
                 if (input.source() != null) context += "; source=" + identifier(new java.io.File(input.source()).getName())
@@ -151,9 +153,13 @@ public final class FailureDiagnostic {
 
     // Presentation escaping for deliberately exposed selection identifiers, never general redaction.
     private static String identifier(String value) {
+        return identifier(value, 120);
+    }
+
+    private static String identifier(String value, int limit) {
         if (value == null) return "'[unavailable]'";
         var result = new StringBuilder("'");
-        value.codePoints().limit(120).forEach(point -> {
+        value.codePoints().limit(limit).forEach(point -> {
             if (Character.isISOControl(point) || Character.getType(point) == Character.FORMAT
                     || point == 0x2028 || point == 0x2029 || point == '\'' || point == '\\')
                 result.append(String.format("\\u%04x", point));

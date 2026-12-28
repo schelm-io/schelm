@@ -12,7 +12,7 @@ public final class SchemasHandler implements InvocationCli.Handler {
     /** Exports while preserving checked publication failures at the host boundary. */
     @FunctionalInterface
     public interface Exporter {
-        void export(File checkout) throws IOException;
+        void export(File checkout, String deployment) throws IOException;
     }
 
     private final SchemasInvocation request;
@@ -26,7 +26,7 @@ public final class SchemasHandler implements InvocationCli.Handler {
     @Override
     public void execute(InvocationCli.Context context) throws IOException {
         KlumCli.checkCancellation();
-        exporter.export(new File(request.getCheckout()));
+        exporter.export(new File(request.getCheckout()), request.getDeployment());
         if (context.level() != DiagnosticLevel.ERROR) {
             LoggerFactory.getLogger(SchemasHandler.class)
                     .info("Exported packaged authoring resources to checkout schemas directory");

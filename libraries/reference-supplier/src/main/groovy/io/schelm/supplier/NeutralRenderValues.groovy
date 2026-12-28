@@ -2,6 +2,7 @@
 package io.schelm.supplier
 
 import io.schelm.api.PackageMetadata
+import io.schelm.api.PlatformFacts
 import io.schelm.renderer.ConfigMapProjection
 import io.schelm.targets.yaml.ManifestYaml
 import groovy.transform.CompileStatic
@@ -19,10 +20,10 @@ final class NeutralRenderValues {
     final String configHash
 
     /** The Application supplies its own settings before completion and hashing. */
-    static NeutralRenderValues complete(PackageMetadata metadata, SupplierEnvironment environment, Map<String, String> names,
+    static NeutralRenderValues complete(PackageMetadata metadata, PlatformFacts platform, Map<String, String> names,
                                         Map<String, String> applicationConfig) {
         Map<String, String> completed = new LinkedHashMap<>(applicationConfig)
-        contribute(completed, 'PLATFORM_ZONE', environment.platform.zone)
+        contribute(completed, 'PLATFORM_ZONE', platform.zone)
         contribute(completed, 'DEAD_LETTER_TOPIC', names.get('deadLetter'))
         new NeutralRenderValues(ConfigMapProjection.runtimeName(metadata.id), completed, names)
     }

@@ -22,12 +22,11 @@ class ProductSbomTest {
     private static final String LIBRARY = "lib/library.jar", HELPER = "lib/helper.jar";
 
     private ProductDescriptor descriptor(boolean external, boolean scripts) {
-        Map<String, Object> data = new LinkedHashMap<>(Map.of("format", "1", "runtime", "1", "representation", "compiled",
+        Map<String, Object> data = new LinkedHashMap<>(Map.of("format", "2", "runtime", "2", "representation", "compiled",
                 "kind", "application", "preparation", Map.of("mode", "trivial"), "id", "example", "version", "2",
                 "jars", external ? List.of(LIBRARY) : List.of(LIBRARY, HELPER),
                 "roots", Map.of("application", Map.of("type", "never.loaded.Root", "jar", LIBRARY)),
                 "renderer", Map.of("type", "never.loaded.Renderer", "jar", LIBRARY)));
-        if (external) data.put("provided", Map.of("operator", Map.of("id", "ops", "version", "3")));
         if (scripts) data.put("scripts", Map.of("directory", "render", "entries", List.of("main.render.groovy"), "helpers", List.of("Views.groovy")));
         return ProductDescriptor.fromStruct(data, "test producer");
     }
@@ -75,10 +74,7 @@ class ProductSbomTest {
         assertTrue(helper.getIsExternal()); assertEquals(Component.Scope.REQUIRED, helper.getScope());
         assertNull(helper.getHashes()); assertNull(helper.getEvidence());
         assertEquals(List.of("provided-helper"), dependencies(bom, LIBRARY));
-        Component operator = bom.getComponents().stream().filter(c -> c.getType() == Component.Type.APPLICATION).findFirst().orElseThrow();
-        assertEquals("ops", operator.getName()); assertEquals("3", operator.getVersion());
-        assertTrue(operator.getIsExternal()); assertNull(operator.getPurl()); assertNull(operator.getHashes());
-        assertTrue(bom.getDependencies().stream().noneMatch(d -> d.getRef().equals(operator.getBomRef())));
+        assertTrue(bom.getComponents().stream().noneMatch(c -> c.getType() == Component.Type.APPLICATION));
     }
 
     @Test void executableFileComponentsUseExactTextAndRejectStaleMissingExtraAndModifiedInventory() throws Exception {

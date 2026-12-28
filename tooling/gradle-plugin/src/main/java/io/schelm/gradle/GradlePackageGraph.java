@@ -22,9 +22,9 @@ import java.util.*;
 final class GradlePackageGraph {
     private GradlePackageGraph() {}
 
-    static List<File> selected(Configuration bundled, Configuration runtime, Configuration operator) {
+    static List<File> selected(Configuration bundled, Configuration runtime, List<File> contracts) {
         Map<String, ResolvedArtifact> provided = new HashMap<>();
-        for (var configuration : List.of(runtime, operator)) for (var artifact : configuration.getResolvedConfiguration().getResolvedArtifacts()) {
+        for (var artifact : runtime.getResolvedConfiguration().getResolvedArtifacts()) {
             var id = artifact.getModuleVersion().getId();
             String module = id.getGroup() + ":" + id.getName();
             var previous = provided.putIfAbsent(module, artifact);
@@ -49,6 +49,9 @@ final class GradlePackageGraph {
             if (supplied == null) selected.add(artifact.getFile());
         }
         for (File file : bundled.getFiles()) if (!resolved.contains(file)) selected.add(file);
+        if (!selected.containsAll(contracts))
+            throw new GradleException("Shared contract artifacts must be distinct from Engine-provided artifacts");
+        selected.removeAll(contracts);
         Set<String> names = new HashSet<>();
         for (File file : selected)
             if (!file.getName().matches("[A-Za-z0-9][A-Za-z0-9._+-]*\\.jar") || !names.add(file.getName().toLowerCase(Locale.ROOT)))
@@ -121,7 +124,7 @@ final class GradlePackageGraph {
 
     private static String encode(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20"); }
 
-    static String evidence(List<Configuration> configurations, DependencyHandler dependencies, List<File> selected,
+    static String evidence(List<Configuration> configurations, DependencyHandler dependencies, List<File> selected, List<File> contracts,
                            Map<String, Object> subject, File ownJar, Map<String, Object> ownIdentity) {
         Map<String, Map<String, Object>> nodes = new TreeMap<>();
         Map<String, Set<String>> edges = new TreeMap<>();
@@ -152,9 +155,10 @@ final class GradlePackageGraph {
                     result.put("pom", null); result.put("suppliedBy", new TreeSet<String>());
                     return result;
                 });
-                if (!included && !configuration.getName().equals("bundled")) {
+                if (!included) {
                     @SuppressWarnings("unchecked") Set<String> providers = (Set<String>) node.get("suppliedBy");
-                    providers.add(configuration.getName().equals("providedRuntime") ? "runtime" : "operator");
+                    if (configuration.getName().equals("providedRuntime")) providers.add("runtime");
+                    if (contracts.contains(artifact.getFile())) providers.add("shared contract");
                 }
                 byFile.add(artifact.getFile());
                 var component = artifact.getId().getComponentIdentifier();

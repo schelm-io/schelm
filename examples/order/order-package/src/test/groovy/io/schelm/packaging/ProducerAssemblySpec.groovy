@@ -48,7 +48,7 @@ class ProducerAssemblySpec extends Specification {
         def dependencyReport = new File(checkout, 'build/reports/package-dependencies.txt').text
         assert dependencyReport.contains('ordinary:private-library:1')
         assert dependencyReport.contains('ordinary:helper:1')
-        assert ['bundled', 'providedRuntime', 'providedOperator', 'environmentOwner'].every { dependencyReport.contains(it) }
+        assert ['bundled', 'providedRuntime', 'environmentOwner'].every { dependencyReport.contains(it) }
         def archive = new ZipFile(product())
         try {
             assert archive.entries().toList().findAll { !it.directory }*.name.toSet() ==
@@ -301,14 +301,6 @@ class ProducerAssemblySpec extends Specification {
         property               | message
         '-PnameCollision=true' | 'Ambiguous or unsupported bundled JAR filename'
         '-PwrongRole=true'     | 'Missing environmentType in its declared environmentJar'
-    }
-
-    def 'provided Operator id matches the actually resolved compile contract'() {
-        given:
-        usePublishedFixtures()
-
-        expect:
-        failedBuild('verifyPackageAssembly', '-PoperatorMismatch=true').contains('Provided Operator id differs')
     }
 
     def 'hidden renderer text and unsupported JAR loading features fail producer qualification'() {

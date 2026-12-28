@@ -18,6 +18,33 @@ import spock.lang.Specification
 import spock.lang.Tag
 
 class AppOpPreparationSpec extends Specification {
+    def 'unclaimed assignments reject the view before its provides getters run'() {
+        given:
+        def metadata = new PackageMetadata('example', [:])
+        def environment = Platform.Create.With('test') {}
+        def application = Source.Create.With { version '1' }
+        def assignments = FactAssignments.Create.With('example') { roles unused: 'example-fact' }
+        def view = new PreparedView(application: application, environment: environment)
+        def preparer = { selectedMetadata, selectedApplication, selectedEnvironment, bindings -> view } as AppOpPreparer
+
+        when:
+        AppOpPreparation.prepare(preparer, metadata, application, environment,
+            FactBindings.forPackage(environment, metadata.id, assignments), getClass().classLoader)
+
+        then:
+        def failure = thrown(FactSelectionFailure)
+        failure.reason == FactSelectionFailure.Reason.UNKNOWN_ROLE
+        view.reads == 0
+
+        when:
+        AppOpPreparation.prepare(null, metadata, application, environment,
+            FactBindings.forPackage(environment, metadata.id, assignments), getClass().classLoader)
+
+        then:
+        def trivial = thrown(IllegalArgumentException)
+        trivial.message.contains('Trivial preparation')
+    }
+
     def 'only declared Provides methods are invoked once after the pair completes'() {
         given:
         def application = Source.Create.With { version '1' }
@@ -26,7 +53,7 @@ class AppOpPreparationSpec extends Specification {
 
         when:
         def result = AppOpPreparation.prepare(new Preparer(), new PackageMetadata('example', [:]),
-            application, environment, loader)
+            application, environment, FactBindings.forPackage(environment, 'example', null), loader)
 
         then:
         result.view().application.is(application)
@@ -159,9 +186,10 @@ class AppOpPreparationSpec extends Specification {
     }
 
     private def prepareView(Object view, ClassLoader loader = getClass().classLoader) {
-        AppOpPreparation.prepare({ metadata, application, environment -> view } as AppOpPreparer,
+        def environment = Platform.Create.With('test') {}
+        AppOpPreparation.prepare({ metadata, application, selected, bindings -> view } as AppOpPreparer,
             new PackageMetadata('example', [:]), Source.Create.With { version '1' },
-            Platform.Create.With('test') {}, loader)
+            environment, FactBindings.forPackage(environment, 'example', null), loader)
     }
 
     static final class ResolvedDatabase implements DatabaseDetails {
@@ -235,7 +263,7 @@ class AppOpPreparationSpec extends Specification {
     }
 
     static final class Preparer implements AppOpPreparer<Source, Platform> {
-        @Override Object prepare(PackageMetadata metadata, Source application, Platform environment) {
+        @Override Object prepare(PackageMetadata metadata, Source application, Platform environment, FactBindings bindings) {
             new PreparedView(application: application, environment: environment)
         }
     }

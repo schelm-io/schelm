@@ -14,8 +14,8 @@ returns `ArtifactSnapshot`. See [postprocessing and ownership](../../modules/run
 planning/execution implementations remain in runtime. The built-in and Keycloak
 class renderer use the same current output contract. See the [PoC policy](../../AGENTS.md).
 
-`order-schema` contains concrete `OrderApplication`, `OrderEnvironment` and
-`OrderEnvironments` roots, generated input schemas and Package metadata.
+`order-schema` contains the concrete `OrderApplication` root and its generated
+input schema. The reference Operator supplies the stage Environment.
 `order-config-projection` contains the application assembler and compiled
 OrderConfigEntriesProjection. Order has no Package renderer or Journey class.
 Its `applicationYaml` method renders the same document for local application
@@ -44,11 +44,12 @@ entries then emit Topic and User. Worker selects the same Kafka preparation and
 resource entries. Keycloak remains a class renderer. See
 [the Script contract](../../docs/contracts/script-package-renderer.md).
 
-The runtime loads shared Environments, applies typed overrides with normal
-`copyFrom`/`applyStruct`, selects the Environment and loads the Application through
-its generated factory. Completion, defaults and validation occur before rendering.
-The exact completed objects are bound as `model` and `environment`, with selected
-`metadata`. No render step reconstructs or applies a Builder to the source Models.
+The Operations project selects one complete Environment document per stage.
+The runtime passes the selected stage key to its generated factory and completes
+the deployment's Application Model separately. The host builds invocation-local
+`FactBindings` from the exact Environment and the deployment's assignments, then
+checks the claims before accepting prepared values. Scripts bind the original completed
+objects as `model` and `environment` alongside the selected `metadata`.
 
 ## Explicit local inputs and class identity
 

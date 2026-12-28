@@ -62,7 +62,7 @@ Map their module names onto your own project, for example:
 
 ```text
 application/
-  app-schema/           concrete Application/Environment input contracts
+  app-schema/           concrete Application input contracts
   app-renderer/         completed Model projections and renderer entry point
   app-package/
     src/main/render/    authoritative declared Scripts/helpers, if used
@@ -83,7 +83,7 @@ Start with these concrete references instead of inventing an extension API:
   [renderer dependencies](../../examples/order/order-config-projection/build.gradle):
   module boundaries, published dependencies and provided target types.
 - [Order Package declaration](../../examples/order/order-package/build.gradle):
-  concrete root/renderer/target owners, provided Operator identity and ordered
+  concrete root/preparer/target owners and ordered
   Script/helper inputs.
 - [Order render journey](../../examples/order/RENDER-JOURNEY.md):
   source bindings, local projections, target identity, bundle/check scope and

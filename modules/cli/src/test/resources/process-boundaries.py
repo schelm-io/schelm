@@ -127,7 +127,7 @@ for sig in [signal.SIGINT, signal.SIGTERM]:
     destination.mkdir()
     (destination / 'previous.yaml').write_bytes(b'previous complete output\r\n')
     marker = area / ('entered-model-' + str(sig))
-    model = target / 'models/environments.acme-platform-environments.groovy'
+    model = target / 'models/test.environment.groovy'
     with model.open('a') as output:
         output.write('\nnew File(' + json.dumps(str(marker)) + ').text = "entered"\nThread.sleep(60000)\n')
     before = digest(target)

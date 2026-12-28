@@ -151,7 +151,7 @@ the Java launcher are declared; configuration-cache reuse and source invalidatio
 are exercised by the external producer gate. No remote build-cache guarantee is
 claimed.
 
-Declare `bundled`, `providedRuntime`, `providedOperator` and exact nontransitive
+Declare `bundled`, `providedRuntime` and exact nontransitive
 `applicationOwner`, `environmentOwner`, `environmentsOwner`, `overridesOwner`,
 `rendererOwner` dependencies as applicable. The plugin subtracts
 provided modules and rejects selected-version conflicts. It adds the current
@@ -204,23 +204,17 @@ authoritative root selection. Other Producers can write those concrete
 declarations directly. See the [Package contract](../../docs/contracts/package-distribution.md)
 and [Script renderer contract](../../docs/contracts/script-package-renderer.md).
 
-For an Operator whose `environmentOwner` is this project's own `jar`, the plugin
-generates the existing `META-INF/schelm/package.properties` from the authoritative
-`descriptor.id`, the actual compile-artifact version and `roots.environment.type`
-inputs. The compile version comes from the matching thin publication or from the
-project identity when unpublished; it is independent of `packageVersion`. Do not keep
-a manually duplicated resource in that project; a duplicate fails resource
-processing. Independently built Schema libraries keep their ordinary thin
-descriptor. The producer checks provided Operator id and the Environment type's
-presence in its exact declaring compile JAR; an Operator producer also checks a
-present thin id/type against its outer Environment role. An Application declares
-its exact required outer Operator Package version independently. Runtime pair
-validation enforces that selection; the original compile identity remains in
-producer evidence and the SBOM. [Promotion journey](../../docs/contracts/package-promotion.md)
+Use `contractRequirements` in the Application and `contractExports` in the
+Operator for a shared main JAR. Point `contractCompileClasspath` at each
+Application compile configuration that consumes it. Assembly matches those
+artifacts and bytes against the original JAR selected by the bundled graph.
+The producer records the compile digest on the requirement, preserves the
+original offered member and keeps dependency edges in the BOM.
+See [independent Operations delivery](../../docs/contracts/independent-operations.md).
 
 Normal Klum `rootTypes`/`bodyRootTypes` select generation. Package roots without
 an explicit `schemas` list derive their matching full/body resources from the
-finished owning JAR; typed override roots work the same way. Exact filenames and
+finished owning JAR. Exact filenames and
 owner JARs are written to the final descriptor and validated there. The consumer
 continues to export only explicit verified declarations without loading code or
 searching private JARs. GDSL classifiers remain separate authoring publications.
@@ -245,7 +239,6 @@ defines requiredness and consumption.
 | Task | Result |
 | --- | --- |
 | `validateRenderScripts` | Independent compile-only entry/helper checks; outputs remain under `build/`. |
-| `writeOperatorDescriptor` | Existing thin Operator metadata only when the selected owner JAR is produced here. |
 | `writePackageInputs` | Adapter-local descriptor input and real Gradle resolution evidence. |
 | `writePackageDescriptor` | Trusted typed writer emits `package.yaml`. |
 | `writePackageSbom` | Existing CycloneDX tooling emits `metadata/sbom.cdx.json`. |
@@ -320,16 +313,11 @@ from the render Java compile task's classpath. ScHelm exposes the selected
 bundled JARs as Gradle file locations on that classpath. Record the IDEA,
 Groovy plugin and Java SDK versions with the results.
 
-The descriptor uses the importing Application's `roots.application.type` and
-`roots.environment.type`. The `environment` binding is one selected Environment.
-The `roots.environments` and `roots.overrides` roles describe containers used to
-construct and select that instance. With no Application `roots.environment`,
-one provided Operator JAR that matches the declared Package identity and version
-can supply the editor type. If the editor cannot resolve a concrete type, the
-descriptor uses the base `Environment`. The binding names are virtual properties
-contributed by GDSL. Go to Declaration on `model` or `environment` has no source
-declaration to open. Use Go to Declaration on a completed member, such as a
-property of the Application Model or Environment, to verify its type.
+The descriptor gets the Application type from `roots.application.type`.
+It contributes the Engine `Environment` type for the `environment` binding.
+The binding names are virtual properties. Use Go to Declaration on a typed
+member of either binding to verify resolution. The generated editor metadata
+uses the shared compile artifacts alongside the Application and target libraries.
 
 Check Basic Completion and declaration navigation for typed
 `render(TargetClass) { … }` and `renderIf(condition, TargetClass) { … }` calls,

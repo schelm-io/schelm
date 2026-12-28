@@ -71,7 +71,6 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
             if (item instanceof ModelRenderFailure model)
                 return new ExitClassification(switch (model.stage()) {
                     case PACKAGE_LOADING -> ExitStatus.PACKAGE;
-                    case ENVIRONMENT_SELECTION -> ExitStatus.CONFIGURATION;
                     case RENDERING -> ExitStatus.RENDER;
                     // Authored code can throw filesystem exceptions too; only an owned source boundary establishes INPUT.
                     default -> ExitStatus.MODEL;

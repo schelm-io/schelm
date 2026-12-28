@@ -37,6 +37,7 @@ tasks.named('javadoc', Javadoc) {
 
 klumSchema.jsonSchema {
     rootTypes.add('io.schelm.cli.GitOpsDescriptor')
+    rootTypes.add('io.schelm.cli.OperationsProject')
 }
 
 tasks.named('jar') {

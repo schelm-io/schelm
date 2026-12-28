@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution;
 
-import io.schelm.api.EnvironmentProvider;
+import io.schelm.api.FactAssignments;
 import io.schelm.artifact.Artifact;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.distribution.schema.RootDeclaration;
@@ -49,11 +49,11 @@ public final class PackagedSchemas {
     public static ArtifactSnapshot extract(PackageResolver.Resolved products, Map<String, byte[]> hostSchemas) {
         var export = new PackagedSchemas();
         hostSchemas.forEach((name, bytes) -> export.add("ScHelm CLI", name, bytes));
-        // The base provider and its typed body operations belong to the trusted host API.
-        for (String name : List.of("io.schelm.api.EnvironmentProvider.schema.json",
+        for (String name : List.of("io.schelm.api.FactAssignments.schema.json",
+                "io.schelm.api.FactAssignments.builder-body.schema.json",
                 "io.schelm.api.KafkaDeploymentInput.schema.json",
                 "io.schelm.api.KafkaDeploymentInput.builder-body.schema.json")) {
-            export.add("ScHelm API", name, trusted(EnvironmentProvider.class, name));
+            export.add("ScHelm API", name, trusted(FactAssignments.class, name));
         }
         export.product(products.application(), true);
         export.product(products.operator(), false);
@@ -78,14 +78,6 @@ public final class PackagedSchemas {
         String rootResource = required.getType() + ".schema.json";
         if (!required.getSchemas().contains(rootResource))
             throw problem(identity, rootResource, "Root authoring resource is not declared in roots schemas", null);
-        // Every declared concrete input root must have its authoring schema in the selected owner.
-        for (RootDeclaration input : Arrays.asList(roots.getEnvironments(), roots.getOverrides())) {
-            if (input == null) continue;
-            String name = input.getType() + ".schema.json";
-            boolean declared = Arrays.asList(roots.getApplication(), roots.getEnvironment(), roots.getEnvironments(), roots.getOverrides())
-                    .stream().filter(Objects::nonNull).anyMatch(root -> root.getJar().equals(input.getJar()) && root.getSchemas().contains(name));
-            if (!declared) throw problem(identity, name, "Concrete Environment input authoring resource is not declared in its owning JAR", null);
-        }
         // A shared owner/list can occur in two root roles; read each exact member once.
         Set<String> seen = new HashSet<>();
         for (var root : descriptor.authoringDeclarations()) {

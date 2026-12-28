@@ -22,7 +22,6 @@ import jakarta.validation.constraints.Min
     @Override Map<String, KafkaTopic> getTopics() { Collections.unmodifiableMap(new LinkedHashMap<String, KafkaTopic>(entries)) }
 }
 @DSL class CatalogEnvironment extends Environment { KafkaFacts messaging }
-@DSL class CatalogEnvironments implements EnvironmentDefinition { Map<String, CatalogEnvironment> environments }
 @DSL class CatalogApplication extends Application {
     @Required @Field(FieldType.LINK) TopicCatalog topicCatalog
     @Field(FieldType.LINK) TopicCatalog extraCatalog

@@ -2,7 +2,6 @@
 package io.schelm
 
 import io.schelm.api.*
-import io.schelm.environment.*
 import io.schelm.order.*
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
 import spock.lang.Specification
@@ -222,12 +221,12 @@ class OrderApplicationSpec extends Specification {
         given:
         def metadata = new PackageMetadata('order-service', [
             application: OrderApplication.name,
-            environment: EnvironmentProvider.name
+            environment: Environment.name
         ])
 
         expect:
         metadata.modelType('application') == OrderApplication
-        metadata.modelType('environment') == EnvironmentProvider
+        metadata.modelType('environment') == Environment
     }
 
     private static OrderApplication minimalApplication() {

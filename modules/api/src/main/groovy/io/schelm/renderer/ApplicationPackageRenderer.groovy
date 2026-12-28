@@ -3,7 +3,6 @@ package io.schelm.renderer
 
 import io.schelm.api.Application
 import io.schelm.api.Environment
-import io.schelm.api.EnvironmentProvider
 import io.schelm.api.PackageMetadata
 import io.schelm.renderer.RenderOutput
 

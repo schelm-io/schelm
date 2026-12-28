@@ -44,8 +44,9 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         copyTree(new File(fixture, 'packages'), new File(checkout, 'packages'))
         new File(checkout, 'schelm.yaml').text = new File(fixture, 'schelm.yaml').text
                 .replace('location: packages/order-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:order-package:0.1.0-SNAPSHOT')
-                .replace('location: packages/ops-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT') +
-                'repository: ' + peer.scope() + '\n'
+                .replace('location: packages/ops-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT')
+            .replace('operations:\n', 'operations:\n  repository: ' + peer.scope() + '\n') +
+            'repository: ' + peer.scope()+ '\n'
     }
 
     def cleanup() {
@@ -247,7 +248,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
             exchange.close()
         }
         anonymous.start()
-        String location = other == 'local' ? product('ops-package').absolutePath : 'http://127.0.0.1:' + anonymous.address.port + '/ops.zip'
+        String location = other == 'local' ? 'packages/ops-package-0.1.0-SNAPSHOT.zip' : 'http://127.0.0.1:' + anonymous.address.port + '/ops.zip'
         File descriptor = new File(checkout, 'schelm.yaml')
         descriptor.text = descriptor.text.replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', location)
 

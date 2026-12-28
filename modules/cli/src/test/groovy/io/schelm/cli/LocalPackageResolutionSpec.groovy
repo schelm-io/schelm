@@ -192,7 +192,7 @@ class LocalPackageResolutionSpec extends Specification {
 
         when:
         deleteTree(new File(checkout, '.schelm/packages').toPath())
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         String originalModel = model.text
         model.text += "\nprintln 'MODEL_MUST_NOT_EXECUTE'\n"
         def coldResolve = invoke(checkout, 'resolve')
@@ -259,7 +259,7 @@ class LocalPackageResolutionSpec extends Specification {
         File output = new File(directory, 'rendered')
         output.mkdirs()
         new File(output, 'old.txt').text = 'complete previous destination'
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         model.text += "\nprintln 'MODEL_MUST_NOT_EXECUTE'\n"
         byte[] reviewed = lock().bytes
         String expected = sha256(product(role).bytes)

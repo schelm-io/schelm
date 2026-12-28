@@ -68,9 +68,9 @@ No new Package role or additional archive is introduced.
 ```yaml
 # Operations: deployments/north/schelm.yaml (excerpt)
 deploymentId: neutral-north
+operationsProject: ops.schelm.yaml
 models:
-  application: application.yaml
-  environments: ../../shared/environments.yaml
+  application: deployments/north/application.yaml
   inputs:
     topicCatalog: generated/topics.yaml
 ```
@@ -119,16 +119,13 @@ while this Schema owns consumption. Imports are from `com.blackbuild.klum.ast.*`
     }
 }
 @DSL class CatalogApplication extends Application {
-    @Required @Field(FieldType.LINK) NeutralEnvironment environment
     @Required @Field(FieldType.LINK) TopicCatalog topicCatalog
     @Required @Field(FieldType.PROTECTED) CatalogKafka messaging
 
     @AutoCreate void importTopics() {
         assert messaging == null : 'messaging already supplied'
         def catalog = topicCatalog
-        def selectedFacts = environment.messaging
         messaging {
-            facts selectedFacts          // exact Environment-owned LINK
             catalog.entries.each { name, item ->
                 if (item.enabled == true) {
                     entry(name, partitions: item.partitions,
@@ -142,10 +139,10 @@ while this Schema owns consumption. Imports are from `com.blackbuild.klum.ast.*`
 }
 ```
 
-`NeutralEnvironment` is an ordinary concrete Environment Schema with
-`KafkaFacts messaging` and the Supplier's naming strategy. Platform/shared
-prefixes belong there or in the corresponding Facts, not in another Application.
-The Package supplies this type and its existing Environment declaration normally.
+The Operator defines the concrete Environment and completes its Kafka Facts.
+The AppOp preparer selects and checks those original Facts through
+`FactBindings`. Application construction owns the semantics of its declared
+catalog. See [independent Operations delivery](independent-operations.md).
 Names, management, access and positive partitions remain semantic responsibilities:
 this example deliberately chooses managed literal read access. It is not a
 universal mapping of arbitrary generator fields to Kafka resources. A Supplier

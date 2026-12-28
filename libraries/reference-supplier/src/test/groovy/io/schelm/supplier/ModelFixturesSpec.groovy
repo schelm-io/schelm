@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.supplier
 
+
+import io.schelm.ops.OpsEnvironment
 import io.schelm.api.ModelFileLoader
 import io.schelm.testing.ModelFixtures
 import spock.lang.*
@@ -10,9 +12,8 @@ class ModelFixturesSpec extends Specification {
 
     def 'classpath text Map and File preserve defaults and selected Environment identity'() {
         given:
-        def environments = ModelFixtures.yamlResource(SupplierEnvironments, getClass().classLoader,
-            'author/environments.yaml', null)
-        def selected = environments.environments.test
+        def selected = ModelFixtures.yamlResource(OpsEnvironment, getClass().classLoader,
+            'author/environment.yaml', 'test')
         assert selected != null // The author selects the contract's exact Environment.
         Map input = [version: '1', config: [MESSAGE: 'Grüße', COUNT: '0'], optionalOutput: [enabled: false]]
         String text = getClass().classLoader.getResource('author/application.yaml').getText('UTF-8')
