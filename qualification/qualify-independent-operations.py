@@ -165,8 +165,9 @@ render(ConfigMap) { metadata { name applicationName } }
     return args.repository.joinpath(*GROUP.split("."), f"{name}-package", product["version"], filename)
 
 
-def run(args, label, *command, expected=0, contains=(), render_failure=True):
-    result = subprocess.run(command, cwd=args.output, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
+def run(args, label, *command, expected=0, contains=(), render_failure=True, environment=None):
+    result = subprocess.run(command, cwd=args.output, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            timeout=360, env=environment)
     (args.output / f"{label}.stdout").write_bytes(result.stdout)
     (args.output / f"{label}.stderr").write_bytes(result.stderr)
     assert result.returncode == expected, (label, result.returncode, result.stderr.decode(errors="replace")[-2000:])
@@ -435,11 +436,14 @@ def build_typed_operator(args, c1):
     info["overrides"] = ["registryBasePath", "archivePolicy"]
     source = ops_source("typed", "RegionStage", "RegionalServices", "host", "regional")
     source = source.replace("import com.blackbuild.klum.ast.DSL", """import com.blackbuild.klum.ast.*
-import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import java.security.MessageDigest""")
     source = source.replace("    KafkaFacts unrelated", """    KafkaFacts unrelated
     @Struct.Required String siteName
     ArchivePolicy archivePolicy
+
+    static {
+        assert !Boolean.getBoolean('schelm.qualify.noOperatorInitialization')
+    }
 
     @Struct.Ignore int completions
     @PostTree void countCompletion() { completions = completions + 1 }
@@ -453,12 +457,16 @@ import java.security.MessageDigest""")
         }
         assert externalFacts != null
         assert externalFacts.facts.primary.class.is(Endpoint)
-        assert facts.primary.is(externalFacts.facts.primary)
-        assert KlumObjectSupport.of(facts.primary).constructionPath.contains('inventory/')
+        assert externalFacts.origin('primary').contains('/inventory/')
         assert Endpoint.protectionDomain.codeSource.location == RegionStage.protectionDomain.codeSource.location
         assert AuditFacts.is(Endpoint.superclass)
-        def original = new File(AuditFacts.protectionDomain.codeSource.location.toURI())
-        assert HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(original.bytes)) == 'CONTRACT_DIGEST'
+        assert hashOf(AuditFacts) == 'CONTRACT_DIGEST'
+        assert hashOf(RegionStage) == System.getProperty('schelm.qualify.opsSha256')
+    }
+
+    private static String hashOf(Class<?> type) {
+        def original = new File(type.protectionDomain.codeSource.location.toURI())
+        HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(original.bytes))
     }""".replace("CONTRACT_DIGEST", digest(c1.read_bytes())))
     source += """
 @DSL class ArchivePolicy {
@@ -510,9 +518,17 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     billing = ["--deployment", "billing"]
     for name, selection in [("orders", orders), ("billing", billing)]:
         run(args, f"typed-{name}-resolve", cli, "resolve", checkout, *selection)
-    run(args, "typed-billing-render", cli, "render", checkout, *billing, "-e", "test")
+    package = operator[0]
+    with ZipFile(package) as archive:
+        descriptor = yaml.safe_load(archive.read("package.yaml"))
+        root = descriptor["roots"]["environment"]
+        operator_hash = digest(archive.read(root["jar"]))
+    options = os.environ.get("SCHELM_OPTS", "")
+    render_environment = dict(os.environ, SCHELM_OPTS=f"{options} -Dschelm.qualify.opsSha256={operator_hash}")
+    run(args, "typed-billing-render", cli, "render", checkout, *billing, "-e", "test", environment=render_environment)
     neighbor = read_tree(checkout / "deployments/billing"), read_tree(checkout / "published/billing")
-    run(args, "typed-schemas", cli, "schemas", checkout, *orders)
+    run(args, "typed-schemas", cli, "schemas", checkout, *orders,
+        environment=dict(os.environ, SCHELM_OPTS=f"{options} -Dschelm.qualify.noOperatorInitialization=true"))
     schemas = checkout / "deployments/orders/schemas"
     associated = yaml.safe_load((schemas / "associations.yaml").read_text())["files"]
     assert "inventory/ignored.database.yaml" not in associated
@@ -521,10 +537,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     assert associated["stages/common.yaml"].endswith("RegionStage.builder-body.schema.json")
     assert associated["stages/prod.yaml"].endswith("RegionStage.stage-overlay.schema.json")
     assert associated["assignments/orders-test.yaml"].endswith("FactAssignments.builder-body.schema.json")
-    package = operator[0]
     with ZipFile(package) as archive:
-        descriptor = yaml.safe_load(archive.read("package.yaml"))
-        root = descriptor["roots"]["environment"]
         operator_pin = digest(package.read_bytes())
         prepared = checkout / ".schelm/prepared" / operator_pin
         with ZipFile(io.BytesIO(archive.read(root["jar"]))) as implementation:
@@ -555,7 +568,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
         assert not overlay_validator.is_valid(invalid)
     assert not validator("inventory/test-audit.database.yaml").is_valid(dict(payload, inventoryKey="audit"))
     for phase, stage in [("test", "test"), ("prod", "prod"), ("replay", "test")]:
-        run(args, f"typed-{phase}", cli, "render", checkout, *orders, "-e", stage)
+        run(args, f"typed-{phase}", cli, "render", checkout, *orders, "-e", stage, environment=render_environment)
         actual = (checkout / "published/orders/application.yaml").read_bytes()
         assert actual == equivalent[stage]
         assert (read_tree(checkout / "deployments/billing"), read_tree(checkout / "published/billing")) == neighbor
@@ -569,7 +582,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
         try:
             extra = ["-e", stage] if verb == "render" else []
             run(args, "typed-reject-" + label, cli, verb, checkout, *orders, *extra,
-                expected=status, contains=tokens)
+                expected=status, contains=tokens, environment=render_environment)
             assert read_tree(checkout) == before
         finally:
             path.write_bytes(original)
@@ -610,6 +623,10 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
 
     failure("keyed-body-key", payload_path, dict(payload, inventoryKey="other"), "test", 5, "Root key comes from")
     failure("invalid-fragment", payload_path, dict(host=""), "test", 5, "ENVIRONMENT_MODEL", "host")
+    duplicate_inline = dict(siteName="documents", registryBasePath="registry.test",
+                            local={"regional": {"primary": {"host": "shadow.internal"}}})
+    failure("inline-shadow", base_path, duplicate_inline, "test", 5, "Duplicate Fact key",
+            "databases.yaml#/regional/primary", "common.yaml#/local/regional/primary")
     failure("reserved-base", base_path, dict(base, externalFacts={}), "test", 5, "Reserved Environment LINK")
     failure("reserved-overlay", overlay_path, dict(overlay, externalFacts={}), "prod", 5, "externalFacts")
     failure("unknown-overlay", overlay_path, dict(overlay, unexpected=True), "prod", 5, "unexpected")

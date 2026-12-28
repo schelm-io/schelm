@@ -125,13 +125,13 @@ public final class PackagedSchemas {
         references(source, source.json());
         JsonNode full = source.json();
         if (full.has("$ref")) {
-            if (!keywordsWithin(full, Set.of("$schema", "$defs", "$ref", "title", "description")))
+            if (!keywordsWithin(full, Set.of("$schema", "$defs", "$ref", "title", "description", "x-klum-unsupported")))
                 throw problem(source.owner(), source.name(), "Unsupported generated overlay root shape", null);
             full = full.at(URI.create(full.get("$ref").textValue()).getFragment());
         }
         if (!"object".equals(full.path("type").asText()) || !full.path("additionalProperties").isBoolean()
                 || full.path("additionalProperties").booleanValue() || !full.path("properties").isObject()
-                || !keywordsWithin(full, Set.of("$schema", "$defs", "type", "additionalProperties", "properties", "required", "title", "description")))
+                || !keywordsWithin(full, Set.of("$schema", "$defs", "type", "additionalProperties", "properties", "required", "title", "description", "x-klum-unsupported")))
             throw problem(source.owner(), source.name(), "Unsupported generated overlay root shape", null);
         var members = new LinkedHashMap<String, Boolean>();
         ObjectNode partial = JSON.createObjectNode();
@@ -143,7 +143,7 @@ public final class PackagedSchemas {
         for (String member : root.getStageOverrideMembers()) {
             JsonNode property = full.path("properties").path(member);
             boolean child = property.has("$ref");
-            if (Set.of("externalFacts", "facts", "factInventory", "factAssignments", "assignments").contains(member)
+            if (Set.of("externalFacts", "facts", "factInventory", "inventory", "factAssignments", "assignments").contains(member)
                     || (child ? !isOwnedObject(source.json(), property)
                               : !Set.of("string", "integer", "number", "boolean").contains(property.path("type").asText())))
                 throw problem(source.owner(), source.name(), "Unsupported stage override member " + member, null);
