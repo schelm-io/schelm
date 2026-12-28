@@ -64,6 +64,9 @@ final class RenderRuntime {
                 }
                 def preparerFactory = AppOpPreparation.admit(applicationProduct, loader)
                 DeclaredInputs inputs = DeclaredInputs.admit(applicationProduct, applicationType, loader)
+                // Admit the fixed host's target factories before reading any Models. The original Scripts execute later.
+                ApplicationPackageRenderer scriptRenderer = applicationProduct.descriptor().scriptRenderer()
+                    ? PackageRendererLoader.loadScript(applicationProduct, loader) : null
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.DATA_INPUTS
                 def constructedInputs = inputs.construct(checkout, inputSelections)
@@ -85,9 +88,8 @@ final class RenderRuntime {
                 def preparer = preparerFactory?.newInstance()
                 def appOp = AppOpPreparation.prepare(preparer, applicationPackage, application, selected, bindings, loader)
                 stage = ModelRenderFailure.Stage.RENDERING
-                ApplicationPackageRenderer renderer = applicationProduct.descriptor().scriptRenderer()
-                    ? PackageRendererLoader.loadScript(applicationProduct, loader)
-                    : PackageRendererLoader.load(applicationPackage, applicationProduct.role('rendererJar'), loader)
+                ApplicationPackageRenderer renderer = scriptRenderer
+                    ?: PackageRendererLoader.load(applicationPackage, applicationProduct.role('rendererJar'), loader)
                 return io.schelm.postprocess.RenderPipeline.finish(
                     renderer.render(applicationPackage, selected, application, renderContext.forInvocation(loader, appOp)), operations, schelm)
             } catch (Exception | LinkageError | AssertionError failure) {
