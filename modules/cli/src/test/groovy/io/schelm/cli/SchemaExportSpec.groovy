@@ -177,14 +177,13 @@ class SchemaExportSpec extends Specification {
         report.validated == 'operations'
         report.stage == 'prod'
         report.operatorProfile == 'default'
-        report.factKeys instanceof List
+        report.factKeys == ['auditDatabase', 'database', 'messaging', 'network', 'vault']
         digests(checkout) == beforeValidation
 
         when:
         def initialized = invoke(['ops', 'init', checkout.toString()])
         Files.delete(environment)
         def template = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
-        def collision = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
 
         then:
         initialized.status == 0
@@ -193,6 +192,10 @@ class SchemaExportSpec extends Specification {
         def created = Files.readString(environment)
         created.contains('OpsEnvironment.builder-body.schema.json')
         new YamlSlurper().parseText(created) == [:]
+        when:
+        def collision = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
+
+        then:
         collision.status == 3
         Files.readString(environment) == created
 
@@ -209,15 +212,15 @@ class SchemaExportSpec extends Specification {
         def schema = 'io.schelm.ops.OpsEnvironment.builder-body.schema.json'
         Files.isRegularFile(output.resolve(schema))
         vscode.status == 0
-        new JsonSlurper().parseText(vscode.out)['yaml.schemas']["./ops-schemas/${schema}".toString()]
-            .contains("/${descriptor.operations.stages.prod.environment}".toString())
+        vscode.out.contains("File: ${descriptor.operations.stages.prod.environment}\n"
+            + "# yaml-language-server: \$schema=../ops-schemas/${schema}")
         ideaMapping.status == 0
         ideaMapping.out.contains("Schema file: ops-schemas/${schema}")
         ideaMapping.out.contains("File: ${descriptor.operations.stages.prod.environment}")
         digests(checkout) == beforeEditors
     }
 
-    def 'template rejects an ambiguous schema root without creating an authored file'() {
+    def 'template rejects #shape without creating an authored file'() {
         given:
         prepare()
         def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
@@ -228,9 +231,16 @@ class SchemaExportSpec extends Specification {
         def resource = prefix + contract.roots.environment.schemas.find { it.endsWith('.builder-body.schema.json') }
         def entries = unzip(product[owner])
         def schema = new JsonSlurper().parse(entries[resource]) as Map
-        schema.allOf = [['$ref': schema.remove('$ref')]]
-        entries[resource] = groovy.json.JsonOutput.toJson(schema).getBytes('UTF-8')
-        product[owner] = zip(entries)
+        if (shape == 'a schema outside the root declaration') {
+            contract.roots.environment.schemas.remove(resource.substring(prefix.length()))
+            def yaml = new YamlBuilder()
+            yaml.call(contract)
+            product['package.yaml'] = yaml.toString().getBytes('UTF-8')
+        } else {
+            schema.allOf = [['$ref': schema.remove('$ref')]]
+            entries[resource] = groovy.json.JsonOutput.toJson(schema).getBytes('UTF-8')
+            product[owner] = zip(entries)
+        }
         Files.write(archive, zip(product))
         resolve()
         Files.delete(checkout.resolve(descriptor.operations.stages.prod.environment))
@@ -242,8 +252,13 @@ class SchemaExportSpec extends Specification {
         then:
         result.status == 6
         result.out.empty
-        result.err.contains('Unsupported Operations skeleton shape')
+        result.err.contains(diagnosis)
         digests(checkout) == before
+
+        where:
+        shape                                  | diagnosis
+        'a schema outside the root declaration' | 'Schema resource is not declared for the selected root'
+        'an ambiguous schema root'             | 'Unsupported Operations skeleton shape'
     }
 
     def 'actual packaged KlumAST projections use self-contained definition references'() {

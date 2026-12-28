@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
-import com.fasterxml.jackson.core.JsonFactory;
 import io.schelm.cli.invocation.OpsEditor;
 
-import java.io.IOException;
-import java.io.StringWriter;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
@@ -13,14 +11,12 @@ import java.util.TreeMap;
 final class OperationsEditorAssociations {
     private record Match(String path, boolean pattern) {}
 
-    static String format(CheckoutDeployment deployment, SchemaExportService.OperationsExport export, OpsEditor editor)
-            throws IOException {
+    static String format(CheckoutDeployment deployment, SchemaExportService.OperationsExport export, OpsEditor editor) {
         String directory = SchemaExportService.relative(deployment, deployment.operationsSchemaDirectory());
         var mappings = new TreeMap<String, List<Match>>();
         export.files().forEach((path, schema) -> {
-            // VS Code interprets literal paths as globs. Keep the same honest match in both editors.
-            if (path.matches(".*[!*?{}\\[\\]\\\\].*") || path.codePoints().anyMatch(Character::isISOControl))
-                throw new WorkbenchProblem("Editor associations require paths without glob or control characters");
+            if (path.codePoints().anyMatch(Character::isISOControl))
+                throw new WorkbenchProblem("Editor associations require paths without control characters");
             mappings.computeIfAbsent(directory + "/" + schema, unused -> new ArrayList<>()).add(new Match(path, false));
         });
         export.patterns().forEach((pattern, schema) -> {
@@ -42,19 +38,17 @@ final class OperationsEditorAssociations {
             return text.toString();
         }
 
-        var text = new StringWriter();
-        try (var json = new JsonFactory().createGenerator(text)) {
-            json.useDefaultPrettyPrinter();
-            json.writeStartObject();
-            json.writeObjectFieldStart("yaml.schemas");
-            for (var mapping : mappings.entrySet()) {
-                json.writeArrayFieldStart("./" + mapping.getKey());
-                for (var match : mapping.getValue()) json.writeString("/" + match.path());
-                json.writeEndArray();
+        // Red Hat YAML's settings globs match path suffixes. Modelines address the intended file directly.
+        var text = new StringBuilder("VS Code YAML modelines (add the comment to each named file)\n");
+        mappings.forEach((schema, matches) -> {
+            for (var match : matches) {
+                var parent = Path.of(match.path()).getParent();
+                var relative = (parent == null ? Path.of(schema) : parent.relativize(Path.of(schema))).toString()
+                        .replace(java.io.File.separatorChar, '/');
+                text.append(match.pattern() ? "\nFiles matching at the checkout root: " : "\nFile: ").append(match.path())
+                        .append("\n# yaml-language-server: $schema=").append(relative).append('\n');
             }
-            json.writeEndObject();
-            json.writeEndObject();
-        }
-        return text + "\n";
+        });
+        return text.toString();
     }
 }

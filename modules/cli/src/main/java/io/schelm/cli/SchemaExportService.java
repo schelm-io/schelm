@@ -45,7 +45,6 @@ public final class SchemaExportService {
         String assignmentBody = "io.schelm.api.FactAssignments.builder-body.schema.json";
         for (var path : models.getFactAssignments().values()) associate(deployment, files, physical, path, assignmentBody);
         boolean overlays = associateOperations(deployment, plan, files, physical, patterns);
-        checkEnvironmentBody(resolved.operator(), plan);
         if (overlays) OperationsModels.verifyOverlay(resolved.operator());
         publish(output, PackagedSchemas.extract(resolved, hostSchemas(), overlays), files, patterns, false);
     }
@@ -64,7 +63,6 @@ public final class SchemaExportService {
                 OperationsProject.class.getName() + ".schema.json");
 
         boolean overlays = associateOperations(deployment, plan, files, physical, patterns);
-        checkEnvironmentBody(operator, plan);
         if (overlays) OperationsModels.verifyOverlay(operator);
         return new OperationsExport(PackagedSchemas.extractOperations(operator, hostSchemas(), overlays), files, patterns);
     }
@@ -81,17 +79,21 @@ public final class SchemaExportService {
             var render = deployment.deployment().getRender();
             if (render != null && render.getOutput() != null) protectedPaths.add(deployment.local(render.getOutput()));
             RenderOutputPolicy.protectPaths(deployment.checkout(), output, protectedPaths);
-            if (Files.exists(output, LinkOption.NOFOLLOW_LINKS)) {
-                Path marker = output.resolve(OPERATIONS_MARKER);
-                if (!Files.isDirectory(output, LinkOption.NOFOLLOW_LINKS)
-                        || !Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
-                        || Files.size(marker) != OPERATIONS_OWNER.length()
-                        || !Files.readString(marker).equals(OPERATIONS_OWNER))
-                    throw new WorkbenchProblem("The ops-schemas directory is already in use");
-            }
+            requireOperationsOutputOwner(output);
+            requireOperationsOutputOwner(ArtifactPublisher.publicationPaths(output).staging());
             return null;
         });
         publish(output, export.resources(), export.files(), export.patterns(), true);
+    }
+
+    private static void requireOperationsOutputOwner(Path path) throws IOException {
+        if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) return;
+        Path marker = path.resolve(OPERATIONS_MARKER);
+        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
+                || Files.size(marker) != OPERATIONS_OWNER.length()
+                || !Files.readString(marker).equals(OPERATIONS_OWNER))
+            throw new WorkbenchProblem("An Operations schema publication path is already in use");
     }
 
     static String relative(CheckoutDeployment deployment, Path path) {
@@ -120,15 +122,10 @@ public final class SchemaExportService {
             for (String name : stages) {
                 var stage = plan.select(name);
                 overlays |= stage.sources().overlay() != null;
-                associateOperations(deployment, files, physical, stage.schemas());
+                associateOperations(deployment, files, physical, stage.payloads());
             }
             return overlays;
         });
-    }
-
-    private static void checkEnvironmentBody(PreparedProduct operator, OperationsFilePlan plan) {
-        if (!operator.descriptor().schema().getRoots().getEnvironment().getSchemas().contains(plan.environmentBody()))
-            throw new IllegalArgumentException("Operator root must declare its generated keyed body schema: " + plan.environmentBody());
     }
 
     private static void publish(Path output, ArtifactSnapshot snapshot, Map<String, String> files,
@@ -147,9 +144,9 @@ public final class SchemaExportService {
     }
 
     private static void associateOperations(CheckoutDeployment deployment, Map<String, String> files,
-                                            Map<Path, String> physical, Map<Path, String> associations) throws IOException {
+                                            Map<Path, String> physical, Map<Path, OperationsFilePlan.Payload> associations) throws IOException {
         for (var association : associations.entrySet())
-            associate(deployment, files, physical, relative(deployment, association.getKey()), association.getValue());
+            associate(deployment, files, physical, relative(deployment, association.getKey()), association.getValue().schema());
     }
 
     private static void associate(CheckoutDeployment deployment, Map<String, String> files, Map<Path, String> physical, String value, String schema) throws IOException {

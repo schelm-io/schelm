@@ -817,6 +817,11 @@ def exercise_workbench(args, cli, control, full_associations, environment):
     (generated / "marker.txt").write_text("unrelated directory")
     reject("unowned-schema-dir", "schemas", [], 3, "already in use")
     shutil.rmtree(generated)
+    staging = generated.with_name(".ops-schemas.schelm-staging")
+    staging.mkdir()
+    (staging / "marker.txt").write_text("unrelated staging directory")
+    reject("unowned-schema-staging", "schemas", [], 3, "already in use")
+    shutil.rmtree(staging)
     run(args, "workbench-schemas", cli, "ops", "schemas", checkout, *orders, environment=authoring)
     assert {key: value for key, value in read_tree(checkout).items() if not key.is_relative_to(
         generated.relative_to(checkout))} == before
@@ -834,8 +839,10 @@ def exercise_workbench(args, cli, control, full_associations, environment):
         assert outputs[0] == outputs[1]
         assert str(checkout).encode() not in outputs[0]
         if language == "vscode":
-            assert {path[1:]: key.split("/")[-1] for key, paths in json.loads(outputs[0])["yaml.schemas"].items()
-                    for path in paths} == files
+            mappings = [block.splitlines() for block in outputs[0].decode().strip().split("\n\n")[1:]]
+            assert {entry[0].removeprefix("File: "): (checkout / entry[0].removeprefix("File: ")).parent.joinpath(
+                entry[1].removeprefix("# yaml-language-server: $schema=")).resolve()
+                    for entry in mappings} == {path: generated / schema for path, schema in files.items()}
         else:
             assert all(f"File: {path}".encode() in outputs[0] for path in files)
     assert read_tree(checkout) == before

@@ -418,9 +418,11 @@ classDiagram
     Invocation *-- RenderInvocation : render
     Invocation *-- SchemasInvocation : schemas
     Invocation *-- PromoteInvocation : promote
+    Invocation *-- OpsInvocation : ops
     Operation --> Invocation : owner backlink
     Operation <|-- CheckoutOperation
     Operation <|-- PromoteInvocation
+    Operation <|-- OpsInvocation
     CheckoutOperation <|-- ResolveInvocation
     CheckoutOperation <|-- RenderInvocation
     CheckoutOperation <|-- SchemasInvocation
@@ -441,9 +443,12 @@ Operator profile as render. Add `--deployment orders` to select
 `deployments/orders/schelm.yaml` in a shared checkout.
 
 ```sh
-schelm ops validate ./gitops -e prod
+# When starting from an embedded Operations project
 schelm ops init ./gitops
+# When the selected Prod Environment YAML is missing
 schelm ops template ./gitops -e prod
+# After the selected Models have been authored
+schelm ops validate ./gitops -e prod
 schelm ops schemas ./gitops
 schelm ops ide ./gitops --editor vscode
 schelm ops ide ./gitops --editor intellij
@@ -452,7 +457,8 @@ schelm ops ide ./gitops --editor intellij
 - **Validate** completes the selected Environment and its listed shared and
   stage fragments, applies its optional overlay, and verifies the effective Fact
   inventory. A successful report includes `validated: operations`, the stage,
-  Operator profile and effective Fact keys. Application inputs, role assignments,
+  Operator profile and effective Fact keys. The executable Order example reports
+  `auditDatabase`, `database`, `messaging`, `network` and `vault`. Application inputs, role assignments,
   joint preparation and renderer output are outside this result.
 - **Init** copies an embedded project to `ops.schelm.yaml` for review. Stock
   conventions such as `environments/<stage>.yaml` stay implicit unless the
@@ -471,15 +477,19 @@ schelm ops ide ./gitops --editor intellij
   Schema export verifies data and schema ownership, plus compiled overlay
   metadata where selected. Runtime role, factory and Model checks run under
   `ops validate`. Use the top-level `schelm schemas` for the whole deployment.
+  The generated output reserves sibling staging and backup paths under the
+  [directory publication contract](../runtime/PUBLICATION.md).
 
 Run `ops schemas` before using the printed editor associations. Open the checkout
-root as the workspace or project. For VS Code, review and copy the entries into
-the existing `yaml.schemas` workspace setting used by the Red Hat YAML
-extension. For IntelliJ IDEA, use the printed **Schema file**, **File**, and
-**File path pattern** values in **JSON Schema Mappings**. Both commands print to
-stdout and leave editor settings under your control.
-[Red Hat YAML association formats](https://github.com/redhat-developer/vscode-yaml#using-yamlschemas)
-[JetBrains JSON Schema mappings](https://www.jetbrains.com/help/idea/json.html#ws_json_using_schemas)
+root as the workspace or project. For VS Code, review and add each printed
+modeline at the top of its named YAML file. For a conventional stage path, use
+the comment for files in the indicated checkout-root-relative pattern. The
+Red Hat YAML extension resolves the schema relative to each YAML file. For
+IntelliJ IDEA, use the printed **Schema file**, **File**, and **File path
+pattern** values in **JSON Schema Mappings**. Both commands print to stdout
+and leave editor settings under your control.
+[Red Hat YAML modelines](https://github.com/redhat-developer/vscode-yaml#using-a-modeline)
+[JetBrains JSON Schema mappings](https://www.jetbrains.com/help/idea/json.html#create-a-custom-json-schema-association)
 
 The [executable authoring example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
 covers these commands in **author and validate Operations from a reviewed

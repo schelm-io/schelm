@@ -69,18 +69,19 @@ final class OperationsWorkbench {
         var selection = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             var stage = plan.select(request.getEnvironment());
             var target = request.getFile() == null ? stage.sources().environment().toPath() : deployment.local(request.getFile());
-            var schema = stage.schemas().get(target);
-            if (schema == null) throw new WorkbenchProblem("Template path must be a YAML file selected by the stage plan");
-            return new Template(target, schema, stage);
+            var payload = stage.payloads().get(target);
+            if (payload == null) throw new WorkbenchProblem("Template path must be a YAML file selected by the stage plan");
+            return new Template(target, payload, stage);
         });
         var sources = selection.stage().sources();
         OperationsModels.verifyTemplateRoots(operator, sources);
-        String content = PackagedSchemas.operationsSkeleton(operator, selection.schema(), sources.overlay() != null);
+        var payload = selection.payload();
+        String content = PackagedSchemas.operationsSkeleton(operator, payload.declaration(), payload.schema());
         create(deployment, selection.path(), selection.path(), content);
         out.println("Created " + SchemaExportService.relative(deployment, selection.path()));
     }
 
-    private record Template(Path path, String schema, OperationsFilePlan.Stage stage) {}
+    private record Template(Path path, OperationsFilePlan.Payload payload, OperationsFilePlan.Stage stage) {}
 
     private static void create(CheckoutDeployment deployment, Path file, Path template, String content) {
         GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {

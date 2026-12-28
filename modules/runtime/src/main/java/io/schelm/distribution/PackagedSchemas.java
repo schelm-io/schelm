@@ -77,7 +77,7 @@ public final class PackagedSchemas {
         export.product(operator, false);
         if (includeOverlay) {
             var environment = operator.descriptor().schema().getRoots().getEnvironment();
-            export.addOverlay(export.resource(operator, environment, environment.getType() + ".builder-body.schema.json"), environment);
+            export.addOverlay(export.resource(operator, environment, environmentBody(environment)), environment);
         }
         export.resources.values().forEach(resource -> export.references(resource, resource.json()));
         return export;
@@ -89,10 +89,20 @@ public final class PackagedSchemas {
     }
 
     /** Illustrate only top-level members from a supported generated Struct mapping. */
-    public static String operationsSkeleton(PreparedProduct operator, String name, boolean includeOverlay) {
-        var export = export(null, operator, Map.of(), includeOverlay);
-        var resource = export.resources.get(name.toLowerCase(Locale.ROOT));
-        if (resource == null || !resource.name().equals(name)) throw problem("Operator Package", name, "Missing Operations payload schema", null);
+    public static String operationsSkeleton(PreparedProduct operator, TypeDeclaration declaration, String name) {
+        var schemas = new PackagedSchemas();
+        Resource resource;
+        if (declaration instanceof EnvironmentDeclaration environment && name.equals(overlayName(environment))) {
+            String body = environmentBody(environment);
+            schemas.load(operator, environment, body);
+            var original = schemas.resource(operator, environment, body);
+            schemas.addOverlay(original, environment);
+            resource = schemas.resources.get(name.toLowerCase(Locale.ROOT));
+        } else {
+            schemas.load(operator, declaration, name);
+            resource = schemas.resource(operator, declaration, name);
+        }
+        schemas.references(resource, resource.json());
         var document = resource.json();
         var body = document;
         if (document.has("$ref") && keywordsWithin(document,
@@ -147,6 +157,8 @@ public final class PackagedSchemas {
         String rootResource = required.getType() + ".schema.json";
         if (!required.getSchemas().contains(rootResource))
             throw problem(identity, rootResource, "Root authoring resource is not declared in roots schemas", null);
+        if (required instanceof EnvironmentDeclaration environment && !required.getSchemas().contains(environmentBody(environment)))
+            throw problem(owner(product, required), environmentBody(environment), "Missing declared Environment body schema", null);
         Set<String> seen = new HashSet<>();
         for (var root : descriptor.authoringDeclarations()) {
             for (String name : root.getSchemas()) {
@@ -168,12 +180,16 @@ public final class PackagedSchemas {
         }
     }
 
+    public static String environmentBody(EnvironmentDeclaration root) {
+        return root.getType() + ".builder-body.schema.json";
+    }
+
     public static String overlayName(EnvironmentDeclaration root) { return root.getType() + ".stage-overlay.schema.json"; }
 
     /** The projected property shapes are also used to admit runtime overlay commands. */
     public static Map<String, Boolean> overlayMembers(PreparedProduct product, EnvironmentDeclaration root) {
         var schemas = new PackagedSchemas();
-        String body = root.getType() + ".builder-body.schema.json";
+        String body = environmentBody(root);
         schemas.load(product, root, body);
         return schemas.addOverlay(schemas.resource(product, root, body), root);
     }
