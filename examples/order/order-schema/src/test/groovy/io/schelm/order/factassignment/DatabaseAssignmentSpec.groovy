@@ -12,13 +12,13 @@ class DatabaseAssignmentSpec extends Specification {
         given:
         def order = ModelFileLoader.load(OrderDatabaseApplication, model('order.yaml'))
         def billing = ModelFileLoader.load(BillingDatabaseApplication, model('billing.yaml'))
-        def environments = ModelFileLoader.load(DatabaseEnvironments, model('environments.yaml')).environments
+        def environments = [test: environment('test'), prod: environment('prod')]
 
         when:
         def test = bind(order, environments.test)
         def prod = bind(order, environments.prod)
         def replay = bind(order, environments.test)
-        def billingBindings = FactBindings.forPackage(environments.test, 'billing')
+        def billingBindings = FactBindings.forPackage(environments.test, 'billing', assignments('billing', 'test'))
         def billingDatabase = billingBindings.require('database', 'database', billing.database, PostgresFacts)
         billingBindings.verifyAllAssignmentsClaimed()
 
@@ -34,10 +34,10 @@ class DatabaseAssignmentSpec extends Specification {
         !order.hasProperty('environment')
     }
 
-    def 'the Environment alone rejects a malformed assignment role'() {
+    def 'an assignment file rejects a malformed role before binding'() {
         when:
-        ModelFileLoader.loadYaml(DatabaseEnvironment, "factAssignments: {order: {roles: {'records..audit': pgC}}}",
-            'invalid-environment.yaml', 'test')
+        ModelFileLoader.loadYaml(FactAssignments, "roles: {'records..audit': pgC}",
+            'invalid-assignments.yaml', 'order')
 
         then:
         def failure = thrown(com.blackbuild.klum.ast.runtime.validation.KlumValidationException)
@@ -47,12 +47,12 @@ class DatabaseAssignmentSpec extends Specification {
     def 'selection failures identify the roles and both completed source Models'() {
         given:
         def order = ModelFileLoader.load(OrderDatabaseApplication, model('order.yaml'))
-        def environment = ModelFileLoader.load(DatabaseEnvironments, model('environments.yaml')).environments.test
-        def bindings = FactBindings.forPackage(environment, 'order')
+        def environment = environment('test')
+        def bindings = FactBindings.forPackage(environment, 'order', assignments('order', 'test'))
 
         when:
         if (scenario == 'ambiguous') {
-            FactBindings.forPackage(environment, 'unassigned').requireUnique('database', 'database', order.database, PostgresFacts)
+            FactBindings.forPackage(environment, 'unassigned', null).requireUnique('database', 'database', order.database, PostgresFacts)
         } else if (scenario == 'wrong type') {
             bindings.require('other', 'database', order.database, PostgresFacts, 'messaging')
         } else if (scenario == 'conflict') {
@@ -77,11 +77,19 @@ class DatabaseAssignmentSpec extends Specification {
     }
 
     private static Map bind(OrderDatabaseApplication order, DatabaseEnvironment selected) {
-        FactBindings bindings = FactBindings.forPackage(selected, 'order')
+        FactBindings bindings = FactBindings.forPackage(selected, 'order', assignments('order', selected.name))
         def primary = bindings.require('database', 'database', order.database, PostgresFacts)
         def archive = bindings.mount('records', 'records').require('audit', 'archive', order.records.archive, PostgresFacts)
         bindings.verifyAllAssignmentsClaimed()
         [primary: primary, archive: archive]
+    }
+
+    private static DatabaseEnvironment environment(String stage) {
+        ModelFileLoader.loadKeyed(DatabaseEnvironment, model(stage + '.yaml'), stage, DatabaseEnvironment.classLoader)
+    }
+
+    private static FactAssignments assignments(String application, String stage) {
+        ModelFileLoader.loadKeyed(FactAssignments, model(application + '-' + stage + '.yaml'), application, FactAssignments.classLoader)
     }
 
     private static File model(String name) {

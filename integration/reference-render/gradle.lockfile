@@ -24,6 +24,7 @@ com.fasterxml:classmate:1.5.1=runtimeClasspath,testRuntimeClasspath
 commons-codec:commons-codec:1.19.0=runtimeClasspath,testRuntimeClasspath
 commons-io:commons-io:2.20.0=runtimeClasspath,testRuntimeClasspath
 io.leangen.geantyref:geantyref:1.3.16=spock,testRuntimeClasspath
+io.schelm:ops-package:0.1.0-SNAPSHOT=productPackages
 io.schelm:order-config-projection:0.1.0-SNAPSHOT=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 io.schelm:order-package:0.1.0-SNAPSHOT=productPackages
 io.schelm:order-schema:0.1.0-SNAPSHOT=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath

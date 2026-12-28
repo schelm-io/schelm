@@ -66,11 +66,12 @@ means “provided”. Standard dependency `provides` concerns implementation of 
 specification and is not used as a bundled/provided switch.
 
 The adapter subtracts configured provided modules before generation. Its BOM
-includes the selected bundled JARs and explicitly configured external runtime and
-Operator closures, with roots and selected component dependencies from those
-configurations. These relationships describe the producer's selected component
-graph, not bytecode call-graph reachability. Provided dependency versions are the
-producer's contract evidence, not a replacement for runtime deployment pins.
+includes the selected bundled JARs, external Engine closure and exact shared
+contract components. An external shared contract has the main-JAR identity and
+the compile digest, with no occurrence in the Application ZIP. The Operator
+reports the original offered artifact as a bundled member. Dependency edges
+come from the selected producer component graph. The reviewed deployment lock
+pins the two finished ZIP digests.
 
 The current Gradle adapter deliberately supports **one selected variant and one
 selected artifact per resolved component**, consistently across the bundled and

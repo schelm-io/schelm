@@ -26,7 +26,7 @@ import java.util.*;
 /** Authoritative outer contract, constructed only through ScHelm's fixed trusted Schema. */
 public record ProductDescriptor(PackageSchema schema) {
     public static final String PATH = "package.yaml";
-    public static final String FORMAT = "1", RUNTIME = "1";
+    public static final String FORMAT = "2", RUNTIME = "2";
     private static final int MAX_DEPTH = 12;
     private static final ObjectMapper STRUCTURED_OUTPUT = JsonMapper.builder()
             .addModule(new KlumAstModule())
@@ -126,25 +126,23 @@ public record ProductDescriptor(PackageSchema schema) {
     public String version() { return schema.getVersion(); }
     public List<String> jars() { return schema.getJars(); }
     public Map<String, InputDeclaration> inputs() { return schema.getInputs(); }
+    public Map<String, ContractRequirement> requiresContracts() { return schema.getRequiresContracts(); }
+    public Map<String, ContractOffer> providesContracts() { return schema.getProvidesContracts(); }
     public List<TypeDeclaration> authoringDeclarations() {
         var declarations = new ArrayList<TypeDeclaration>();
         var roots = schema.getRoots();
-        for (var root : Arrays.asList(roots.getApplication(), roots.getEnvironment(), roots.getEnvironments(), roots.getOverrides()))
+        for (var root : Arrays.asList(roots.getApplication(), roots.getEnvironment()))
             if (root != null) declarations.add(root);
         declarations.addAll(inputs().values());
         return List.copyOf(declarations);
     }
     public String applicationType() { return schema.getRoots().getApplication() == null ? null : schema.getRoots().getApplication().getType(); }
     public String environmentType() { return schema.getRoots().getEnvironment() == null ? null : schema.getRoots().getEnvironment().getType(); }
-    public String environmentsType() { return schema.getRoots().getEnvironments() == null ? null : schema.getRoots().getEnvironments().getType(); }
-    public String overridesType() { return schema.getRoots().getOverrides() == null ? null : schema.getRoots().getOverrides().getType(); }
     @SuppressWarnings("java:S2583") // A valid Operator Package has no preparation declaration.
     public String preparerType() { return schema.getPreparation() == null ? null : schema.getPreparation().getType(); }
     public boolean scriptRenderer() { return schema.getRenderer() != null && schema.getRenderer().getScript() != null; }
     public String scriptBundle() { return scriptRenderer() ? schema.getRenderer().getScript().getBundle() : null; }
     public String renderEntryPoint() { return schema.getRenderer() == null ? null : schema.getRenderer().getType(); }
-    public String operatorId() { return schema.getProvided() == null ? null : schema.getProvided().getOperator().getId(); }
-    public String operatorVersion() { return schema.getProvided() == null ? null : schema.getProvided().getOperator().getVersion(); }
     public Map<String, String> targetOwners() {
         var owners = new LinkedHashMap<String, String>();
         for (var group : schema.getTargets())
@@ -158,8 +156,6 @@ public record ProductDescriptor(PackageSchema schema) {
         return switch (role) {
             case "applicationJar" -> schema.getRoots().getApplication() == null ? null : schema.getRoots().getApplication().getJar();
             case "environmentJar" -> schema.getRoots().getEnvironment() == null ? null : schema.getRoots().getEnvironment().getJar();
-            case "environmentsJar" -> schema.getRoots().getEnvironments() == null ? null : schema.getRoots().getEnvironments().getJar();
-            case "overridesJar" -> schema.getRoots().getOverrides() == null ? null : schema.getRoots().getOverrides().getJar();
             case "preparerJar" -> preparerJar();
             case "rendererJar" -> schema.getRenderer() == null ? null : schema.getRenderer().getJar();
             default -> throw new IllegalArgumentException("Unknown product JAR role: " + role);
@@ -174,8 +170,6 @@ public record ProductDescriptor(PackageSchema schema) {
         Map<String, String> roots = new LinkedHashMap<>();
         if (applicationType() != null) roots.put("application", applicationType());
         if (environmentType() != null) roots.put("environment", environmentType());
-        if (environmentsType() != null) roots.put("environments", environmentsType());
-        if (overridesType() != null) roots.put("overrides", overridesType());
         return new PackageMetadata(id(), roots, version(), renderEntryPoint());
     }
     Set<String> files() {

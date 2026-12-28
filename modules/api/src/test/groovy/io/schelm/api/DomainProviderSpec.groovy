@@ -90,7 +90,7 @@ class DomainProviderSpec extends Specification {
         }
         def supplier = app.audit.messaging
         def backend = app.backend.messaging
-        def bindings = FactBindings.forPackage(selected, 'app')
+        def bindings = FactBindings.forPackage(selected, 'app', null)
         def primary = bindings.mount('audit', 'audit').require('messaging', 'messaging', supplier, KafkaFacts, 'primary')
         def secondary = bindings.mount('backend', 'backend').require('messaging', 'messaging', backend, KafkaFacts, 'secondary')
         def before = KlumObjectSupport.of(supplier).modelPath

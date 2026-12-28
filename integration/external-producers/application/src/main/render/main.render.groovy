@@ -5,6 +5,6 @@ import io.schelm.targets.yaml.ManifestYaml
 String applicationYaml = ManifestYaml.dump(app.settings.springConfig)
 return ManifestYaml.dump([apiVersion: 'v1', kind: 'ConfigMap',
     metadata: [name: 'example', namespace: 'example'],
-    data: [image: app.settings.image, region: platform.region,
+    data: [image: app.settings.image, region: platform.zone,
            message: "${prefix}/${supplier}".toString(), label: app.label,
            'application.yaml': applicationYaml]])

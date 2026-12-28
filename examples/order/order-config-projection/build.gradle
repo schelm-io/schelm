@@ -5,6 +5,7 @@ plugins {
 }
 
 dependencies {
+    testImplementation "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     api project(':order-schema')
     implementation 'org.slf4j:slf4j-api:2.0.20'
     implementation "io.schelm:schelm-kubernetes-renderer:${schelmEngineVersion}"

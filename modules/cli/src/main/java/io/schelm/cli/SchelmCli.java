@@ -116,10 +116,10 @@ public final class SchelmCli {
                 var authentication = RepositoryAuthentication.binding(request.getAuthScope(),
                         request.getUsernameEnv(), request.getUsernameFile(),
                         request.getPasswordEnv(), request.getPasswordFile(), environment);
-                GitOpsRenderer.resolve(checkout, authentication);
+                GitOpsRenderer.resolve(checkout, request.getDeployment(), authentication);
             });
             case SchemasInvocation request -> new SchemasHandler(request, GitOpsRenderer::schemas);
-            case RenderInvocation request -> new RenderHandler(request, GitOpsRenderer::render, new RenderOutputPolicy());
+            case RenderInvocation request -> RenderHandler.selectedDeployment(request, GitOpsRenderer::renderTo, new RenderOutputPolicy());
             default -> throw new IllegalStateException("No explicitly bound handler");
         };
     }

@@ -13,7 +13,7 @@ class ProductDescriptorSpec extends Specification {
     @TempDir Path temporary
 
     static Map contract() {
-        [format: '1', representation: 'compiled', runtime: '1', kind: 'application', preparation: [mode: 'trivial'], id: 'example', version: '1',
+        [format: '2', representation: 'compiled', runtime: '2', kind: 'application', preparation: [mode: 'trivial'], id: 'example', version: '1',
          jars: ['lib/schema.jar', 'lib/renderer.jar'],
          roots: [application: [type: 'not.loaded.Application', jar: 'lib/schema.jar', schemas: []]],
          renderer: [script: [bundle: 'application.yaml']],
@@ -193,7 +193,7 @@ class ProductDescriptorSpec extends Specification {
     def 'existing KlumAST Jackson output selects only descriptor fields and omits absent roles'() {
         given:
         def application = ProductDescriptor.fromStruct(contract(), 'application projection')
-        def operatorInput = [format: '1', representation: 'compiled', runtime: '1', kind: 'operator',
+        def operatorInput = [format: '2', representation: 'compiled', runtime: '2', kind: 'operator',
                              id: 'operator', version: '1', jars: ['lib/schema.jar'],
                              roots: [environment: [type: 'not.loaded.Environment', jar: 'lib/schema.jar', schemas: []]]]
         def operator = ProductDescriptor.fromStruct(operatorInput, 'operator projection')
@@ -206,7 +206,7 @@ class ProductDescriptorSpec extends Specification {
         operator.preparerType() == null
         operator.roleJar('preparerJar') == null
         !operator.toStruct().containsKey('renderer')
-        !operator.toStruct().containsKey('provided')
+        !operator.toStruct().containsKey('requiresContracts')
         !operator.toStruct().roots.containsKey('application')
     }
 
@@ -215,7 +215,6 @@ class ProductDescriptorSpec extends Specification {
         def expected = contract()
         expected.id = scalar
         expected.version = scalar
-        expected.provided = [operator: [id: scalar, version: scalar]]
         def source = temporary.resolve('input.json')
         def output = temporary.resolve('package.yaml')
         Files.writeString(source, JsonOutput.toJson(expected))
@@ -228,8 +227,6 @@ class ProductDescriptorSpec extends Specification {
         emitted.toStruct() == expected
         emitted.id() == scalar
         emitted.version() == scalar
-        emitted.operatorId() == scalar
-        emitted.operatorVersion() == scalar
         emitted.scriptEntries() == expected.scripts.entries
         emitted.targetOwners().keySet() == expected.targets[0].types.toSet()
 
@@ -275,7 +272,7 @@ class ProductDescriptorSpec extends Specification {
         def text = new String(ProductDescriptor.fromStruct(contract(), 'readable fixture').yaml(), 'UTF-8')
 
         then:
-        text.startsWith('format: "1"\nrepresentation: "compiled"\nruntime: "1"\nkind: "application"\n')
+        text.startsWith('format: "2"\nrepresentation: "compiled"\nruntime: "2"\nkind: "application"\n')
         text.contains('roots:\n  application:\n    type: "not.loaded.Application"\n    jar: "lib/schema.jar"\n')
         text.contains('entries:\n    - "20-second.render.groovy"\n    - "10-first.render.groovy"\n')
         !text.readLines().any { it.stripLeading().startsWith('\"') || it.stripLeading().startsWith("'") }
@@ -371,11 +368,6 @@ class ProductDescriptorSpec extends Specification {
         'control padded identity' | { it.id = '\u0000example' }
         'Unicode blank version' | { it.version = '\u2000' }
         'control padded version' | { it.version = '1\u0000' }
-        'Unicode blank Operator id' | { it.provided = [operator: [id: '\u2000', version: '1']] }
-        'control padded Operator id' | { it.provided = [operator: [id: 'ops\u0000', version: '1']] }
-        'Unicode blank Operator version' | { it.provided = [operator: [id: 'ops', version: '\u2000']] }
-        'control padded Operator version' | { it.provided = [operator: [id: 'ops', version: '\u00001']] }
-        'partial operator'      | { it.provided = [operator: [id: 'operator']] }
         'operator roles'        | { it.kind = 'operator'; it.roots.environment = it.roots.application }
     }
 }

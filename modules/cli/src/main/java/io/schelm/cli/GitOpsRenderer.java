@@ -1,99 +1,101 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
-import io.schelm.api.ModelFileLoader;
 import io.schelm.artifact.ArtifactSnapshot;
-import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.RepositoryAuthentication;
 import io.schelm.runtime.RenderRuntime;
 import io.schelm.targets.yaml.KubernetesOwnership;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.NoSuchFileException;
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Callable;
 
-/** Resolves a GitOps checkout and delegates rendering to the runtime. */
+/** Resolves a selected deployment and delegates rendering to the runtime. */
 public final class GitOpsRenderer {
     private GitOpsRenderer() {}
 
-    private static GitOpsDescriptor descriptor(File checkout) {
-        File descriptor = new File(checkout.getAbsoluteFile(), "schelm.yaml");
-        Map<?, ?> mapping = null;
-        try {
-            mapping = ModelFileLoader.readYaml(descriptor);
-            return GitOpsDescriptor.Create.FromStruct(mapping, descriptor.getAbsolutePath());
-        } catch (Exception | LinkageError | AssertionError failure) {
-            throw new OperationFailure(OperationFailure.Stage.DESCRIPTOR, DescriptorDiagnostics.describe(descriptor, mapping, failure));
-        }
-    }
-
     public static void resolve(File checkout) {
-        resolve(checkout, null);
+        resolve(checkout, null, null);
     }
 
-    public static void resolve(File checkout, RepositoryAuthentication authentication) {
-        var input = descriptor(checkout);
-        stage(OperationFailure.Stage.RESOLUTION, () -> PackageResolver.resolve(checkout.toPath(), input.getRepository(),
-                selection(input.getApplicationPackage()), selection(input.getOperatorPackage()), authentication));
+    public static void resolve(File checkout, String deployment, RepositoryAuthentication authentication) {
+        var input = CheckoutDeployment.read(checkout, deployment);
+        stage(OperationFailure.Stage.RESOLUTION, () -> input.resolve(authentication));
     }
 
-    public static void schemas(File checkout) throws IOException {
-        var input = descriptor(checkout);
-        var models = input.getModels();
-        var paths = new ArrayList<String>();
-        paths.add(models.getApplication());
-        paths.add(models.getEnvironments());
-        if (models.getOverrides() != null) paths.add(models.getOverrides());
-        paths.addAll(models.getInputs().values());
-        if (input.getRender() != null && input.getRender().getInputs() != null && !input.getRender().getInputs().isEmpty()) {
-            paths.add(input.getRender().getInputs());
-        }
-        new SchemaExportService().export(checkout.toPath(), input.getRepository(),
-                selection(input.getApplicationPackage()), selection(input.getOperatorPackage()), paths);
-    }
-
-    private static PackageResolver.Selection selection(PackageSelection input) {
-        return new PackageResolver.Selection(input.getId(), input.getVersion(), input.getLocation());
+    public static void schemas(File checkout, String deployment) throws IOException {
+        new SchemaExportService().export(CheckoutDeployment.read(checkout, deployment));
     }
 
     public static ArtifactSnapshot render(File checkout, String environmentName) {
-        var input = descriptor(checkout);
-        var descriptor = new File(checkout.getAbsoluteFile(), "schelm.yaml");
-        var models = input.getModels();
-
-        var resolved = stage(OperationFailure.Stage.LOCK, () -> PackageResolver.cached(checkout.toPath(),
-                input.getRepository(), selection(input.getApplicationPackage()), selection(input.getOperatorPackage())));
-        var application = resolved.application().metadata();
-        File baseSource = stage(OperationFailure.Stage.MODEL_SOURCES, () -> inputPath(descriptor, models.getEnvironments()));
-        File overrides = models.getOverrides() == null ? null
-                : stage(OperationFailure.Stage.MODEL_SOURCES, () -> inputPath(descriptor, models.getOverrides()));
-        File applicationSource = stage(OperationFailure.Stage.MODEL_SOURCES, () -> inputPath(descriptor, models.getApplication()));
-
-        var render = input.getRender();
-        var context = stage(OperationFailure.Stage.RENDER_INPUTS, () -> RenderSelectionResolver.resolve(
-                descriptor.toPath(), resolved.application(), render == null ? null : render.getInputs(),
-                render == null ? null : render.getDefaultNamespace()));
-        return RenderRuntime.render(resolved.application(), resolved.operator(), baseSource, overrides,
-                applicationSource, descriptor.toPath(), models.getInputs(), environmentName, context, List.of(),
-                List.of(new KubernetesOwnership(new KubernetesOwnership.Context(
-                        input.getDeploymentId(), application.getId(), application.getVersion(), environmentName)).step()));
+        return render(CheckoutDeployment.read(checkout, null), environmentName);
     }
 
-    private static <T> T stage(OperationFailure.Stage phase, Callable<T> action) {
+    static void renderTo(File checkout, String deployment, String environmentName, String output, PrintWriter out,
+                         RenderOutputPolicy publisher) throws IOException {
+        var input = CheckoutDeployment.read(checkout, deployment);
+        var render = input.deployment().getRender();
+        Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> output != null ? Path.of(output)
+                : render == null || render.getOutput() == null ? null : input.local(render.getOutput()));
+        List<Path> protectedInputs = destination == null ? List.of() : stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
+            var exclusions = input.protectedInputs();
+            exclusions.add(input.schemaDirectory());
+            exclusions.addAll(input.neighbors());
+            input.requireOwnedOutput(destination);
+            return exclusions;
+        });
+        publisher.publish(input.checkout(), destination, protectedInputs, out, () -> render(input, environmentName));
+    }
+
+    private static ArtifactSnapshot render(CheckoutDeployment input, String environmentName) {
+        var resolved = stage(OperationFailure.Stage.LOCK, input::cached);
+        var metadata = resolved.application().metadata();
+        var models = input.deployment().getModels();
+
+        var sources = stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
+            var application = CheckoutDeployment.requireInput(input.local(models.getApplication()));
+            var environment = CheckoutDeployment.requireInput(input.environment(environmentName));
+            String selectedAssignments = models.getFactAssignments().get(environmentName);
+            File assignments = selectedAssignments == null ? null : CheckoutDeployment.requireInput(input.local(selectedAssignments));
+            var selected = new ArrayList<>(List.of(input.descriptor(), application.toPath(), environment.toPath()));
+            if (input.projectFile() != null) selected.add(input.projectFile());
+            if (assignments != null) selected.add(assignments.toPath());
+            for (String value : models.getInputs().values()) {
+                Path path = input.local(value);
+                if (Files.isRegularFile(path)) selected.add(path);
+            }
+            for (int i = 0; i < selected.size(); i++)
+                for (int j = 0; j < i; j++)
+                    if (Files.isSameFile(selected.get(i), selected.get(j)))
+                        throw new IllegalArgumentException("Model input names select the same file: "
+                                + selected.get(i) + " and " + selected.get(j));
+            return new ModelFiles(application, environment, assignments);
+        });
+
+        var render = input.deployment().getRender();
+        var context = stage(OperationFailure.Stage.RENDER_INPUTS, () -> {
+            if (render != null && render.getInputs() != null) input.local(render.getInputs());
+            return RenderSelectionResolver.resolve(input.checkout(), resolved.application(),
+                    render == null ? null : render.getInputs(), render == null ? null : render.getDefaultNamespace());
+        });
+        return RenderRuntime.render(resolved.application(), resolved.operator(), sources.environment(), sources.assignments(),
+                sources.application(), input.checkout(), models.getInputs(), environmentName, context, List.of(),
+                List.of(new KubernetesOwnership(new KubernetesOwnership.Context(
+                        input.deployment().getDeploymentId(), metadata.getId(), metadata.getVersion(), environmentName)).step()));
+    }
+
+    private record ModelFiles(File application, File environment, File assignments) {}
+
+    static <T> T stage(OperationFailure.Stage phase, Callable<T> action) {
         try {
             return action.call();
         } catch (Exception | LinkageError | AssertionError failure) {
             throw new OperationFailure(phase, failure);
         }
-    }
-
-    private static File inputPath(File descriptor, String path) throws NoSuchFileException {
-        File file = descriptor.getParentFile().toPath().resolve(path).normalize().toFile();
-        if (!file.isFile() || !file.canRead()) throw new NoSuchFileException(file.toString());
-        return file;
     }
 }

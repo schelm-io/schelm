@@ -2,20 +2,18 @@
 
 ## Ownership and producer assembly
 
-| Product artifact | Bundled | Provided |
+| Product artifact | Bundled | External requirements |
 | --- | --- | --- |
-| `order-package` | Order Schema, compiled renderer, outer Scripts/helpers, concrete maintained targets | Runtime 1; `reference-ops:0.1.0-SNAPSHOT` |
-| `worker-package` | Worker Schema and compiled renderer | Runtime 1; `reference-ops:0.1.0-SNAPSHOT` |
-| `ops-package` | Ops Schema and private closure | Runtime 1 |
-| `keycloak-package` | Keycloak Schema and compiled renderer | Runtime 1 |
-| `keycloak-operator-package` | Operator fixture Schema and private closure | Runtime 1 |
+| `order-package` | Order Schema, preparer, Supplier, original Scripts and targets | Engine runtime |
+| `worker-package` | Worker Schema, preparer, Supplier, original Scripts and targets | Engine runtime |
+| `ops-package` | Reference Ops Schema and its private closure | Engine runtime |
+| `keycloak-package` | Keycloak Schema, preparer and class renderer | Engine runtime and exact Keycloak deployment contract |
+| `keycloak-operator-package` | Operator Schema and original Keycloak deployment contract | Engine runtime |
 
-The runtime provides API/shared Domain, Environment, Fact, Secret and resource-class
-bases, Groovy 5.1.3, KlumAST 4.3.0-m.5, validation and current CLI infrastructure,
-including Kubernetes helpers, target-support and target-yaml. OrderEnvironment
-extends OpsEnvironment; Worker links directly to OpsEnvironment. Only the Operator
-defines Ops types. Keycloak uses shared runtime APIs without a concrete fixture-type
-requirement. There is no populated production Supplier library today.
+The CLI supplies the shared Engine API, Groovy 5.1.3, KlumAST 4.3.0-m.5,
+validation, Kubernetes helpers and target support. Application and Operator
+Packages share one selected loader. Each Operator owns its concrete Environment.
+See [independent delivery and layout](independent-operations.md).
 
 The [producer convention](../../tooling/gradle-plugin/README.md) uses
 standard Gradle Zip tasks with deliberate bundled/provided configurations.
@@ -76,7 +74,7 @@ paths, type attributes, expansion, inner JARs and exact roles; the producer does
 not maintain another archive policy. Temporary materialization is always removed.
 Each call receives a fresh single-product budget with the existing invocation
 ceiling. Consumer resolution still shares one budget across the selected pair and
-checks cross-product classes and the provided Operator contract. Producer
+checks cross-product classes and the exact shared contract requirements and offers. Producer
 qualification needs no selected counterpart, locator, lock, checkout or Model.
 
 The Gradle-level negative control builds an otherwise valid product with a large
@@ -121,24 +119,18 @@ selected class's `@TargetResource` annotation, owned by its defining target
 library and qualified against original definitions. The Application selects
 types without a separate scope mapping; GVK does not determine scope.
 There is no renderer JAR role in Script mode. Defining-artifact obligations remain
-for every actual Model/definition/override/target class. The complete emitted
+for every actual Model, preparer and target class. The complete emitted
 Order/Worker descriptors are generated from their Package projects' build.gradle.
 See [the Script renderer contract](script-package-renderer.md) for the bounded
-bundle, target-registration and Supplier-text selection rules, and
-typed Environment inputs for roots.environments
-and roots.overrides.
+bundle, target-registration and Supplier-text selection rules, and [independent Operations inputs](independent-operations.md).
 
 Each Model root may declare `schemas`, a list of exact flat filenames below
 `META-INF/schelm/json-schema/` in that root's defining `jar`. The list is producer
-metadata for data-only authoring export, including auxiliary typed override roots
-and builder-body shapes. The Application's application root and Operator's
-Environment root must declare their own `<type>.schema.json` to support `schemas`;
-Declared concrete Environment definition/override roots must likewise declare
-their own authoring resource in their exact owner. Other resources are selected
-by exact declaration.
-A missing list/resource is an export failure, without changing render behavior.
-No arbitrary private-JAR resource search occurs. Order, Worker and Ops declare
-their existing generated resources; Keycloak still has no authoring resources.
+metadata for data-only authoring export. The Application declares the full root
+schema. The Operator declares the full Environment and keyed builder-body
+resources. The body describes the complete document for a stage whose key
+comes from the invocation. Other resources are selected by exact declaration.
+A missing resource fails export. Rendering uses the completed DSL factories.
 
 Applications may also declare named `inputs` for checkout data. Each declaration
 fixes `type`, exact `jar`, root `schemas` and a mandatory Boolean `required` flag.
@@ -181,13 +173,14 @@ and it does not establish reference correctness for other dialects/applicators.
 A producer needing broader semantics must use existing JSON Schema tooling and
 qualify that boundary separately; this helper is not a general resolver.
 
-Operators declare `roots.environment`. Applications require `roots.application`
-and `renderer`; they may declare their own `roots.environment`. Every role's
-`jar` must be an exact member of `jars`. `targets` owns a nonempty unique list of
-class-name Strings and one defining JAR. The optional `provided.operator` requires
-both ID and version and declares the actually compiled/tested Operator contract;
-Order/Worker use it, Keycloak does not. No ABI/range mediation occurs. Operators
-cannot declare application, renderer, targets, provided or scripts objects.
+Operators declare `roots.environment`. Applications declare `roots.application`
+and a renderer. Every role's `jar` names an exact member of `jars`.
+The optional `requiresContracts` maps each Application contract ID to one
+main-JAR coordinate, its SHA-256 digest and the consumer's class anchors.
+`providesContracts` maps each Operator contract ID to the coordinate, exact
+bundled member and its offered class anchors. The selected original JAR must
+provide the declared types and match the consumer's coordinate and digest before
+a lock can be created. Byte-identical duplicate classes fail admission.
 
 `scripts` requires `directory: render` and nonempty `entries`; `helpers` may be
 empty/absent. Entry paths end in `.render.groovy`, helpers in other `.groovy`
@@ -301,19 +294,23 @@ applicationPackage:
   id: order-service
   version: 0.1.0-SNAPSHOT
   location: maven:io.schelm:order-package:0.1.0-SNAPSHOT
-operatorPackage:
-  id: reference-ops
-  version: 0.1.0-SNAPSHOT
-  location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT
+operations:
+  repository: https://example.invalid/maven/
+  operatorProfiles:
+    default:
+      package:
+        id: reference-ops
+        version: 0.1.0-SNAPSHOT
+        location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT
+  stages:
+    test: {environment: models/test.groovy}
 models:
   application: models/application.acme-order-application.yaml
-  environments: models/environments.acme-platform-environments.groovy
-  overrides: models/environments.acme-order-environments.yaml
 render:
   defaultNamespace: order-workloads
 ```
 
-Locations also support relative/absolute local paths, absolute file URLs and direct
+Locations also support checkout-relative local paths, absolute file URLs and direct
 HTTP(S) URLs. Only Maven locators need `repository`; they select literal
 `group/artifact/version/artifact-version.zip`. No POM/BOM resolution, version ranges,
 classifiers, timestamped snapshots, redirects or URI-userinfo/query/fragment

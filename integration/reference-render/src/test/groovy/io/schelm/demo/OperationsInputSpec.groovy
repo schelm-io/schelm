@@ -4,9 +4,6 @@ package io.schelm.demo
 import io.schelm.renderexec.RenderExecutionException
 import io.schelm.renderscript.PackageScriptFailure
 import io.schelm.api.*
-import io.schelm.environment.OrderEnvironment
-import io.schelm.environment.OrderEnvironments
-import io.schelm.worker.WorkerEnvironments
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
 import groovy.yaml.YamlSlurper
 import spock.lang.Specification
@@ -45,50 +42,35 @@ class OperationsInputSpec extends Specification {
             .spec.topicName == 'order-worker-jobs'
     }
 
-    def 'completed Operations Environments are bound by identity and do not change shared inputs'() {
+    def 'both deployments borrow original Facts from the same Operations Environment'() {
         given:
-        EnvironmentProvider shared = ReferenceInputs.sharedEnvironments()
-        OrderEnvironments order = ReferenceInputs.orderEnvironments(shared)
-        WorkerEnvironments worker = ReferenceInputs.workerEnvironments(shared)
-        def orderApplication = ReferenceInputs.prepare('order', order.environments.prod, ReferenceInputs.application('order')).view()
-        def workerApplication = ReferenceInputs.prepare('worker', worker.environments.prod, ReferenceInputs.application('worker')).view()
+        def selected = ReferenceInputs.environment('prod')
+        def order = ReferenceInputs.prepare('order', selected, ReferenceInputs.application('order')).view()
+        def worker = ReferenceInputs.prepare('worker', selected, ReferenceInputs.application('worker')).view()
 
         expect:
-        orderApplication.environment.is(order.environments.prod)
-        order.sourceEnvironments.is(shared)
-        worker.sourceEnvironments.is(shared)
-        orderApplication.messaging.facts.is(order.environments.prod.messaging)
-        workerApplication.environment.is(worker.environments.prod)
-        workerApplication.services.messaging.facts.is(worker.environments.prod.messaging)
-        orderApplication.environment.auditDatabase.host == 'postgres-audit-prod.database.svc'
-        shared.environments.prod.messaging.credentialManagement == KafkaCredentialManagement.PLATFORM_GENERATED
-        shared.environments.values().every { it.kafkaDeployments.isEmpty() }
-        !shared.environments.prod.properties.containsKey('auditDatabase')
-        !order.environments.prod.messaging.is(shared.environments.prod.messaging)
+        order.environment.is(selected)
+        worker.environment.is(selected)
+        order.messaging.facts.is(selected.messaging)
+        worker.services.messaging.facts.is(selected.messaging)
+        order.database.is(selected.database)
+        order.environment.auditDatabase.host == 'postgres-audit-prod.database.svc'
+        selected.messaging.credentialManagement == KafkaCredentialManagement.OPERATOR_PROVIDED
     }
 
-    def 'copying the base Environment requires the target key and validates required subtype input'() {
+    def 'missing audit is an Order preparation failure even when no Script reads it'() {
         given:
-        def shared = ReferenceInputs.sharedEnvironments().environments.test
-
-        when:
-        OrderEnvironment.Create.With(copyFrom: shared, 'order-specific') {}
-
-        then:
-        KlumValidationException failure = thrown()
-        failure.message.contains('auditDatabase')
-        shared.name == 'test'
-
-        when:
-        OrderEnvironment target = OrderEnvironment.Create.With(copyFrom: shared, 'order-specific') {
-            auditDatabase { host 'audit.database.svc'; port 5432 }
+        def selected = io.schelm.ops.OpsEnvironment.Create.With('test') {
+            database { host 'database.test'; port 5432 }
         }
 
+        when:
+        ReferenceInputs.prepare('order', selected, ReferenceInputs.application('order'))
+
         then:
-        target.name == 'order-specific'
-        target.database.host == shared.database.host
-        !target.database.is(shared.database)
-        shared.name == 'test'
+        def failure = thrown(FactSelectionFailure)
+        failure.reason == FactSelectionFailure.Reason.MISSING
+        failure.role == 'auditDatabase'
     }
 
     def 'partial credential references fail before rendering'() {
@@ -105,8 +87,7 @@ class OperationsInputSpec extends Specification {
 
     def 'unknown topic-resource overrides report the Package and Environment'() {
         given:
-        WorkerEnvironments inputs = ReferenceInputs.workerEnvironments(ReferenceInputs.sharedEnvironments())
-        def selected = io.schelm.supplier.SupplierEnvironment.Create.With(copyFrom: inputs.environments.test, 'test') {
+        def selected = io.schelm.ops.OpsEnvironment.Create.With(copyFrom: ReferenceInputs.environment('test'), 'test') {
             kafkaDeployments {
                 kafkaDeployment('order-worker') { topicResourceNames typo: 'wrong-topic' }
             }

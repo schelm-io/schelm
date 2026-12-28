@@ -9,16 +9,16 @@ Packages on these contracts.
 It currently provides:
 
 - the base `Application`, `DomainProvider`, `Domain`, `Environment`, and `Fact` types;
-- `EnvironmentProvider` as the construction root for named Environments;
+- keyed Environment construction for one complete stage document;
 - common Kafka, PostgreSQL, HTTP, workload, and resource-policy vocabulary;
 - typed Kafka topic naming strategies: `TemplateNamingStrategy` and
   `ExplicitNamingStrategy`, sharing the abstract `NamingStrategy` contract;
-- Fact binding contracts and their lifecycle handler;
-- logical Package metadata, including an explicit JAR/directory descriptor reader;
+- typed Fact inventory and invocation-local binding contracts;
+- logical Package metadata for the selected Application;
 - `ApplicationPackageRenderer` and `PackageRenderContext` for Package rendering;
 - JDK-only artifacts, contributions and source-identity value contracts;
 - file loading through concrete Schema factories with optional construction context; and
-- portable GDSL metadata for wrapper-free `*.acme-platform-environments.groovy` Models.
+- portable GDSL metadata for wrapper-free `*.environment.groovy` Models.
 
 The API is deliberately small. It does not define concrete Operations
 Environments, an application such as Order, a deployment Model, Kubernetes

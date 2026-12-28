@@ -8,17 +8,14 @@ database supplies each role in a given Environment.
 
 The Application declares both required Domains. The same
 [Order Model](order-schema/src/test/resources/fact-assignment/order.yaml)
-works in Test and Prod. Operations configures Fact slots and assigns them
-in the [Environment Model](order-schema/src/test/resources/fact-assignment/environments.yaml).
+works in Test and Prod. Operations configures Facts in each stage Environment
+and selects a [Test assignment file](order-schema/src/test/resources/fact-assignment/order-test.yaml)
+and a [Prod assignment file](order-schema/src/test/resources/fact-assignment/order-prod.yaml)
+in the Order deployment.
 
 ```yaml
-environments:
-  test:
-    factAssignments:
-      order: { roles: { database: pgB, records.audit: pgC } }
-  prod:
-    factAssignments:
-      order: { roles: { database: pgA, records.audit: pgC } }
+# assignments/orders-test.yaml
+roles: {database: pgB, records.audit: pgC}
 ```
 
 The example omits the inventory here. Each key such as `pgC` selects an
@@ -28,9 +25,9 @@ and construction paths.
 
 ```groovy
 def order = ModelFileLoader.load(OrderDatabaseApplication, orderFile)
-def environments = ModelFileLoader.load(DatabaseEnvironments, environmentFile).environments
-def selected = environments.test
-def bindings = FactBindings.forPackage(selected, 'order')
+def selected = ModelFileLoader.loadKeyed(DatabaseEnvironment, testFile, 'test', DatabaseEnvironment.classLoader)
+def assignments = ModelFileLoader.loadKeyed(FactAssignments, assignmentFile, 'order', FactAssignments.classLoader)
+def bindings = FactBindings.forPackage(selected, 'order', assignments)
 def primary = bindings.require('database', 'database', order.database, PostgresFacts)
 def archive = bindings.mount('records', 'records').require('audit', 'archive', order.records.archive, PostgresFacts)
 bindings.verifyAllAssignmentsClaimed()

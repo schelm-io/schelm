@@ -122,7 +122,7 @@ prepares the path shown above. The CLI can also
 the resolved Packages.
 
 Operations supplies the Kafka and PostgreSQL endpoints through the
-[shared environment Model](examples/gitops/environment-model/models/environments.acme-platform-environments.groovy).
+[shared Test Environment](examples/gitops/environment-model/models/test.environment.groovy).
 The application team controls how those facts and the Order values become
 runtime settings. The [Order configuration projection](examples/order/order-config-projection/src/main/groovy/io/schelm/consumer/OrderConfigEntriesProjection.groovy)
 renders Spring Boot configuration and puts the contents of `application.yaml`

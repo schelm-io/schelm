@@ -4,12 +4,16 @@ applicationPackage:
   id: api-service
   version: 0.1.0-SNAPSHOT
   location: packages/api-service-package-0.1.0-SNAPSHOT.zip
-operatorPackage:
-  id: reference-ops
-  version: 0.1.0-SNAPSHOT
-  location: packages/ops-package-0.1.0-SNAPSHOT.zip
+operations:
+  operatorProfiles:
+    default:
+      package:
+        id: reference-ops
+        version: 0.1.0-SNAPSHOT
+        location: packages/ops-package-0.1.0-SNAPSHOT.zip
+  stages:
+    test: {environment: models/environment.yaml}
 models:
   application: models/application.yaml
-  environments: models/environment.yaml
 render:
   defaultNamespace: neutral

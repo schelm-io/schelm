@@ -34,6 +34,8 @@ include 'schelm-gradle-plugin'
 project(':schelm-gradle-plugin').projectDir = file('tooling/gradle-plugin')
 include 'schelm-reference-platform-schema'
 project(':schelm-reference-platform-schema').projectDir = file('libraries/reference-platform-schema')
+include 'schelm-keycloak-contract'
+project(':schelm-keycloak-contract').projectDir = file('examples/keycloak/deployment-contract')
 
 include 'schelm-projection-runtime'
 project(':schelm-projection-runtime').projectDir = file('modules/projection-runtime')

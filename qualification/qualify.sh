@@ -128,6 +128,10 @@ cli="$root/modules/cli/build/libs/schelm-cli.jar"
     "$root/modules/cli/build/distributions/schelm-$engine_version.tar.gz" "$cli" \
     "$evidence/maven-local" "$evidence/cli-distribution" \
     2>&1 | tee "$evidence/cli-distribution.log"
+"$SCHELM_TARGETS_PYTHON" qualification/qualify-independent-operations.py \
+    "$root/modules/cli/build/distributions/schelm-$engine_version.tar.gz" "$evidence/maven-local" \
+    "$evidence/independent-operations" "$engine_version" "$manifests_version" \
+    2>&1 | tee "$evidence/independent-operations.log"
 "$JAVA_HOME/bin/java" -cp "$cli" groovy.ui.GroovyMain \
     -e "assert GroovySystem.version == '5.1.3'; println GroovySystem.version" \
     2>&1 | tee "$evidence/cli-groovy.txt"

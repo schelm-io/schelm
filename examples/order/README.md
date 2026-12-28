@@ -9,7 +9,7 @@ applications while remaining independent of one concrete deployment.
 It currently contains:
 
 - `order-schema`: `OrderApplication`, its Domains, the temporary
-  `OrderEnvironment` extension and `OrderEnvironments` input root, validation,
+  typed validation,
   defaults, and Package metadata;
 - `order-config-projection`: the application-owned assembler, configuration
   projection; the Package selects Supplier RenderScripts/helpers and the built-in renderer.
@@ -86,7 +86,8 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
-def order = new io.schelm.order.OrderPreparer().prepare(metadata, application, environment)
+def bindings = FactBindings.forPackage(environment, metadata.id, assignments)
+def order = new io.schelm.order.OrderPreparer().prepare(metadata, application, environment, bindings)
 String yaml = OrderConfigEntriesProjection.applicationYaml(order)
 Path directory = Files.createDirectories(Path.of('build/generated-config'))
 Files.writeString(directory.resolve('application.yaml'), yaml, StandardCharsets.UTF_8)
@@ -120,12 +121,10 @@ with the application; they are not inferred from host and port alone.
 ## Build and IDE use
 
 `order-package/build.gradle` declares the Application's concrete roots, renderer,
-provided Operator, targets and ordered Script/helper selections. The shared
-producer constructs the fixed trusted Klum Schema and emits authoritative outer
-`package.yaml`, including exact defining JARs. The specialized `OrderEnvironment`
-type is distinct from the `OrderEnvironments` input wrapper. Thin Schema-JAR
-metadata remains an incidental authoring/compile resource. See
-[the Package contract](../../docs/contracts/package-distribution.md#authoritative-outer-descriptor).
+target and ordered Script/helper selections. The producer emits
+`package.yaml` with exact defining JARs. The Operator supplies the complete
+stage Environment, and Order's preparer selects the shared database and Kafka
+Facts for the deployment.
 
 After publishing `api`, `ops-schema`, the maintained target artifacts and
 `kubernetes-renderer` with the same isolated Maven repository, run from this project

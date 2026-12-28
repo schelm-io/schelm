@@ -3,17 +3,16 @@ package io.schelm.packaging;
 
 import io.schelm.distribution.ProductArchive;
 import io.schelm.distribution.ProductDescriptor;
-import io.schelm.packaging.ProductSbom;
+import io.schelm.distribution.ArtifactCoordinate;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 
 /** Producer comparisons supplement the production single-product preflight; they do not reimplement it. */
 public final class PackageAssemblyVerifier {
-    private static final String THIN_DESCRIPTOR = "META-INF/schelm/package.properties";
 
     public static void main(String[] args) throws Exception {
         Path product = Path.of(args[0]);
@@ -26,7 +25,6 @@ public final class PackageAssemblyVerifier {
         ProductDescriptor descriptor = ProductDescriptor.read(contents.get(ProductDescriptor.PATH), product.toString());
         // Producer authoring declarations are optional for rendering, but every
         // explicitly claimed resource must exist in its exact finished owner.
-        var roots = descriptor.schema().getRoots();
         for (var root : descriptor.authoringDeclarations()) {
             if (root == null || root.getSchemas().isEmpty()) continue;
             Set<String> resources = new HashSet<>();
@@ -38,18 +36,9 @@ public final class PackageAssemblyVerifier {
                 if (!resources.contains(io.schelm.distribution.PackagedSchemas.PREFIX + name))
                     throw new IllegalStateException("Missing declared schema in its owning JAR: " + root.getJar() + " / " + name);
         }
-        if (descriptor.kind().equals("operator")) {
-            try (var jar = new ZipInputStream(new ByteArrayInputStream(contents.get(descriptor.roleJar("environmentJar"))))) {
-                for (var entry = jar.getNextEntry(); entry != null; entry = jar.getNextEntry()) if (entry.getName().equals(THIN_DESCRIPTOR)) {
-                    Properties thin = properties(jar.readAllBytes());
-                    if (!descriptor.id().equals(thin.getProperty("id")) || !descriptor.environmentType().equals(thin.getProperty("environmentType")))
-                        throw new IllegalStateException("Operator thin id/environmentType differs from its outer product role");
-                }
-            }
-        }
         Set<String> actualJars = new HashSet<>(), actualText = new HashSet<>();
         Set<String> bundledClasses = new HashSet<>(), providedClasses = new HashSet<>();
-        List<Properties> operators = new ArrayList<>();
+        Map<String, Path> contracts = new HashMap<>();
         String mode = "";
         Path renderDirectory = null;
         for (int i = 3; i < args.length; i++) {
@@ -73,24 +62,27 @@ public final class PackageAssemblyVerifier {
                 if (!Arrays.equals(Files.readAllBytes(input), contents.get(member)))
                     throw new IllegalStateException("Bundled JAR bytes changed: " + member);
                 bundledClasses.addAll(classes(input));
-            } else if (mode.equals("--provided")) providedClasses.addAll(classes(input));
-            else if (mode.equals("--operator")) {
-                try (ZipFile zip = new ZipFile(input.toFile())) {
-                    ZipEntry entry = zip.getEntry(THIN_DESCRIPTOR);
-                    if (entry != null) try (InputStream stream = zip.getInputStream(entry)) {
-                        Properties operator = properties(stream.readAllBytes());
-                        String type = operator.getProperty("environmentType");
-                        String resource = type == null ? null : type.replace('.', '/') + ".class";
-                        ZipEntry defining = resource == null ? null : zip.getEntry(resource);
-                        if (type == null || type.isBlank() || defining == null || defining.isDirectory() || !resource.equals(defining.getName()))
-                            throw new IllegalStateException("Provided Operator environmentType is missing from its declaring compile JAR");
-                        String version = operator.getProperty("version");
-                        if (version == null || version.isBlank()) throw new IllegalStateException("Missing thin Operator compile-artifact version");
-                        operators.add(operator);
-                    }
-                }
+            } else if (mode.equals("--provided") || mode.equals("--contract")) {
+                providedClasses.addAll(classes(input));
+                if (mode.equals("--contract") && contracts.putIfAbsent(input.getFileName().toString(), input) != null)
+                    throw new IllegalStateException("Ambiguous shared contract JAR filename");
             }
         }
+        Set<String> required = new HashSet<>();
+        for (var entry : descriptor.requiresContracts().entrySet()) {
+            var requirement = entry.getValue();
+            String filename = ArtifactCoordinate.parse(requirement.getArtifact()).fileName("jar");
+            Path input = contracts.get(filename);
+            if (input == null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(Files.readAllBytes(input))).equals(requirement.getSha256()))
+                throw new IllegalStateException("Compiled-against contract JAR differs for " + entry.getKey());
+            var classEntries = classes(input);
+            for (String anchor : requirement.getTypes()) if (!classEntries.contains(anchor.replace('.', '/') + ".class"))
+                throw new IllegalStateException("Missing compiled-against contract anchor: " + anchor);
+            required.add(filename);
+        }
+        if (!required.equals(contracts.keySet()))
+            throw new IllegalStateException("Shared contract inputs differ from the descriptor");
         if (!new HashSet<>(descriptor.jars()).equals(actualJars))
             throw new IllegalStateException("Declared JARs differ from selected bundled closure");
         for (String name : bundledClasses) if (providedClasses.contains(name))
@@ -100,26 +92,10 @@ public final class PackageAssemblyVerifier {
             for (String name : names) declaredText.add(descriptor.scriptDirectory() + "/" + name);
         if (!declaredText.equals(actualText))
             throw new IllegalStateException("Declared render text differs from supplied authoritative text");
-        if (operators.isEmpty()) {
-            if (descriptor.operatorId() != null)
-                throw new IllegalStateException("Declared Operator requirement has no providedOperator dependency");
-        } else {
-            if (operators.size() != 1) throw new IllegalStateException("Expected exactly one provided Operator Schema descriptor");
-            Properties operator = operators.getFirst();
-            if (!Objects.equals(operator.getProperty("id"), descriptor.operatorId()))
-                throw new IllegalStateException("Provided Operator id differs from product requirement: " + operator.getProperty("id"));
-            // Thin version identifies the original compile artifact, not the independently selected outer product.
-            // Exact provided.operator.version is verified against that product by PackageResolver, unchanged.
-        }
         ProductSbom.verify(product, ProductSbom.readEvidence(Path.of(args[2])), renderDirectory);
         System.out.println("Qualified production ZIP preflight, original selected JAR/text bytes, product SBOM, provided exclusions and repeat assembly: " + product);
     }
 
-    private static Properties properties(byte[] content) throws IOException {
-        Properties result = new Properties();
-        result.load(new InputStreamReader(new ByteArrayInputStream(content), StandardCharsets.UTF_8));
-        return result;
-    }
     private static Map<String, byte[]> zipEntries(Path path) throws IOException {
         Map<String, byte[]> result = new HashMap<>();
         try (ZipFile zip = new ZipFile(path.toFile())) {

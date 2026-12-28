@@ -4,12 +4,15 @@ plugins {
 }
 
 dependencies {
+    api "io.schelm:schelm-keycloak-contract:${schelmEngineVersion}"
     api "io.schelm:schelm-api:${schelmEngineVersion}"
 }
 
-tasks.named('processResources') {
-    inputs.property 'packageVersion', project.version
-    filesMatching('META-INF/schelm/package.properties') {
-        expand(packageVersion: project.version)
-    }
+klumSchema.jsonSchema {
+    rootTypes.add('io.schelm.keycloak.fixture.FixtureEnvironment')
+    bodyRootTypes.add('io.schelm.keycloak.fixture.FixtureEnvironment')
+}
+tasks.named('jar') {
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
 }

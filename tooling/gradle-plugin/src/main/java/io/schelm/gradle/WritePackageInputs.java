@@ -24,6 +24,8 @@ public abstract class WritePackageInputs extends DefaultTask {
     @Input public abstract Property<String> getPackageVersion();
     @Input public abstract Property<String> getResolutionEvidence();
     @Input public abstract MapProperty<String, List<String>> getOwnerPaths();
+    @Input public abstract MapProperty<String, List<String>> getRequiredContracts();
+    @Input public abstract MapProperty<String, List<String>> getOfferedContracts();
     @InputFiles @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getComponentFiles();
     @InputFile @PathSensitive(PathSensitivity.NONE) public abstract RegularFileProperty getTargetDeclarations();
@@ -34,14 +36,34 @@ public abstract class WritePackageInputs extends DefaultTask {
     @TaskAction public void write() throws Exception {
         Map<String, Object> evidence = (Map<String, Object>) new JsonSlurper().parseText(getResolutionEvidence().get());
         Map<String, Object> descriptor = (Map<String, Object>) new JsonSlurper().parseText(JsonOutput.toJson(getDescriptor().get()));
-        for (String reserved : List.of("format", "representation", "runtime", "version", "jars", "targets"))
+        for (String reserved : List.of("format", "representation", "runtime", "version", "jars", "targets", "requiresContracts", "providesContracts"))
             if (descriptor.containsKey(reserved)) throw new GradleException("Descriptor field '" + reserved + "' is supplied by the plugin");
-        descriptor.putAll(Map.of("format", "1", "representation", "compiled", "runtime", "1", "version", getPackageVersion().get()));
+        descriptor.putAll(Map.of("format", "2", "representation", "compiled", "runtime", "2", "version", getPackageVersion().get()));
         List<Map<String, Object>> artifacts = (List<Map<String, Object>>) evidence.get("artifacts");
         Map<String, File> selected = new TreeMap<>();
         for (var artifact : artifacts) if (artifact.get("location") != null)
             selected.put((String) artifact.get("location"), new File((String) artifact.get("file")));
         descriptor.put("jars", new ArrayList<>(selected.keySet()));
+        Map<String, Object> requires = new TreeMap<>(), provides = new TreeMap<>();
+        for (var entry : getRequiredContracts().get().entrySet()) {
+            var fields = entry.getValue();
+            File artifact = new File(fields.get(1));
+            checkContractAnchors(artifact, fields.subList(2, fields.size()));
+            String digest = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(Files.readAllBytes(artifact.toPath())));
+            requires.put(entry.getKey(), Map.of("artifact", fields.getFirst(), "sha256", digest, "types", fields.subList(2, fields.size())));
+        }
+        for (var entry : getOfferedContracts().get().entrySet()) {
+            var fields = entry.getValue();
+            File artifact = new File(fields.get(1));
+            String member = "lib/" + artifact.getName();
+            if (!artifact.equals(selected.get(member)))
+                throw new GradleException("Contract offer must identify a selected bundled original JAR: " + entry.getKey());
+            checkContractAnchors(artifact, fields.subList(2, fields.size()));
+            provides.put(entry.getKey(), Map.of("artifact", fields.getFirst(), "jar", member, "types", fields.subList(2, fields.size())));
+        }
+        if (!requires.isEmpty()) descriptor.put("requiresContracts", requires);
+        if (!provides.isEmpty()) descriptor.put("providesContracts", provides);
         var targets = (List<?>) new JsonSlurper().parse(getTargetDeclarations().get().getAsFile());
         if (!targets.isEmpty()) descriptor.put("targets", targets);
         for (var owner : getOwnerPaths().get().entrySet()) {
@@ -87,6 +109,16 @@ public abstract class WritePackageInputs extends DefaultTask {
         }
         write(getDescriptorInput().get().getAsFile(), JsonOutput.toJson(descriptor));
         write(getEvidenceFile().get().getAsFile(), JsonOutput.toJson(evidence));
+    }
+
+    private static void checkContractAnchors(File artifact, List<String> types) throws java.io.IOException {
+        try (ZipFile jar = new ZipFile(artifact)) {
+            for (String type : types) {
+                var member = jar.getEntry(type.replace('.', '/') + ".class");
+                if (member == null || member.isDirectory())
+                    throw new GradleException("Missing contract anchor " + type + " in " + artifact.getName());
+            }
+        }
     }
 
     private static void write(File file, String json) throws Exception {

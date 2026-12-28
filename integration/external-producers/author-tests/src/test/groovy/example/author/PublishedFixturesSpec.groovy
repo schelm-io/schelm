@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package example.author
 
+
+import io.schelm.ops.OpsEnvironment
 import groovy.transform.CompileStatic
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Field
@@ -25,9 +27,8 @@ class PublishedFixturesSpec extends Specification {
 
     def 'published UTF8 resources use the shared production loader with explicit Environment selection'() {
         given:
-        def environments = ModelFixtures.yamlResource(SupplierEnvironments, getClass().classLoader,
-            'author/environments.yaml', null, [:])
-        def selected = environments.environments.test
+        def selected = ModelFixtures.yamlResource(OpsEnvironment, getClass().classLoader,
+            'author/environment.yaml', 'test')
         when:
         def application = ModelFixtures.yamlResource(ExtendedApplication, getClass().classLoader,
             'author/application.yaml', null)
@@ -41,7 +42,7 @@ class PublishedFixturesSpec extends Specification {
     def 'Operations owns its minimal valid Environment fixture'() {
         expect:
         OperatorFixtures.environment().name == 'fixture'
-        OperatorFixtures.environment().region == 'fixture-region'
+        OperatorFixtures.environment().platform.zone == 'fixture-region'
     }
 
     def 'test DSL compiles generated Builders with a compile-only compiler'() {
@@ -61,11 +62,11 @@ class PublishedFixturesSpec extends Specification {
 }
 
 @DSL class LocalFixture {
-    @Field(FieldType.LINK) SupplierEnvironment environment
+    @Field(FieldType.LINK) OpsEnvironment environment
 }
 
 @CompileStatic class LocalFactory {
-    static LocalFixture create(SupplierEnvironment environment) {
+    static LocalFixture create(OpsEnvironment environment) {
         LocalFixture.Create.With([environment: environment]) {}
     }
 }

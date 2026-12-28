@@ -3,6 +3,7 @@ package io.schelm.runtime;
 
 import io.schelm.api.Application;
 import io.schelm.api.Environment;
+import io.schelm.api.FactBindings;
 import io.schelm.api.PackageMetadata;
 import io.schelm.distribution.PreparedProduct;
 import io.schelm.renderexec.PreparedProvisionFailure;
@@ -11,6 +12,7 @@ import io.schelm.renderer.AppOpPreparer;
 import io.schelm.renderer.AppOpProvider;
 import io.schelm.renderer.PreparedAppOp;
 import io.schelm.renderscript.ProvidedMethods;
+import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,20 +22,26 @@ import static io.schelm.renderexec.PreparedProvisionFailure.Reason.*;
 public final class AppOpPreparation {
     private AppOpPreparation() {}
 
-    static AppOpPreparer<?, ?> admit(PreparedProduct product, ClassLoader loader) throws ReflectiveOperationException {
+    static Constructor<? extends AppOpPreparer> admit(PreparedProduct product, ClassLoader loader) throws ReflectiveOperationException {
         String name = product.descriptor().preparerType();
         if (name == null) return null;
         var type = Class.forName(name, false, loader).asSubclass(AppOpPreparer.class);
         PackageRendererLoader.requireRootSource(type, product.role("preparerJar"), "preparerJar");
-        return type.getConstructor().newInstance();
+        return type.getConstructor();
     }
 
     public static <A extends Application, E extends Environment> PreparedAppOp prepare(AppOpPreparer<A, E> preparer,
-            PackageMetadata metadata, A application, E environment, ClassLoader loader) throws ReflectiveOperationException {
+            PackageMetadata metadata, A application, E environment, FactBindings bindings, ClassLoader loader) throws ReflectiveOperationException {
+        if (preparer == null) {
+            if (bindings.hasAssignments())
+                throw new IllegalArgumentException("Trivial preparation for '" + metadata.getId() + "' cannot consume Fact assignments");
+            return null;
+        }
         String packageId = metadata.getId();
         String preparerName = preparer.getClass().getName();
         try {
-            var view = preparer.prepare(metadata, application, environment);
+            var view = preparer.prepare(metadata, application, environment, bindings);
+            bindings.verifyAllAssignmentsClaimed();
             if (view == null) throw new PreparedProvisionFailure(MISSING_VIEW, null, null);
             var result = new PreparedValues(packageId, preparerName, exportedValues(view));
             for (var provision : result.values()) verifyClassIdentity(provision, loader);

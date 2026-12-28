@@ -16,14 +16,12 @@ import org.gradle.api.tasks.bundling.Jar;
 import org.gradle.api.tasks.bundling.Zip;
 import org.gradle.api.tasks.diagnostics.DependencyReportTask;
 import org.gradle.jvm.toolchain.*;
-import org.gradle.language.jvm.tasks.ProcessResources;
 import java.io.File;
 import java.util.*;
 
 public final class SchelmPackagePlugin implements Plugin<Project> {
     private static final Map<String, String> OWNERS = Map.of(
         "roots.application", "applicationOwner", "roots.environment", "environmentOwner",
-        "roots.environments", "environmentsOwner", "roots.overrides", "overridesOwner",
         "renderer", "rendererOwner", "preparation", "preparationOwner");
 
     @Override public void apply(Project project) {
@@ -50,7 +48,10 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         var targetLibraries = project.getConfigurations().dependencyScope("targetLibraries").get();
         bundled.extendsFrom(targetLibraries);
         var runtime = configuration(project, "providedRuntime", true);
-        var operator = configuration(project, "providedOperator", true);
+        extension.getContractRequirements().convention(Map.of());
+        extension.getContractExports().convention(Map.of());
+        Provider<ContractArtifacts.Selection> contracts = project.provider(() -> ContractArtifacts.select(project,
+                extension.getContractRequirements().get(), extension.getContractExports().get(), bundled, extension.contractClasspaths()));
         Map<String, Configuration> owners = new TreeMap<>();
         OWNERS.forEach((role, name) -> owners.put(role, configuration(project, name, false)));
         for (String module : List.of("schelm-runtime", "schelm-kubernetes-renderer", "schelm-target-yaml"))
@@ -59,7 +60,7 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         project.getDependencies().add(tooling.getName(), "io.schelm:schelm-package-sbom:" + toolingVersion);
         var java21 = project.getExtensions().getByType(JavaToolchainService.class)
             .launcherFor(spec -> spec.getLanguageVersion().set(JavaLanguageVersion.of(21)));
-        Provider<List<File>> selected = project.provider(() -> GradlePackageGraph.selected(bundled, runtime, operator));
+        Provider<List<File>> selected = project.provider(() -> GradlePackageGraph.selected(bundled, runtime, contracts.get().requiredFiles()));
         var publishing = project.getExtensions().getByType(PublishingExtension.class);
         var publication = publishing.getPublications().create("completePackage", MavenPublication.class);
         var ownIdentity = project.getObjects().mapProperty(String.class, Object.class);
@@ -85,28 +86,8 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
                 ownIdentity.set(identity);
             }
         });
-        var thinDescriptor = project.getTasks().register("writeOperatorDescriptor", WriteOperatorDescriptor.class, task -> {
-            task.setGroup("schelm");
-            task.getOutputDirectory().set(project.getLayout().getBuildDirectory().dir("generated/schelm-operator-descriptor"));
-            task.getFields().set(project.provider(() -> {
-                var declaration = extension.getDescriptor().get();
-                if (!"operator".equals(declaration.get("kind")) || !ownJar.isPresent()) return Map.of();
-                var files = owners.get("roots.environment").getFiles();
-                if (files.size() != 1 || !files.iterator().next().equals(ownJar.get().getAsFile())) return Map.of();
-                var roots = (Map<?, ?>) declaration.get("roots");
-                var environment = roots == null ? null : (Map<?, ?>) roots.get("environment");
-                if (declaration.get("id") == null || environment == null || environment.get("type") == null)
-                    throw new GradleException("Own Operator descriptor needs id and roots.environment.type");
-                return Map.of("id", declaration.get("id").toString(), "version", publishedIdentity(publishing, publication,
-                    ownJar.get().getAsFile(), ownIdentity.get()).get("version").toString(),
-                    "environmentType", environment.get("type").toString());
-            }));
-        });
-        project.getPluginManager().withPlugin("java", ignored ->
-            project.getTasks().named("processResources", ProcessResources.class).configure(task ->
-                task.from(thinDescriptor.flatMap(WriteOperatorDescriptor::getOutputDirectory), spec -> spec.setDuplicatesStrategy(DuplicatesStrategy.FAIL))));
         var dependencies = project.getDependencies();
-        var evidence = project.provider(() -> GradlePackageGraph.evidence(List.of(runtime, operator, bundled), dependencies, selected.get(),
+        var evidence = project.provider(() -> GradlePackageGraph.evidence(List.of(runtime, bundled), dependencies, selected.get(), contracts.get().requiredFiles(),
             GradlePackageGraph.identity(extension.getGroupId().get(), extension.getArtifactId().get(), extension.getPackageVersion().get(), null, "zip"),
             ownJar.isPresent() ? ownJar.get().getAsFile() : null, publishedIdentity(publishing, publication,
                 ownJar.isPresent() ? ownJar.get().getAsFile() : null, ownIdentity.getOrElse(Map.of()))));
@@ -124,8 +105,10 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
             task.getPackageVersion().set(extension.getPackageVersion());
             task.getResolutionEvidence().set(evidence);
             task.getTargetDeclarations().set(targets);
-            task.dependsOn(bundled, runtime, operator);
-            task.getComponentFiles().from(bundled, runtime, operator);
+            task.dependsOn(bundled, runtime);
+            task.getComponentFiles().from(bundled, runtime);
+            task.getRequiredContracts().set(contracts.map(value -> value.declarations(value.required())));
+            task.getOfferedContracts().set(contracts.map(value -> value.declarations(value.offered())));
             owners.forEach((role, config) -> {
                 task.dependsOn(config); task.getComponentFiles().from(config);
                 task.getOwnerPaths().put(role, project.provider(() -> config.getFiles().stream().map(File::getAbsolutePath).sorted().toList()));
@@ -151,18 +134,14 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         var projectDirectory = project.getLayout().getProjectDirectory();
         var renderLibraries = project.files(selected.map(files -> files.stream()
             .filter(file -> !ownJar.isPresent() || !file.equals(ownJar.get().getAsFile()))
-            .map(file -> projectDirectory.file(file.getAbsolutePath())).toList()), runtime, operator);
+            .map(file -> projectDirectory.file(file.getAbsolutePath())).toList()), runtime, contracts.map(ContractArtifacts.Selection::requiredFiles));
         var renderSourceSet = project.getExtensions().getByType(org.gradle.api.plugins.JavaPluginExtension.class)
             .getSourceSets().getByName("render");
         renderSourceSet.setCompileClasspath(renderSourceSet.getCompileClasspath().plus(renderLibraries));
         project.getTasks().withType(GenerateRenderGdsl.class).configureEach(task -> {
             var declaration = extension.getDescriptor();
             task.getModelType().set(declaration.map(value -> descriptorString(value, "roots", "application", "type")));
-            task.getEnvironmentType().set(declaration.map(value -> descriptorString(value, "roots", "environment", "type")));
-            task.getOperatorId().set(declaration.map(value -> descriptorString(value, "provided", "operator", "id")));
-            task.getOperatorVersion().set(declaration.map(value -> descriptorString(value, "provided", "operator", "version")));
             task.getTargetDeclarations().set(targets);
-            task.getOperatorLibraries().from(operator);
         });
         validateRender.configure(task -> {
             task.getSourceDirectory().set(extension.getRenderDirectory());
@@ -173,21 +152,21 @@ public final class SchelmPackagePlugin implements Plugin<Project> {
         var repeat = archive(project, "repeatPackageZip", "package-repeat", extension, descriptor, repeatBom, selected, writeDescriptor, repeatGenerate, bundled);
         repeat.configure(task -> task.dependsOn(validateRender));
         project.getTasks().register("packageDependencyReport", DependencyReportTask.class, task -> {
-            Set<Configuration> configs = new LinkedHashSet<>(List.of(bundled, runtime, operator)); configs.addAll(owners.values());
+            Set<Configuration> configs = new LinkedHashSet<>(List.of(bundled, runtime)); configs.addAll(owners.values());
             task.setConfigurations(configs);
             task.setOutputFile(project.getLayout().getBuildDirectory().file("reports/package-dependencies.txt").get().getAsFile());
         });
         var verify = project.getTasks().register("verifyPackageAssembly", PackageTool.class, task -> {
             tool(task, tooling, java21, "io.schelm.packaging.PackageAssemblyVerifier");
-            task.dependsOn(product, repeat, inputs, runtime, operator);
+            task.dependsOn(product, repeat, inputs, runtime);
             task.getInputs().files(product.flatMap(Zip::getArchiveFile), repeat.flatMap(Zip::getArchiveFile),
-                inputs.flatMap(WritePackageInputs::getEvidenceFile), bundled, runtime, operator);
+                inputs.flatMap(WritePackageInputs::getEvidenceFile), bundled, runtime);
             task.getInputs().files(renderInputs(extension));
             task.getArguments().set(project.provider(() -> {
                 List<String> args = new ArrayList<>(List.of(path(product.get().getArchiveFile().get()), path(repeat.get().getArchiveFile().get()),
                     path(inputs.get().getEvidenceFile().get()), "--provided"));
-                add(args, runtime.getFiles()); add(args, operator.getFiles());
-                args.add("--operator"); add(args, operator.getFiles()); args.add("--bundled"); add(args, selected.get());
+                add(args, runtime.getFiles()); args.add("--contract"); add(args, contracts.get().requiredFiles());
+                args.add("--bundled"); add(args, selected.get());
                 if (extension.getRenderDirectory().isPresent()) { args.add("--render"); args.add(extension.getRenderDirectory().get().getAsFile().getAbsolutePath()); }
                 return args;
             }));

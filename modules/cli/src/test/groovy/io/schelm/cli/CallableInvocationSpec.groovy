@@ -13,9 +13,10 @@ class CallableInvocationSpec extends Specification {
         File fixture = new File(System.getProperty('schelm.cli.fixtures'), 'worker')
         File checkout = new File(temporary, 'callable checkout')
         checkout.mkdirs()
-        new File(checkout, 'schelm.yaml').text = new File(fixture, 'schelm.yaml').text
-                .replace('packages/', fixture.absolutePath + '/packages/')
-                .replace('models/', fixture.absolutePath + '/models/')
+        ['packages', 'models'].each { name ->
+            ResolvedFixture.copyTree(new File(fixture, name).toPath(), new File(checkout, name).toPath())
+        }
+        new File(checkout, 'schelm.yaml').bytes = new File(fixture, 'schelm.yaml').bytes
         List<Invocation> models = []
         List<Operation> requests = []
         List<InvocationCli.Handler> handlers = []

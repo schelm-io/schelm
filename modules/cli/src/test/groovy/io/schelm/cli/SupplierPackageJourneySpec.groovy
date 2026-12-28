@@ -87,7 +87,7 @@ class SupplierPackageJourneySpec extends Specification {
             assert !Files.readString(checkout.resolve('schelm.yaml')).contains('overrides:')
             def schemas = invoke(checkout, 'schemas')
             assert schemas.status == 0 : schemas.err
-            def schema = new JsonSlurper().parse(checkout.resolve('schemas/io.schelm.supplier.SupplierEnvironments.schema.json').toFile())
+            def schema = new JsonSlurper().parse(checkout.resolve('schemas/io.schelm.ops.OpsEnvironment.builder-body.schema.json').toFile())
             assert schema.'$defs'.values().any { it.get('properties')?.containsKey('platform') }
             assert schema.'$defs'.values().any { it.get('properties')?.containsKey('applicationTopicNaming') }
             new ZipFile(checkout.resolve("packages/$application-package-0.1.0-SNAPSHOT.zip").toFile()).withCloseable { product ->
@@ -133,7 +133,7 @@ class SupplierPackageJourneySpec extends Specification {
         Path checkout = resolvedSyncCheckout()
         def yaml = invoke(checkout, 'render', ['--environment', 'test'])
         assert yaml.status == 0 : yaml.err
-        Files.writeString(checkout.resolve('models/environment.groovy'), '''environment('test') {
+        Files.writeString(checkout.resolve('models/environment.groovy'), '''
     platform { zone 'west' }
     messaging {
         bootstrapServers 'kafka.neutral.svc:9093'
@@ -144,7 +144,7 @@ class SupplierPackageJourneySpec extends Specification {
         consumerGroupNaming '{user}-cg'
         credentialManagement io.schelm.api.KafkaCredentialManagement.PLATFORM_GENERATED
     }
-}''')
+''')
         Files.writeString(checkout.resolve('models/application.groovy'), "version '1'\nconfig MESSAGE: 'neutral'\n")
         Files.writeString(checkout.resolve('schelm.yaml'), Files.readString(checkout.resolve('schelm.yaml'))
             .replace('models/environment.yaml', 'models/environment.groovy')
@@ -237,7 +237,7 @@ class SupplierPackageJourneySpec extends Specification {
         Files.writeString(application, yaml(config))
         Path environment = checkout.resolve('models/environment.yaml')
         Map platform = new YamlSlurper().parse(environment.toFile()) as Map
-        platform.environments.test.kafkaDeployments = ['sync-service': [userName: 'INVALID']]
+        platform.kafkaDeployments = ['sync-service': [userName: 'INVALID']]
         Files.writeString(environment, yaml(platform))
 
         when:
@@ -292,7 +292,7 @@ class SupplierPackageJourneySpec extends Specification {
         byte[] previous = Files.readAllBytes(output.resolve('application.yaml'))
         Path input = checkout.resolve('models/environment.yaml')
         Map values = new YamlSlurper().parseText(Files.readString(input))
-        values.environments.test.remove('messaging')
+        values.remove('messaging')
         Files.writeString(input, yaml(values))
 
         when:
@@ -340,11 +340,14 @@ render(ConfigMap) {
         Path model = checkout.resolve('models/environment.yaml')
         Map input = new YamlSlurper().parseText(Files.readString(model))
         if (problem == 'missing Fact') {
-            input.environments.test.remove('messaging')
+            input.remove('messaging')
         } else if (problem == 'invalid credentials') {
-            input.environments.test.messaging.credentialManagement = 'OPERATOR_PROVIDED'
+            input.messaging.credentialManagement = 'OPERATOR_PROVIDED'
         } else {
-            input.environments.test.factAssignments = ['sync-service': [roles: ['unknown.role': 'messaging']]]
+            Files.writeString(checkout.resolve('assignments.yaml'), 'roles: {unknown.role: messaging}\n')
+            def deployment = checkout.resolve('schelm.yaml')
+            Files.writeString(deployment, Files.readString(deployment)
+                .replace('models:\n', 'models:\n  factAssignments: {test: assignments.yaml}\n'))
         }
         Files.writeString(model, yaml(input))
 
@@ -375,7 +378,7 @@ render(ConfigMap) {
         }
         Map descriptor = new YamlSlurper().parseText(new String(entries['package.yaml'], 'UTF-8'))
         if (typeRole == 'preparerType') descriptor.preparation.jar = descriptor.targets[0].jar
-        else descriptor.roots.environments.jar = descriptor.targets[0].jar
+        else descriptor.roots.application.jar = descriptor.targets[0].jar
         entries['package.yaml'] = yaml(descriptor).getBytes('UTF-8')
         new ZipOutputStream(Files.newOutputStream(product)).withCloseable { zip ->
             entries.each { name, bytes -> zip.putNextEntry(new ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
@@ -400,7 +403,7 @@ render(ConfigMap) {
 
         where:
         typeRole           | ownerRole
-        'environmentsType' | 'environmentsJar'
+        'applicationType' | 'applicationJar'
         'preparerType'     | 'preparerJar'
     }
 

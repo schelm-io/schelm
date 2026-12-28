@@ -89,7 +89,7 @@ class ExitStatusSpec extends Specification {
         def original = new IOException('authored detail')
         def input = new io.schelm.runtime.DeclaredInputFailure(kind, 'catalog', new File(temporary,'catalog.json'), original)
         def failure = new io.schelm.runtime.ModelRenderFailure(
-            io.schelm.runtime.ModelRenderFailure.Stage.DATA_INPUTS, [], [], input)
+            io.schelm.runtime.ModelRenderFailure.Stage.DATA_INPUTS, [], input)
         expect:
         ExitClassification.classify(failure).status() == status
         input.cause.is(original)

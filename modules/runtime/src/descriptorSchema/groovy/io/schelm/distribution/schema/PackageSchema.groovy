@@ -17,14 +17,14 @@ import jakarta.validation.constraints.Size
  * membership, integrity and defining-artifact checks belong to ProductArchive.
  */
 @DSL
-@JsonPropertyOrder(['format', 'representation', 'runtime', 'kind', 'id', 'version', 'jars', 'roots', 'inputs', 'preparation', 'renderer', 'targets', 'provided', 'scripts'])
+@JsonPropertyOrder(['format', 'representation', 'runtime', 'kind', 'id', 'version', 'jars', 'roots', 'inputs', 'preparation', 'renderer', 'targets', 'requiresContracts', 'providesContracts', 'scripts'])
 class PackageSchema {
     /** Descriptor format understood by this runtime. */
-    @Required @Struct.Required @Pattern(regexp = '1') String format
+    @Required @Struct.Required @Pattern(regexp = '2') String format
     /** Only finished compiled products enter consumption. */
     @Required @Struct.Required @Pattern(regexp = 'compiled') String representation
     /** Required ScHelm runtime contract. */
-    @Required @Struct.Required @Pattern(regexp = '1') String runtime
+    @Required @Struct.Required @Pattern(regexp = '2') String runtime
     /** Logical product role, independent of its locator. */
     @Required @Struct.Required PackageKind kind
     /** Logical product identity. No surrounding whitespace. */
@@ -45,8 +45,12 @@ class PackageSchema {
     /** Optional target class names mapped to their defining members. */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     List<TargetDeclaration> targets
-    /** Optional externally provided Operator contract. */
-    ProvidedRequirements provided
+    /** Shared main JARs needed by this Application. */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    Map<String, ContractRequirement> requiresContracts
+    /** Shared main JARs carried by this Operator. */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    Map<String, ContractOffer> providesContracts
     /** Authoritative outer renderer text, ordered independently of ZIP order. */
     ScriptDeclaration scripts
 
@@ -58,6 +62,7 @@ class PackageSchema {
         assert jars.every { it ==~ /lib\/[A-Za-z0-9][A-Za-z0-9._+-]*\.jar/ }: 'Expected declared lib/*.jar membership'
         if (kind == PackageKind.APPLICATION) {
             assert roots.application != null && renderer != null: 'Application requires application root and renderer'
+            assert roots.environment == null && providesContracts.isEmpty(): 'Application cannot declare Operator roots or contract offers'
             assert preparation != null: 'Application requires explicit preparation mode'
             if (renderer.script != null) {
                 assert !targets.isEmpty(): 'Script renderer requires declared targets'
@@ -67,15 +72,15 @@ class PackageSchema {
             }
         } else {
             assert roots.environment != null: 'Operator requires environment root'
-            assert inputs.isEmpty() && roots.application == null && roots.overrides == null && preparation == null && renderer == null && targets.isEmpty() && provided == null && scripts == null:
-                'Operator cannot declare Application/preparation/renderer/target/provided/Script roles'
+            assert inputs.isEmpty() && roots.application == null && preparation == null && renderer == null && targets.isEmpty() && requiresContracts.isEmpty() && scripts == null:
+                'Operator cannot declare Application/preparation/renderer/target/requirement/Script roles'
         }
         def types = targets.collectMany { it.types }
         assert types.size() == types.toSet().size(): 'Duplicate target types across groups'
         def owners = targets*.jar
         assert owners.size() == owners.toSet().size(): 'Duplicate target owner group'
         owners.each { assert jars.contains(it): 'Target owner is not a declared member: ' + it }
-        ([roots.application?.jar, roots.environment?.jar, roots.environments?.jar, roots.overrides?.jar, preparation?.jar, renderer?.jar] + inputs.values()*.jar).findAll { it != null }.each {
+        ([roots.application?.jar, roots.environment?.jar, preparation?.jar, renderer?.jar] + inputs.values()*.jar + providesContracts.values()*.jar).findAll { it != null }.each {
             assert jars.contains(it): 'Role jar is not a declared member: ' + it
         }
     }

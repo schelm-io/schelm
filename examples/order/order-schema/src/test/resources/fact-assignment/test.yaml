@@ -1,0 +1,4 @@
+pgA: { host: pg-a.test.internal, port: 5432 }
+pgB: { host: pg-b.test.internal, port: 5432 }
+pgC: { host: pg-c.test.internal, port: 5432 }
+messaging: { clusterName: test }

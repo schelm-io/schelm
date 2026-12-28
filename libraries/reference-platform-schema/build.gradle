@@ -37,12 +37,3 @@ tasks.named('jar') {
         into 'META-INF/schelm/json-schema'
     }
 }
-
-// The thin descriptor identifies the independently versioned reference Operator.
-def referenceOperatorVersion = '0.1.0-SNAPSHOT'
-tasks.named('processResources') {
-    inputs.property('operatorVersion', referenceOperatorVersion)
-    filesMatching('META-INF/schelm/package.properties') {
-        expand(operatorVersion: referenceOperatorVersion)
-    }
-}

@@ -13,7 +13,6 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 configurations { supplierScripts { transitive = false; canBeConsumed = false } }
 dependencies {
     api "io.schelm:schelm-api:${schelmEngineVersion}"
-    api "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     if (!providers.gradleProperty('omitSupplierClasses').present) {
         implementation 'io.schelm.fixtures:projection-supplier:0.1.0'
     }
@@ -22,7 +21,6 @@ dependencies {
     bundled files(tasks.named('jar'))
     applicationOwner files(tasks.named('jar'))
     targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
-    providedOperator "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
 }
 configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
 
@@ -41,8 +39,7 @@ schelmPackage {
     descriptor = [kind: 'application', preparation: [mode: 'trivial'], id: 'projection-application',
         roots: [application: [type: 'bindingfixture.application.Service']],
         renderer: [script: [:]],
-        scripts: [directory: 'render', entries: selected],
-        provided: [operator: [id: 'reference-ops', version: '0.1.0-SNAPSHOT']]]
+        scripts: [directory: 'render', entries: selected]]
 }
 schelmRender {
     if (facts in selected) fromSupplier(configurations.supplierScripts, facts)

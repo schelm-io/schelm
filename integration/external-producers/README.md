@@ -11,7 +11,7 @@ External production/Plugin Portal publication remains a separate decision.
 | --- | --- |
 | `supplier` | Ordinary reusable Klum Schema, Java helper and validated raw render text, with transitive Java `private-leaf`; thin artifacts `5.1.0`. Defines the selected target in the inherited-target example. |
 | `operator` | Platform Schema thin JAR `2.4.0`, independently versioned Operator Package `3.2.0`. Generates full and Builder-body schemas. |
-| `application` | Application/typed override Schemas and Java renderer thin JAR `9.0.0`; complete Application Package `1.2.0`; consumes published Supplier and Operator compile contracts. |
+| `application` | Application Schema and Java renderer JAR `9.0.0`; complete Application Package `1.2.0`; consumes published Supplier and Engine API types. |
 | `gitops` | Concrete Operations Models, late workload image identity, selected Package pair and normal CLI checkout. |
 
 Use Java 21 and one isolated local Maven repository. Set the two Gradle
@@ -41,11 +41,8 @@ ordinary file repository named `qualification`; use
 `publishAllPublicationsToQualificationRepository` to exercise it, or replace
 `publishing.repositories` with your approved publication destination. Thin and
 Package POMs have separate coordinates and semantics. GDSL remains a separate
-classifier publication; editor acceptance is a separate check. The combined
-Operator build generates its existing thin `package.properties` from the
-authoritative plugin inputs; it has no manually duplicated id/version/type
-resource. Independently built Operator Schema libraries retain explicit
-compile-contract validation.
+classifier publication. The Operator build declares its concrete Environment
+Schema through the completed Package descriptor.
 
 The Application declares `packageVersion` independently of `project.version`:
 
@@ -54,11 +51,9 @@ schelmPackage {
     artifactId = 'example-application-package'
     packageVersion = providers.gradleProperty('packageVersion').orElse('1.2.0')
     descriptor = [kind: 'application', preparation: [mode: 'trivial'], id: 'example-service',
-        roots: [application: [type: 'example.app.ServiceApplication'],
-                overrides: [type: 'example.app.Overrides']],
+        roots: [application: [type: 'example.app.ServiceApplication']],
         renderer: [type: 'example.app.ExampleRenderer'],
-        scripts: [directory: 'render', entries: ['main.render.groovy'], helpers: ['prefix.groovy', 'SupplierPrefix.groovy']],
-        provided: [operator: [id: 'example-ops', version: '3.2.0']]]
+        scripts: [directory: 'render', entries: ['main.render.groovy'], helpers: ['prefix.groovy', 'SupplierPrefix.groovy']]]
 }
 ```
 
@@ -79,7 +74,7 @@ classes. Prefix consumption is tested with the override set after `fromSupplier`
 Compilation, root/body-root selection and GDSL mappings use the normal public
 Klum Gradle DSL. The examples explicitly put generated schemas into the thin
 Schema JAR. Public Schema dependencies use ordinary `api` declarations, so the
-separately published thin JAR exposes its public Supplier/Operator types to Java
+separately published Application JAR exposes its public Supplier types to Java
 compile consumers. The qualification gate compiles such a consumer using only
 the Application thin coordinate and its normal transitive API metadata.
 The Package plugin derives matching root resource declarations from
@@ -178,8 +173,8 @@ Native completion is a manual check.
 
 For the [metadata-only release journey](../../docs/contracts/package-promotion.md),
 `operator` accepts `-PoperatorPackageVersion=3.2.0-rc.1`; its thin JAR/version
-remains `2.4.0`. After promotion to outer `3.2.0`, a newly built Application can
-explicitly select `-PrequiredOperatorVersion=3.2.0` (the default), compiling
-against that unchanged thin artifact. `-PpackageVersion=1.2.0-rc.1` independently
-selects the Application candidate version. Promotion never changes the explicit
-Operator requirement or workload image.
+remains `2.4.0`. After promotion to outer `3.2.0`, Operations selects the promoted
+Operator in its profile and resolves the pair with the existing Application.
+`-PpackageVersion=1.2.0-rc.1` independently selects the Application candidate
+version. Promotion preserves the workload image and any exact shared contract
+requirements or offers.

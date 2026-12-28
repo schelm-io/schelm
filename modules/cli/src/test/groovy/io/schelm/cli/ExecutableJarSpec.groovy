@@ -53,9 +53,10 @@ class ExecutableJarSpec extends Specification {
         File original = fixture('worker')
         File checkout = new File(workingDirectory, 'worker-checkout')
         checkout.mkdir()
+        ['packages', 'models'].each { name ->
+            ResolvedFixture.copyTree(new File(original, name).toPath(), new File(checkout, name).toPath())
+        }
         String descriptor = new File(original, 'schelm.yaml').text
-            .replace('packages/', "${original.absolutePath}/packages/")
-            .replace('models/', "${original.absolutePath}/models/")
             .replaceAll('application: .*', 'application: worker.yaml')
         new File(checkout, 'schelm.yaml').text = descriptor
         ResolvedFixture.copyState(original.toPath(), checkout.toPath())
@@ -130,16 +131,14 @@ class ExecutableJarSpec extends Specification {
         }
     }
 
-    def 'unknown Environment reports the selected source role without echoing values or emitting YAML'() {
+    def 'unknown stage fails selection without evaluating Models or emitting YAML'() {
         when:
         def result = runJar(fixture('order'), 'missing')
 
         then:
-        result.exitCode == 3
+        result.exitCode == 4
         result.stdout.empty
-        result.stderr.contains('ENVIRONMENT_SELECTION')
-        result.stderr.contains("available Environments: ['prod', 'test']")
-        !result.stderr.contains("unknown Environment 'missing'")
+        result.stderr.contains('MODEL_SOURCES')
     }
 
     def 'wrong package version #version safely identifies resolution failure'() {
@@ -178,7 +177,7 @@ class ExecutableJarSpec extends Specification {
         where:
         problem            | edit                                                                 | member                       | message
         'missing deployment' | { it.replaceAll('deploymentId: .*\\n', '') } | '<root>' | '#deploymentId: must not be blank'
-        'unknown member'   | { it.replace('  overrides:', '  typo: unexpected\n  overrides:') }     | '/models/typo'                | 'expected an admitted entry'
+        'unknown member'   | { it.replace('models:\n', 'models:\n  typo: unexpected\n') }     | '/models/typo'                | 'expected an admitted entry'
         'missing version'  | { it.replaceFirst('  version: 0.1.0-SNAPSHOT\n', '') }                  | '<root>.applicationPackage'   | '#version: must not be blank'
         'numeric version'  | { it.replaceFirst('version: 0.1.0-SNAPSHOT', 'version: 99') }           | '/applicationPackage/version' | 'expected String'
         'blank version'    | { it.replaceFirst('version: 0.1.0-SNAPSHOT', "version: '  '") }         | '<root>.applicationPackage'   | '#version: must not be blank'
@@ -212,7 +211,7 @@ class ExecutableJarSpec extends Specification {
         String prefix = '# $schema: '
 
         expect:
-        [descriptor.models.application, descriptor.models.overrides].each { modelPath ->
+        [descriptor.models.application].each { modelPath ->
             File model = new File(checkout, modelPath)
             String modeline = model.readLines('UTF-8').first()
             assert modeline.startsWith(prefix)
@@ -228,8 +227,8 @@ class ExecutableJarSpec extends Specification {
 
     def 'diagnostics printed by a Groovy model go to stderr'() {
         given:
-        File source = new File(fixture('order'), 'models/environments.acme-platform-environments.groovy')
-        File checkout = resolvedOrderCheckout { it.replace(source.absolutePath, 'base.groovy') }
+        File source = new File(fixture('order'), 'models/test.environment.groovy')
+        File checkout = resolvedOrderCheckout { it.replace('models/test.environment.groovy', 'base.groovy') }
         new File(checkout, 'base.groovy').text = source.text + "\nSystem.out.println('model-diagnostic')\n"
 
         when:
@@ -353,7 +352,7 @@ class ExecutableJarSpec extends Specification {
                 else { destination.parentFile.mkdirs(); destination.bytes = source.bytes }
             }
         }
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "println 'MODEL_EXECUTED'\n" + model.text
         def resolved = resolve(checkout)
         assert resolved.exitCode == 0 : resolved.stderr
@@ -718,9 +717,10 @@ SupplierRender.renderConfig(this, view)""")
         File original = fixture('order')
         File checkout = new File(workingDirectory, 'checkout')
         checkout.mkdir()
+        ['packages', 'models'].each { name ->
+            ResolvedFixture.copyTree(new File(original, name).toPath(), new File(checkout, name).toPath())
+        }
         String descriptor = new File(original, 'schelm.yaml').text
-            .replace('packages/', "${original.absolutePath}/packages/")
-            .replace('models/', "${original.absolutePath}/models/")
         new File(checkout, 'schelm.yaml').text = editDescriptor(descriptor)
         checkout
     }

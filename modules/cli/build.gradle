@@ -235,7 +235,7 @@ def checkoutFixtureSchemas = tasks.register('generateCheckoutFixtureSchemas', co
     dependsOn tasks.named('diagnosticFixturesClasses')
     classpath.from(sourceSets.diagnosticFixtures.runtimeClasspath)
     classpath.from(sourceSets.main.runtimeClasspath, sourceSets.main.compileClasspath)
-    rootTypes.set(['CatalogApplication', 'CatalogEnvironment', 'CatalogEnvironments', 'TopicCatalog'].collect { 'example.checkoutinputs.' + it })
+    rootTypes.set(['CatalogApplication', 'TopicCatalog'].collect { 'example.checkoutinputs.' + it })
     outputDirectory.set(layout.buildDirectory.dir('checkout-input-schemas'))
 }
 diagnosticFixtureJar.configure {

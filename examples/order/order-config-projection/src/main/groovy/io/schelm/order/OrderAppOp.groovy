@@ -2,7 +2,7 @@
 package io.schelm.order
 
 import io.schelm.api.PostgresFacts
-import io.schelm.environment.OrderEnvironment
+import io.schelm.api.Environment
 import io.schelm.projection.*
 import io.schelm.renderscript.Provides
 import io.schelm.supplier.KafkaRenderInputs
@@ -10,7 +10,7 @@ import io.schelm.supplier.KafkaRenderInputs
 @Canvas
 final class OrderAppOp implements OrderRenderData {
     @Donor OrderApplication application
-    @Donor OrderEnvironment environment
+    @Donor Environment environment
     @Donor PostgresFacts database
     @Donor KafkaRenderInputs messaging
 

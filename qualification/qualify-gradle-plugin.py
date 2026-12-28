@@ -217,18 +217,9 @@ def render_ide_controls(gradle, checkout, results):
     settings = probe / 'settings.gradle'
     settings.write_text(settings.read_text() + "\ninclude 'operator'\n")
     build = probe / 'build.gradle'
-    build.write_text(build.read_text().replace(
-        "providedOperator 'example.schelm:example-operator:2.4.0'",
-        "providedOperator(providers.gradleProperty('fixtureMissingOperatorClass').present"
-        " ? files('operator-copy.jar') : project(':operator'))") + """
+    build.write_text(build.read_text() + """
 def editorEnabled = providers.gradleProperty('fixtureEditor').present
 schelmRender.ideGdsl = editorEnabled
-if (providers.gradleProperty('fixtureExplicitEnvironment').present) {
-    schelmPackage.descriptor.get().roots.environment = [type: 'example.ops.Platform']
-}
-if (providers.gradleProperty('fixtureAmbiguousOperators').present) {
-    dependencies { providedOperator files('operator-copy.jar') }
-}
 afterEvaluate {
     assert tasks.names.contains('generateRenderGdsl') == editorEnabled
     assert tasks.names.contains('prepareSchelmIde') == editorEnabled
@@ -247,15 +238,14 @@ afterEvaluate {
     control = probe / 'unselected.render.groovy'
     control.write_text('println "editor scope control"\n')
     flags = ('-PsharedRun', '-PfixtureEditor')
-    matching = '-PrequiredOperatorVersion=2.4.0'
-    first = gradle('render-ide', 'render-ide-clean-local-operator', 'clean', 'prepareSchelmIde', *flags, matching, coverage=True)
+    first = gradle('render-ide', 'render-ide-clean-application', 'clean', 'prepareSchelmIde', *flags, coverage=True)
     assert 'Configuration cache entry stored' in first
-    assert '> Task :operator:jar\n' in first and '> Task :packageZip' not in first
+    assert '> Task :operator:jar' not in first and '> Task :packageZip' not in first
     assert (probe / 'build/classes/groovy/main/example/app/ServiceApplication.class').is_file()
     descriptor = probe / 'build/idea/schelm-render-gdsl/schelm-render.gdsl'
     text = descriptor.read_text()
     assert "def modelType = 'example.app.ServiceApplication'" in text
-    assert "def environmentType = 'example.ops.Platform'" in text
+    assert "def environmentType = 'io.schelm.api.Environment'" in text
     target_line = next(line for line in text.splitlines() if line.startswith('def targetTypes = '))
     assert ast.literal_eval(target_line.split(' = ', 1)[1]) == KUBERNETES_TARGET_ROOTS
     selected = next(line for line in text.splitlines() if line.startswith('def entryPaths = '))
@@ -264,7 +254,7 @@ afterEvaluate {
         (probe / 'build/schelm/imported-render/alpha/2-config.render.groovy').as_posix(),
         (probe / 'build/schelm/imported-render/beta/2-config.render.groovy').as_posix(),
     }
-    cached = gradle('render-ide', 'render-ide-cache-reuse', 'clean', 'prepareSchelmIde', *flags, matching, coverage=True)
+    cached = gradle('render-ide', 'render-ide-cache-reuse', 'clean', 'prepareSchelmIde', *flags, coverage=True)
     assert 'Configuration cache entry reused' in cached and descriptor.read_text() == text
 
     # Documentary example for https://github.com/schelm-io/schelm/issues/38
@@ -294,37 +284,21 @@ schelmRender.ideGdsl = providers.gradleProperty('fixtureEditor').present
                offline=False, coverage=True)
         opted_out = gradle('render-ide', 'takt-ide-opt-out', ':prepareIde', '-PsharedRun', coverage=True)
         assert ':prepareSchelmIde' not in opted_out and not descriptor.exists() and not subproject_descriptor.exists()
-        opted_in = gradle('render-ide', 'takt-ide-opt-in', ':prepareIde', *flags, matching, coverage=True)
+        opted_in = gradle('render-ide', 'takt-ide-opt-in', ':prepareIde', *flags, coverage=True)
         assert '> Task :prepareSchelmIde' in opted_in and '> Task :operator:prepareSchelmIde' in opted_in
         assert '> Task :packageZip' not in opted_in and '> Task :operator:packageZip' not in opted_in
         assert descriptor.read_text() == text and subproject_descriptor.is_file()
         ordinary = gradle('render-ide', 'takt-ide-check-and-publish-graph', 'check',
-                          ':operator:publishToMavenLocal', '--dry-run', *flags, matching, coverage=True)
+                          ':operator:publishToMavenLocal', '--dry-run', *flags, coverage=True)
         assert 'prepareSchelmIde' not in ordinary and 'generateRenderGdsl' not in ordinary
     finally:
         build.write_text(original_build)
         script_lock.write_text(original_lock)
         operator_build.write_text(original_operator)
 
-    gradle('render-ide', 'render-ide-operator-version-mismatch', 'generateRenderGdsl', *flags, coverage=True)
-    assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
-    gradle('render-ide', 'render-ide-explicit-environment', 'generateRenderGdsl', *flags, '-PfixtureExplicitEnvironment', coverage=True)
-    assert "def environmentType = 'example.ops.Platform'" in descriptor.read_text()
-    shutil.copy2(next((probe / 'operator/build/libs').glob('*.jar')), probe / 'operator-copy.jar')
-    gradle('render-ide', 'render-ide-ambiguous-operator', 'generateRenderGdsl', *flags, matching, '-PfixtureAmbiguousOperators', coverage=True)
-    assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
-    operator_copy = probe / 'operator-copy.jar'
-    with ZipFile(operator_copy) as jar:
-        thin_descriptor = jar.read('META-INF/schelm/package.properties')
-    with ZipFile(operator_copy, 'w') as jar:
-        jar.writestr('META-INF/schelm/package.properties', thin_descriptor)
-        jar.writestr('example/ops/Platform.class/', '')
-    gradle('render-ide', 'render-ide-missing-operator-class', 'generateRenderGdsl', *flags, matching, '-PfixtureMissingOperatorClass', coverage=True)
-    assert "def environmentType = 'io.schelm.api.Environment'" in descriptor.read_text()
     results.append({'check': 'render-ide-preparation', 'optIn': True, 'generatedIdeaRoot': True,
-                    'selectedEntries': ['local', 'supplier', 'transitive-supplier'], 'localOperatorJar': True,
-                    'operatorVersionMismatchFallback': True, 'ambiguousOperatorFallback': True, 'exactOperatorClassEntry': True,
-                    'explicitEnvironmentPrecedence': True, 'configurationCacheReused': True})
+                    'selectedEntries': ['local', 'supplier', 'transitive-supplier'],
+                    'usesEngineEnvironmentWithoutOperatorDependency': True, 'configurationCacheReused': True})
 
 
 def shared_order_controls(gradle, run, java, cli, checkout, repository, operator, output, results):
@@ -875,7 +849,7 @@ provided = 'reassigned'
     operator = checkout / 'operator/build/distributions/example-operator-package-3.2.0.zip'
     assert product.read_bytes() == repeated.read_bytes()
     with ZipFile(checkout / 'operator/build/libs/example-operator-2.4.0.jar') as z:
-        assert z.read('META-INF/schelm/package.properties').decode() == 'id=example-ops\nversion=2.4.0\nenvironmentType=example.ops.Platform\n'
+        assert 'META-INF/schelm/package.properties' not in z.namelist()
     assert not (checkout / 'operator/src/main/resources/META-INF/schelm/package.properties').exists()
     with ZipFile(product) as zipfile:
         descriptor = yaml.safe_load(zipfile.read('package.yaml'))
@@ -891,14 +865,13 @@ provided = 'reassigned'
         assert zipfile.read('render/SupplierPrefix.groovy') == (checkout / 'supplier/src/main/render/SupplierPrefix.groovy').read_bytes()
         for name in ('main.render.groovy', 'prefix.groovy'):
             assert zipfile.read('render/' + name) == (app / 'src/main/render' / name).read_bytes()
-        assert descriptor['roots']['overrides']['schemas'] == ['example.app.Overrides.schema.json']
-        assert descriptor['version'] == '1.2.0' and descriptor['provided']['operator']['version'] == '3.2.0'
+        assert list(descriptor['roots']) == ['application']
+        assert descriptor['version'] == '1.2.0' and 'requiresContracts' not in descriptor
         components = {c.get('purl'): c for c in bom['components'] if c.get('purl')}
         supplier = components['pkg:maven/example.schelm/example-supplier@5.1.0']
         leaf = components['pkg:maven/example.schelm/private-leaf@5.1.0']
         assert leaf['bom-ref'] in next(e for e in bom['dependencies'] if e['ref'] == supplier['bom-ref'])['dependsOn']
-        provided = components['pkg:maven/example.schelm/example-operator@2.4.0']
-        assert provided['isExternal'] and not provided.get('hashes')
+        assert not any('/example-operator@' in purl for purl in components)
     for build, artifact, version in [('application', 'example-application-package', '1.2.0'), ('operator', 'example-operator-package', '3.2.0')]:
         published = checkout / build / 'build/repository/example/schelm' / artifact / version / (artifact + '-' + version + '.zip')
         original = product if build == 'application' else operator
@@ -916,12 +889,9 @@ provided = 'reassigned'
     (consumer / 'src/main/java/consumer/Contract.java').write_text("""package consumer;
 import example.app.ServiceApplication;
 import example.app.ServiceApplication_DSL;
-import example.app.Overrides;
-import example.ops.Platform;
 import example.supplier.Settings;
 public final class Contract {
     public Settings settings(ServiceApplication application) { return application.getSettings(); }
-    public Platform environment(Overrides overrides) { return overrides.getEnvironments().get("test"); }
     public Class<?> builder() { return ServiceApplication_DSL.Builder.class; }
 }
 """)
@@ -979,7 +949,7 @@ public final class Contract {
     assert yaml.safe_load((output / 'rendered/application.yaml').read_text()) == resource
     run('cli-schemas', [java, '-jar', cli, 'schemas', gitops])
     exported = gitops / 'schemas'
-    assert all((exported / name).is_file() for name in ['example.app.ServiceApplication.schema.json', 'example.app.Overrides.schema.json',
+    assert all((exported / name).is_file() for name in ['example.app.ServiceApplication.schema.json',
                                                        'example.ops.Platform.schema.json', 'example.ops.Platform.builder-body.schema.json'])
     assert not (exported / 'example.supplier.Settings.schema.json').exists()
     # The Application's generated schema projects the independently compiled Supplier declaration.
@@ -1124,32 +1094,9 @@ public final class Contract {
     gradle('application', 'generated-body-schema-restored', *producer_tasks)
     assert digest(product) == before
 
-    # Independently published compile libraries retain explicit Operator contract validation.
-    operator_jar = repository / 'example/schelm/example-operator/2.4.0/example-operator-2.4.0.jar'
-    original_operator_jar = operator_jar.read_bytes()
-    with ZipFile(operator_jar) as z:
-        operator_entries = [(entry, z.read(entry.filename)) for entry in z.infolist()]
-    with ZipFile(operator_jar, 'w', ZIP_DEFLATED) as z:
-        for entry, content in operator_entries:
-            z.writestr(entry, content.replace(b'id=example-ops', b'id=wrong-ops') if entry.filename == 'META-INF/schelm/package.properties' else content)
-    gradle('application', 'independent-operator-contract', 'verifyPackageAssembly', expected='Provided Operator id differs')
-    with ZipFile(operator_jar, 'w', ZIP_DEFLATED) as z:
-        for entry, content in operator_entries:
-            z.writestr(entry, content.replace(b'environmentType=example.ops.Platform', b'environmentType=missing.Platform') if entry.filename == 'META-INF/schelm/package.properties' else content)
-    gradle('application', 'independent-operator-type', 'verifyPackageAssembly', expected='Provided Operator environmentType is missing')
-    with ZipFile(operator_jar, 'w', ZIP_DEFLATED) as z:
-        for entry, content in operator_entries:
-            z.writestr(entry, content.replace(b'environmentType=example.ops.Platform', b'environmentType=wrong.Platform') if entry.filename == 'META-INF/schelm/package.properties' else content)
-        z.writestr('wrong/Platform.class/', b'')
-    gradle('application', 'independent-operator-directory-type', 'verifyPackageAssembly', expected='Provided Operator environmentType is missing')
-    operator_jar.write_bytes(original_operator_jar)
-    gradle('application', 'independent-operator-restored', 'verifyPackageAssembly')
-    results.append({'check': 'generated-schema-change-and-independent-operator-contract', 'passed': True})
-
     negatives = {
         'wrong-owner': ("\nconfigurations.applicationOwner.dependencies.clear()\ndependencies { applicationOwner 'example.schelm:example-supplier:5.1.0' }\n", 'Missing applicationType in its declared applicationJar'),
-        'missing-schema': ("\nschelmPackage.descriptor.get().roots.overrides.schemas = ['missing.schema.json']\n", 'Missing declared schema in its owning JAR'),
-        'wrong-operator': ("\nschelmPackage.descriptor.get().provided.operator.id = 'wrong'\n", 'Provided Operator id differs'),
+        'missing-schema': ("\nschelmPackage.descriptor.get().roots.application.schemas = ['missing.schema.json']\n", 'Missing declared schema in its owning JAR'),
     }
     for name, (change, expected) in negatives.items():
         build_file.write_text(original_build + change)
@@ -1193,7 +1140,7 @@ public final class Contract {
         own = next(c for c in json.loads(z.read('metadata/sbom.cdx.json'))['components'] if c.get('purl') == 'pkg:maven/example.schelm/example-operator@2.4.1')
         assert own['version'] == '2.4.1' and yaml.safe_load(z.read('package.yaml'))['version'] == '3.2.0'
     with ZipFile(checkout / 'operator/build/libs/example-operator-2.4.0.jar') as z:
-        assert 'version=2.4.1\n' in z.read('META-INF/schelm/package.properties').decode()
+        assert 'META-INF/schelm/package.properties' not in z.namelist()
     operator_build.write_text(original_operator_build)
     gradle('operator', 'restore-thin-publication-version', 'verifyPackageAssembly')
     results.append({'check': 'thin-publication-version-independent-of-project-and-package', 'projectVersion': '2.4.0',

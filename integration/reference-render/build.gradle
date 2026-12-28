@@ -25,6 +25,8 @@ version = '0.1.0-SNAPSHOT'
 configurations { productPackages { transitive = false; canBeConsumed = false } }
 
 dependencies {
+    productPackages 'io.schelm:ops-package:0.1.0-SNAPSHOT@zip'
+    implementation "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"
     productPackages 'io.schelm:order-package:0.1.0-SNAPSHOT@zip'
     productPackages 'io.schelm:worker-package:0.1.0-SNAPSHOT@zip'
     implementation 'io.schelm:order-schema:0.1.0-SNAPSHOT'
@@ -71,6 +73,7 @@ def renderSources = tasks.register('prepareProductRenderSources', Sync) {
                 if (selected.size() != 1) throw new GradleException("Expected one Package artifact for $module")
                 systemProperty "schelm.package.$name", selected.first().file.absolutePath
             }
+            systemProperty 'schelm.product.operator', configurations.productPackages.files.find { it.name.startsWith('ops-package-') }.absolutePath
             ['order', 'worker'].each { name ->
                 systemProperty "schelm.product.$name", configurations.productPackages.files.find { it.name.startsWith(name + '-package-') }.absolutePath
             }

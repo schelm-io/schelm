@@ -29,9 +29,11 @@ The [Application Model](../../examples/gitops/worker-model/models/application.ac
 sets the version and workload replica count. Your copy adds the
 `services.messaging.jobs.partitions: 3` override from first render.
 Operations supplies the Kafka endpoint, cluster and topic replication in the
-[shared Environment Model](../../examples/gitops/environment-model/models/environments.acme-platform-environments.groovy).
-The [Worker-specific Environment Model](../../examples/gitops/worker-model/models/environments.acme-worker-environments.yaml)
-adds a production client identity and an existing password Secret reference.
+[Test Environment](../../examples/gitops/environment-model/models/test.environment.groovy)
+and [Prod Environment](../../examples/gitops/environment-model/models/prod.yaml).
+The Prod Environment owns the production client identity and existing password Secret reference.
+The [Worker Prod assignments](../../examples/gitops/worker-model/models/worker-prod-assignments.yaml)
+select that client for this deployment.
 Select `test` or `prod` when rendering. The Worker Schema binds the Kafka
 Domain to the selected Environment's messaging Fact. Workload replicas and
 Kafka partitions are separate inputs.

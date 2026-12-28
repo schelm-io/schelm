@@ -38,9 +38,8 @@ public class RuntimeRendererConsumer {
         String configMap = "io.schelm.manifests.kubernetes.configuration.ConfigMap";
         wrongTargets.put(configMap, operator.toPath());
         PackageMetadata applicationPackage = applicationProduct.metadata();
-        PackageMetadata operatorPackage = operatorProduct.metadata();
-        File base = new File(checkout, "models/environments.acme-platform-environments.groovy");
-        File overrides = new File(checkout, "models/environments.acme-order-environments.yaml");
+        File base = new File(checkout, "models/test.environment.groovy");
+        File production = new File(checkout, "models/prod.yaml");
         File source = new File(checkout, "models/application.acme-order-application.yaml");
         ClassLoader previous = Thread.currentThread().getContextClassLoader();
 
@@ -71,7 +70,7 @@ public class RuntimeRendererConsumer {
             try {
                 var mismatch = new PackageRenderContext(operator.toPath(), targets, applicationProduct.scriptDirectory(),
                         applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null, null);
-                RenderRuntime.render(applicationProduct, operatorProduct, base, overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "test", mismatch, List.of(), List.of());
+                RenderRuntime.render(applicationProduct, operatorProduct, base, null, source, checkout.toPath(), Map.of(), "test", mismatch, List.of(), List.of());
                 throw new AssertionError("Mismatched selected renderer artifact accepted");
             } catch (ModelRenderFailure failure) {
                 requireStage(failure, ModelRenderFailure.Stage.PACKAGE_LOADING);
@@ -84,23 +83,23 @@ public class RuntimeRendererConsumer {
             Files.writeString(forbiddenModel, "throw new AssertionError('MODEL_EXECUTED')\n");
             // Counterfeit defining-artifact ownership must fail before Model evaluation.
             var forgedValues = applicationProduct.descriptor().toStruct();
-            ((Map<String, Object>) ((Map<String, Object>) forgedValues.get("roots")).get("overrides"))
+            ((Map<String, Object>) ((Map<String, Object>) forgedValues.get("roots")).get("application"))
                     .put("jar", applicationProduct.descriptor().targetOwners().get(configMap));
             var forgedDescriptor = ProductDescriptor.fromStruct(forgedValues, "counterfeit test fixture");
-            var counterfeit = new PreparedProduct(forgedDescriptor, applicationProduct.directory(), applicationProduct.source());
+            var counterfeit = new PreparedProduct(forgedDescriptor, applicationProduct.directory(), applicationProduct.source(), applicationProduct.memberDigests());
             try {
-                RenderRuntime.render(counterfeit, operatorProduct, forbiddenModel.toFile(), overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "test", context, List.of(), List.of());
-                throw new AssertionError("Counterfeit overridesJar ownership accepted");
+                RenderRuntime.render(counterfeit, operatorProduct, forbiddenModel.toFile(), null, source, checkout.toPath(), Map.of(), "test", context, List.of(), List.of());
+                throw new AssertionError("Counterfeit applicationJar ownership accepted");
             } catch (ModelRenderFailure failure) {
                 requireStage(failure, ModelRenderFailure.Stage.PACKAGE_LOADING);
                 var expected = cause(failure, IllegalArgumentException.class);
-                if (!expected.getMessage().contains("overridesJar") || expected.getMessage().contains("MODEL_EXECUTED")) throw expected;
+                if (!expected.getMessage().contains("applicationJar") || expected.getMessage().contains("MODEL_EXECUTED")) throw expected;
             }
             restored(previous);
             try {
                 var mismatch = new PackageRenderContext(null, wrongTargets, applicationProduct.scriptDirectory(),
                         applicationProduct.scriptEntries(), applicationProduct.scriptHelpers(), applicationProduct.source(), inputs, "order-workloads", null, null);
-                RenderRuntime.render(applicationProduct, operatorProduct, forbiddenModel.toFile(), overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "test", mismatch, List.of(), List.of());
+                RenderRuntime.render(applicationProduct, operatorProduct, forbiddenModel.toFile(), null, source, checkout.toPath(), Map.of(), "test", mismatch, List.of(), List.of());
                 throw new AssertionError("Mismatched selected target artifact accepted before Model evaluation");
             } catch (ModelRenderFailure failure) {
                 requireStage(failure, ModelRenderFailure.Stage.PACKAGE_LOADING);
@@ -110,7 +109,7 @@ public class RuntimeRendererConsumer {
             restored(previous);
             Files.writeString(entry, script + "\nthis is invalid Groovy !!!!\n");
             try {
-                RenderRuntime.render(applicationProduct, operatorProduct, base, overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "test", context, List.of(), List.of());
+                RenderRuntime.render(applicationProduct, operatorProduct, base, null, source, checkout.toPath(), Map.of(), "test", context, List.of(), List.of());
                 throw new AssertionError("Invalid Script preparation accepted");
             } catch (RuntimeException failure) {
                 requireStage(cause(failure, ModelRenderFailure.class), ModelRenderFailure.Stage.RENDERING);
@@ -118,15 +117,6 @@ public class RuntimeRendererConsumer {
                 var sourceContext = cause(failure, IllegalArgumentException.class);
                 if (expected.phase() != RenderPlanException.Phase.PREPARATION
                         || !sourceContext.getMessage().contains(inputs.toString())) throw failure;
-            }
-            restored(previous);
-            try {
-                RenderRuntime.render(applicationProduct, operatorProduct, base, overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(), "missing", context, List.of(), List.of());
-                throw new AssertionError("Unknown Environment accepted");
-            } catch (ModelRenderFailure failure) {
-                requireStage(failure, ModelRenderFailure.Stage.ENVIRONMENT_SELECTION);
-                var expected = cause(failure, IllegalArgumentException.class);
-                if (!expected.getMessage().contains("unknown Environment 'missing'")) throw expected;
             }
             restored(previous);
             Path published = inputs.resolve("published");
@@ -152,8 +142,8 @@ public class RuntimeRendererConsumer {
                         ? Files.readAllBytes(published.resolve("application.yaml")) : null;
                 var publisher = new ArtifactPublisher(published);
                 try {
-                    var snapshot = RenderRuntime.render(applicationProduct, operatorProduct, base, overrides, source, checkout.toPath().resolve("schelm.yaml"), Map.of(),
-                            selectedEnvironment, context, List.of(), List.of(new KubernetesOwnership(new KubernetesOwnership.Context(
+                    var snapshot = RenderRuntime.render(applicationProduct, operatorProduct, selectedEnvironment.equals("prod") ? production : base,
+                            null, source, checkout.toPath(), Map.of(), selectedEnvironment, context, List.of(), List.of(new KubernetesOwnership(new KubernetesOwnership.Context(
                                     "acme-order", applicationPackage.getId(), applicationPackage.getVersion(), selectedEnvironment)).step()));
                     if (snapshot.artifacts().size() != 1 || !snapshot.artifacts().getFirst().content().startsWith("---\n")) throw new AssertionError("Not YAML");
                     if (!snapshot.artifacts().getFirst().content().contains("schelm.io/deployment-id: \"acme-order\""))

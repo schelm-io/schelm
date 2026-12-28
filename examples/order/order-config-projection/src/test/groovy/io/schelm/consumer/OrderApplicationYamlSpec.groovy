@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.consumer
 
-import io.schelm.environment.OrderEnvironment
+import io.schelm.ops.OpsEnvironment
 import io.schelm.order.OrderApplication
 import io.schelm.order.OrderPreparer
 import io.schelm.order.OrderPackage
@@ -60,7 +60,7 @@ class OrderApplicationYamlSpec extends Specification {
 
     private static OrderAppOp application(String stage) {
         Map<String, String> names = TOPICS
-        def environment = OrderEnvironment.Create.With(stage) {
+        def environment = OpsEnvironment.Create.With(stage) {
             messaging {
                 bootstrapServers "kafka-$stage:9093"
                 clusterName 'kafka'
@@ -78,6 +78,7 @@ class OrderApplicationYamlSpec extends Specification {
             workload { replicas 2 }
             config { reservationTimeout Duration.ofSeconds(30); maximumOrderSize 100 }
         }
-        new OrderPreparer().prepare(OrderPackage.METADATA, source, environment)
+        new OrderPreparer().prepare(OrderPackage.METADATA, source, environment,
+            io.schelm.api.FactBindings.forPackage(environment, OrderPackage.METADATA.id, null))
     }
 }

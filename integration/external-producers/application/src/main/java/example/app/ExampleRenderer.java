@@ -6,7 +6,6 @@ import io.schelm.renderer.*;
 import io.schelm.renderexec.*;
 import io.schelm.renderplan.*;
 import io.schelm.artifact.ArtifactFinalizer;
-import example.ops.Platform;
 import example.supplier.Messages;
 import groovy.lang.Binding;
 import groovy.lang.GroovyObject;
@@ -19,7 +18,7 @@ public final class ExampleRenderer implements ApplicationPackageRenderer {
     @Override public RenderOutput render(PackageMetadata metadata, Environment environment, Application application, PackageRenderContext context) {
         if (((GroovyObject) application).getMetaClass().hasProperty(application, "environment") != null)
             throw new IllegalStateException("Application must be independent of the selected Operator Environment");
-        var platform = Platform.class.cast(environment);
+        var platform = PlatformFacts.class.cast(environment.getFacts().get("platform"));
         var binding = new Binding(new java.util.HashMap<>(Map.of("app", application, "platform", platform, "supplier", Messages.text())));
         var shell = new GroovyShell(context.classLoader(), binding);
         var script = context.packageScripts().resolve("main.render.groovy").toFile();

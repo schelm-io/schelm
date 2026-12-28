@@ -75,32 +75,17 @@ old Operator pin still selected, and a coordinated version change. The old
 CRD lacks a served schema for `v2beta1`. A separate negative check supplies
 a string for `spec.instances` and exercises the new CRD's type assertion.
 
-The package build also checks that the typed overlays preserve the shared
-base Environments and copy their resource class definitions.
+The producer test verifies that Test and Prod borrow their original target Facts and resource-class definitions.
 
 These are artifact checks. A live exercise would verify installation and
 reconciliation, database connectivity and migrations, Secret existence and
 TLS, ingress, and readiness at the selected replica counts.
 
-## Findings for the package boundary
+## Package boundary
 
-- The packaged CLI verifies and loads the independently assembled Application
-  and Operator products. The Application bundles its Schema and renderer; the
-  Operator owns its fixture Environment. Shared policy types come from runtime
-  API, so Keycloak declares no concrete fixture-Environment dependency. No
-  additional Package archive is needed at consumption.
-- These current Keycloak Schema and fixture sources do not generate packaged
-  JSON Schemas. Assembly preserves existing resources and does not add editor
-  acceptance or schema-generation coverage. GDSL authoring classifiers remain
-  separate producer artifacts where generated.
-- The Schema uses the published `Application`, `Environment`,
-  `ResourceClass` and `SecretReference` types. The renderer uses the
-  `ApplicationPackageRenderer` interface, the shared `ModelFileLoader`
-  for typed Operations overlays, and the Kubernetes YAML serializer. It
-  does not enter the Order/Worker Kafka resource flow.
-- The renderer SPI currently carries both typed Environment composition
-  and rendering and is published in the API artifact.
-  Those are the concrete dependencies any later module split would need
-  to preserve or migrate. This package exercises the current contract for
-  a second Kubernetes workload. A renderer for another target or one with
-  additional dependencies would test different parts of that contract.
+The Application compiles against the published `schelm-keycloak-contract` and
+the Engine API. Its preparer selects a `KeycloakDeploymentFact` from the stage
+assignment file and checks the target version and sizing. The Operator bundles
+the original shared contract JAR and supplies its own compiled target and
+Environment. Each producer declares the original generated authoring schemas
+for its root.

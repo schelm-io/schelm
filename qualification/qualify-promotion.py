@@ -92,7 +92,7 @@ def main():
     thin = repository / 'example/schelm/example-operator/2.4.0/example-operator-2.4.0.jar'
     thin_digest = digest(thin)
     with ZipFile(thin) as jar:
-        assert jar.read('META-INF/schelm/package.properties').decode() == 'id=example-ops\nversion=2.4.0\nenvironmentType=example.ops.Platform\n'
+        assert 'META-INF/schelm/package.properties' not in jar.namelist()
     operator_final = promote('operator-final', operator_candidate, '3.2.0')
     # This is a newly compiled Application, built after Operator promotion against the unchanged published thin JAR.
     gradle('application', 'application-requiring-promoted-final-build', 'check', 'verifyPackageAssembly', '-PpackageVersion=1.2.0-rc.1')
@@ -101,9 +101,8 @@ def main():
     with ZipFile(candidate) as zipfile:
         descriptor = yaml.safe_load(zipfile.read('package.yaml'))
         bom = json.loads(zipfile.read('metadata/sbom.cdx.json'))
-        assert descriptor['provided']['operator'] == {'id': 'example-ops', 'version': '3.2.0'}
-        compile_operator = next(c for c in bom['components'] if c.get('purl') == 'pkg:maven/example.schelm/example-operator@2.4.0')
-        assert compile_operator['isExternal'] and compile_operator['version'] == '2.4.0'
+        assert 'requiresContracts' not in descriptor
+        assert not any('example-operator@' in component.get('purl', '') for component in bom['components'])
     candidate_checkout = output / 'candidate-gitops'
     shutil.copytree(producer / 'gitops', candidate_checkout)
     (candidate_checkout / 'packages').mkdir()
@@ -120,8 +119,7 @@ def main():
     assert candidate_selection.read_bytes() == retained_candidate_selection
     assert (candidate_checkout / 'schelm.lock').read_bytes() == retained_candidate_lock
     assert digest(thin) == thin_digest
-    records.append({'check': 'new-application-requires-promoted-final-operator', 'thinJarSha256': thin_digest,
-                    'compileIdentity': compile_operator, 'exactOuterRequirement': descriptor['provided']['operator']})
+    records.append({'check': 'application-independent-of-operator-promotion', 'operatorJarSha256': thin_digest})
 
     checkout = output / 'gitops'
     shutil.copytree(producer / 'gitops', checkout)
@@ -170,26 +168,11 @@ def main():
     command('stale-consumer-pin', 'render', checkout, '-e', 'test', success=False)
     assert not marker.exists()
     lock.write_bytes(lock_bytes)
-    # Exact Operator requirement remains final; selecting candidate cannot satisfy it.
+    # A different Operator version must not silently reuse the reviewed lock.
     selection.write_text(selection.read_text().replace('version: 3.2.0', 'version: 3.2.0-rc.1'))
-    shutil.copy2(operator_candidate, ops_path)
-    lock.unlink()  # Explicit test-owned selection change; command never removes or refreshes a pin.
-    command('exact-operator-requirement', 'resolve', checkout, success=False)
-    assert not marker.exists() and not lock.exists()
+    command('changed-operator-selection', 'resolve', checkout, success=False)
+    assert not marker.exists() and lock.read_bytes() == lock_bytes
     selection.write_text(selection_original)
-    shutil.copy2(operator_final, ops_path)
-    lock.write_bytes(lock_bytes)
-
-    gradle('application', 'stale-outer-requirement-build', 'verifyPackageAssembly', '-PpackageVersion=1.2.1-rc.1',
-           '-PrequiredOperatorVersion=3.2.0-rc.1')
-    stale_requirement_source = producer / 'application/build/distributions/example-application-package-1.2.1-rc.1.zip'
-    stale_requirement = promote('stale-requirement-final', stale_requirement_source, '1.2.1')
-    shutil.copy2(stale_requirement, app_path)
-    selection.write_text(selection_original.replace('version: 1.2.0', 'version: 1.2.1').replace('models/application.yaml', 'models/trap.groovy'))
-    lock.unlink()  # Explicit test-owned consumer selection/pin change.
-    command('stale-provided-outer-requirement', 'resolve', checkout, success=False)
-    assert not marker.exists() and not lock.exists() and digest(thin) == thin_digest
-    selection.write_text(selection_original); shutil.copy2(promoted, app_path); lock.write_bytes(lock_bytes)
 
     malformed = output / 'malformed.zip'; malformed.write_text('not a ZIP')
     def changed_descriptor(files, mutate):
@@ -237,7 +220,7 @@ def main():
     for option in ('--help', '--version'):
         command('promotion-' + option[2:], 'promote', option)
     records.append({'check': 'pre-execution-negative-controls', 'controls': ['renamed-stale-intrinsic-version', 'stale-consumer-pin',
-        'exact-operator-requirement', 'stale-provided-outer-requirement', 'malformed', 'unsupported', 'stale-subject', 'malformed-bom', 'trailing-bom', 'stale-component-hash', 'unsupported-transition',
+        'changed-operator-selection', 'malformed', 'unsupported', 'stale-subject', 'malformed-bom', 'trailing-bom', 'stale-component-hash', 'unsupported-transition',
         'final-to-final', 'existing-output', 'invalid-output-suffix', 'missing-source', 'unreadable-source', 'missing-output-parent'], 'modelExecutionMarkerAbsent': True})
     (output / 'results.json').write_text(json.dumps(records, indent=2) + '\n')
     print('Local immutable-component Package promotion qualification passed: ' + str(output), flush=True)

@@ -71,7 +71,6 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
             if (item instanceof ModelRenderFailure model)
                 return new ExitClassification(switch (model.stage()) {
                     case PACKAGE_LOADING -> ExitStatus.PACKAGE;
-                    case ENVIRONMENT_SELECTION -> ExitStatus.CONFIGURATION;
                     case RENDERING -> ExitStatus.RENDER;
                     // Authored code can throw filesystem exceptions too; only an owned source boundary establishes INPUT.
                     default -> ExitStatus.MODEL;
@@ -99,6 +98,7 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
                 || item instanceof io.schelm.postprocess.RenderPipeline.ProcessingFailure
                 || item instanceof io.schelm.renderscript.PackageScriptFailure
                 || item instanceof CredentialFailure || item instanceof OperationFailure || item instanceof DescriptorProblem
+                || item instanceof CheckoutDeployment.NeighborPublicationProblem
                 || item instanceof ModelRenderFailure || item instanceof io.schelm.runtime.DeclaredInputFailure
                 || item instanceof PackageVerificationException
                 || item instanceof java.lang.reflect.InvocationTargetException

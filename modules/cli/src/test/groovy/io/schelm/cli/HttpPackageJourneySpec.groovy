@@ -81,8 +81,9 @@ class HttpPackageJourneySpec extends Specification {
         copyTree(new File(fixture, 'models'), new File(checkout, 'models'))
         new File(checkout, 'schelm.yaml').text = new File(fixture, 'schelm.yaml').text
             .replace('location: packages/order-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:order-package:0.1.0-SNAPSHOT')
-            .replace('location: packages/ops-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT') +
-            'repository: http://127.0.0.1:' + server.address.port + '/\n'
+            .replace('location: packages/ops-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT')
+            .replace('operations:\n', 'operations:\n  repository: http://127.0.0.1:' + server.address.port + '/\n') +
+            'repository: ' + 'http://127.0.0.1:' + server.address.port + '/'+ '\n'
     }
     private void serveProduct(HttpExchange exchange, File artifact, String mode) {
         try {
@@ -124,7 +125,7 @@ class HttpPackageJourneySpec extends Specification {
 
     def 'fresh #command requires a reviewed lock before retrieval or Model evaluation'() {
         given:
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "println 'MODEL_EXECUTED'\n" + model.text
         File output = new File(directory, 'output')
         output.mkdirs()
@@ -155,7 +156,7 @@ class HttpPackageJourneySpec extends Specification {
         if (locator == 'local') {
             File descriptor = new File(checkout, 'schelm.yaml')
             descriptor.text = descriptor.text
-                .replace('maven:io.schelm:order-package:0.1.0-SNAPSHOT', remoteProduct('order-package').absolutePath)
+                .replace('maven:io.schelm:order-package:0.1.0-SNAPSHOT', remoteProduct('order-package').toURI().toString())
                 .replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', remoteProduct('ops-package').toURI().toString())
         }
         if (missing in ['application', 'operator']) assert cacheProduct(missing).delete()
@@ -166,7 +167,7 @@ class HttpPackageJourneySpec extends Specification {
         }
         // Keep all prepared trees and original sources: neither substitutes for the required archive/pin.
         File marker = new File(directory, 'model-executed')
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "new File('${marker.absolutePath}').text = 'executed'\nthrow new AssertionError('MODEL_EXECUTED')\n"
         byte[] reviewed = new File(checkout, 'schelm.lock').bytes
         Map evidence = treeDigests(new File(checkout, '.schelm'))
@@ -206,7 +207,7 @@ class HttpPackageJourneySpec extends Specification {
         given:
         new File(checkout, 'schelm.lock').bytes = new File(verifiedCheckout, 'schelm.lock').bytes
         copyTree(new File(verifiedCheckout, '.schelm'), new File(checkout, '.schelm'))
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "throw new AssertionError('MODEL_EXECUTED')\n"
         byte[] reviewed = new File(checkout, 'schelm.lock').bytes
 
@@ -314,7 +315,7 @@ class HttpPackageJourneySpec extends Specification {
         output.mkdirs()
         new File(output, 'application.yaml').bytes = getClass().getResource('/order/prod.yaml').bytes
         byte[] previous = new File(output, 'application.yaml').bytes
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "println 'MODEL_EXECUTED'\n" + model.text
         mutate(problem)
 
@@ -355,14 +356,14 @@ class HttpPackageJourneySpec extends Specification {
         'missing renderer'       | 'Application requires'
         'identity'               | 'order-service:0.1.0-SNAPSHOT'
         'runtime'                | 'runtime'
-        'provided contract'      | 'Operator contract mismatch'
+        'provided contract'      | 'requires contract missing'
         'missing pin'            | 'must pin exactly'
         'extra pin'              | 'must pin exactly'
         'inconsistent selection' | 'application.version'
         'class collision'        | 'Colliding class'
         'runtime collision'      | 'provided runtime'
         'implicit classpath'     | 'Class-Path'
-        'wrong overrides member' | 'overridesType'
+        'wrong application member' | 'applicationType'
         'missing packaged text'  | 'declared product membership'
         'modified extracted jar' | 'prepared product'
         'modified extracted text'| 'prepared product'
@@ -433,7 +434,7 @@ class HttpPackageJourneySpec extends Specification {
         output.mkdirs()
         new File(output, 'application.yaml').bytes = getClass().getResource('/order/prod.yaml').bytes
         byte[] previous = new File(output, 'application.yaml').bytes
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "println 'MODEL_EXECUTED'\n" + model.text
         applicationResponse = response
 
@@ -561,7 +562,7 @@ class HttpPackageJourneySpec extends Specification {
         def direct = invoke('resolve')
         new File(checkout, '.schelm').deleteDir()
         descriptor.text = descriptor.text.replace('http://127.0.0.1:' + server.address.port + '/io/schelm/order-package/0.1.0-SNAPSHOT/order-package-0.1.0-SNAPSHOT.zip',
-            remoteProduct('order-package').absolutePath)
+            remoteProduct('order-package').toURI().toString())
         server.stop(0)
         def local = invoke('resolve')
         def rendered = invoke('render', ['--environment', 'test'])
@@ -665,10 +666,10 @@ SupplierRender.renderConfig(this, view)""")
             rewriteMember(root, 'applicationJar', [:], ['io/schelm/api/Application.class': [0] as byte[]])
         } else if (problem == 'implicit classpath') {
             rewriteMember(root, 'applicationJar', ['Manifest-Version: 1.0': 'Manifest-Version: 1.0\r\nClass-Path: hidden.jar'], [:])
-        } else if (problem == 'wrong overrides member') {
+        } else if (problem == 'wrong application member') {
             rewriteProduct(root, [:], ['package.yaml': { text ->
                 def data = new groovy.yaml.YamlSlurper().parseText(text)
-                data.roots.overrides.jar = data.targets[0].jar
+                data.roots.application.jar = data.targets[0].jar
                 groovy.json.JsonOutput.toJson(data)
             }])
         } else if (problem == 'missing packaged text') {
@@ -678,7 +679,7 @@ SupplierRender.renderConfig(this, view)""")
                 def data = new groovy.yaml.YamlSlurper().parseText(text)
                 if (problem == 'identity') data.id = 'impostor'
                 else if (problem == 'runtime') data.runtime = '99'
-                else if (problem == 'provided contract') data.provided.operator.version = '99'
+                else if (problem == 'provided contract') data.requiresContracts = [missing: [artifact: 'example:missing:1.0', sha256: '0' * 64, types: ['example.Missing']]]
                 else throw new AssertionError('Unknown problem ' + problem)
                 groovy.json.JsonOutput.toJson(data)
             }])

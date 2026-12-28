@@ -29,14 +29,13 @@ class PackageResolverSpec extends Specification {
     }
 
     Map descriptor(String kind) {
-        def p = [format: '1', representation: 'compiled', runtime: '1', kind: kind,
+        def p = [format: '2', representation: 'compiled', runtime: '2', kind: kind,
             id: kind == 'application' ? 'sample-app' : 'sample-ops', version: '1.0']
         if (kind == 'application') p.putAll(
             jars: ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar'],
             roots: [application: [type: 'example.App', jar: 'lib/app.jar']],
             preparation: [mode: 'trivial'],
             renderer: [type: 'example.Renderer', jar: 'lib/renderer.jar'],
-            provided: [operator: [id: 'sample-ops', version: '1.0']],
             scripts: [directory: 'render', entries: ['main.render.groovy'], helpers: ['Helpers.groovy']])
         else p.putAll(jars: ['lib/ops.jar'], roots: [environment: [type: 'example.Ops', jar: 'lib/ops.jar']])
         p
@@ -142,6 +141,72 @@ class PackageResolverSpec extends Specification {
         Files.readAllBytes(selected.directory().resolve('lib/private+build.jar')) == members('application')['lib/private.jar']
     }
 
+    def 'different Operator products satisfy the same finished Application with one exact contract artifact'() {
+        given:
+        byte[] contract = jar(['example/SharedFact.class': [0, 1] as byte[]])
+        def artifact = 'example:shared:1.0'
+        def anchors = ['example.SharedFact']
+        def member = 'lib/shared-1.0.jar'
+        app = product('application', [requiresContracts: [records: [
+            artifact: artifact, types: anchors, sha256: contractDigest(contract)
+        ]]])
+        def declarations = [jars: ['lib/ops.jar', member], providesContracts: [records: [
+            artifact: artifact, types: anchors, jar: member
+        ]]]
+        def standard = product('operator', declarations, [(member): contract])
+        def custom = product('operator', declarations + [id: 'team-ops',
+            'roots.environment.type': 'example.TeamOps'],
+            [(member): contract, 'lib/ops.jar': jar(['example/TeamOps.class': [0, 2] as byte[]])])
+        def candidate = Files.createDirectory(temporary.resolve('candidate'))
+
+        when:
+        def first = PackageResolver.resolve(checkout, null, application(), operator(standard.toString()))
+        def second = PackageResolver.resolve(candidate, null, application(),
+            new PackageResolver.Selection('team-ops', '1.0', custom.toString()))
+
+        then:
+        first.operator().descriptor().environmentType() == 'example.Ops'
+        second.operator().descriptor().environmentType() == 'example.TeamOps'
+        Files.mismatch(first.application().directory().resolve('package.yaml'),
+            second.application().directory().resolve('package.yaml')) == -1
+        [first, second].every {
+            Files.readAllBytes(it.operator().directory().resolve(member)) == contract
+        }
+    }
+
+    def 'a mismatched contract #mismatch leaves the deployment without a lock'() {
+        given:
+        byte[] compiled = jar(['example/SharedFact.class': [0, 1] as byte[]])
+        byte[] offered = mismatch == 'digest' ? jar(['example/SharedFact.class': [0, 2] as byte[]]) : compiled
+        def version = mismatch == 'coordinate' ? '1.1' : '1.0'
+        def member = "lib/shared-${version}.jar".toString()
+        app = product('application', [requiresContracts: [records: [
+            artifact: 'example:shared:1.0', types: ['example.SharedFact'], sha256: contractDigest(compiled)
+        ]]])
+        ops = product('operator', [jars: ['lib/ops.jar', member], providesContracts: [records: [
+            artifact: "example:shared:$version".toString(), jar: member,
+            types: [mismatch == 'anchor' ? 'example.OtherFact' : 'example.SharedFact']
+        ]]], [(member): offered])
+
+        when:
+        resolve()
+
+        then:
+        def failure = thrown(IllegalArgumentException)
+        failureChain(failure)*.message.join(' ').toLowerCase(Locale.ROOT).contains(expected)
+        !Files.exists(lock())
+
+        where:
+        mismatch     | expected
+        'coordinate' | 'example:shared:1.1'
+        'digest'     | 'digest'
+        'anchor'     | 'contract anchor'
+    }
+
+    private static String contractDigest(byte[] bytes) {
+        HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(bytes))
+    }
+
     def 'preparation preserves inner JAR bytes and uses outer descriptor authority without evaluating code'() {
         when:
         def result = resolve()
@@ -160,8 +225,9 @@ class PackageResolverSpec extends Specification {
         ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar'].every {
             Files.readAllBytes(prepared.directory().resolve(it)) == members('application')[it]
         }
-        pins() == [format: '1', runtime: '1', 'application.id': 'sample-app', 'application.version': '1.0',
-            'application.sha256': digest(app), 'operator.id': 'sample-ops', 'operator.version': '1.0', 'operator.sha256': digest(ops)]
+        pins() == [format: '2', runtime: '2', 'application.id': 'sample-app', 'application.version': '1.0',
+            'application.sha256': digest(app), 'operator.id': 'sample-ops', 'operator.profile': 'default',
+            'operator.version': '1.0', 'operator.sha256': digest(ops)]
 
         when:
         byte[] reviewed = Files.readAllBytes(lock())
@@ -228,8 +294,8 @@ class PackageResolverSpec extends Specification {
         'supplier.sha256'    | '0' * 64     | 'exactly the two'
         'application.id'     | 'other'      | 'application.id'
         'operator.version'   | '2.0'        | 'operator.version'
-        'format'             | '2'          | 'format'
-        'runtime'            | '2'          | 'runtime'
+        'format'             | '1'          | 'format'
+        'runtime'            | '1'          | 'runtime'
         'application.sha256' | 'A' * 64     | 'Invalid SHA-256'
         'operator.sha256'    | 'short'      | 'Invalid SHA-256'
     }
@@ -477,18 +543,15 @@ class PackageResolverSpec extends Specification {
 
         where:
         changes                                              | expected
-        [format: '2']                                        | 'format'
+        [format: '1']                                        | 'format'
         [representation: 'source']                           | 'representation'
-        [runtime: '2']                                       | 'runtime'
+        [runtime: '1']                                       | 'runtime'
         [kind: 'library']                                    | 'kind'
         [id: 'wrong-app']                                    | 'applicationPackage expected'
         [version: '2.0']                                     | 'applicationPackage expected'
         ['roots.application.type': 'example.Absent']                   | 'applicationType'
         ['renderer.type': 'example.Absent']                  | 'renderEntryPoint'
-        ['roots.environment.type': 'example.Absent', 'roots.environment.jar': 'lib/app.jar'] | 'environmentType'
-        ['provided.operator.id': 'wrong-ops']                 | 'Provided Operator contract mismatch'
-        ['provided.operator.version': '2.0']                  | 'Provided Operator contract mismatch'
-        ['provided.operator.version': null]                  | 'version'
+        ['roots.environment.type': 'example.Absent', 'roots.environment.jar': 'lib/app.jar'] | 'Application cannot declare Operator roots'
         [dependencies: 'private:lib:1.0']                     | 'external name'
         ['roots.application.jar': 'lib/private.jar']                   | 'applicationType'
         ['renderer.jar': 'lib/app.jar']                          | 'renderEntryPoint'
@@ -899,7 +962,7 @@ class PackageResolverSpec extends Specification {
             // Info-ZIP Unicode Path extra field: no alternative path interpretation is accepted.
             entry.extra = [0x75, 0x70, 0, 0] as byte[]
             output.putNextEntry(entry)
-            output.write("format: '1'\n".bytes)
+            output.write("format: '2'\n".bytes)
             output.closeEntry()
         }
 

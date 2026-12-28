@@ -2,10 +2,11 @@
 package io.schelm.keycloak
 
 import io.schelm.api.ResourceClassDefinition
+import io.schelm.keycloak.contract.KeycloakDeploymentFact
 
 interface KeycloakRenderData {
     KeycloakApplication getApplication()
-    KeycloakEnvironment getEnvironment()
+    KeycloakDeploymentFact getTarget()
     String getApiVersion()
     ResourceClassDefinition getSizing()
 }

@@ -126,83 +126,31 @@ java -jar /path/to/schelm-cli.jar resolve /path/to/gitops/order
 java -jar /path/to/schelm-cli.jar schemas /path/to/gitops/order
 ```
 
-`schemas <checkout>` is the smallest root command for this single operation; it
-accepts the common diagnostics/help/version flags and no Environment or output
-option. It writes a flat, generated `<checkout>/schemas/` directory, independent
-of the caller's working directory. Stdout stays empty; quiet suppresses the success
-notice. Missing lock or local pinned archive fails with status 6 and advice to run
-`resolve`; export never retrieves a product or refreshes the lock. Ordinary lock,
-archive integrity, materialized-byte and root-owner checks precede extraction.
-No selected Package class, Model, renderer or Script runs, and no schema is compiled
-or regenerated.
+Use `--deployment orders` to select `deployments/orders/schelm.yaml` and its
+sibling lock and schemas directory. A single-deployment checkout selects the
+root descriptor by default. Local paths in both the deployment and Operations
+project use the checkout root. An embedded `operations` block uses the same
+typed model as a standalone `ops.schelm.yaml`.
 
-The exact root-owner JAR and its explicit `roots.<role>.schemas` list select the
-resources under `META-INF/schelm/json-schema/`. In particular, typed override roots
-are declared by their real packaged names; they are not inferred from an Application
-class name. The export also includes the executable's descriptor schema and the
-trusted API's EnvironmentProvider and KafkaDeploymentInput root/body schemas.
-Names and UTF-8 bytes are preserved. The bounded reference check covers KlumAST's
-same-document `$defs` pointers at generated schema locations; literal defaults and
-examples are opaque. See the [reference semantics and producer ownership contract](../../docs/contracts/package-distribution.md#authoritative-outer-descriptor) for the qualified subset and its limits.
-Missing resources and filename conflicts identify the Package/version and JAR;
-there is no classpath lookup or fallback to another private JAR. Keycloak's current
-Packages publish no authoring schemas and cannot use this command until their
-producer declares/packages them.
+`schemas` reads the verified local archives and exports the original authoring
+resources and `associations.yaml`. The latter maps authored paths to their
+schemas, including the Environment builder-body schema and the assignment
+payload. The root descriptor and standalone Operations project schemas are
+included. Each successful export replaces the selected deployment's generated
+`schemas/` directory in full. Failed export preserves the previous directory.
 
-For the Order checkout, YAML files can use these first-line associations:
+`render -e test` selects the named stage and loads one complete Environment
+from the Operator Package. The stage supplies the root key. The Application
+completes from its own Models and typed inputs. The deployment can supply a
+separate Fact assignment file for each stage. The runtime prepares the pair and
+checks the selected assignments before rendering.
 
-```yaml
-# schelm.yaml
-# $schema: ./schemas/io.schelm.cli.GitOpsDescriptor.schema.json
-```
-
-```yaml
-# models/application.acme-order-application.yaml
-# $schema: ../schemas/io.schelm.order.OrderApplication.schema.json
-```
-
-```yaml
-# models/environments.acme-order-environments.yaml (typed overrides)
-# $schema: ../schemas/io.schelm.environment.OrderEnvironments.schema.json
-```
-
-Worker uses `io.schelm.worker.WorkerApplication.schema.json` and
-`io.schelm.worker.WorkerEnvironments.schema.json` in the same layout.
-For a YAML base Environment provider, use
-`../schemas/io.schelm.api.EnvironmentProvider.schema.json`. That packaged
-schema marks its abstract Environment map unsupported; it does not validate concrete
-Ops fields. The exported `OpsEnvironment.schema.json` shape includes the keyed root,
-whereas `io.schelm.ops.OpsEnvironment.builder-body.schema.json` describes
-the keyless body under a named Environment. Do not associate an entire provider or
-typed override document with that body schema. The API's KafkaDeploymentInput body
-schema has the same root/body distinction. Existing unsupported-constraint metadata
-is preserved; export does not turn structural editor validation into lifecycle
-validation. Actual editor completion/navigation still needs editor acceptance.
-
-The entire checkout `schemas/` directory is ScHelm-owned generated output. Every
-successful export replaces it **in full**, including stale files and subdirectories
-of any extension. It must not contain manually maintained files; keep authored
-schemas and other authored inputs elsewhere. Ownership follows this reserved
-directory contract, never a filename-extension heuristic or a per-file manifest.
-Publication uses the existing complete-directory staging/backup publisher and fatal
-fatal publication semantics. The parent must exist. Declared Model/render inputs and all
-publication paths remain protected against overlap with the checkout, its cache
-and reserved siblings; symlink/file destinations and retained backups retain the
-existing publisher rules. Failed extraction preserves the previous directory.
-`prepareGitOpsFixtures` uses the executable's `resolve` and `schemas` commands for
-both sample checkouts, rewriting the copied YAML modelines to this layout.
-
-`models.environments` selects a complete Environment definition using the
-trusted Package's `roots.environments` (Application before Operator), or the
-platform EnvironmentProvider when no concrete definition root is selected.
-`models.overrides` is optional; when present, the runtime applies it through the
-Application's declared `roots.overrides` and the existing copy/overlay lifecycle.
-See typed Environment inputs. Schelm binds the named
-Environment when loading `models.application`, then renders the completed
-Application. Without `--output`, `render` writes one completed YAML artifact
-to stdout. Diagnostics use stderr. Use the authoritative [exit-status catalog](../../docs/reference/exit-status.md)
-for numeric triggers, output guarantees and shell/CI retry examples. Fatal promotion
-returns **20**; failed backup cleanup after commit returns **21**.
+The CLI writes one completed YAML artifact to stdout when neither `--output` nor
+`render.output` is set. Both directory selections publish the completed artifact
+set. The destination's parent must exist. Shared Operations inputs, reviewed locks
+and neighboring deployment publication paths are protected before rendering.
+See [independent Operations delivery](../../docs/contracts/independent-operations.md)
+and the [exit-status catalog](../../docs/reference/exit-status.md).
 
 For all named artifacts, select an output directory:
 
@@ -371,7 +319,6 @@ selects files alongside the existing Models:
 ```yaml
 models:
   application: models/application.yaml
-  environments: ../../shared/environments.yaml
   inputs:
     topicCatalog: generated/topics.json
 ```
@@ -380,19 +327,20 @@ Input names, types, defining JARs and source requiredness belong to the Package;
 the checkout cannot select JVM classes or adapters. Each selected file is a
 UTF-8 YAML (`.yaml`/`.yml`) or JSON (`.json`) mapping, decoded strictly and
 constructed with the fixed trusted Klum Schema. Paths are explicit local paths
-relative to `schelm.yaml`, including shared `..` paths, independently of cwd.
+relative to the checkout root. Shared inputs can sit in the same checkout as
+independently selected deployments.
 Unknown names, missing required selections, missing files, invalid data and
 unsupported formats fail before rendering/publication. Optional inputs may be
 omitted; an omitted LINK must remain null. Null/false/zero/empty values are not
 silently turned into missing data; the Schema decides admission and meaning.
 
-The selected completed Environment and completed inputs are bound before authored
-Application operations. The Application Schema owns semantic adaptation through
-normal Builder helpers or lifecycle hooks; rendering consumes the completed
-semantic Model. An invariant catalog import needs no extra Operations command.
+The loader binds completed inputs before authored Application operations.
+The Application Schema owns semantic adaptation through normal Builder helpers
+or lifecycle hooks. Preparation uses the completed Application and the selected
+stage Environment. An invariant catalog import needs no extra Operations command.
 `schemas` exports declared input authoring resources from their exact owner JARs.
-Data and Model versions remain Git-owned; `schelm.lock` still pins only the two
-finished Package archives. There is no data fetch, cache or new lock format.
+Data and Model versions remain Git-owned. The deployment's `schelm.lock`
+records its Operator profile and the two finished Package archive pins.
 
 See the [full contract](../../docs/contracts/typed-checkout-inputs.md) and
 implementation evidence.

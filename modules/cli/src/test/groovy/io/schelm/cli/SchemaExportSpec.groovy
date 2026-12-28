@@ -48,6 +48,16 @@ class SchemaExportSpec extends Specification {
     Map command(String verb, List<String> extra = []) { invoke([verb, checkout.toString()] + extra) }
     void resolve() { def result = command('resolve'); assert result.status == 0 : result.err }
 
+    Path deploymentDescriptor(String name, Closure customize = { }) {
+        Map descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile()) as Map
+        descriptor.deploymentId = name
+        customize.call(descriptor)
+        def contents = new YamlBuilder()
+        contents.call(descriptor)
+        Path directory = Files.createDirectories(checkout.resolve("deployments/${name}"))
+        Files.writeString(directory.resolve('schelm.yaml'), contents.toString())
+    }
+
     Map digests(Path directory) {
         Files.walk(directory).withCloseable { paths -> paths.filter { Files.isRegularFile(it) }.toList().collectEntries { path ->
             [(directory.relativize(path).toString()): HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(path)))]
@@ -76,7 +86,7 @@ class SchemaExportSpec extends Specification {
         prepare(application)
         def descriptor = new YamlSlurper().parseText(Files.readString(checkout.resolve('schelm.yaml')))
         // Deliberately invalid code and absent inputs must be irrelevant to schema export.
-        Files.writeString(checkout.resolve(descriptor.models.environments), "throw new AssertionError('MODEL_EVALUATED')\ninvalid Groovy !!!")
+        Files.writeString(checkout.resolve(descriptor.operations.stages.test.environment), "throw new AssertionError('MODEL_EVALUATED')\ninvalid Groovy !!!")
         Files.delete(checkout.resolve(descriptor.models.application))
         resolve()
         def before = digests(checkout)
@@ -91,7 +101,7 @@ class SchemaExportSpec extends Specification {
         def exported = checkout.resolve('schemas')
         Files.isDirectory(exported)
         digests(checkout).findAll { !it.key.startsWith('schemas/') } == before
-        [descriptor.applicationPackage, descriptor.operatorPackage].each { selection ->
+        [descriptor.applicationPackage, descriptor.operations.operatorProfiles.default.package].each { selection ->
             def product = unzip(Files.readAllBytes(checkout.resolve(selection.location)))
             def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
             contract.roots.values().each { root ->
@@ -100,16 +110,16 @@ class SchemaExportSpec extends Specification {
                 }
             }
         }
-        ['io.schelm.cli.GitOpsDescriptor.schema.json', 'io.schelm.api.EnvironmentProvider.schema.json',
+        ['io.schelm.cli.GitOpsDescriptor.schema.json', 'io.schelm.api.FactAssignments.builder-body.schema.json',
          'io.schelm.api.KafkaDeploymentInput.schema.json', 'io.schelm.api.KafkaDeploymentInput.builder-body.schema.json'].each { name ->
             new ZipFile(System.getProperty('schelm.cli.jar')).withCloseable { executable ->
                 assert executable.getInputStream(executable.getEntry(prefix + name)).bytes == Files.readAllBytes(exported.resolve(name))
             }
         }
         // Actual copied source modelines resolve to the generated directory after fixture preparation.
-        def overrides = checkout.resolve(descriptor.models.overrides)
-        String reference = Files.readAllLines(overrides).first().substring('# $schema: '.length())
-        Files.exists(overrides.parent.resolve(reference).normalize())
+        def stage = checkout.resolve(descriptor.operations.stages.prod.environment)
+        String reference = Files.readAllLines(stage).first().substring('# $schema: '.length())
+        Files.exists(stage.parent.resolve(reference).normalize())
         def originalApplication = Path.of(System.getProperty('schelm.cli.fixtures'), application, descriptor.models.application)
         String appRef = Files.readAllLines(originalApplication).first().substring('# $schema: '.length())
         Files.exists(checkout.resolve(descriptor.models.application).parent.resolve(appRef).normalize())
@@ -139,7 +149,7 @@ class SchemaExportSpec extends Specification {
         def resources = [:]
         ['order', 'worker'].each { application ->
             Files.list(Path.of(System.getProperty('schelm.cli.fixtures'), application, 'schemas')).withCloseable { paths ->
-                paths.forEach { path -> resources[path.fileName.toString()] = Files.readAllBytes(path) }
+                paths.filter { it.toString().endsWith('.schema.json') }.forEach { path -> resources[path.fileName.toString()] = Files.readAllBytes(path) }
             }
         }
         int references = 0
@@ -196,14 +206,83 @@ class SchemaExportSpec extends Specification {
         !Files.exists(checkout.resolve('schemas'))
     }
 
-    def 'missing packaged override reports exact owner without falling back to an unrelated JAR'() {
+    def 'a named deployment cannot replace the root deployment schema output'() {
         given:
         prepare()
-        Path archive = checkout.resolve('packages/order-package-0.1.0-SNAPSHOT.zip')
+        resolve()
+        assert command('schemas').status == 0
+        Path schemas = checkout.resolve('schemas')
+        Files.writeString(schemas.resolve('root.marker'), 'prior root schema output')
+        deploymentDescriptor('orders') { it.render.output = 'schemas' }
+        def selection = ['--deployment', 'orders']
+        assert command('resolve', selection).status == 0
+        def before = digests(checkout)
+
+        when:
+        def result = command('render', selection + ['-e', 'test'])
+
+        then:
+        result.status == 3
+        result.out.empty
+        result.err.contains('[OUTPUT_PROTECTION]')
+        digests(checkout) == before
+    }
+
+    def 'an invalid neighboring #source blocks both publications while stdout still renders'() {
+        given:
+        prepare()
+        deploymentDescriptor('orders')
+        def selection = ['--deployment', 'orders']
+        def stage = selection + ['-e', 'test']
+        String output = checkout.resolve('deployments/orders/rendered').toString()
+        assert command('resolve', selection).status == 0
+        assert command('render', stage + ['-o', output]).status == 0
+        assert command('schemas', selection).status == 0
+        Files.writeString(Path.of(output).resolve('retained.marker'), 'prior rendered output')
+        Files.writeString(checkout.resolve('deployments/orders/schemas/retained.marker'), 'prior schema output')
+        Path billing = deploymentDescriptor('billing') { descriptor ->
+            if (source == 'project') {
+                descriptor.remove('operations')
+                descriptor.operationsProject = 'billing-ops.schelm.yaml'
+            }
+        }
+        Path invalid = source == 'descriptor' ? billing : checkout.resolve('billing-ops.schelm.yaml')
+        Files.writeString(invalid, 'unknownMember: confidential-fixture-value\n')
+        def before = digests(checkout)
+
+        when:
+        def rendered = command('render', stage + ['-o', output])
+        def afterRender = digests(checkout)
+        def schemas = command('schemas', selection)
+        def afterSchemas = digests(checkout)
+        def stdout = command('render', stage)
+
+        then:
+        [rendered, schemas].every {
+            it.status == 3 && it.out.empty && it.err.contains('[OUTPUT_PROTECTION]') &&
+                it.err.contains('deployments/billing/schelm.yaml') && it.err.contains(diagnosedPath) &&
+                !it.err.contains('confidential-fixture-value')
+        }
+        afterRender == before
+        afterSchemas == before
+        stdout.status == 0
+        !stdout.out.empty
+        digests(checkout) == before
+
+        where:
+        source       | diagnosedPath
+        'descriptor' | 'deployments/billing/schelm.yaml'
+        'project'    | 'billing-ops.schelm.yaml'
+    }
+
+    def 'missing packaged Environment schema reports exact owner without falling back to an unrelated JAR'() {
+        given:
+        prepare()
+        Path archive = checkout.resolve('packages/ops-package-0.1.0-SNAPSHOT.zip')
         def product = unzip(Files.readAllBytes(archive))
         def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
-        def owner = contract.roots.application.jar
-        String missing = contract.roots.overrides.schemas.find { it.contains('OrderEnvironments') }
+        def owner = contract.roots.environment.jar
+        String missing = contract.roots.environment.schemas.find { it.endsWith('.builder-body.schema.json') }
         def entries = unzip(product[owner])
         entries.remove(prefix + missing)
         product[owner] = zip(entries)
@@ -220,7 +299,7 @@ class SchemaExportSpec extends Specification {
         result.status == 6
         result.out.empty
         result.err.contains('Missing declared schema')
-        result.err.contains('order-service:0.1.0-SNAPSHOT')
+        result.err.contains('reference-ops:0.1.0-SNAPSHOT')
         result.err.contains(owner)
         result.err.contains(missing)
         digests(checkout) == before

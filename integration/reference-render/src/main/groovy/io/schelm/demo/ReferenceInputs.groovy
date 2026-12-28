@@ -5,18 +5,18 @@ import java.nio.file.Path
 
 import io.schelm.api.Application
 import io.schelm.api.Environment
-import io.schelm.api.EnvironmentProvider
+import io.schelm.api.FactAssignments
+import io.schelm.api.FactBindings
 import io.schelm.api.ModelFileLoader
 import io.schelm.api.PackageMetadata
-import io.schelm.environment.OrderEnvironments
-import io.schelm.environment.OrderEnvironment
 import io.schelm.order.OrderPreparer
 import io.schelm.worker.WorkerPreparer
 import io.schelm.runtime.AppOpPreparation
-import io.schelm.worker.WorkerEnvironments
 import io.schelm.renderer.PackageRenderContext
 import io.schelm.renderer.ScriptPackageRenderer
 import io.schelm.distribution.ProductDescriptor
+import io.schelm.distribution.ProductArchive
+import groovy.transform.Memoized
 import java.util.zip.ZipFile
 
 /** Explicit paths for the local two-application fixture, supplied by its Gradle tasks. */
@@ -34,41 +34,42 @@ final class ReferenceInputs {
         source("$name-model", scripts[name])
     }
 
-    static EnvironmentProvider sharedEnvironments() {
-        ModelFileLoader.load(EnvironmentProvider,
-            source('environment-model', 'environments.acme-platform-environments.groovy'))
+    static Environment environment(String stage) {
+        if (!(stage in ['test', 'prod'])) throw new IllegalArgumentException("Unknown Environment '$stage'. Available: prod, test")
+        def descriptor = descriptor('operator')
+        Class<?> type = descriptor.metadata().rootType('environment', Environment)
+        requireOriginal('operator', descriptor.roleJar('environmentJar'), type)
+        ModelFileLoader.loadKeyed(type, source('environment-model', stage + '.yaml'), stage, type.classLoader)
     }
 
-    static OrderEnvironments orderEnvironments(EnvironmentProvider shared) {
-        OrderEnvironments.Create.ForBase(shared,
-            source('order-model', 'environments.acme-order-environments.yaml'))
+    @Memoized
+    static ProductDescriptor descriptor(String name) {
+        File product = configuredFile("schelm.product.$name")
+        ProductArchive.validate(product.toPath())
+        new ZipFile(product).withCloseable { zip ->
+            ProductDescriptor.read(zip.getInputStream(zip.getEntry('package.yaml')).bytes, "reference product $name")
+        }
     }
 
-    static WorkerEnvironments workerEnvironments(EnvironmentProvider shared) {
-        WorkerEnvironments.Create.ForBase(shared,
-            source('worker-model', 'environments.acme-worker-environments.yaml'))
-    }
-
-    static PackageMetadata metadata(String name) {
-        PackageMetadata.fromPackage(configuredFile("schelm.package.$name"))
-    }
+    static PackageMetadata metadata(String name) { descriptor(name).metadata() }
 
     static Application application(String name, Closure<?> overrides = null) {
         Class<?> applicationType = metadata(name).rootType('application', Application)
+        requireOriginal(name, descriptor(name).roleJar('applicationJar'), applicationType)
         ModelFileLoader.load(applicationType, applicationSource(name), [:], overrides) as Application
-    }
-
-    static OrderEnvironment orderEnvironment(Environment selected) {
-        if (selected instanceof OrderEnvironment) return (OrderEnvironment) selected
-        OrderEnvironment.Create.With(copyFrom: selected, selected.name) {
-            auditDatabase { host "postgres-audit-${selected.name}.database.svc"; port 5432 }
-        }
     }
 
     static io.schelm.renderer.PreparedAppOp prepare(String name, Environment selected, Application application) {
         def preparer = name == 'order' ? new OrderPreparer() : new WorkerPreparer()
-        AppOpPreparation.prepare(preparer, metadata(name), application,
-            name == 'order' ? orderEnvironment(selected) : selected, ReferenceInputs.class.classLoader)
+        requireOriginal(name, descriptor(name).roleJar('preparerJar'), preparer.class)
+        def metadata = metadata(name)
+        FactAssignments assignments = null
+        if (name == 'worker' && selected.name == 'prod') {
+            File source = source('worker-model', 'worker-prod-assignments.yaml')
+            assignments = ModelFileLoader.fromMap(FactAssignments, ModelFileLoader.readYaml(source), source.absolutePath, metadata.id)
+        }
+        AppOpPreparation.prepare(preparer, metadata, application, selected,
+            FactBindings.forPackage(selected, metadata.id, assignments), ReferenceInputs.class.classLoader)
     }
 
     static Map<String, Path> targetOwners(ProductDescriptor descriptor) {
@@ -84,11 +85,12 @@ final class ReferenceInputs {
     }
 
     static String rendered(String name, Environment selected, Application application) {
-        def descriptor = new ZipFile(configuredFile("schelm.product.$name")).withCloseable { zip ->
-            ProductDescriptor.read(zip.getInputStream(zip.getEntry('package.yaml')).bytes, 'reference product ' + name)
-        }
+        def descriptor = descriptor(name)
         def loader = ReferenceInputs.class.classLoader
         def targets = targetOwners(descriptor)
+        descriptor.targetOwners().each { type, member ->
+            requireOriginal(name, member, Class.forName(type, false, loader))
+        }
         def renderer = new ScriptPackageRenderer(descriptor, targets, loader)
         def context = new PackageRenderContext(null, targets,
             new File(configuredFile('schelm.renderSources'), name + '/render').toPath(),
@@ -102,6 +104,17 @@ final class ReferenceInputs {
         if (artifacts.size() != 1 || artifacts[0].mediaType() != 'application/yaml')
             throw new IllegalArgumentException('Reference demo requires exactly one YAML artifact')
         artifacts[0].content()
+    }
+
+    @Memoized
+    private static boolean requireOriginal(String product, String member, Class<?> type) {
+        File jar = new File(type.protectionDomain.codeSource.location.toURI())
+        new ZipFile(configuredFile("schelm.product.$product")).withCloseable { zip ->
+            byte[] archived = zip.getInputStream(zip.getEntry(member)).withCloseable { it.bytes }
+            if (!jar.isFile() || !Arrays.equals(jar.bytes, archived))
+                throw new IllegalArgumentException("Callable input $type.name differs from its original Package member $member")
+        }
+        true
     }
 
     private static File configuredFile(String key) {

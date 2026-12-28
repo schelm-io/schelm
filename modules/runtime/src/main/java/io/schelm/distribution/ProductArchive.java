@@ -73,7 +73,7 @@ public final class ProductArchive {
                 Set<String> preparedPaths = preparedPaths(destination, members);
                 Contents content = read(zip, members, destination, true, preparedPaths);
                 Map<String, String> classes = validateJars(destination, content, budget);
-                return new Preparation(new PreparedProduct(content.descriptor(), destination, source), classes);
+                return new Preparation(new PreparedProduct(content.descriptor(), destination, source, content.hashes()), classes);
             }
             Files.createDirectories(destination.getParent());
             Path staging = Files.createTempDirectory(destination.getParent(), ".prepare-");
@@ -82,7 +82,7 @@ public final class ProductArchive {
                 Map<String, String> classes = validateJars(staging, content, budget);
                 // Only a fully verified tree is promoted. Concurrent preparation is not supported.
                 Files.move(staging, destination, StandardCopyOption.ATOMIC_MOVE);
-                return new Preparation(new PreparedProduct(content.descriptor(), destination, source), classes);
+                return new Preparation(new PreparedProduct(content.descriptor(), destination, source, content.hashes()), classes);
             } finally { deleteTree(staging); }
         }
     }
@@ -271,12 +271,10 @@ public final class ProductArchive {
             }
         }
 
-        for (String[] role : new String[][]{{"applicationType", "applicationJar"}, {"environmentType", "environmentJar"}, {"environmentsType", "environmentsJar"}, {"overridesType", "overridesJar"}, {"renderEntryPoint", "rendererJar"}, {"preparerType", "preparerJar"}}) {
+        for (String[] role : new String[][]{{"applicationType", "applicationJar"}, {"environmentType", "environmentJar"}, {"renderEntryPoint", "rendererJar"}, {"preparerType", "preparerJar"}}) {
             String type = switch (role[0]) {
                 case "applicationType" -> descriptor.applicationType();
                 case "environmentType" -> descriptor.environmentType();
-                case "environmentsType" -> descriptor.environmentsType();
-                case "overridesType" -> descriptor.overridesType();
                 case "preparerType" -> descriptor.preparerType();
                 default -> descriptor.renderEntryPoint();
             };
@@ -295,6 +293,15 @@ public final class ProductArchive {
         for (var input : descriptor.inputs().values())
             if (!Objects.equals(input.getJar(), classes.get(input.getType().replace('.', '/') + ".class")))
                 throw invalid("Missing input type in its declared defining JAR", input.getName());
+        descriptor.providesContracts().forEach((id, offer) -> {
+            String member = "lib/" + ArtifactCoordinate.parse(offer.getArtifact()).fileName("jar");
+            if (!member.equals(offer.getJar()))
+                throw invalid("Contract offer must identify the original main JAR", id);
+            for (String type : offer.getTypes()) {
+                if (!member.equals(classes.get(type.replace('.', '/') + ".class")))
+                    throw invalid("Missing contract anchor in its declared defining JAR", id + "/" + type);
+            }
+        });
         return Map.copyOf(classes);
     }
     private static boolean sealed(Attributes attributes) { return "true".equalsIgnoreCase(attributes.getValue("Sealed")); }

@@ -18,7 +18,7 @@ import jakarta.validation.constraints.Pattern
 /** Joint fixture checks the selected pair and provides optional malformed declarations for CLI diagnostics. */
 final class DiagnosticPreparation implements AppOpPreparer<DiagnosticApplication, Environment> {
     @Override
-    Object prepare(PackageMetadata metadata, DiagnosticApplication application, Environment environment) {
+    Object prepare(PackageMetadata metadata, DiagnosticApplication application, Environment environment, FactBindings bindings) {
         if (application.version == 'incompatible' && environment.name == 'test') {
             throw new IllegalArgumentException('Selected Environment cannot deploy this revision')
         }

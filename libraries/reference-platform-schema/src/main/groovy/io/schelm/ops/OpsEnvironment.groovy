@@ -4,6 +4,7 @@ package io.schelm.ops
 import io.schelm.api.Environment
 import io.schelm.api.KafkaFacts
 import io.schelm.api.PostgresFacts
+import io.schelm.api.PlatformFacts
 import com.blackbuild.klum.ast.DSL
 
 /**
@@ -11,8 +12,7 @@ import com.blackbuild.klum.ast.DSL
  * reference platform.
  *
  * <p>The type contains platform Facts that exist independently of one
- * application. An application may consume this Environment directly or
- * compose it into an application-specific subtype before binding.</p>
+ * application. A deployment selects these through its own binding policy.</p>
  */
 @DSL
 class OpsEnvironment extends Environment {
@@ -21,6 +21,10 @@ class OpsEnvironment extends Environment {
 
     /** Known PostgreSQL service facts, currently excluding credentials. */
     PostgresFacts database
+
+    PostgresFacts auditDatabase
+
+    PlatformFacts platform
 
     /** Known network and DNS facts used when resolving logical endpoints. */
     NetworkFacts network

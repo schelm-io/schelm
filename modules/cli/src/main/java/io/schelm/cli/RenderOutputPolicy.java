@@ -12,6 +12,7 @@ import java.nio.file.LinkOption;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 /** Completed-invocation output policy; Package rendering must finish before publication starts. */
 public final class RenderOutputPolicy {
@@ -23,20 +24,52 @@ public final class RenderOutputPolicy {
 
     public void execute(File checkout, String environment, String output, PrintWriter out,
                         BiFunction<File, String, ArtifactSnapshot> renderer) throws IOException {
+        publish(checkout.toPath(), output == null ? null : Path.of(output), List.of(), out,
+                () -> renderer.apply(checkout, environment));
+    }
+
+    void publish(Path checkout, Path output, List<Path> protectedInputs, PrintWriter out,
+                 Supplier<ArtifactSnapshot> renderer) throws IOException {
         checkCancellation();
         ArtifactPublisher publisher;
         try {
-            if (output != null) protectCheckout(checkout.toPath(), Path.of(output));
+            if (output != null) protectPaths(checkout, output, protectedInputs);
         } catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT_PROTECTION, failure); }
-        try { publisher = output == null ? null : publishers.open(Path.of(output)); }
+        try { publisher = output == null ? null : publishers.open(output); }
         catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT_PREPARATION, failure); }
-        ArtifactSnapshot snapshot = renderer.apply(checkout, environment);
+        ArtifactSnapshot snapshot = renderer.get();
         checkCancellation();
         try {
             if (output == null) out.print(YamlStdout.content(snapshot));
             else publisher.publish(snapshot, List.of());
         } catch (ArtifactPublisher.FatalPublicationException failure) { throw failure; }
         catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT, failure); }
+    }
+
+    static void protectPaths(Path checkout, Path output, List<Path> protectedInputs) throws IOException {
+        protectCheckout(checkout, output);
+        var planned = ArtifactPublisher.publicationPaths(output);
+        for (Path protectedInput : protectedInputs) {
+            Path original = protectedInput.toAbsolutePath().normalize();
+            Path resolved = resolvedPath(original);
+            for (Path affected : List.of(planned.destination(), planned.staging(), planned.backup())) {
+                Path selected = resolvedPath(affected);
+                if (overlaps(affected, original) || overlaps(selected, resolved)
+                        || Files.exists(selected) && Files.exists(resolved) && Files.isSameFile(selected, resolved))
+                    throw new IllegalArgumentException("Output publication overlaps a protected checkout path: " + original);
+            }
+        }
+    }
+
+    private static boolean overlaps(Path first, Path second) {
+        return portableStartsWith(first, second) || portableStartsWith(second, first);
+    }
+
+    private static boolean portableStartsWith(Path path, Path parent) {
+        if (!path.getRoot().equals(parent.getRoot()) || parent.getNameCount() > path.getNameCount()) return false;
+        for (int i = 0; i < parent.getNameCount(); i++)
+            if (!path.getName(i).toString().equalsIgnoreCase(parent.getName(i).toString())) return false;
+        return true;
     }
     private static void checkCancellation() {
         if (Thread.currentThread().isInterrupted())

@@ -7,9 +7,10 @@ dependencies {
     api "io.schelm:schelm-api:${schelmEngineVersion}"
 }
 
-tasks.named('processResources') {
-    inputs.property 'packageVersion', project.version
-    filesMatching('META-INF/schelm/package.properties') {
-        expand(packageVersion: project.version)
-    }
+klumSchema.jsonSchema {
+    rootTypes.add('io.schelm.keycloak.KeycloakApplication')
+}
+tasks.named('jar') {
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
 }

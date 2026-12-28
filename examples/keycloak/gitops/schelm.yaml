@@ -3,11 +3,18 @@ applicationPackage:
   id: keycloak
   version: 0.1.0-SNAPSHOT
   location: packages/keycloak-package-0.1.0-SNAPSHOT.zip
-operatorPackage:
-  id: keycloak-test-platform
-  version: 0.1.0-SNAPSHOT
-  location: packages/keycloak-operator-package-0.1.0-SNAPSHOT.zip
+operations:
+  operatorProfiles:
+    default:
+      package:
+        id: keycloak-test-platform
+        version: 0.1.0-SNAPSHOT
+        location: packages/keycloak-operator-package-0.1.0-SNAPSHOT.zip
+  stages:
+    test: {environment: models/test.yaml}
+    prod: {environment: models/prod.yaml}
 models:
   application: models/application.yaml
-  environments: models/base.groovy
-  overrides: models/environments.yaml
+  factAssignments:
+    test: models/keycloak-assignments.yaml
+    prod: models/keycloak-assignments.yaml

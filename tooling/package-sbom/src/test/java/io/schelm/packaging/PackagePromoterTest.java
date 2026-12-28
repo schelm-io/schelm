@@ -19,13 +19,14 @@ class PackagePromoterTest {
     private static final String JAR = "lib/component-9.0.0-rc.4.jar";
 
     private Map<String, byte[]> product(String version, boolean operator) throws Exception {
-        Map<String, Object> data = new LinkedHashMap<>(Map.of("format", "1", "runtime", "1", "representation", "compiled",
+        Map<String, Object> data = new LinkedHashMap<>(Map.of("format", "2", "runtime", "2", "representation", "compiled",
                 "kind", operator ? "operator" : "application", "id", "sample", "version", version, "jars", List.of(JAR),
                 "roots", Map.of(operator ? "environment" : "application", Map.of("type", "never.loaded.Root", "jar", JAR))));
         if (!operator) {
             data.put("preparation", Map.of("mode", "trivial"));
             data.put("renderer", Map.of("type", "never.loaded.Renderer", "jar", JAR));
-            data.put("provided", Map.of("operator", Map.of("id", "ops", "version", "3.2.0")));
+            data.put("requiresContracts", Map.of("example.shared", Map.of(
+                    "artifact", "example:shared:1.0", "sha256", "0".repeat(64), "types", List.of("example.Shared"))));
             data.put("scripts", Map.of("directory", "render", "entries", List.of("main.render.groovy"), "helpers", List.of("helper.groovy")));
         }
         ProductDescriptor descriptor = ProductDescriptor.fromStruct(data, "test");
@@ -40,10 +41,18 @@ class PackagePromoterTest {
         Path render = temporary.resolve("render"); Files.createDirectories(render);
         Files.writeString(render.resolve("main.render.groovy"), "throw new AssertionError('MUST NEVER EXECUTE')\r\n");
         Files.writeString(render.resolve("helper.groovy"), "System.exit(99)\n");
-        var evidence = new ProductSbom.Evidence(new ProductSbom.Identity("example", "product", version, "pkg:maven/example/product@" + version + "?type=zip"),
-                List.of(new ProductSbom.Artifact("original-component", JAR, component.toString(),
-                        new ProductSbom.Identity("example", "component", "9.0.0-rc.4", "pkg:maven/example/component@9.0.0-rc.4"), null, List.of())),
-                List.of(new ProductSbom.Edge("original-component", List.of())), List.of("original-component"));
+        var components = new ArrayList<ProductSbom.Artifact>();
+        components.add(new ProductSbom.Artifact("original-component", JAR, component.toString(),
+                new ProductSbom.Identity("example", "component", "9.0.0-rc.4", "pkg:maven/example/component@9.0.0-rc.4"), null, List.of()));
+        var edges = new ArrayList<ProductSbom.Edge>();
+        if (!operator) {
+            components.add(new ProductSbom.Artifact("shared-contract", null, null,
+                    new ProductSbom.Identity("example", "shared", "1.0", "pkg:maven/example/shared@1.0"),
+                    null, List.of("shared contract")));
+        }
+        edges.add(new ProductSbom.Edge("original-component", operator ? List.of() : List.of("shared-contract")));
+        var evidence = new ProductSbom.Evidence(new ProductSbom.Identity("example", "product", version,
+                "pkg:maven/example/product@" + version + "?type=zip"), components, edges, List.of("original-component"));
         Map<String, byte[]> files = new TreeMap<>(); files.put(JAR, bytes.toByteArray());
         files.put(ProductDescriptor.PATH, descriptor.yaml());
         files.put(ProductSbom.PATH, ProductSbom.generate(descriptor, evidence, operator ? null : render));
@@ -106,7 +115,7 @@ class PackagePromoterTest {
             switch (change) {
                 case "subject" -> ((ObjectNode) bom.path("metadata").path("component")).put("version", "stale");
                 case "purl" -> ((ObjectNode) bom.path("metadata").path("component")).put("purl", "pkg:maven/example/product@stale?type=zip");
-                case "provided" -> { for (JsonNode c : bom.path("components")) if ("required-operator".equals(c.path("bom-ref").asText())) ((ObjectNode) c).put("version", "stale"); }
+                case "provided" -> { for (JsonNode c : bom.path("components")) if ("shared-contract".equals(c.path("bom-ref").asText())) ((ObjectNode) c).put("version", "stale"); }
                 case "hash" -> files.put(JAR, "changed".getBytes());
                 case "provides" -> ((ObjectNode) bom.path("dependencies").get(0)).putArray("provides").add("missing");
                 case "graph" -> ((ObjectNode) bom.path("dependencies").get(0)).put("ref", "missing");

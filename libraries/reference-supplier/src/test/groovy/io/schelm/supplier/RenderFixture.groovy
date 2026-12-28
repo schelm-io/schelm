@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.supplier
 
+
+import io.schelm.ops.OpsEnvironment
 import io.schelm.api.PackageMetadata
 import io.schelm.renderplan.InputRoot
 import io.schelm.manifests.kubernetes.configuration.ConfigMap
@@ -23,7 +25,7 @@ final class RenderFixture {
         RENDERER.prepare(new InputRoot('standard-supplier', sources), ENTRIES, ['SupplierRender.groovy'])
     }
 
-    static def render(ScriptRenderTest.PreparedRender prepared, NeutralApplication application, SupplierEnvironment selected = AuthorModels.environment()) {
+    static def render(ScriptRenderTest.PreparedRender prepared, NeutralApplication application, OpsEnvironment selected = AuthorModels.environment()) {
         // No Operations or Schelm ownership postprocessors in this Supplier-level test.
         prepared.render(
             [metadata: new PackageMetadata('neutral', [:]), environment: selected, model: application],

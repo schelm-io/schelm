@@ -1,0 +1,670 @@
+#!/usr/bin/env python3
+"""Build once, then run independently compiled Operations products against the installed CLI."""
+import argparse
+import copy
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from zipfile import ZipFile
+
+import yaml
+from jsonschema import Draft4Validator
+
+
+ROOT = Path(__file__).resolve().parents[1]
+GROUP = "example.records"
+API = "records.AuditFacts"
+CONTRACT = "records.audit"
+ORDERS_VERSION = "2.0.0-rc.1"
+UPGRADE_VERSION = "2.0.0-rc.1"
+HEADER = "// SPDX-License-Identifier: Apache-2.0\n"
+APP_SCRIPT = """import io.schelm.manifests.kubernetes.configuration.ConfigMap
+import io.schelm.renderscript.Requires
+import records.AuditFacts
+
+@Requires('records/primary') AuditFacts primary
+String applicationName = model.name
+String endpoint = primary.host
+render(ConfigMap) {
+    metadata { name applicationName }
+    data([host: endpoint])
+}
+"""
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_yaml(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(value, sort_keys=False))
+
+
+def definition(kind, identity, version, root):
+    return dict(kind=kind, id=identity, version=version, type=root)
+
+
+def project(args, name, version, source, dependencies=(), product=None, contract_version="1.0", joint=True):
+    directory = args.output / "producers" / f"{name}-{version}"
+    directory.mkdir(parents=True)
+    (directory / "settings.gradle").write_text(f"""
+pluginManagement {{
+    repositories {{
+        mavenLocal {{ content {{ includeGroup 'io.schelm'; includeGroup 'io.schelm.package' }} }}
+        gradlePluginPortal()
+    }}
+}}
+dependencyResolutionManagement {{
+    repositories {{
+        mavenLocal {{ content {{ includeGroup 'io.schelm'; includeGroup '{GROUP}' }} }}
+        mavenCentral()
+    }}
+}}
+rootProject.name = '{name}'
+""")
+    plugins = """
+    id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.5'
+    id 'maven-publish'
+"""
+    if product:
+        plugins += f"    id 'io.schelm.package' version '{args.engine}'\n"
+    build = f"""
+plugins {{{plugins}}}
+group = '{GROUP}'
+version = '{version}'
+groovyDependencies {{ groovyVersion = '5.1.3' }}
+java {{ toolchain {{ languageVersion = JavaLanguageVersion.of(21) }} }}
+dependencies {{
+    spock 'org.spockframework:spock-core:2.4-groovy-5.0'
+    api 'io.schelm:schelm-api:{args.engine}'
+"""
+    for dependency in dependencies:
+        build += f"    implementation '{dependency}'\n"
+    build += "}\n"
+    (directory / "src/main/groovy").mkdir(parents=True)
+    (directory / "src/main/groovy/Models.groovy").write_text(HEADER + source)
+    if product:
+        app = product["kind"] == "application"
+        root = product["type"]
+        role = "application" if app else "environment"
+        contract = f"{GROUP}:records-contract:{contract_version}"
+        body_root = f"bodyRootTypes.add('{root}')" if not app else ""
+        preparation = "[mode: 'joint', type: 'records.apps.Preparer']" if joint else "[mode: 'trivial']"
+        owner = "preparationOwner files(tasks.named('jar'))" if joint else ""
+        build += f"""
+dependencies {{
+    bundled files(tasks.named('jar'))
+    {role}Owner files(tasks.named('jar'))
+}}
+configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
+klumSchema.jsonSchema {{
+    rootTypes.add('{root}')
+    {body_root}
+}}
+tasks.named('jar') {{
+    dependsOn tasks.named('generateKlumJsonSchema')
+    from(klumSchema.jsonSchema.outputDirectory) {{ include '*.schema.json'; into 'META-INF/schelm/json-schema' }}
+}}
+schelmPackage {{
+    artifactId = '{name}-package'
+    packageVersion = '{product["version"]}'
+    def schema = [kind: '{product["kind"]}', id: '{product["id"]}', roots: [{role}: [type: '{root}']]]
+"""
+        shared = f"['{CONTRACT}': [artifact: '{contract}', types: ['{API}']]]"
+        if app:
+            build += f"""
+    contractRequirements = {shared}
+    contractCompileClasspath(configurations.compileClasspath)
+    schema.preparation = {preparation}
+    schema.renderer = [script: [:]]
+    schema.scripts = [directory: 'render', entries: ['records.render.groovy']]
+    descriptor = schema
+}}
+dependencies {{
+    {owner}
+    compileOnly 'io.schelm:schelm-runtime:{args.engine}'
+    targetLibraries 'io.schelm:schelm-manifests-kubernetes:{args.manifests}'
+}}
+schelmRender {{ ideGdsl = true }}
+"""
+            scripts = directory / "src/main/render"
+            scripts.mkdir(parents=True)
+            (scripts / "records.render.groovy").write_text(HEADER + (APP_SCRIPT if joint else '''
+import io.schelm.manifests.kubernetes.configuration.ConfigMap
+String applicationName = model.name
+render(ConfigMap) { metadata { name applicationName } }
+'''))
+        else:
+            build += f"""
+    contractExports = {shared}
+    descriptor = schema
+}}
+"""
+    (directory / "build.gradle").write_text(HEADER + build)
+    run(args, f"{name}-{version}-build", ROOT / "gradlew", "-p", directory, "--offline", "--max-workers=2",
+        f"-Dmaven.repo.local={args.repository}", "publishToMavenLocal", *(["generateRenderGdsl"] if product and app else []))
+    if not product:
+        return args.repository.joinpath(*GROUP.split("."), name, version, f"{name}-{version}.jar")
+    filename = f"{name}-package-{product['version']}.zip"
+    return args.repository.joinpath(*GROUP.split("."), f"{name}-package", product["version"], filename)
+
+
+def run(args, label, *command, expected=0, contains=(), render_failure=True):
+    result = subprocess.run(command, cwd=args.output, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
+    (args.output / f"{label}.stdout").write_bytes(result.stdout)
+    (args.output / f"{label}.stderr").write_bytes(result.stderr)
+    assert result.returncode == expected, (label, result.returncode, result.stderr.decode(errors="replace")[-2000:])
+    if expected and render_failure:
+        assert not result.stdout
+    for token in contains:
+        assert token.encode() in result.stderr, (label, token, result.stderr)
+    return result.stdout
+
+
+def app_source(audit):
+    check = """
+        AuditFacts archive = bindings.mount('records', 'records').require('audit', 'archive', null, AuditFacts)
+        assert selected.facts.values().any { it.is(archive) }
+        RecordsSupplier.checkArchive(archive)
+""" if audit else ""
+    return f"""package records.apps
+import com.blackbuild.klum.ast.DSL
+import io.schelm.api.*
+import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderscript.Provides
+import jakarta.validation.constraints.NotBlank
+import records.AuditFacts
+import records.supplier.RecordsSupplier
+
+@DSL class Orders extends Application {{
+    @NotBlank String name
+}}
+
+final class Preparer implements AppOpPreparer<Orders, Environment> {{
+    Object prepare(PackageMetadata metadata, Orders app, Environment selected, FactBindings bindings) {{
+        AuditFacts primary = bindings.require('database', 'database', null, AuditFacts)
+        assert selected.facts.values().any {{ it.is(primary) }}
+        assert primary.class.packageName == selected.class.packageName
+        assert primary.class.protectionDomain.codeSource.location == selected.class.protectionDomain.codeSource.location
+        assert AuditFacts.is(Class.forName(AuditFacts.name, false, Thread.currentThread().contextClassLoader))
+        assert new File(AuditFacts.protectionDomain.codeSource.location.toURI()).name == 'records-contract-1.0.jar'
+        assert RecordsSupplier.release() == '{'2.0' if audit else '1.0'}'
+        {check}
+        new Checked(primary)
+    }}
+}}
+
+final class Checked {{
+    private final AuditFacts fact
+    Checked(AuditFacts fact) {{ this.fact = fact }}
+    @Provides('records/primary')
+    AuditFacts primary() {{ fact }}
+}}
+"""
+
+
+def ops_source(package, root, group, attribute, member):
+    return f"""package records.ops.{package}
+import com.blackbuild.klum.ast.DSL
+import com.blackbuild.klum.ast.Key
+import jakarta.validation.constraints.NotBlank
+import io.schelm.api.*
+import records.AuditFacts
+
+@DSL class Endpoint extends AuditFacts {{
+    @Key String inventoryKey
+    @NotBlank String {attribute}
+}}
+
+@DSL class {group} implements FactProvider {{
+    Map<String, Endpoint> {member}
+
+    Iterable<FactEntry> factEntries() {{
+        {member}.collect {{ key, fact -> new FactEntry(key, fact, ['{member}', key]) }}
+    }}
+}}
+
+@DSL class {root} extends Environment {{
+    {group} inventory
+    {group} local
+    KafkaFacts unrelated
+
+    protected Map<String, FactProvider> factGroups() {{ [inventory: inventory, local: local] }}
+}}
+"""
+
+
+def prepare_products(args):
+    def contract(attribute):
+        return f"""package records
+import com.blackbuild.klum.ast.DSL
+import io.schelm.api.Fact
+@DSL abstract class AuditFacts extends Fact {{
+    abstract String get{attribute.capitalize()}()
+}}
+"""
+
+    c1 = project(args, "records-contract", "1.0", contract("host"))
+    c2 = project(args, "records-contract", "2.0", contract("address"))
+    assert digest(c1.read_bytes()) != digest(c2.read_bytes())
+    for version in ("1.0", "2.0"):
+        audit = """
+    static void checkArchive(AuditFacts fact) {
+        if (!fact.host.startsWith('archive.')) throw new IllegalArgumentException('Archive endpoint policy')
+    }
+""" if version == "2.0" else ""
+        project(args, "records-supplier", version, f"""package records.supplier
+import records.AuditFacts
+final class RecordsSupplier {{
+    static String release() {{ '{version}' }}
+    {audit}
+}}
+""", [f"{GROUP}:records-contract:1.0"])
+
+    application = {}
+    for name, app_version, supplier in [("orders", ORDERS_VERSION, "2.0"), ("billing", "1.0", "1.0")]:
+        application[name] = project(args, name, app_version, app_source(name == "orders"),
+                                    [f"{GROUP}:records-supplier:{supplier}", f"{GROUP}:records-contract:1.0"],
+                                    definition("application", name, app_version, "records.apps.Orders"))
+        with ZipFile(application[name]) as archive:
+            descriptor = yaml.safe_load(archive.read("package.yaml"))
+            requirement = descriptor["requiresContracts"][CONTRACT]
+            assert requirement == dict(artifact=f"{GROUP}:records-contract:1.0", sha256=digest(c1.read_bytes()), types=[API])
+            assert f"lib/records-supplier-{supplier}.jar" in descriptor["jars"]
+            assert not any("records-contract" in name or "operator" in name for name in descriptor["jars"])
+            assert archive.read("render/records.render.groovy") == (HEADER + APP_SCRIPT).encode()
+        gdsl = list((args.output / "producers" / f"{name}-{app_version}" / "build").rglob("schelm-render.gdsl"))
+        assert len(gdsl) == 1 and "def environmentType = 'io.schelm.api.Environment'" in gdsl[0].read_text()
+
+    frozen = application["orders"].read_bytes()
+    operators = {}
+    for name, identity, version, root, group, member, contract_version in [
+            ("a1", "standard-ops", "1.0", "StandardStage", "Databases", "databases", "1.0"),
+            ("b1", "team-ops", "1.0", "TeamStage", "TeamServices", "services", "1.0"),
+            ("a2", "standard-ops", UPGRADE_VERSION, "RegionStage", "RegionalServices", "regional", "1.0"),
+            ("c2", "future-ops", "2.0", "FutureStage", "FutureServices", "services", "2.0")]:
+        source = ops_source(name, root, group, "host" if contract_version == "1.0" else "address", member)
+        qualified = f"records.ops.{name}.{root}"
+        info = definition("operator", identity, version, qualified)
+        package = project(args, name, version, source, [f"{GROUP}:records-contract:{contract_version}"],
+                          info, contract_version)
+        with ZipFile(package) as archive:
+            descriptor = yaml.safe_load(archive.read("package.yaml"))
+            offer = descriptor["providesContracts"][CONTRACT]
+            assert archive.read(offer["jar"]) == (c1 if contract_version == "1.0" else c2).read_bytes()
+            owner = descriptor["roots"]["environment"]
+            assert owner["type"] == qualified
+            with ZipFile(io.BytesIO(archive.read(owner["jar"]))) as implementation:
+                assert f"records/ops/{name}/Endpoint.class" in implementation.namelist()
+        operators[name] = (package, info, member)
+    assert application["orders"].read_bytes() == frozen
+    application["inventory-only"] = project(args, "inventory-only", ORDERS_VERSION, app_source(False),
+                [f"{GROUP}:records-supplier:1.0", f"{GROUP}:records-contract:1.0"],
+                definition("application", "orders", ORDERS_VERSION, "records.apps.Orders"), joint=False)
+    reject_alternate_variant(args, c1)
+    return application, operators, frozen
+
+
+def reject_alternate_variant(args, original):
+    """Keep the original main artifact while the normal Gradle variants select different bytes."""
+    variant_repository = args.output / "variant-maven"
+    artifact_dir = variant_repository.joinpath(*GROUP.split("."), "records-contract", "1.0")
+    shutil.copytree(original.parent, artifact_dir)
+    alternate = artifact_dir / "alternate" / original.name
+    alternate.parent.mkdir()
+    shutil.copyfile(original, alternate)
+    with ZipFile(alternate, "a") as jar:
+        jar.writestr("META-INF/alternate-variant.txt", "compile and runtime variant")
+    artifact = alternate.read_bytes()
+    module = artifact_dir / "records-contract-1.0.module"
+    metadata = json.loads(module.read_text())
+    for variant in metadata["variants"]:
+        if variant["name"] not in {"apiElements", "runtimeElements"}:
+            continue
+        member, = variant["files"]
+        member.update(url=f"alternate/{original.name}", size=len(artifact))
+        for algorithm in ("sha512", "sha256", "sha1", "md5"):
+            member[algorithm] = hashlib.new(algorithm, artifact).hexdigest()
+    module.write_text(json.dumps(metadata))
+    probe = args.output / "producers" / "alternate-contract-selection"
+    shutil.copytree(args.output / "producers" / f"orders-{ORDERS_VERSION}", probe,
+                    ignore=shutil.ignore_patterns("build", ".gradle"))
+    settings = probe / "settings.gradle"
+    settings.write_text(settings.read_text().replace(
+        "dependencyResolutionManagement {\n    repositories {",
+        f"""dependencyResolutionManagement {{
+    repositories {{
+        maven {{ url = uri('{variant_repository.as_uri()}')
+            content {{ includeModule '{GROUP}', 'records-contract' }}
+        }}"""))
+    build = probe / "build.gradle"
+    build.write_text(build.read_text() + """
+tasks.register('verifyAlternateSelected') {
+    doLast {
+        [configurations.compileClasspath, configurations.bundled].each { configuration ->
+            def artifact = configuration.resolvedConfiguration.resolvedArtifacts.find {
+                it.moduleVersion.id.name == 'records-contract'
+            }
+            assert artifact.file.name == 'records-contract-1.0.jar'
+            new java.util.jar.JarFile(artifact.file).withCloseable {
+                assert it.getEntry('META-INF/alternate-variant.txt') != null
+            }
+        }
+    }
+}
+""")
+    prefix = [ROOT / "gradlew", "-p", probe, "--offline", "--max-workers=2", f"-Dmaven.repo.local={args.repository}"]
+    run(args, "producer-alternate-variant-confirmed", *prefix, "verifyAlternateSelected")
+    run(args, "producer-alternate-variant-rejected", *prefix, "writePackageInputs", expected=1,
+        contains=("differs from the original main JAR",), render_failure=False)
+
+
+def install_file(checkout, artifact):
+    path = checkout / "packages" / artifact.name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(artifact, path)
+    return path.relative_to(checkout).as_posix()
+
+
+def stage_document(stage, member, upgrade=False):
+    facts = dict(primary=dict(host=f"primary.{stage}.internal"), audit=dict(host=f"archive.{stage}.internal"))
+    first = {"primary": facts.pop("primary")} if upgrade else facts
+    result = dict(inventory={member: first}, unrelated=dict(clusterName="unrelated"))
+    if upgrade:
+        result["local"] = {member: facts}
+    return result
+
+
+def checkout_for(args, name, app, operator, billing=None):
+    checkout = args.output / name
+    (checkout / "published").mkdir(parents=True)
+    package, info, member = operator
+    project = dict(operatorProfiles={"default": {"package": dict(id=info["id"], version=info["version"],
+                                                                 location=install_file(checkout, package))}},
+                   stages={stage: {"environment": f"stages/{stage}.yaml"} for stage in ("test", "prod")})
+    first = name == "a1"
+    for stage in ("test", "prod"):
+        write_yaml(checkout / "stages" / f"{stage}.yaml", stage_document(stage, member, name == "a2"))
+    if not first:
+        write_yaml(checkout / "ops.schelm.yaml", project)
+    apps = [("orders", app, ORDERS_VERSION)] + ([] if billing is None else [("billing", billing, "1.0")])
+    for identity, path, version in apps:
+        location = install_file(checkout, path)
+        write_yaml(checkout / "models" / f"{identity}.yaml", dict(version=version, name=identity))
+        output = f"published/{identity}"
+        assignments = {}
+        for stage in ("test", "prod"):
+            assignments[stage] = f"assignments/{identity}-{stage}.yaml"
+            roles = {"database": "primary"}
+            if identity == "orders":
+                roles["records.audit"] = "audit"
+            write_yaml(checkout / assignments[stage], {"roles": roles})
+        deployment = dict(deploymentId=identity, applicationPackage=dict(id=identity, version=version, location=location),
+                          models=dict(application=f"models/{identity}.yaml", factAssignments=assignments),
+                          render=dict(defaultNamespace=identity, output=output))
+        base = checkout if first else checkout / "deployments" / identity
+        deployment.update(operations=project) if first else deployment.update(operationsProject="ops.schelm.yaml")
+        write_yaml(base / "schelm.yaml", deployment)
+    return checkout
+
+
+def read_tree(directory):
+    return {entry.relative_to(directory): entry.read_bytes() for entry in directory.rglob("*") if entry.is_file()}
+
+
+def exercise(args, cli, apps, operators, frozen):
+    equivalent = {}
+    for name in ("a1", "b1", "a2"):
+        checkout = checkout_for(args, name, apps["orders"], operators[name], apps["billing"] if name != "a1" else None)
+        selection = [] if name == "a1" else ["--deployment", "orders"]
+        run(args, name + "-resolve", cli, "resolve", checkout, *selection)
+        run(args, name + "-schemas", cli, "schemas", checkout, *selection)
+        for phase, stage in [("test", "test"), ("prod", "prod"), ("replay-test", "test")]:
+            run(args, name + "-render-" + phase, cli, "render", checkout, *selection, "-e", stage)
+            rendered = (checkout / "published/orders/application.yaml").read_bytes()
+            (args.output / f"{name}-{phase}.yaml").write_bytes(rendered)
+            if stage in equivalent:
+                assert equivalent[stage] == rendered
+            equivalent[stage] = rendered
+
+        if selection:
+            billing = ["--deployment", "billing"]
+            run(args, name + "-billing-resolve", cli, "resolve", checkout, *billing)
+            run(args, name + "-billing-render", cli, "render", checkout, *billing, "-e", "test")
+            orders_lock = (checkout / "deployments/orders/schelm.lock").read_text()
+            billing_lock = (checkout / "deployments/billing/schelm.lock").read_text()
+            assert f"application.sha256={digest(frozen)}" in orders_lock
+            assert f"application.sha256={digest(apps['billing'].read_bytes())}" in billing_lock
+            assert orders_lock.split("operator.sha256=")[1] == billing_lock.split("operator.sha256=")[1]
+        if name == "b1":
+            neighbor = checkout / "published/billing"
+            orders = checkout / "published/orders"
+            for output in (orders, neighbor):
+                (output / "marker").write_text("retain previous output\n")
+            alias = checkout / "publication-alias"
+            alias.symlink_to(neighbor.parent, target_is_directory=True)
+            before = read_tree(checkout)
+            for i, destination in enumerate([alias / "billing", checkout / "deployments/billing",
+                                             checkout / "stages", checkout / "published/orders/../billing"]):
+                run(args, f"neighbor-protection-{i}", cli, "render", checkout, *selection, "-e", "test", "-o",
+                    destination, expected=3, contains=("OUTPUT_PROTECTION",))
+                assert read_tree(checkout) == before
+            run(args, "neighborhood-orders-update", cli, "render", checkout, *selection, "-e", "prod")
+            assert read_tree(neighbor) == {key.relative_to("published/billing"): value for key, value in before.items()
+                                          if key.is_relative_to("published/billing")}
+            assert (checkout / "deployments/billing/schelm.lock").read_bytes() == before[Path("deployments/billing/schelm.lock")]
+            undeclared = args.output / "unowned-output"
+            run(args, "billing-undeclared-output", cli, "render", checkout, *billing, "-e", "test", "-o",
+                undeclared, expected=3, contains=("OUTPUT_PROTECTION",))
+            assert not undeclared.exists()
+            shared = checkout / "ops.schelm.yaml"
+            deployment = checkout / "deployments/orders/schelm.yaml"
+            original = yaml.safe_load(deployment.read_text())
+            original_lock = (deployment.parent / "schelm.lock").read_bytes()
+            package, info, member = operators["a2"]
+            project = yaml.safe_load(shared.read_text())
+            project["operatorProfiles"]["same-release"] = {
+                "package": dict(project["operatorProfiles"]["default"]["package"])}
+            write_yaml(shared, project)
+            write_yaml(deployment, dict(original, operatorProfile="same-release"))
+            run(args, "orders-same-release-profile-mismatch", cli, "render", checkout, *selection, "-e", "test",
+                expected=6, contains=("LOCK",))
+            assert (deployment.parent / "schelm.lock").read_bytes() == original_lock
+            project["operatorProfiles"]["candidate"] = {"package": {
+                "id": info["id"], "version": info["version"], "location": install_file(checkout, package)}}
+            for stage in ("test", "prod"):
+                project["stages"][stage]["environment"] = f"candidate/{stage}.yaml"
+                write_yaml(checkout / "candidate" / f"{stage}.yaml", stage_document(stage, member, True))
+            write_yaml(checkout / "candidate.schelm.yaml", project)
+            write_yaml(deployment, dict(original, operationsProject="candidate.schelm.yaml", operatorProfile="candidate"))
+            run(args, "orders-changed-profile-lock", cli, "render", checkout, *selection, "-e", "test",
+                expected=6, contains=("LOCK",))
+            run(args, "orders-changed-profile-resolve", cli, "resolve", checkout, *selection,
+                expected=6, contains=("RESOLUTION",))
+            assert (deployment.parent / "schelm.lock").read_bytes() == original_lock
+            write_yaml(deployment, dict(original, operationsProject="../outside.schelm.yaml"))
+            run(args, "project-reference-escape", cli, "resolve", checkout, *selection,
+                expected=3, contains=("DESCRIPTOR",))
+            write_yaml(deployment, dict(original, operationsProject="candidate.schelm.yaml", operatorProfile="candidate"))
+            (deployment.parent / "schelm.lock").unlink()
+            run(args, "orders-upgrade-resolve", cli, "resolve", checkout, *selection)
+            run(args, "orders-upgrade-render", cli, "render", checkout, *selection, "-e", "test")
+            assert (orders / "application.yaml").read_bytes() == equivalent["test"]
+            assert f"application.sha256={digest(frozen)}" in (deployment.parent / "schelm.lock").read_text()
+            selected = yaml.safe_load(deployment.read_text())
+            write_yaml(deployment, dict(selected, render=dict(defaultNamespace="orders", output="stages")))
+            preserved = read_tree(checkout)
+            run(args, "orders-candidate-protects-billing-stage", cli, "render", checkout, *selection, "-e", "test",
+                expected=3, contains=("OUTPUT_PROTECTION",))
+            assert read_tree(checkout) == preserved
+            write_yaml(deployment, selected)
+            replay = checkout / "deployments/billing/replay"
+            run(args, "billing-original-lock-replay", cli, "render", checkout, *billing, "-e", "test",
+                "-o", replay)
+            assert (checkout / "deployments/billing/schelm.lock").read_bytes() == before[Path("deployments/billing/schelm.lock")]
+            assert (replay / "application.yaml").read_bytes() == before[Path("published/billing/application.yaml")]
+
+        if name == "a1":
+            published = checkout / "published/orders"
+            (published / "marker").write_text("keep\n")
+            before = read_tree(published)
+            assignment = checkout / "assignments/orders-test.yaml"
+            source = checkout / "stages/test.yaml"
+            model_path = checkout / "models/orders.yaml"
+            original = yaml.safe_load(source.read_text())
+            valid_application = model_path.read_bytes()
+            for label, roles, document, advice in [
+                    ("missing", {"database": "primary"}, original, "records.audit"),
+                    ("wrong", {"database": "primary", "records.audit": "unrelated"}, original, "WRONG_TYPE"),
+                    ("pair-rule", {"database": "primary", "records.audit": "primary"}, original, "APP_OP_PREPARATION"),
+                    ("duplicates", {"database": "primary", "records.audit": "audit"},
+                     dict(original, local={"databases": {"primary": {"host": "other.test"}}}), "Duplicate Fact key")]:
+                write_yaml(assignment, {"roles": roles})
+                write_yaml(source, document)
+                origins = ("#/inventory/databases/primary", "#/local/databases/primary") if label == "duplicates" else ()
+                run(args, f"rejected-{label}", cli, "render", checkout, "-e", "test", expected=5,
+                    contains=(advice, *origins))
+                assert read_tree(published) == before
+            write_yaml(source, original)
+            write_yaml(assignment, {"roles": {"database": "primary", "records.audit": "audit"}})
+            invalid_environment = copy.deepcopy(original)
+            invalid_environment["inventory"]["databases"]["primary"]["host"] = ""
+            write_yaml(source, invalid_environment)
+            run(args, "a1-invalid-intrinsic-environment", cli, "render", checkout, "-e", "test",
+                expected=5, contains=("ENVIRONMENT_MODEL",))
+            assert read_tree(published) == before
+            write_yaml(source, original)
+            write_yaml(model_path, {"version": ORDERS_VERSION, "name": ""})
+            run(args, "a1-invalid-intrinsic-application", cli, "render", checkout, "-e", "test",
+                expected=5, contains=("APPLICATION_MODEL",))
+            assert read_tree(published) == before
+            model_path.write_bytes(valid_application)
+            for file in (checkout / "packages").iterdir():
+                file.unlink()
+            run(args, "a1-exact-cache-replay", cli, "render", checkout, "-e", "test")
+            assert (published / "application.yaml").read_bytes() == equivalent["test"]
+            archive = checkout / ".schelm/packages" / digest(frozen) / "product.zip"
+            archive.unlink()
+            (published / "marker").write_text("retain previous output\n")
+            before = read_tree(published)
+            run(args, "a1-missing-pinned-cache", cli, "render", checkout, "-e", "test",
+                expected=6, contains=("LOCK",))
+            assert read_tree(published) == before
+            archive.write_bytes(frozen + b"changed")
+            run(args, "a1-changed-pinned-cache", cli, "render", checkout, "-e", "test",
+                expected=6, contains=("Checksum mismatch",))
+            assert read_tree(published) == before
+            archive.write_bytes(frozen)
+
+    rejected = checkout_for(args, "contract-2", apps["orders"], operators["c2"])
+    run(args, "contract-2-no-lock", cli, "resolve", rejected, "--deployment", "orders", expected=6, contains=("RESOLUTION",))
+    assert not (rejected / "deployments/orders/schelm.lock").exists()
+    old = checkout_for(args, "billing-a1", apps["orders"], operators["a1"], apps["billing"])
+    run(args, "a1-billing-resolve", cli, "resolve", old, "--deployment", "billing")
+    run(args, "a1-billing-render", cli, "render", old, "--deployment", "billing", "-e", "test")
+    assert (old / "published/billing/application.yaml").read_bytes() == (
+        args.output / "a2/published/billing/application.yaml").read_bytes()
+    assert apps["orders"].read_bytes() == frozen
+    zero = checkout_for(args, "zero-consumers", apps["inventory-only"], operators["b1"])
+    deployment = zero / "deployments/orders/schelm.yaml"
+    config = yaml.safe_load(deployment.read_text())
+    config["models"].pop("factAssignments")
+    write_yaml(deployment, config)
+    run(args, "zero-consumers-resolve", cli, "resolve", zero, "--deployment", "orders")
+    run(args, "zero-consumers-valid", cli, "render", zero, "--deployment", "orders", "-e", "test")
+    prior = read_tree(zero / "published/orders")
+    write_yaml(zero / "stages/test.yaml", dict(stage_document("test", "services"),
+        local={"services": {"primary": {"host": "other.test"}}}))
+    run(args, "zero-consumers-eager-duplicates", cli, "render", zero, "--deployment", "orders", "-e", "test",
+        expected=5, contains=("FACT_INVENTORY", "Duplicate Fact key", "#/inventory/services/primary", "#/local/services/primary"))
+    assert read_tree(zero / "published/orders") == prior
+    verify_config_map(equivalent)
+    verify_promotion(args, cli, apps["orders"], operators["a2"], equivalent["test"])
+
+
+def verify_config_map(equivalent):
+    definitions = Path(os.environ["SCHELM_MANIFESTS_DIR"]) / "libraries/kubernetes/definitions"
+    pin, = json.loads((definitions / "sources.json").read_text())
+    original = (definitions / pin["file"]).read_bytes()
+    assert digest(original) == pin["sha256"]
+    validator = Draft4Validator({"$ref": "#/definitions/io.k8s.api.core.v1.ConfigMap",
+                                 "definitions": json.loads(original)["definitions"]})
+    documents = {stage: yaml.safe_load(output) for stage, output in equivalent.items()}
+    for stage, document in documents.items():
+        validator.validate(document)
+        assert document["apiVersion"] == "v1" and document["kind"] == "ConfigMap"
+        assert document["data"]["host"] == f"primary.{stage}.internal"
+        assert document["metadata"]["annotations"]["schelm.io/environment"] == stage
+    test, prod = documents["test"], documents["prod"]
+    test["data"]["host"] = "primary.prod.internal"
+    test["metadata"]["annotations"]["schelm.io/environment"] = "prod"
+    assert test == prod
+
+
+def verify_promotion(args, cli, application, operator, expected):
+    final = "2.0.0"
+    promoted = []
+    for role, source in [("application", application), ("operator", operator[0])]:
+        target = args.output / f"promoted-{role}.zip"
+        original_digest = digest(source.read_bytes())
+        run(args, f"promote-exact-{role}", cli, "promote", source, "--to-version", final, "-o", target)
+        assert digest(source.read_bytes()) == original_digest
+        with ZipFile(source) as before, ZipFile(target) as after:
+            files = {entry.filename for entry in before.infolist() if not entry.is_dir()}
+            assert files == {entry.filename for entry in after.infolist() if not entry.is_dir()}
+            for name in files - {"package.yaml", "metadata/sbom.cdx.json"}:
+                assert before.read(name) == after.read(name)
+            original = yaml.safe_load(before.read("package.yaml"))
+            candidate = yaml.safe_load(after.read("package.yaml"))
+            assert candidate == dict(original, version=final)
+            old_bom = json.loads(before.read("metadata/sbom.cdx.json"))
+            new_bom = json.loads(after.read("metadata/sbom.cdx.json"))
+            old_subject = old_bom["metadata"]["component"]
+            new_subject = new_bom["metadata"]["component"]
+            assert new_subject["version"] == final
+            assert new_subject["purl"] == old_subject["purl"].replace("@" + original["version"], "@" + final)
+            new_subject.update(version=old_subject["version"], purl=old_subject["purl"])
+            assert new_bom == old_bom
+        promoted.append(target)
+    checkout = checkout_for(args, "promoted-pair", promoted[0],
+                            (promoted[1], dict(operator[1], version=final), operator[2]))
+    descriptor = checkout / "deployments/orders/schelm.yaml"
+    config = yaml.safe_load(descriptor.read_text())
+    config["applicationPackage"]["version"] = final
+    write_yaml(descriptor, config)
+    run(args, "resolve-promoted-contract-pair", cli, "resolve", checkout, "--deployment", "orders")
+    run(args, "render-promoted-contract-pair", cli, "render", checkout, "--deployment", "orders", "-e", "test")
+    output = (checkout / "published/orders/application.yaml").read_bytes()
+    assert output == expected.replace(
+        f'schelm.io/package-version: "{ORDERS_VERSION}"'.encode(),
+        f'schelm.io/package-version: "{final}"'.encode())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("repository", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("engine")
+    parser.add_argument("manifests")
+    args = parser.parse_args()
+    args.archive = args.archive.resolve()
+    args.repository = args.repository.resolve()
+    args.output = args.output.resolve()
+    args.output.mkdir()
+    # The companion archive qualification checks extraction membership and exact launcher bytes.
+    subprocess.run(["tar", "-xzf", args.archive, "-C", args.output], check=True)
+    launcher = args.output / args.archive.name.removesuffix(".tar.gz") / "bin/schelm"
+    apps, operators, frozen = prepare_products(args)
+    exercise(args, launcher, apps, operators, frozen)
+    print("Independent Operations qualification passed for archived CLI and unchanged Orders package")
+
+
+if __name__ == "__main__":
+    main()

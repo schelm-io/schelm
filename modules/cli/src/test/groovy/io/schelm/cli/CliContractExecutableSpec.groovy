@@ -208,16 +208,16 @@ class CliContractExecutableSpec extends Specification {
         File source = new File(System.getProperty('schelm.cli.fixtures'), 'worker')
         File selected = new File(cwd, 'charset-checkout')
         selected.mkdir()
+        ResolvedFixture.copyTree(new File(source, 'packages').toPath(), new File(selected, 'packages').toPath())
+        ResolvedFixture.copyTree(new File(source, 'models').toPath(), new File(selected, 'models').toPath())
         String descriptor = new File(source, 'schelm.yaml').getText('UTF-8')
-                .replace('packages/', source.absolutePath + '/packages/')
-                .replace('models/', source.absolutePath + '/models/')
-                .replaceAll('application: .*', 'application: charset.yaml')
-                .replaceAll('environments: .*', 'environments: charset-env.groovy')
+                .replaceAll('application: models/.*', 'application: charset.yaml')
+                .replace('models/test.environment.groovy', 'charset-env.groovy')
         new File(selected, 'schelm.yaml').setText(descriptor, 'UTF-8')
         String marker = 'Grüße 東京'
         new File(selected, 'charset.yaml').setText(new File(source, 'models/application.acme-worker-application.yaml')
                 .getText('UTF-8').replace("version: '0.1.0'", "version: '" + marker + "'"), 'UTF-8')
-        new File(selected, 'charset-env.groovy').setText(new File(source, 'models/environments.acme-platform-environments.groovy')
+        new File(selected, 'charset-env.groovy').setText(new File(source, 'models/test.environment.groovy')
                 .getText('UTF-8') + "\nSystem.err.println('effective-charset=' + java.nio.charset.Charset.defaultCharset().name())\n", 'UTF-8')
         assert invoke(['resolve', selected.name]).code == 0
         def entry = ['-jar', System.getProperty('schelm.cli.jar')]
@@ -291,7 +291,7 @@ class CliContractExecutableSpec extends Specification {
 
     def 'evaluated Model logging uses actual JUL and SLF4J routing at #flags'() {
         given:
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         String original = model.getText('UTF-8')
         new File(cwd, 'jul.properties').text = 'handlers=java.util.logging.ConsoleHandler\n.level=ALL\nexample.package.inputs.handlers=java.util.logging.ConsoleHandler\nexample.package.inputs.level=SEVERE\n'
         model.setText("""
@@ -337,7 +337,7 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
 
     def 'actual Model #kind failure uses ordinary summaries or deliberately enabled full traces at #flags'() {
         given:
-        File model = new File(checkout, 'models/environments.acme-platform-environments.groovy')
+        File model = new File(checkout, 'models/test.environment.groovy')
         String original = model.getText('UTF-8')
         model.setText("throw new $kind('SECRET_FAILURE_SENTINEL')\n" + original, 'UTF-8')
 
@@ -347,7 +347,7 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
         then:
         result.code == 5
         result.out.empty
-        result.err.contains('BASE_ENVIRONMENTS')
+        result.err.contains('ENVIRONMENT_MODEL')
         result.err.count('schelm: Cannot complete') == 1
         result.err.contains('SECRET_FAILURE_SENTINEL') == technical
         result.err.contains('\tat ') == technical

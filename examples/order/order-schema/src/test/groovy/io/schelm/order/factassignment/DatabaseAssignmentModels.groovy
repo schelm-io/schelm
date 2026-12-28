@@ -13,10 +13,6 @@ import io.schelm.api.*
     KafkaFacts messaging
 }
 
-@DSL class DatabaseEnvironments implements EnvironmentDefinition {
-    Map<String, DatabaseEnvironment> environments
-}
-
 @DSL class Store extends Postgres {
     @Required @AutoCreate DmlAccess runtime
 }

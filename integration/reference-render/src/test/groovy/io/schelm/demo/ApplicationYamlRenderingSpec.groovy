@@ -18,9 +18,7 @@ class ApplicationYamlRenderingSpec extends Specification {
 
     def '#name uses identical application.yaml for local tests and its #stage ConfigMap'() {
         given:
-        def shared = ReferenceInputs.sharedEnvironments()
-        def environments = name == 'order' ? ReferenceInputs.orderEnvironments(shared) : ReferenceInputs.workerEnvironments(shared)
-        def selected = environments.environments[stage]
+        def selected = ReferenceInputs.environment(stage)
         def application = ReferenceInputs.application(name)
         def view = ReferenceInputs.prepare(name, selected, application).view()
         def kafka = name == 'order' ? view.messaging : view.services.messaging

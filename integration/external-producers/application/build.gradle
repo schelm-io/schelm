@@ -45,11 +45,9 @@ dependencies {
     spock 'org.spockframework:spock-core:2.4-groovy-5.0'
     workload 'example.unavailable:workload:99'
     implementation "io.schelm:schelm-target-yaml:${schelmEngineVersion}"
-    api 'example.schelm:example-operator:2.4.0'
     api "example.schelm:example-supplier:${providers.gradleProperty('supplierVersion').getOrElse('5.1.0')}"
     if (!localTargetLibraries) bundled files(tasks.named('jar'))
     applicationOwner files(tasks.named('jar'))
-    overridesOwner files(tasks.named('jar'))
     if (sharedRun) {
         if (localTargetLibraries) {
             // The API request for 5.1.1 wins over the explicit target selection's 5.1.0.
@@ -76,13 +74,11 @@ dependencies {
         testImplementation "io.schelm:schelm-test-support:${schelmEngineVersion}"
         testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }
-    providedOperator 'example.schelm:example-operator:2.4.0'
 }
 configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
 klumSchema {
     jsonSchema {
         rootTypes.add('example.app.ServiceApplication')
-        rootTypes.add('example.app.Overrides')
     }
     gdsl {
         publish = true
@@ -109,11 +105,10 @@ schelmPackage {
     artifactId = inheritedTarget ? 'example-inherited-package' : (sharedRun ? 'example-shared-package' : 'example-application-package')
     packageVersion = providers.gradleProperty('packageVersion').orElse('1.2.0')
     def declaration = [kind: 'application', preparation: [mode: 'trivial'], id: 'example-service',
-        roots: [application: [type: 'example.app.ServiceApplication'], overrides: [type: 'example.app.Overrides']],
+        roots: [application: [type: 'example.app.ServiceApplication']],
         renderer: sharedRun ? [script: [:]] : [type: 'example.app.ExampleRenderer'],
         scripts: sharedRun ? [directory: 'render', entries: inheritedTarget ? inheritedEntries : sharedEntries] :
-            [directory: 'render', entries: ['main.render.groovy'], helpers: ['prefix.groovy', 'SupplierPrefix.groovy']],
-        provided: [operator: [id: 'example-ops', version: providers.gradleProperty('requiredOperatorVersion').orElse('3.2.0').get()]]]
+            [directory: 'render', entries: ['main.render.groovy'], helpers: ['prefix.groovy', 'SupplierPrefix.groovy']]]
     descriptor = declaration
 }
 publishing { repositories { maven { name = 'qualification'; url = layout.buildDirectory.dir('repository') } } }

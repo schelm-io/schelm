@@ -1,0 +1,18 @@
+resourceClasses:
+  MEDIUM: {cpu: 250m, memory: 768Mi, maxMemory: 1Gi}
+keycloak:
+  namespace: identity-test
+  operatorVersion: '26.4.7'
+  hostname: login.test.example.com
+  tlsSecret: keycloak-test-tls
+  replicas: 1
+  database:
+    host: postgres-test.database.svc
+    port: 5432
+    databaseName: keycloak_test
+    usernameSecret:
+      name: keycloak-test-db
+      key: username
+    passwordSecret:
+      name: keycloak-test-db
+      key: password

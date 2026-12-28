@@ -4,7 +4,6 @@ import io.schelm.api.Domain;
 import io.schelm.api.DomainProvider;
 import io.schelm.api.Kafka;
 import io.schelm.api.Environment;
-import io.schelm.api.EnvironmentProvider;
 import io.schelm.api.PackageMetadata;
 import io.schelm.renderer.ApplicationPackageRenderer;
 import io.schelm.renderer.PackageRenderContext;

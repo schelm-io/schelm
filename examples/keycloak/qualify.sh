@@ -57,8 +57,8 @@ grep -F 'Cannot complete APP_OP_PREPARATION' mismatch.stderr
 ! grep -F "cannot pair Keycloak" mismatch.stderr
 
 # Switch the declared Operator/CRD pin for both Environments and render again.
-sed 's/26\.4\.7/26.6.4/' "$project/gitops/models/environments.yaml" > "$checkout/models/environments.yaml"
 for environment in test prod; do
+    sed 's/26\.4\.7/26.6.4/' "$project/gitops/models/$environment.yaml" > "$checkout/models/$environment.yaml"
     updated="26.6.4-$environment.yaml"
     "$java" -jar "$cli" render "$checkout" --environment "$environment" > "$updated"
     sed -e 's/v2alpha1/v2beta1/' -e 's/26\.4\.7/26.6.4/' \
@@ -82,5 +82,5 @@ if validate 26.6.4 invalid-instances.yaml > invalid-instances.log 2>&1; then
 fi
 grep -F '/spec/instances' invalid-instances.log | grep -F 'got string, want integer'
 
-cmp "$project/gitops/models/base.groovy" "$checkout/models/base.groovy"
+cmp "$project/gitops/models/keycloak-assignments.yaml" "$checkout/models/keycloak-assignments.yaml"
 printf 'Keycloak artifact qualification passed. Results are in %s\n' "$output"
