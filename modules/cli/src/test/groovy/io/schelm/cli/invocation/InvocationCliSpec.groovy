@@ -4,6 +4,7 @@ package io.schelm.cli.invocation
 import com.blackbuild.klum.ast.runtime.KlumModelException
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
+import com.blackbuild.klum.cli.KlumCli.InputFailure
 import groovy.json.JsonOutput
 import io.schelm.cli.GitOpsDescriptor
 import spock.lang.Specification
@@ -210,7 +211,7 @@ class InvocationCliSpec extends Specification {
         (KlumObjectSupport.of(dormant).validation.result.issues*.member as Set) == ['checkout', 'environment'] as Set
     }
 
-    def 'ordinary verification runs after successful construction and after a factory failure'() {
+    def 'ordinary verification runs after successful construction and after a Struct input rejection'() {
         given:
         assert run(['resolve', 'work']) == 0
 
@@ -222,10 +223,12 @@ class InvocationCliSpec extends Specification {
 
         when:
         InvocationCli.CORE.construct(InvocationCli.grammar(out, err).parseArgs('resolve', 'work'),
-                [resolve: [unknown: 'work']], { bound -> probe.applyDiagnostics(bound, [:]) })
+                [resolve: [unknown: 'SYNTHETIC_SECRET']], { bound -> probe.applyDiagnostics(bound, [:]) })
 
         then:
-        thrown(KlumModelException)
+        def failure = thrown(InputFailure)
+        failure.message == 'Unadmitted input for unknown'
+        failure.cause instanceof KlumModelException
 
         when:
         GitOpsDescriptor.Create.With()

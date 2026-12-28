@@ -2,10 +2,14 @@
 package com.blackbuild.klum.cli
 
 import com.blackbuild.klum.ast.DSL
+import com.blackbuild.klum.ast.Field
+import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.Struct
 import com.blackbuild.klum.ast.Validate
+import com.blackbuild.klum.ast.runtime.KlumModelException
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
+import com.blackbuild.klum.ast.runtime.StructuredInputFailure
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
 import picocli.CommandLine
 import picocli.CommandLine.Model.CommandSpec
@@ -22,7 +26,7 @@ class KlumCliSpec extends Specification {
 
     @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/klum-cli/README.md#author-a-command')
-    @Issue('https://github.com/schelm-io/schelm/issues/108')
+    @Issue(['https://github.com/schelm-io/schelm/issues/108', 'https://github.com/schelm-io/schelm/issues/117'])
     def 'a compiled Echo Schema supplies generated help and a typed request'() {
         given:
         List<EchoRequest> allocated = []
@@ -39,7 +43,7 @@ class KlumCliSpec extends Specification {
 
         when:
         contents.buffer.setLength(0)
-        def request = cli.prepare(['echo', 'hello', '--uppercase=true', '--label='] as String[], out, err).get()
+        def request = cli.prepare(['echo', 'hello', '--uppercase', '--label='] as String[], out, err).get()
         cli.dispatch(request, out, err, { EchoRequest selected ->
             allocated << selected
             return { PrintWriter output, PrintWriter diagnostic ->
@@ -76,6 +80,160 @@ class KlumCliSpec extends Specification {
 
         where:
         args << [['--version'], ['echo', '--help']]
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/klum-cli/README.md#repeat-options-and-accept-variadic-operands')
+    @Issue('https://github.com/schelm-io/schelm/issues/117')
+    def 'a check Schema admits ordered products and expressions with a bare boolean alias'() {
+        given:
+        def cli = checkCli()
+
+        expect:
+        cli.prepare(['check', '--help'] as String[], out, err).empty
+        contents.toString().contains('Products to check.')
+        contents.toString().contains('Expression to evaluate.')
+
+        when:
+        def completed = cli.prepare(
+                ['check', 'alpha', 'beta', '-e', 'first', '-e', 'second', '-a'] as String[], out, err).get()
+
+        then:
+        completed.selected.products == ['alpha', 'beta']
+        completed.selected.expressions == ['first', 'second']
+        completed.selected.all
+        completed.sources == [products: 'argv', expressions: 'argv', all: 'argv']
+    }
+
+    def 'collection and boolean input follows argv, config and Schema presence'() {
+        given:
+        def cli = checkCli()
+        Map input
+
+        when:
+        def completed = cli.prepare(cli.grammar(out, err), (['check'] + argv) as String[],
+                { [check: config] }, { bound -> input = bound.input().check }).get()
+
+        then:
+        completed.selected.products == products
+        completed.selected.expressions == expressions
+        completed.selected.all == all
+        input.containsKey('eval') == supplied
+        completed.sources().containsKey('expressions') == argvExpressions
+
+        where:
+        argv                               | config                                                | products | expressions | all   | supplied | argvExpressions
+        []                                 | [:]                                                   | []       | []          | false | false    | false
+        []                                 | [products: ['file'], eval: ['config'], all: true]      | ['file'] | ['config']  | true  | true     | false
+        []                                 | [eval: []]                                            | []       | []          | false | true     | false
+        ['argv', '-e', '', '-a=false']      | [products: ['file'], eval: ['config'], all: true]      | ['argv'] | ['']        | false | true     | true
+        ['-a', 'true', 'argv', '-e', 'a,b'] | [:]                                                   | ['argv'] | ['a,b']     | true  | true     | true
+        ['-a', 'false', 'argv']            | [all: true]                                           | ['argv'] | []          | false | false    | false
+        ['-a', 'argv', '--', '-e']         | [:]                                                   | ['argv', '-e'] | []    | true  | false    | false
+    }
+
+    def 'missing option elements and malformed explicit booleans fail before config'() {
+        given:
+        def cli = checkCli()
+
+        when:
+        cli.prepare(cli.grammar(out, err), (['check'] + argv) as String[], { assert false }, { assert false })
+
+        then:
+        thrown(CommandLine.ParameterException)
+
+        where:
+        argv << [['-e'], ['-e', '-a'], ['-a='], ['--all=secret'], ['-a', '--all=false']]
+    }
+
+    def 'Struct rejections give a bounded member diagnostic and skip handler allocation'() {
+        given:
+        def cli = windowCli()
+        def allocated = []
+
+        when:
+        def request = cli.prepare(cli.grammar(out, err), ['open', 'window'] as String[],
+                { config }, { bound -> }).get()
+        cli.dispatch(request, out, err, { allocated << it; assert false })
+
+        then:
+        def failure = thrown(KlumCli.InputFailure)
+        failure.message.startsWith(message)
+        !failure.message.contains('SYNTHETIC_SECRET')
+        failure.message.length() <= 240
+        failure.message.readLines().size() == 1
+        !failure.message.contains('\u001b')
+        failure.cause instanceof KlumModelException
+        allocated.empty
+
+        where:
+        config                                                                       | message
+        [settings: [:], unknown: 'SYNTHETIC_SECRET']                                 | 'Unadmitted input for unknown'
+        [settings: [:], (23): 'SYNTHETIC_SECRET']                                    | 'Invalid input value'
+        [settings: [:], open: [unknown: 'SYNTHETIC_SECRET']]                          | 'Unadmitted input for unknown'
+        [settings: [:], later: [output: [unknown: 'SYNTHETIC_SECRET']]]               | 'Unadmitted input for unknown'
+        [settings: [:], later: [retries: 'SYNTHETIC_SECRET']]                          | 'Invalid input value for retries'
+        [settings: [:], later: [weights: [SYNTHETIC_SECRET: 'invalid']]]              | 'Invalid input value for weights'
+        [settings: [:], later: [targets: [SYNTHETIC_SECRET: [unknown: 'invalid']]]]   | 'Unadmitted input for unknown'
+        [settings: [:], open: [('bad\n\u001b' + 'x' * 300): 'SYNTHETIC_SECRET']]     | 'Unadmitted input for bad'
+    }
+
+    def 'an unlocated rejection of the factory Schema declaration remains a model exception'() {
+        given:
+        def cli = new KlumCli<>('word-tool', 'word-tool 1', InvalidKeyInvocation, [check: CheckRequest],
+                { tree -> InvalidKeyInvocation.Create.FromStruct(tree) },
+                { model -> [check: model.check] }, { model -> [] })
+
+        when:
+        cli.prepare(['check'] as String[], out, err)
+
+        then:
+        def failure = thrown(KlumModelException)
+        failure.structuredInputFailure.category == StructuredInputFailure.Category.UNADMITTED_INPUT
+        failure.structuredInputFailure.pointer == null
+    }
+
+    def 'a factory exception without structured admission facts propagates unchanged'() {
+        given:
+        def fault = new KlumModelException('factory defect')
+        def cli = echoCli { tree -> throw fault }
+
+        when:
+        cli.prepare(['echo', 'hello'] as String[], out, err)
+
+        then:
+        def failure = thrown(KlumModelException)
+        failure.is(fault)
+    }
+
+    def 'a selected Struct setter fault retains its invocation failure category'() {
+        given:
+        def cli = windowCli()
+
+        when:
+        cli.prepare(cli.grammar(out, err), ['open', 'window'] as String[],
+                { [settings: [:], later: [fail: [text: 'valid payload']]] }, { bound -> })
+
+        then:
+        def failure = thrown(KlumModelException)
+        failure.structuredInputFailure.category == StructuredInputFailure.Category.SELECTED_INVOCATION_FAILED
+        failure.cause instanceof IllegalStateException
+    }
+
+    def 'a handler exception propagates unchanged'() {
+        given:
+        def cli = checkCli()
+        def completed = cli.prepare(['check'] as String[], out, err).get()
+        def fault = new KlumModelException('handler defect')
+
+        when:
+        cli.dispatch(completed, out, err, { request ->
+            { output, diagnostic -> throw fault } as KlumCli.Handler
+        })
+
+        then:
+        def failure = thrown(KlumModelException)
+        failure.is(fault)
     }
 
     def 'a dormant command rejects CLI-only config before construction'() {
@@ -217,6 +375,12 @@ class KlumCliSpec extends Specification {
         sequential.values == ['lower'] // empty Struct collections do not clear earlier population
     }
 
+    private static KlumCli<CheckInvocation, CheckRequest> checkCli() {
+        new KlumCli<>('word-tool', 'word-tool 1', CheckInvocation, [check: CheckRequest],
+                { tree -> CheckInvocation.Create.FromStruct(tree) },
+                { model -> [check: model.check] }, { model -> [] })
+    }
+
     private static KlumCli<EchoInvocation, EchoRequest> echoCli(java.util.function.Function<Map<String, Object>, EchoInvocation> factory) {
         new KlumCli<>('word-tool', 'word-tool 1', EchoInvocation, [echo: EchoRequest], factory,
                 { model -> [echo: model.echo] }, { model -> [] })
@@ -291,6 +455,12 @@ class LaterWindow extends WindowCommand {
     DormantSettings format
 
     @CliOnly String code
+
+    Map<String, Integer> weights
+    Map<String, ReviewTarget> targets
+
+    @Field
+    void fail(CliAuthoringNote note) { throw new IllegalStateException('setter defect') }
 }
 
 @DSL
@@ -298,4 +468,36 @@ class DormantSettings {
     @Struct.Name('stage')
     @Validate({ it != 'reserved' })
     String destination
+}
+
+@DSL
+class CheckInvocation {
+    CheckRequest check
+}
+
+@DSL
+class CheckRequest {
+    @CliHelp('Products to check.')
+    @CliSyntax(position = 0)
+    List<String> products
+
+    @CliHelp('Expression to evaluate.')
+    @CliSyntax(options = ['-e', '--eval'])
+    @Struct.Name('eval')
+    List<String> expressions
+
+    @CliSyntax(options = ['-a', '--all'])
+    Boolean all = false
+}
+
+@DSL
+class ReviewTarget {
+    @Key String name
+    String label
+}
+
+@DSL
+class InvalidKeyInvocation {
+    @Key @Struct.Ignore String id
+    CheckRequest check
 }

@@ -3,6 +3,7 @@ package com.blackbuild.klum.cli;
 
 import com.blackbuild.klum.ast.Validate;
 import com.blackbuild.klum.ast.runtime.KlumConstruction;
+import com.blackbuild.klum.ast.runtime.KlumModelException;
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport;
 import com.blackbuild.klum.ast.runtime.KlumSchemaSupport;
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationResult;
@@ -41,6 +42,8 @@ public final class KlumCli<R, C> {
     /** An input rejection with a message suitable for diagnostic output. */
     public static final class InputFailure extends RuntimeException {
         public InputFailure(String message) { super(message); }
+
+        private InputFailure(String message, KlumModelException cause) { super(message, cause); }
     }
 
     /** A host action using caller-owned streams. */
@@ -187,7 +190,26 @@ public final class KlumCli<R, C> {
         Map<String, Object> tree = new LinkedHashMap<>();
         commands.keySet().forEach(name -> tree.put(name, Map.of()));
         tree.putAll(input);
-        R model = KlumConstruction.withoutAutomaticVerification(() -> fromStruct.apply(tree));
+        R model;
+        try {
+            model = KlumConstruction.withoutAutomaticVerification(() -> fromStruct.apply(tree));
+        } catch (KlumModelException failure) {
+            var facts = failure.getStructuredInputFailure();
+            if (facts == null) throw failure;
+            throw switch (facts.getCategory()) {
+                case UNADMITTED_INPUT -> {
+                    String pointer = facts.getPointer();
+                    // An unlocated rejection can be a defect in the factory's Schema declaration.
+                    if (pointer == null || pointer.isEmpty()) yield failure;
+                    // Parent path segments can be caller-supplied map entry keys.
+                    yield new InputFailure("Unadmitted input" +
+                            inputMember(pointer.substring(pointer.lastIndexOf('/') + 1)), failure);
+                }
+                case PAYLOAD_REJECTED -> new InputFailure("Invalid input value" +
+                        inputMember(facts.getExternalName()), failure);
+                case SELECTED_INVOCATION_FAILED -> failure;
+            };
+        }
 
         var builtRequests = requests.apply(model);
         C selected = Objects.requireNonNull(builtRequests.get(command), "Missing completed command " + command);
@@ -199,6 +221,15 @@ public final class KlumCli<R, C> {
             }
         });
         return new Completed<>(model, selected, Map.copyOf(sources));
+    }
+
+    private static String inputMember(String name) {
+        if (name == null || name.isEmpty()) return "";
+        // An unknown member name comes from the caller. Keep the display bounded and single-line.
+        int limit = 160;
+        boolean truncated = name.length() > limit;
+        if (truncated) name = name.substring(0, limit);
+        return " for " + name.replaceAll("[^ -~]", "?") + (truncated ? "..." : "");
     }
 
     void verifySelected(R model, C selected, Validate.Level failLevel) {
