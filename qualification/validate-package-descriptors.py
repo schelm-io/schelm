@@ -62,7 +62,7 @@ def main():
         "missing-owner": lambda d: d["roots"]["application"].pop("jar"),
         "wrong-role-shape": lambda d: d.update(renderer=[]),
         "missing-preparation-view-owner": lambda d: d["preparation"]["views"][0].pop("jar"),
-        "preparation-source-path": lambda d: d["preparation"]["views"][0].update(sourceMember="services.kafka"),
+        "preparation-source-shape": lambda d: d["preparation"]["views"][0].update(sourceMember=["services", "kafka"]),
     }
     for name, mutate in controls.items():
         invalid = copy.deepcopy(application)

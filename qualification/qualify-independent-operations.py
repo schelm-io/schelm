@@ -89,6 +89,7 @@ dependencies {{
     for dependency in dependencies:
         build += f"    implementation '{dependency}'\n"
     if canvas:
+        build += f"    compileOnly 'io.schelm:schelm-projection-runtime:{args.engine}'\n"
         build += f"    compileOnly 'io.schelm:schelm-projection-compiler:{args.engine}'\n"
     build += "}\n"
     build += f"tasks.named('compileGroovy') {{ groovyOptions.parameters = {str(retain_names).lower()} }}\n"
