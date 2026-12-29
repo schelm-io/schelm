@@ -77,6 +77,9 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         rows.database.status() == SATISFIED
         rows.database.resolution().matchedKey() == 'orders.database'
         rows['records.audit'].resolution().matchedKey() == 'orders.audit'
+        rows['records.audit'].evaluatedKey() == 'orders.audit'
+        rows['records.audit'].sourceOrigin() != null
+        rows['records.audit'].resolution().publicationOrigin() == 'stages/test.yaml#/inventory/databases/audit'
         rows['records.audit'].sourceOrigin() != rows['primaryRecords.audit'].sourceOrigin()
         rows.database.declaration().contract().member().path() == 'lib/records-contract-1.0.jar'
         primary.aliases()*.key() == ['orders.database', 'billing.database']
@@ -84,6 +87,38 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         withoutApplication.database.status() == SATISFIED
         withoutApplication['records.audit'].status() == PENDING
         !PreparationCompleteness.inventoryOnly('test', operator, inventory).applicationScopeAvailable()
+        deliveries.empty
+
+        when: 'the nominated child is absent from an otherwise completed Application'
+        def input = ModelFileLoader.readYaml(checkout.resolve('models/orders.yaml').toFile())
+        input.remove('primaryRecords')
+        def missingChild = ModelFileLoader.fromMap(appType, input, 'models/orders.yaml', null)
+        def noChild = roles(plan.inspect('test', missingChild, inventory, null))
+        def childAssignments = ModelFileLoader.loadYaml(FactAssignments,
+            'roles: {recordsSelection.database: primary, primaryRecords.audit: primary}', 'assignments/test.yaml', 'orders')
+        def withAssignedRoles = plan.inspect('test', missingChild, inventory, childAssignments, 'assignments/test.yaml')
+        def assignedRoles = roles(withAssignedRoles)
+
+        then:
+        noChild['recordsSelection.auxiliary'].status() == SATISFIED
+        noChild['recordsSelection.auxiliary'].declaration().id().occurrence().sourceMember() == 'primaryRecords'
+        noChild['recordsSelection.auxiliary'].resolution().matchedKey() == 'unrelated'
+        noChild['recordsSelection.auxiliary'].sourceOrigin() == null
+        noChild['recordsSelection.auxiliary'].evaluatedKey() == null
+        noChild['recordsSelection.database'].status() == PENDING
+        assignedRoles['recordsSelection.database'].status() == SATISFIED
+        assignedRoles['recordsSelection.database'].resolution().mode() == ASSIGNMENT
+        assignedRoles['recordsSelection.database'].sourceOrigin() == null
+        assignedRoles['recordsSelection.database'].evaluatedKey() == null
+        assignedRoles['primaryRecords.audit'].status() == SATISFIED
+        withAssignedRoles.sources().find { it.id().occurrence().mount() == 'primaryRecords' }.status() == PENDING
+
+        when:
+        plan.constructSelected(missingChild, environment, childAssignments, stage, 'assignments/test.yaml', deliveries::add)
+
+        then:
+        def missingSource = thrown(IllegalArgumentException)
+        missingSource.message.contains("source 'primaryRecords': completed Model is missing")
         deliveries.empty
 
         when: 'a publication is unavailable, but an assignment can choose a known original'

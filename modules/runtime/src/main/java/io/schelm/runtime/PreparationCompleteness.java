@@ -185,25 +185,26 @@ public final class PreparationCompleteness {
             }
         }
         String source = origin(values.known(view.source()));
+        String evaluatedKey = required.selector() == null ? null : text(key);
         if (bindings == null || (assignment == null && key == null) || inventory.getVisibilityPending())
-            return new Binding(declaration, Status.PENDING, source, text(key), assignment, null);
+            return new Binding(declaration, Status.PENDING, source, evaluatedKey, assignment, null);
 
         if (assignment == null) {
             var address = new RunKey<>(key, required.contract());
             if (inventory.getConflicts().stream().anyMatch(conflict -> conflict.effective() && conflict.key().equals(address)))
-                return new Binding(declaration, Status.CONFLICTING, source, text(key), null, null);
+                return new Binding(declaration, Status.CONFLICTING, source, evaluatedKey, null, null);
             boolean exactKnown = inventory.at(address) != null;
             boolean wrongKnown = exactKnown || !inventory.named(key).isEmpty();
             String name = key;
             if (inventory.getPending().stream().anyMatch(pending -> pending.couldPublish(name)
                     && (pending.contract() == required.contract() || !wrongKnown)))
-                return new Binding(declaration, Status.PENDING, source, text(key), null, null);
+                return new Binding(declaration, Status.PENDING, source, evaluatedKey, null, null);
         }
         try {
             String name = key;
             var selected = bindings.inspectDeclared(view.mount(), required.localRole(), view.source().member(),
                     () -> values.known(view.source()), required.contract(), () -> name);
-            return new Binding(declaration, Status.SATISFIED, source, text(key), assignment, resolution(selected));
+            return new Binding(declaration, Status.SATISFIED, source, evaluatedKey, assignment, resolution(selected));
         } catch (FactSelectionFailure failure) {
             Status status = switch (failure.getReason()) {
                 case MISSING -> Status.MISSING;
@@ -216,7 +217,7 @@ public final class PreparationCompleteness {
                     yield Status.PENDING;
                 }
             };
-            return new Binding(declaration, status, source, text(key), assignment, null);
+            return new Binding(declaration, status, source, evaluatedKey, assignment, null);
         }
     }
 

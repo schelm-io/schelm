@@ -94,6 +94,20 @@ a Canvas requirement's original donor-field Javadoc. A declaration without
 retained prose has an empty prose value. Source inputs such as
 `@FromModel RecordsSettings source` have their own context rows.
 
+In the Groovy producer module, apply the AnnoDocimal Gradle plugin from the
+pinned KlumAST build classpath. It retains Groovydoc comments and parameter
+names during compilation.
+
+```groovy
+apply plugin: 'com.blackbuild.annodocimal.groovy-plugin'
+```
+
+In the two documentary producers, the compile classpath separately supplies
+`anno-docimal-global-ast:1.0.2`. Its
+`InlineJavadocsGlobalTransformation` captures the authored comments. The
+qualification checks that provider and reads the resulting documentation
+from the finished constructor and field with producer sources absent.
+
 The independent Orders fixture mounts the Supplier's `RecordsView` twice.
 The YAML Application Model selects different names from the two owned children.
 
@@ -128,6 +142,12 @@ publication is also pending if an unevaluated publication could duplicate its
 address. An explicit assignment of `database` to the known admitted `primary`
 handle resolves that role and lists both eligible aliases. The inventory can
 still report pending or conflicting inputs independently.
+
+When the `primaryRecords` child is missing, a fixed requirement resolves even
+when its occurrence nominates that child. A dynamic requirement that uses
+the child resolves by assignment without a selector value. The separate
+`@FromModel` input on the mixed Records view remains pending, so actual
+preparation still needs the original child before it can construct any view.
 
 Declaration inspection runs before any authored input read. Evaluation reads
 supported authored properties on completed Models. It records selection

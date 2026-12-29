@@ -51,7 +51,7 @@ def definition(kind, identity, version, root):
 
 
 def project(args, name, version, source, dependencies=(), product=None, contract_version="1.0", joint=True,
-            canvas=False, retain_names=True):
+            canvas=False, retain_names=True, documentation=False):
     directory = args.output / "producers" / f"{name}-{version}"
     directory.mkdir(parents=True)
     (directory / "settings.gradle").write_text(f"""
@@ -92,8 +92,34 @@ dependencies {{
         build += f"    compileOnly 'io.schelm:schelm-projection-runtime:{args.engine}'\n"
         build += f"    compileOnly 'io.schelm:schelm-projection-compiler:{args.engine}'\n"
     build += "}\n"
-    build += (f"tasks.named('compileGroovy') {{ groovyOptions.parameters = {str(retain_names).lower()}; "
-              "groovyOptions.optimizationOptions.put('groovydoc', true) }\n")
+    if documentation:
+        build += """
+apply plugin: 'com.blackbuild.annodocimal.groovy-plugin'
+"""
+    if not documentation or not retain_names:
+        build += f"tasks.named('compileGroovy') {{ groovyOptions.parameters = {str(retain_names).lower()} }}\n"
+    if documentation and retain_names:
+        build += """
+tasks.register('verifyDocumentationCapture') {
+    doLast {
+        def compiler = tasks.named('compileGroovy').get()
+        assert pluginManager.hasPlugin('com.blackbuild.annodocimal.groovy-plugin')
+        assert compiler.groovyOptions.optimizationOptions.get('groovydoc')
+        assert compiler.groovyOptions.parameters
+        def providers = compiler.classpath.files.findAll { it.name == 'anno-docimal-global-ast-1.0.2.jar' }
+        assert providers.size() == 1
+        def provider = providers.first()
+        new java.util.jar.JarFile(provider).withCloseable { jar ->
+            def service = jar.getJarEntry('META-INF/services/org.codehaus.groovy.transform.ASTTransformation')
+            def capture = 'com.blackbuild.annodocimal.global.ast.InlineJavadocsGlobalTransformation'
+            assert service != null
+            def transformations = jar.getInputStream(service).withCloseable { it.getText('UTF-8').readLines() }
+            assert transformations.contains(capture)
+            println "Documentation capture: ${provider.name} supplies ${capture}"
+        }
+    }
+}
+"""
     (directory / "src/main/groovy").mkdir(parents=True)
     (directory / "src/main/groovy/Models.groovy").write_text(HEADER + source)
     if product:
@@ -179,7 +205,11 @@ render(ConfigMap) { metadata { name applicationName } }
         run(args, f"{name}-{version}-producer-reject", *gradle, "verifyPackageAssembly", expected=1,
             contains=("requires retained input names",), render_failure=False)
         return directory / "build/distributions" / f"{name}-package-{product['version']}.zip"
-    run(args, f"{name}-{version}-build", *gradle, "publishToMavenLocal", *(["generateRenderGdsl"] if product and app else []))
+    tasks = ["verifyDocumentationCapture"] if documentation else []
+    tasks += ["publishToMavenLocal"]
+    if product and app:
+        tasks += ["generateRenderGdsl"]
+    run(args, f"{name}-{version}-build", *gradle, *tasks)
     if not product:
         return args.repository.joinpath(*GROUP.split("."), name, version, f"{name}-{version}.jar")
     filename = f"{name}-package-{product['version']}.zip"
@@ -358,10 +388,18 @@ def prepare_products(args):
         ++constructions
     }
 }
+
+final class RecordsSelection {
+    RecordsSelection(@Requires('unrelated') KafkaFacts auxiliary,
+                     @Requires(from = 'publicationKey') AuditFacts database) {
+        assert !Boolean.getBoolean('schelm.qualify.noSelectedConstruction')
+    }
+}
 """ if version == "2.0" else ""
         project(args, "records-supplier", version, f"""package records.supplier
 import records.AuditFacts
 import com.blackbuild.klum.ast.DSL
+import io.schelm.api.KafkaFacts
 import io.schelm.binding.*
 {"import io.schelm.projection.*" if supplier_view else ""}
 final class RecordsSupplier {{
@@ -369,19 +407,20 @@ final class RecordsSupplier {{
     {audit}
 }}
 {supplier_view}
-""", [f"{GROUP}:records-contract:1.0"], canvas=bool(supplier_view))
+""", [f"{GROUP}:records-contract:1.0"], canvas=bool(supplier_view), documentation=bool(supplier_view))
 
     application = {}
     order_views = [dict(type="records.apps.Checked"),
                    dict(type="records.supplier.RecordsView", mount="records", sourceMember="records"),
-                   dict(type="records.supplier.RecordsView", mount="primaryRecords", sourceMember="primaryRecords")]
+                   dict(type="records.supplier.RecordsView", mount="primaryRecords", sourceMember="primaryRecords"),
+                   dict(type="records.supplier.RecordsSelection", mount="recordsSelection", sourceMember="primaryRecords")]
     for name, app_version, supplier in [("orders", ORDERS_VERSION, "2.0"), ("billing", "1.0", "1.0")]:
         info = definition("application", name, app_version, "records.apps.Orders")
         if name == "orders":
             info["views"] = order_views
         application[name] = project(args, name, app_version, app_source(name == "orders"),
                                     [f"{GROUP}:records-supplier:{supplier}", f"{GROUP}:records-contract:1.0"],
-                                    info)
+                                    info, documentation=name == "orders")
         with ZipFile(application[name]) as archive:
             descriptor = yaml.safe_load(archive.read("package.yaml"))
             requirement = descriptor["requiresContracts"][CONTRACT]
@@ -395,13 +434,16 @@ final class RecordsSupplier {{
                     for index, view in enumerate(order_views)]
                 supplier_jar = args.repository.joinpath(*GROUP.split("."), "records-supplier/2.0/records-supplier-2.0.jar")
                 assert archive.read("lib/records-supplier-2.0.jar") == supplier_jar.read_bytes()
+                for member in (descriptor["preparation"]["jar"], "lib/records-supplier-2.0.jar"):
+                    with ZipFile(io.BytesIO(archive.read(member))) as implementation:
+                        assert not any(name.endswith((".groovy", ".java")) for name in implementation.namelist())
         gdsl = list((args.output / "producers" / f"{name}-{app_version}" / "build").rglob("schelm-render.gdsl"))
         assert len(gdsl) == 1 and "def environmentType = 'io.schelm.api.Environment'" in gdsl[0].read_text()
 
     frozen = application["orders"].read_bytes()
     bad_metadata = dict(definition("application", "orders", ORDERS_VERSION, "records.apps.Orders"), views=order_views)
     application["no-retained-names"] = project(args, "no-retained-names", ORDERS_VERSION, app_source(True),
-        [f"{GROUP}:records-supplier:2.0", f"{GROUP}:records-contract:1.0"], bad_metadata, retain_names=False)
+        [f"{GROUP}:records-supplier:2.0", f"{GROUP}:records-contract:1.0"], bad_metadata, retain_names=False, documentation=True)
     operators = {}
     for name, identity, version, root, group, member, contract_version in [
             ("a1", "standard-ops", "1.0", "StandardStage", "Databases", "databases", "1.0"),
