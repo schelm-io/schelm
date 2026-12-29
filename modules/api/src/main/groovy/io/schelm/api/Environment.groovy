@@ -6,6 +6,7 @@ import com.blackbuild.klum.ast.Field
 import com.blackbuild.klum.ast.FieldType
 import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.layer3.Cluster
+import io.schelm.binding.Provides
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 
@@ -70,7 +71,8 @@ abstract class Environment {
         Class<?> environmentType = getClass()
         getDirectFacts().findResults { key, fact ->
             if (fact == null) return null
-            // The Cluster nominates a field. Its declared contract and field name are the stock advertisement.
+            // An annotated Fact defines its own keys. Stock fields advertise their declared contract and field name.
+            if (fact.getClass().getDeclaredAnnotationsByType(Provides).length > 0) return FactEntry.model(key, fact, [key])
             Class<?> type = environmentType
             while (type != null && type != Environment) {
                 def field = type.declaredFields.find { it.name == key && Fact.isAssignableFrom(it.type) }

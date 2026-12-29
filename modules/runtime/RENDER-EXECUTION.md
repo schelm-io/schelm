@@ -107,6 +107,9 @@ RenderScripts declare shared values on explicitly typed, top-level locals
 through `io.schelm.binding.Provides` and `Requires`.
 
 ```groovy
+import io.schelm.binding.Provides
+import io.schelm.binding.Requires
+
 // Selected provider
 @Requires('standard-supplier/kafka-inputs') KafkaRenderInputs kafka
 @Provides('standard-supplier/neutral-config')
@@ -120,11 +123,10 @@ A key uses its exact contract Class and name. Each address has one provider
 in the render scope. Several contracts can use the same name. The contract defaults
 to the local type. An explicit `type` allows a narrower provider local or a
 wider consumer local. Dependencies are validated before any body runs.
-Every requirement needs a unique provider at a strictly earlier descriptor
-position. A different Class with the same binary name cannot satisfy it.
-A joint Package can contribute checked AppOp provisions as initial values.
-They use the render address space, are ready for the first selected entry,
-and keep their preparation origin. Prepared default keys use the same
+A requirement resolves to a checked initial AppOp export or to a unique
+provider at a strictly earlier descriptor position. Exact Class identity
+applies even when two classes have the same binary name. Checked exports use
+the render address space and keep their preparation origin. Prepared default keys use the same
 `RunKey.forType` rules as ordinary providers.
 An Application can select a replacement provider with the same contract.
 

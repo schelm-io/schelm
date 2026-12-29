@@ -21,6 +21,7 @@ import io.schelm.renderplan.RendererCatalog
 import io.schelm.renderplan.SourceSelection
 import io.schelm.renderscript.fixtures.DatabaseProvider
 import io.schelm.renderscript.fixtures.DatabaseProvider.DatabaseDetails
+import io.schelm.renderscript.fixtures.MisplacedRequiresCanvas
 import java.nio.file.Files
 import java.nio.file.Path
 import org.codehaus.groovy.control.MultipleCompilationErrorsException
@@ -370,6 +371,25 @@ class ProvidesSpec extends Specification {
         canvas           | diagnostic
         NarrowCanvas     | 'of type java.lang.String cannot accept shared contract java.lang.CharSequence'
         EmptyNamedCanvas | 'expected a qualified key name'
+    }
+
+    def 'a Requires annotation on a Script Canvas constructor parameter fails admission'() {
+        given:
+        List<String> events = []
+        def plan = prepare("""
+            import ${MisplacedRequiresCanvas.name}
+            @Project MisplacedRequiresCanvas view
+            events << 'body'
+        """)
+
+        when:
+        new RenderExecutor().execute(plan, [source: 'from binding', events: events])
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == DECLARATION
+        failure.cause.message.contains('must declare @Requires on its Canvas donor field')
+        events.empty
     }
 
     def 'each reached Canvas site constructs at its declaration from current references on every invocation'() {

@@ -121,9 +121,15 @@ schelmPackage {{
 """
         shared = f"['{CONTRACT}': [artifact: '{contract}', types: ['{API}']]]"
         if app:
-            build += f"""
+            declare_contract = product.get("declareContract", True)
+            if declare_contract:
+                build += f"""
     contractRequirements = {shared}
     contractCompileClasspath(configurations.compileClasspath)
+"""
+            else:
+                build += f"    project.dependencies.add('compileOnly', '{contract}')\n"
+            build += f"""
     schema.preparation = {preparation}
     schema.renderer = [script: [:]]
     schema.scripts = [directory: 'render', entries: ['records.render.groovy']]
@@ -138,7 +144,7 @@ schelmRender {{ ideGdsl = true }}
 """
             scripts = directory / "src/main/render"
             scripts.mkdir(parents=True)
-            (scripts / "records.render.groovy").write_text(HEADER + (APP_SCRIPT if joint else '''
+            (scripts / "records.render.groovy").write_text(HEADER + (APP_SCRIPT if joint and declare_contract else '''
 import io.schelm.manifests.kubernetes.configuration.ConfigMap
 String applicationName = model.name
 render(ConfigMap) { metadata { name applicationName } }
@@ -178,12 +184,14 @@ def run(args, label, *command, expected=0, contains=(), render_failure=True, env
     return result.stdout
 
 
-def app_source(audit):
+def app_source(audit, use_supplier=True):
     check = """
         AuditFacts archive = bindings.mount('records', 'records').require('audit', 'archive', null, AuditFacts)
         assert selected.facts.values().any { it.is(archive) }
         RecordsSupplier.checkArchive(archive)
 """ if audit else ""
+    supplier_import = "import records.supplier.RecordsSupplier" if use_supplier else ""
+    supplier_witness = f"assert RecordsSupplier.release() == '{'2.0' if audit else '1.0'}'" if use_supplier else ""
     return f"""package records.apps
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.*
@@ -191,7 +199,7 @@ import io.schelm.renderer.AppOpPreparer
 import io.schelm.binding.Provides
 import jakarta.validation.constraints.NotBlank
 import records.AuditFacts
-import records.supplier.RecordsSupplier
+{supplier_import}
 
 @DSL class Orders extends Application {{
     @NotBlank String name
@@ -205,7 +213,7 @@ final class Preparer implements AppOpPreparer<Orders, Environment> {{
         assert primary.class.protectionDomain.codeSource.location == selected.class.protectionDomain.codeSource.location
         assert AuditFacts.is(Class.forName(AuditFacts.name, false, Thread.currentThread().contextClassLoader))
         assert new File(AuditFacts.protectionDomain.codeSource.location.toURI()).name == 'records-contract-1.0.jar'
-        assert RecordsSupplier.release() == '{'2.0' if audit else '1.0'}'
+        {supplier_witness}
         {check}
         new Checked(primary)
     }}
@@ -324,6 +332,14 @@ final class RecordsSupplier {{
     application["inventory-only"] = project(args, "inventory-only", ORDERS_VERSION, app_source(False),
                 [f"{GROUP}:records-supplier:1.0", f"{GROUP}:records-contract:1.0"],
                 definition("application", "orders", ORDERS_VERSION, "records.apps.Orders"), joint=False)
+    unadmitted = definition("application", "orders", ORDERS_VERSION, "records.apps.Orders")
+    unadmitted["declareContract"] = False
+    application["unadmitted"] = project(args, "unadmitted", ORDERS_VERSION, app_source(False, use_supplier=False),
+                                        product=unadmitted)
+    with ZipFile(application["unadmitted"]) as archive:
+        descriptor = yaml.safe_load(archive.read("package.yaml"))
+        assert not descriptor.get("requiresContracts")
+        assert not any("records-contract" in name for name in descriptor["jars"])
     reject_alternate_variant(args, c1)
     return application, operators, frozen
 
@@ -1111,6 +1127,11 @@ def exercise(args, cli, apps, operators, frozen):
     assert (old / "published/billing/application.yaml").read_bytes() == (
         args.output / "a2/published/billing/application.yaml").read_bytes()
     assert apps["orders"].read_bytes() == frozen
+    unadmitted = checkout_for(args, "unadmitted-contract", apps["unadmitted"], operators["b1"])
+    run(args, "unadmitted-contract-resolve", cli, "resolve", unadmitted, "--deployment", "orders")
+    run(args, "unadmitted-contract-render", cli, "render", unadmitted, "--deployment", "orders", "-e", "test",
+        expected=5, contains=("APP_OP_PREPARATION", "UNADMITTED_CONTRACT", API))
+    assert not list((unadmitted / "published").rglob("*.yaml"))
     zero = checkout_for(args, "zero-consumers", apps["inventory-only"], operators["b1"])
     deployment = zero / "deployments/orders/schelm.yaml"
     config = yaml.safe_load(deployment.read_text())

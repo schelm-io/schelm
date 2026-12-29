@@ -60,7 +60,8 @@ final class RunCatalog {
 
     static String wrongContract(List<? extends BindingIndex.Candidate<?>> candidates) {
         var contracts = candidates.stream().limit(4).map(candidate -> candidate.address().contract().getName()).toList();
-        return "Provider's declared class has a different Class identity; available contracts " + contracts;
+        String detail = "Provider's declared class " + contracts.getFirst() + " has a different Class identity";
+        return candidates.size() == 1 ? detail : detail + "; available contracts " + contracts;
     }
 
     boolean onOwnerThread() { return Thread.currentThread() == owner; }
@@ -119,11 +120,12 @@ final class RunCatalog {
         validateKey(active, operation, key);
         var slot = slots.get(key);
         if (slot == null) {
-            var alternatives = slots.named(key.name());
+            ValueOrigin provider = providerOrigin(key);
+            var alternatives = provider == null ? slots.named(key.name()) : List.<BindingIndex.Candidate<Slot>>of();
             if (!alternatives.isEmpty())
                 throw active.reject(operation, key, alternatives.getFirst().value().registration,
-                        providerOrigin(key), wrongContract(alternatives), null);
-            throw active.reject(operation, key, null, providerOrigin(key), "Value is unregistered", null);
+                        null, wrongContract(alternatives), null);
+            throw active.reject(operation, key, null, provider, "Value is unregistered", null);
         }
         return slot;
     }

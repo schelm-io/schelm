@@ -12,10 +12,13 @@ import io.schelm.api.Fact
 import io.schelm.api.FactEntry
 import io.schelm.api.FactInventory
 import io.schelm.api.FactProvider
+import io.schelm.api.FactPublicationFailure
 import io.schelm.api.ModelFileLoader
+import io.schelm.binding.ProvisionDeclarations
 import io.schelm.distribution.PackagedSchemas
 import io.schelm.distribution.PreparedProduct
 import io.schelm.distribution.PackageVerificationException
+import io.schelm.renderexec.PreparedProvisionFailure
 import org.codehaus.groovy.runtime.InvokerHelper
 
 import java.lang.reflect.Modifier
@@ -72,8 +75,23 @@ final class OperationsModels {
         }
         Root stage = root(environment, loader)
         if (!stage.keyed()) throw new IllegalArgumentException('Environment requires a keyed factory')
+        admitProvisions(environment, sources.environment(), false)
+        (sources.shared() + sources.stage()).each { fragment ->
+            Root selected = fragments[fragment.alias()]
+            if (selected == null) throw new IllegalArgumentException("Unknown Operator fragment alias: ${fragment.alias()}")
+            admitProvisions(selected.type(), fragment.source(), roles[fragment.alias()] == 'fact')
+        }
         def override = sources.overlay() == null ? null : overlay(product, environment, loader)
         new OperationsModels(stage, fragments, roles, override)
+    }
+
+    private static void admitProvisions(Class<?> type, File source, boolean fact) {
+        try {
+            if (fact) ProvisionDeclarations.self(type)
+            else ProvisionDeclarations.getters(type)
+        } catch (PreparedProvisionFailure failure) {
+            throw new FactPublicationFailure(failure.message, source.path, null, failure)
+        }
     }
 
     /** Link without initialization to check the same compiled Builder contract during schema export. */

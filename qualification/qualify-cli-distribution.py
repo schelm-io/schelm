@@ -199,7 +199,13 @@ def qualify_yaml_databases(run, work, repository):
     project.update(
         shared=[{"path": "inventory/main.database.yaml", "key": "pg-main"},
                 {"path": "inventory/audit.database.yaml", "key": "pg-audit"}],
-        stages={"test": {"environment": "models/test.yaml"}},
+        stages={
+            "test": {"environment": "models/test.yaml"},
+            "prod": {"environment": "models/test.yaml", "fragments": [
+                {"path": "inventory/prod.database.yaml", "key": "pg-main", "replaces": ["pg-main"]},
+                {"path": "inventory/dedicated.database.yaml", "key": "pg-dedicated"},
+            ]},
+        },
     )
     descriptor["operationsProject"] = "ops.schelm.yaml"
     descriptor_path.write_text(yaml.safe_dump(descriptor))
@@ -217,6 +223,9 @@ def qualify_yaml_databases(run, work, repository):
     (inventory / "main.database.yaml").write_text(yaml.safe_dump(main))
     (inventory / "audit.database.yaml").write_text(yaml.safe_dump(
         {"keys": ["auditDatabase"], "host": "pg-audit.internal", "port": 5432}))
+    (inventory / "prod.database.yaml").write_text(yaml.safe_dump(dict(main, host="pg-main.prod.internal")))
+    (inventory / "dedicated.database.yaml").write_text(yaml.safe_dump(
+        {"keys": ["production.dedicated"], "host": "pg-dedicated.prod.internal", "port": 6432}))
     run("database-resolve", "resolve", relative)
     lock = (checkout / "schelm.lock").read_bytes()
     run("database-schemas", "schemas", relative)
@@ -233,12 +242,27 @@ def qualify_yaml_databases(run, work, repository):
         with zipfile.ZipFile(BytesIO(archive.read(fragment["jar"]))) as implementation:
             assert (schemas / resource).read_bytes() == implementation.read(f"META-INF/schelm/json-schema/{resource}")
     run("database-validate", "ops", "validate", relative, "-e", "test")
-    result = run("database-render", "render", relative, "-e", "test")
-    config, = [item for item in yaml.safe_load_all(result.stdout) if item["kind"] == "ConfigMap"]
-    endpoint = yaml.safe_load(config["data"]["application.yaml"])["order"]["database"]
-    assert endpoint == {"host": "pg-main.internal", "port": 5432}
+    def render_endpoint(label, stage):
+        result = run(label, "render", relative, "-e", stage)
+        config, = [item for item in yaml.safe_load_all(result.stdout) if item["kind"] == "ConfigMap"]
+        return yaml.safe_load(config["data"]["application.yaml"])["order"]["database"]
+
+    test = render_endpoint("database-render-test", "test")
+    assert test == {"host": "pg-main.internal", "port": 5432}
+    prod = render_endpoint("database-render-replacement", "prod")
+    assert prod == {"host": "pg-main.prod.internal", "port": 5432}
+    assignment = "assignments/orders-prod.yaml"
+    (checkout / "assignments").mkdir()
+    (checkout / assignment).write_text(yaml.safe_dump({"roles": {"database": "pg-dedicated"}}))
+    descriptor["models"]["factAssignments"] = {"prod": assignment}
+    descriptor_path.write_text(yaml.safe_dump(descriptor))
+    assigned = render_endpoint("database-render-assignment", "prod")
+    assert assigned == {"host": "pg-dedicated.prod.internal", "port": 6432}
+    assert render_endpoint("database-render-test-replay", "test") == test
     assert (checkout / "schelm.lock").read_bytes() == lock
-    return {"packages": packages, "schemaSha256": sha256((schemas / resource).read_bytes()), "endpoint": endpoint}
+    return {"packages": packages, "schemaSha256": sha256((schemas / resource).read_bytes()),
+            "test": test, "prodReplacement": prod, "prodAssignment": assigned}
+
 
 
 def qualify(archive, jar, repository, output):

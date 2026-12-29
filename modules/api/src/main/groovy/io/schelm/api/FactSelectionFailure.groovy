@@ -3,7 +3,7 @@ package io.schelm.api
 
 /** Safe diagnostic fields for selection between two already completed Models. */
 final class FactSelectionFailure extends IllegalArgumentException {
-    enum Reason { MISSING, AMBIGUOUS, WRONG_TYPE, CONFLICT, UNKNOWN_ROLE }
+    enum Reason { MISSING, AMBIGUOUS, WRONG_TYPE, CONFLICT, UNKNOWN_ROLE, UNADMITTED_CONTRACT }
 
     final Reason reason
     final String role

@@ -4,6 +4,8 @@ package io.schelm.api
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import io.schelm.renderexec.RunKey
 
+import java.util.function.Predicate
+
 /** Invocation-local named selection over the original Facts of one completed Environment. */
 final class FactBindings {
     private final Environment environment
@@ -11,24 +13,26 @@ final class FactBindings {
     private final FactAssignments authored
     private final Map<String, String> assignments
     private final Set<String> claimed
+    private final Predicate<Class<?>> admittedContract
     private final String scope
     private final String domainPrefix
 
     static FactBindings forPackage(Environment environment, String packageId, FactAssignments authored,
-                                   String environmentSource = null) {
+                                   String environmentSource = null, Predicate<Class<?>> admittedContract = { Class<?> type -> true }) {
         if (authored != null && authored.applicationId != packageId)
             throw new IllegalArgumentException('Fact assignments belong to a different Application')
         new FactBindings(environment, environment.factInventory(environmentSource), authored, Map.copyOf(authored?.roles ?: [:]),
-            new LinkedHashSet<String>(), '', '')
+            new LinkedHashSet<String>(), admittedContract, '', '')
     }
 
     private FactBindings(Environment environment, FactInventory inventory, FactAssignments authored, Map<String, String> assignments, Set<String> claimed,
-                         String scope, String domainPrefix) {
+                         Predicate<Class<?>> admittedContract, String scope, String domainPrefix) {
         this.environment = environment
         this.inventory = inventory
         this.authored = authored
         this.assignments = assignments
         this.claimed = claimed
+        this.admittedContract = admittedContract
         this.scope = scope
         this.domainPrefix = domainPrefix
     }
@@ -36,7 +40,7 @@ final class FactBindings {
     /** Give a Supplier its own role namespace without changing any Model's ownership. */
     FactBindings mount(String roleScope, String providerPath) {
         requireSegment(roleScope)
-        new FactBindings(environment, inventory, authored, assignments, claimed, scope + roleScope + '.', domainPrefix + providerPath + '/')
+        new FactBindings(environment, inventory, authored, assignments, claimed, admittedContract, scope + roleScope + '.', domainPrefix + providerPath + '/')
     }
 
     public <T> T require(String localRole, String relativePath, Domain domain, Class<T> contract,
@@ -54,9 +58,11 @@ final class FactBindings {
         requireSegment(localRole)
         String role = scope + localRole
         String path = domainPrefix + relativePath
+        String assigned = assignments[role]
+        if (!admittedContract.test(contract))
+            throw failure(FactSelectionFailure.Reason.UNADMITTED_CONTRACT, role, path, domain, assigned, environment, contract, [])
         List<FactInventory.Publication> eligible = inventory.advertising(contract)
         List<String> choices = eligible.collect { it.handle() }.unique().sort()
-        String assigned = assignments[role]
         if (claimed.contains(role))
             throw failure(FactSelectionFailure.Reason.CONFLICT, role, path, domain, assigned, environment, contract, choices)
 

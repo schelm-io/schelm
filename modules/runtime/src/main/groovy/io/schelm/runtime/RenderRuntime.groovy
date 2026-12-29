@@ -4,12 +4,14 @@ package io.schelm.runtime
 import io.schelm.artifact.ArtifactSnapshot
 import io.schelm.api.Application
 import io.schelm.api.Environment
+import io.schelm.api.Fact
 import io.schelm.api.FactAssignments
 import io.schelm.api.FactBindings
 import io.schelm.api.ModelFileLoader
 import io.schelm.api.PackageMetadata
 import io.schelm.renderer.ApplicationPackageRenderer
 import io.schelm.renderer.PackageRenderContext
+import io.schelm.distribution.PackageResolver
 import io.schelm.distribution.PreparedProduct
 
 /** Renders with resolved package artifacts and model sources. */
@@ -63,6 +65,9 @@ final class RenderRuntime {
                 // Validate every declared root's defining artifact before renderer construction or Model evaluation.
                 PackageRendererLoader.requireRootSource(applicationType, applicationProduct.role('applicationJar'), 'applicationJar')
                 def operationsModels = OperationsModels.admit(operatorProduct, loader, operationsSources)
+                Set<Class<?>> admittedContracts = PackageResolver.admittedContractTypes(applicationProduct, operatorProduct)
+                    .collect { Class.forName(it, false, loader) }.toSet()
+                def apiSource = Fact.protectionDomain.codeSource.location
                 PackageRendererLoader.requireTargetSelection(applicationProduct.targetOwners(), renderContext.targetOwners())
                 PackageRendererLoader.requireTargetSources(applicationProduct, loader)
 
@@ -88,7 +93,10 @@ final class RenderRuntime {
                 FactAssignments assignments = assignmentSource == null ? null : ModelFileLoader.fromMap(
                     FactAssignments, ModelFileLoader.readYaml(assignmentSource), assignmentSource.absolutePath, applicationPackage.id)
                 stage = ModelRenderFailure.Stage.FACT_INVENTORY
-                FactBindings bindings = FactBindings.forPackage(selected, applicationPackage.id, assignments, environmentSource.absolutePath)
+                FactBindings bindings = FactBindings.forPackage(selected, applicationPackage.id, assignments, environmentSource.absolutePath) { Class<?> contract ->
+                    contract.classLoader == null || contract.classLoader == ClassLoader.platformClassLoader ||
+                        contract.protectionDomain.codeSource?.location == apiSource || admittedContracts.contains(contract)
+                }
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.APPLICATION_MODEL
                 Application application = ModelFileLoader.load(applicationType, applicationSource, inputContext, null, loader)

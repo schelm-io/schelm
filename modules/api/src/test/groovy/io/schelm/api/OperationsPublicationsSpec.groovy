@@ -35,6 +35,24 @@ class OperationsPublicationsSpec extends Specification {
         wrongType.reason == FactSelectionFailure.Reason.WRONG_TYPE
     }
 
+    def 'an annotated direct Fact keeps its handle and advertises its authored aliases'() {
+        given:
+        def selected = ModelFileLoader.fromMap(PublicationEnvironment,
+            [inlineDatabase: [host: 'inline.test', keys: ['inline.database']]], 'stages/test.yaml', 'test')
+        def bindings = FactBindings.forPackage(selected, 'orders', null)
+
+        expect:
+        selected.facts['inlineDatabase'].is(selected.inlineDatabase)
+        bindings.require('database', 'database', null, PostgresFacts, 'inline.database').is(selected.inlineDatabase)
+
+        when:
+        bindings.require('handle', 'database', null, PostgresFacts, 'inlineDatabase')
+
+        then:
+        def failure = thrown(FactSelectionFailure)
+        failure.reason == FactSelectionFailure.Reason.MISSING
+    }
+
     def 'unique selection distinguishes equal-valued original Facts offered under different keys'() {
         given:
         def first = PostgresFacts.Create.With(host: 'database.test')
@@ -159,4 +177,6 @@ class AliasGroup implements FactProvider {
     PostgresFacts getPublishedServer() { server }
 }
 
-@DSL class PublicationEnvironment extends Environment {}
+@DSL class PublicationEnvironment extends Environment {
+    AliasPostgres inlineDatabase
+}

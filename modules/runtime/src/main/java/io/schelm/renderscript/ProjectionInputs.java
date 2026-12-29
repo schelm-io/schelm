@@ -45,6 +45,8 @@ final class ProjectionInputs {
         var ordered = new ArrayList<Input>();
         var mapped = new HashSet<Field>();
         for (var parameter : constructor.getParameters()) {
+            if (parameter.isAnnotationPresent(Requires.class))
+                throw new IllegalArgumentException(type.getName() + " must declare @Requires on its Canvas donor field");
             Field field;
             try {
                 field = type.getDeclaredField(parameter.getName());
