@@ -22,14 +22,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 import static io.schelm.renderexec.PreparedProvisionFailure.Reason.*;
 
 /** Inspects intentional publications on a selected owner and reads its completed original. */
 public final class ProvisionDeclarations {
-    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]{0,127}");
-
     private ProvisionDeclarations() {}
 
     public record Declaration(Class<?> contract, String name, Method selector, Method getter, String relationship) {
@@ -168,20 +165,8 @@ public final class ProvisionDeclarations {
     }
 
     private static Method selector(Class<?> owner, String property, Declaration declaration) {
-        if (!IDENTIFIER.matcher(property).matches()) throw declaration.failure(INVALID_SELECTOR);
-        String getterName = "get" + Character.toUpperCase(property.charAt(0)) + property.substring(1);
-        // Keep the property name case-sensitive, including JavaBeans acronyms.
-        String beanName = Character.isUpperCase(getterName.charAt(3)) && getterName.length() > 4
-                && Character.isUpperCase(getterName.charAt(4)) ? getterName.substring(3)
-                : Character.toLowerCase(getterName.charAt(3)) + getterName.substring(4);
-        if (!beanName.equals(property)) throw declaration.failure(INVALID_SELECTOR);
-        List<Method> candidates = Arrays.stream(owner.getMethods())
-                .filter(method -> method.getName().equals(getterName) && method.getParameterCount() == 0
-                        && !method.isBridge() && !method.isSynthetic())
-                .toList();
-        if (candidates.size() != 1 || !publicInstance(candidates.getFirst()))
-            throw declaration.failure(INVALID_SELECTOR);
-        Method method = candidates.getFirst();
+        Method method = BindingNames.propertyGetter(owner, property);
+        if (method == null) throw declaration.failure(INVALID_SELECTOR);
         if (method.getReturnType() == String.class) return method;
         if (!Collection.class.isAssignableFrom(method.getReturnType())
                 || !resolvedCollection(owner, method, Map.of()))

@@ -2,7 +2,6 @@
 package io.schelm
 
 import io.schelm.api.FactBindings
-import io.schelm.api.FactSelectionFailure
 import io.schelm.api.ModelFileLoader
 import io.schelm.api.ResourceClass
 import io.schelm.api.ResourceClassDefinition
@@ -11,6 +10,7 @@ import io.schelm.order.OrderApplication
 import io.schelm.order.OrderAppOp
 import io.schelm.order.OrderPreparer
 import io.schelm.order.OrderPackage
+import io.schelm.order.OrderSettings
 import spock.lang.Specification
 
 class OrderModelSpec extends Specification {
@@ -84,20 +84,6 @@ class OrderModelSpec extends Specification {
         }
     }
 
-    def 'Order checks the Operations audit Fact even when its configuration does not consume it'() {
-        given:
-        def app = ModelFileLoader.load(OrderApplication, source('order-model', 'application.acme-order-application.yaml'))
-        def selected = OpsEnvironment.Create.With('test') { database { host 'database.test'; port 5432 } }
-
-        when:
-        prepare(app, selected)
-
-        then:
-        def failure = thrown(FactSelectionFailure)
-        failure.reason == FactSelectionFailure.Reason.MISSING
-        failure.role == 'auditDatabase'
-    }
-
     private void loadModel() {
         def application = ModelFileLoader.load(OrderApplication,
             source('order-model', 'application.acme-order-application.yaml'))
@@ -107,7 +93,8 @@ class OrderModelSpec extends Specification {
 
     private static OrderAppOp prepare(OrderApplication app, OpsEnvironment selected) {
         new OrderPreparer().prepare(OrderPackage.METADATA, app, selected,
-            FactBindings.forPackage(selected, OrderPackage.METADATA.id, null))
+            FactBindings.forPackage(selected, OrderPackage.METADATA.id, null)
+                .withViews(['': new OrderSettings(app, selected.database, selected.auditDatabase)]))
     }
 
     private static File source(String module, String name) {

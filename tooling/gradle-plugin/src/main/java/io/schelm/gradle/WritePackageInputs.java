@@ -89,8 +89,35 @@ public abstract class WritePackageInputs extends DefaultTask {
         if (roots instanceof Map<?, ?> fields)
             declareSchemas(fields.get("fragments"), selected, "roots.fragments", true);
         declareSchemas(descriptor.get("inputs"), selected, "inputs", false);
+        declareViewOwners(descriptor.get("preparation"), selected);
         write(getDescriptorInput().get().getAsFile(), JsonOutput.toJson(descriptor));
         write(getEvidenceFile().get().getAsFile(), JsonOutput.toJson(evidence));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void declareViewOwners(Object preparation, Map<String, File> selected) throws java.io.IOException {
+        if (!(preparation instanceof Map<?, ?> fields) || !(fields.get("views") instanceof List<?> views)) return;
+        Map<String, String> owners = new HashMap<>();
+        for (Object view : views) {
+            if (!(view instanceof Map<?, ?> declaration) || !(declaration.get("type") instanceof String type))
+                throw new GradleException("preparation.views needs typed declarations");
+            if (declaration.containsKey("jar"))
+                throw new GradleException("preparation.views defining JARs come from the selected bundled artifacts");
+            String owner = owners.get(type);
+            if (owner == null) {
+                String classEntry = type.replace('.', '/') + ".class";
+                for (var artifact : selected.entrySet()) {
+                    try (ZipFile jar = new ZipFile(artifact.getValue())) {
+                        if (jar.getEntry(classEntry) == null) continue;
+                        if (owner != null) throw new GradleException("Ambiguous bundled defining JAR for preparation view " + type);
+                        owner = artifact.getKey();
+                    }
+                }
+                if (owner == null) throw new GradleException("Missing bundled defining JAR for preparation view " + type);
+                owners.put(type, owner);
+            }
+            ((Map<String, Object>) declaration).put("jar", owner);
+        }
     }
 
     /** Resolve resources in the exact bundled member named by each typed declaration. */

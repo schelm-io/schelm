@@ -397,4 +397,9 @@ upstream KlumAST #1110 owns the native Spock coordinate repair.
 An Application descriptor explicitly sets `preparation: [mode: 'trivial']`
 or declares a joint preparer with `preparation: [mode: 'joint', type: 'example.DeploymentPreparer']`.
 Select the joint preparer's exact bundled JAR through `preparationOwner`.
+Select always-required views by adding `views` under `preparation`, for example
+`views: [[type: 'example.RecordsView', mount: 'archive', sourceMember: 'archive']]`.
+The plugin derives the defining JAR for each type from the bundled artifacts.
+The Package verifier checks the compiled constructor and source shape before
+publication. Retain the constructor parameter names in the view's own build.
 See [AppOp preparation and provisions](../../docs/contracts/script-package-renderer.md#appop-preparation-and-provisions).

@@ -141,6 +141,9 @@ public record ProductDescriptor(PackageSchema schema) {
     public String environmentType() { return schema.getRoots().getEnvironment() == null ? null : schema.getRoots().getEnvironment().getType(); }
     @SuppressWarnings("java:S2583") // A valid Operator Package has no preparation declaration.
     public String preparerType() { return schema.getPreparation() == null ? null : schema.getPreparation().getType(); }
+    public List<PreparationView> preparationViews() {
+        return schema.getPreparation() == null ? List.of() : schema.getPreparation().getViews();
+    }
     public boolean scriptRenderer() { return schema.getRenderer() != null && schema.getRenderer().getScript() != null; }
     public String scriptBundle() { return scriptRenderer() ? schema.getRenderer().getScript().getBundle() : null; }
     public String renderEntryPoint() { return schema.getRenderer() == null ? null : schema.getRenderer().getType(); }

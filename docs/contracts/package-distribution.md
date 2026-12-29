@@ -119,7 +119,11 @@ selected class's `@TargetResource` annotation, owned by its defining target
 library and qualified against original definitions. The Application selects
 types without a separate scope mapping; GVK does not determine scope.
 There is no renderer JAR role in Script mode. Defining-artifact obligations remain
-for every actual Model, preparer and target class. The complete emitted
+for every actual Model, preparer and target class. Joint preparation may also
+declare an ordered `views` list. Each occurrence declares a view `type` and its
+exact defining `jar`, with an optional role `mount` and an optional directly
+owned Model `sourceMember`. Omitted mounts denote the root role scope.
+The complete emitted
 Order/Worker descriptors are generated from their Package projects' build.gradle.
 See [the Script renderer contract](script-package-renderer.md) for the bounded
 bundle, target-registration and Supplier-text selection rules, and [independent Operations inputs](independent-operations.md).

@@ -80,7 +80,7 @@ class PackageSchema {
         def owners = targets*.jar
         assert owners.size() == owners.toSet().size(): 'Duplicate target owner group'
         owners.each { assert jars.contains(it): 'Target owner is not a declared member: ' + it }
-        ([roots.application?.jar, roots.environment?.jar, preparation?.jar, renderer?.jar] + inputs.values()*.jar + roots.fragments.values()*.jar + providesContracts.values()*.jar).findAll { it != null }.each {
+        ([roots.application?.jar, roots.environment?.jar, preparation?.jar, renderer?.jar] + (preparation?.views ?: [])*.jar + inputs.values()*.jar + roots.fragments.values()*.jar + providesContracts.values()*.jar).findAll { it != null }.each {
             assert jars.contains(it): 'Role jar is not a declared member: ' + it
         }
     }

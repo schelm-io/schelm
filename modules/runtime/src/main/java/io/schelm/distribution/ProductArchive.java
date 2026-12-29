@@ -293,6 +293,9 @@ public final class ProductArchive {
         for (var input : descriptor.inputs().values())
             if (!Objects.equals(input.getJar(), classes.get(input.getType().replace('.', '/') + ".class")))
                 throw invalid("Missing input type in its declared defining JAR", input.getName());
+        for (var view : descriptor.preparationViews())
+            if (!Objects.equals(view.getJar(), classes.get(view.getType().replace('.', '/') + ".class")))
+                throw invalid("Missing preparation view in its declared defining JAR", view.getType());
         for (var fragment : descriptor.schema().getRoots().getFragments().values())
             if (!Objects.equals(fragment.getJar(), classes.get(fragment.getType().replace('.', '/') + ".class")))
                 throw invalid("Missing fragment type in its declared defining JAR", fragment.getAlias());

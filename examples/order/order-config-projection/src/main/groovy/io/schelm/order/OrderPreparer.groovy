@@ -8,9 +8,8 @@ import io.schelm.supplier.SupplierKafkaProjection
 final class OrderPreparer implements AppOpPreparer<OrderApplication, Environment> {
     @Override
     OrderAppOp prepare(PackageMetadata metadata, OrderApplication application, Environment environment, FactBindings bindings) {
-        PostgresFacts database = bindings.require('database', 'database', application.database, PostgresFacts, 'database')
-        bindings.require('auditDatabase', 'database', application.database, PostgresFacts, 'auditDatabase')
+        OrderSettings settings = bindings.view(OrderSettings)
         def messaging = SupplierKafkaProjection.prepare(metadata, environment, application, bindings)
-        new OrderAppOp(application, environment, database, messaging)
+        new OrderAppOp(settings, environment, messaging)
     }
 }

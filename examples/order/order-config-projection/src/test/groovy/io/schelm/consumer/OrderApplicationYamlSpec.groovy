@@ -6,6 +6,7 @@ import io.schelm.order.OrderApplication
 import io.schelm.order.OrderPreparer
 import io.schelm.order.OrderPackage
 import io.schelm.order.OrderAppOp
+import io.schelm.order.OrderSettings
 import groovy.yaml.YamlSlurper
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -79,6 +80,7 @@ class OrderApplicationYamlSpec extends Specification {
             config { reservationTimeout Duration.ofSeconds(30); maximumOrderSize 100 }
         }
         new OrderPreparer().prepare(OrderPackage.METADATA, source, environment,
-            io.schelm.api.FactBindings.forPackage(environment, OrderPackage.METADATA.id, null))
+            io.schelm.api.FactBindings.forPackage(environment, OrderPackage.METADATA.id, null)
+                .withViews(['': new OrderSettings(source, environment.database, environment.auditDatabase)]))
     }
 }

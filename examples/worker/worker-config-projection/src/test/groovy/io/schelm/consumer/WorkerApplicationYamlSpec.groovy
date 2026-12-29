@@ -5,6 +5,7 @@ import io.schelm.ops.OpsEnvironment
 import io.schelm.worker.WorkerApplication
 import io.schelm.worker.WorkerPreparer
 import io.schelm.worker.WorkerPackage
+import io.schelm.supplier.KafkaService
 import groovy.yaml.YamlSlurper
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -33,7 +34,8 @@ class WorkerApplicationYamlSpec extends Specification {
 
         when:
         def application = new WorkerPreparer().prepare(WorkerPackage.METADATA, source, environment,
-            io.schelm.api.FactBindings.forPackage(environment, WorkerPackage.METADATA.id, null))
+            io.schelm.api.FactBindings.forPackage(environment, WorkerPackage.METADATA.id, null)
+                .withViews([services: new KafkaService(source.services, environment.messaging)]))
         def text = WorkerConfigEntriesProjection.applicationYaml(application)
         def data = WorkerConfigEntriesProjection.from(application)
         def config = new YamlSlurper().parseText(text)

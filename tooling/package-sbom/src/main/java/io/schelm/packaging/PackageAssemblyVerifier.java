@@ -4,8 +4,12 @@ package io.schelm.packaging;
 import io.schelm.distribution.ProductArchive;
 import io.schelm.distribution.ProductDescriptor;
 import io.schelm.distribution.ArtifactCoordinate;
+import io.schelm.runtime.PackageRendererLoader;
+import io.schelm.runtime.SelectedPreparation;
 
 import java.io.*;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.security.MessageDigest;
 import java.nio.file.*;
 import java.util.*;
@@ -39,6 +43,8 @@ public final class PackageAssemblyVerifier {
         Set<String> actualJars = new HashSet<>(), actualText = new HashSet<>();
         Set<String> bundledClasses = new HashSet<>(), providedClasses = new HashSet<>();
         Map<String, Path> contracts = new HashMap<>();
+        Map<String, Path> bundled = new HashMap<>();
+        List<Path> classpath = new ArrayList<>();
         String mode = "";
         Path renderDirectory = null;
         for (int i = 3; i < args.length; i++) {
@@ -59,6 +65,7 @@ public final class PackageAssemblyVerifier {
             if (mode.equals("--bundled")) {
                 String member = "lib/" + input.getFileName();
                 if (!actualJars.add(member)) throw new IllegalStateException("Ambiguous bundled JAR name: " + member);
+                bundled.put(member, input);
                 if (!Arrays.equals(Files.readAllBytes(input), contents.get(member)))
                     throw new IllegalStateException("Bundled JAR bytes changed: " + member);
                 bundledClasses.addAll(classes(input));
@@ -67,6 +74,7 @@ public final class PackageAssemblyVerifier {
                 if (mode.equals("--contract") && contracts.putIfAbsent(input.getFileName().toString(), input) != null)
                     throw new IllegalStateException("Ambiguous shared contract JAR filename");
             }
+            classpath.add(input);
         }
         Set<String> required = new HashSet<>();
         for (var entry : descriptor.requiresContracts().entrySet()) {
@@ -87,6 +95,7 @@ public final class PackageAssemblyVerifier {
             throw new IllegalStateException("Declared JARs differ from selected bundled closure");
         for (String name : bundledClasses) if (providedClasses.contains(name))
             throw new IllegalStateException("Bundled provided class " + name);
+        verifyPreparation(descriptor, bundled, contracts, classpath);
         Set<String> declaredText = new HashSet<>();
         for (var names : List.of(descriptor.scriptEntries(), descriptor.scriptHelpers()))
             for (String name : names) declaredText.add(descriptor.scriptDirectory() + "/" + name);
@@ -94,6 +103,28 @@ public final class PackageAssemblyVerifier {
             throw new IllegalStateException("Declared render text differs from supplied authoritative text");
         ProductSbom.verify(product, ProductSbom.readEvidence(Path.of(args[2])), renderDirectory);
         System.out.println("Qualified production ZIP preflight, original selected JAR/text bytes, product SBOM, provided exclusions and repeat assembly: " + product);
+    }
+
+    private static void verifyPreparation(ProductDescriptor descriptor, Map<String, Path> bundled, Map<String, Path> contracts,
+            List<Path> classpath) throws Exception {
+        if (descriptor.preparationViews().isEmpty()) return;
+        var urls = new ArrayList<URL>();
+        for (Path jar : classpath) urls.add(jar.toUri().toURL());
+        try (var loader = new URLClassLoader(urls.toArray(URL[]::new), PackageAssemblyVerifier.class.getClassLoader())) {
+            Class<?> application = Class.forName(descriptor.applicationType(), false, loader);
+            PackageRendererLoader.requireRootSource(application, bundled.get(descriptor.roleJar("applicationJar")), "applicationJar");
+            var admitted = new HashSet<Class<?>>();
+            for (var requirement : descriptor.requiresContracts().values()) {
+                Path owner = contracts.get(ArtifactCoordinate.parse(requirement.getArtifact()).fileName("jar"));
+                for (String type : requirement.getTypes()) {
+                    var anchor = Class.forName(type, false, loader);
+                    PackageRendererLoader.requireRootSource(anchor, owner, "requiresContracts");
+                    admitted.add(anchor);
+                }
+            }
+            SelectedPreparation.admit(descriptor, bundled::get, application, loader,
+                    type -> SelectedPreparation.engineContract(type) || admitted.contains(type));
+        }
     }
 
     private static Map<String, byte[]> zipEntries(Path path) throws IOException {

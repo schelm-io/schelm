@@ -2,19 +2,16 @@
 package io.schelm.renderscript;
 
 import io.schelm.binding.BindingNames;
+import io.schelm.binding.FromModel;
 import io.schelm.binding.ProvisionDeclarations;
 import io.schelm.binding.Requires;
-import io.schelm.projection.Donor;
 import groovy.lang.Binding;
-import io.schelm.projection.CanvasConstructor;
 import io.schelm.renderexec.RunKey;
 import io.schelm.renderexec.RunValues;
+import io.schelm.runtime.CanvasDonors;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -35,36 +32,24 @@ final class ProjectionInputs {
     private final List<ProvisionDeclarations.Declaration> provisions;
 
     ProjectionInputs(Class<?> type) {
-        var declared = type.getDeclaredConstructors();
-        if (declared.length != 1 || !Modifier.isPublic(declared[0].getModifiers())
-                || declared[0].getParameterCount() == 0 || !declared[0].isAnnotationPresent(CanvasConstructor.class)) {
-            throw new IllegalArgumentException(type.getName()
-                    + " requires one public @CanvasConstructor with donors and no other declared constructors");
-        }
-        constructor = declared[0];
-        var ordered = new ArrayList<Input>();
-        var mapped = new HashSet<Field>();
+        var donors = CanvasDonors.admit(type, field -> field.isAnnotationPresent(FromBinding.class),
+                field -> field.isAnnotationPresent(Requires.class) || field.isAnnotationPresent(FromModel.class));
+        constructor = donors.constructor();
         for (var parameter : constructor.getParameters()) {
             if (parameter.isAnnotationPresent(Requires.class))
                 throw new IllegalArgumentException(type.getName() + " must declare @Requires on its Canvas donor field");
-            Field field;
-            try {
-                field = type.getDeclaredField(parameter.getName());
-            } catch (NoSuchFieldException failure) {
-                throw new IllegalArgumentException(type.getName() + " requires retained Canvas donor parameter names");
-            }
-            if (!parameter.isNamePresent() || field.getType() != parameter.getType()
-                    || Modifier.isStatic(field.getModifiers()) || !mapped.add(field)
-                    || !(field.isAnnotationPresent(Donor.class) || field.isAnnotationPresent(FromBinding.class))) {
-                throw new IllegalArgumentException(type.getName() + " has an invalid Canvas donor field mapping");
-            }
+            if (parameter.isAnnotationPresent(FromModel.class))
+                throw new IllegalArgumentException(type.getName() + " @FromModel requires selected preparation");
+        }
+        var ordered = new ArrayList<Input>();
+        for (var field : donors.fields()) {
             var binding = field.getAnnotation(FromBinding.class);
             var requires = field.getAnnotation(Requires.class);
-            if ((binding == null) == (requires == null)) {
+            if ((binding == null) == (requires == null) || field.isAnnotationPresent(FromModel.class)) {
                 throw new IllegalArgumentException(type.getName() + " donor argument " + (ordered.size() + 1)
                         + " requires exactly one @FromBinding or @Requires");
             }
-            var donorType = parameter.getType();
+            var donorType = field.getType();
             if (binding != null) {
                 ordered.add(new Input(donorType, binding.value(), null));
             } else {
@@ -82,11 +67,6 @@ final class ProjectionInputs {
                 var key = defaultName ? RunKey.forType(contract) : new RunKey<>(requires.value(), contract);
                 ordered.add(new Input(donorType, null, key));
             }
-        }
-        for (var field : type.getDeclaredFields()) {
-            if ((field.isAnnotationPresent(Requires.class) || field.isAnnotationPresent(FromBinding.class)
-                    || field.isAnnotationPresent(Donor.class)) && !mapped.contains(field))
-                throw new IllegalArgumentException(type.getName() + " has an unmapped Canvas donor field: " + field.getName());
         }
         inputs = List.copyOf(ordered);
         provisions = ProvisionDeclarations.getters(type);
