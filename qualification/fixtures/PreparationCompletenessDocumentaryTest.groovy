@@ -334,6 +334,33 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         loader?.close()
     }
 
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-selected-preparation')
+    def 'Report assignments supplied to trivial preparation'() {
+        given:
+        def checkout = Path.of(System.getProperty('schelm.checkout')).resolveSibling('zero-consumers')
+        def version = System.getProperty('schelm.ordersVersion')
+        def products = PackageResolver.cached(checkout, checkout.resolve('deployments/orders/schelm.lock'), null,
+            new PackageResolver.Selection('orders', version, "packages/inventory-only-package-${version}.zip"),
+            null, new PackageResolver.Selection('team-ops', '1.0', 'packages/b1-package-1.0.zip'), 'default')
+        def appPackage = products.application()
+        def operator = products.operator()
+        def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
+            PreparationCompleteness.class.classLoader)
+        def path = 'assignments/orders-test.yaml'
+        def assignments = ModelFileLoader.loadKeyed(FactAssignments, checkout.resolve(path).toFile(), 'orders', loader)
+
+        when:
+        def report = PreparationCompleteness.admit(appPackage, operator, loader).inspect('test', null, null, assignments, path)
+
+        then:
+        report.bindings().empty
+        report.unverifiedAssignments()*.role() == ['database', 'records.audit']
+        report.problems()*.reason() == ['Trivial preparation cannot consume Fact assignments']
+
+        cleanup:
+        loader?.close()
+    }
+
     private static Map roles(PreparationCompleteness.Report result) {
         result.bindings().collectEntries { [(it.declaration().role()): it] }
     }

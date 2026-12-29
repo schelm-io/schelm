@@ -351,9 +351,11 @@ the Package cannot consume assignments. `schelm ops validate` checks
 Operations inputs on their own.
 
 [PreparationCompletenessDocumentaryTest](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy),
-“Inspect compiled Orders and Records inputs before delivering any originals,”
-asserts these results using the finished Orders, Supplier and Operator
-artifacts from the independent Operations qualification.
+“Inspect compiled Orders and Records inputs before delivering any originals”
+and “Report assignments supplied to trivial preparation” assert the callable
+results using finished artifacts from the independent Operations qualification.
+The [archived CLI check](../../qualification/qualify-independent-operations.py)
+exercises the assignment claims during render.
 
 ## Publish from a custom Operator Schema
 
