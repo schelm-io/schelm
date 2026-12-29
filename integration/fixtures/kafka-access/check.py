@@ -74,6 +74,9 @@ try:
                                  'render', str(output / 'checkout'), '--environment', 'test'],
                                 capture_output=True, text=True, timeout=45)
         assert result.returncode == 5 and result.stdout == '', (name, result.returncode, result.stdout, result.stderr)
+        assert 'Cannot complete APPLICATION_MODEL' in result.stderr, (name, result.stderr)
+        if name in ('managed-prefix', 'prefix-partitions'):
+            assert 'neutral.supplier.SourcePrefix' in result.stderr, (name, result.stderr)
 finally:
     application.write_text(original)
 # The typed complete Environment is loaded by the platform, not a renderer adapter.
@@ -127,6 +130,10 @@ with ZipFile(output / 'checkout/packages/neutral-source-package-0.1.0-SNAPSHOT.z
     assert descriptor['renderer'] == {'script': {'bundle': 'application.yaml'}}
     assert set(descriptor['roots']) == {'application'}
     assert descriptor['roots']['application']['type'] == 'neutral.application.SourceApplication'
+    schema_jar = next(p for p in product.namelist() if p.startswith('lib/supplier-schema-'))
+    with ZipFile(BytesIO(product.read(schema_jar))) as schema:
+        assert 'neutral/supplier/SourcePrefix.class' in schema.namelist()
+        assert 'io/schelm/api/KafkaTopicProvisioning.class' not in schema.namelist()
     supplier_jar = next(p for p in product.namelist() if p.startswith('lib/schelm-reference-supplier-'))
     with ZipFile(BytesIO(product.read(supplier_jar))) as supplier:
         assert product.read('render/SupplierRender.groovy') == supplier.read('META-INF/schelm/supplier/SupplierRender.groovy')

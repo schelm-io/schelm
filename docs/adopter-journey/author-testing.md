@@ -145,6 +145,98 @@ classpath for each DSL-bearing test/fixture source set, Spock
 actual target/backend libraries selected by the tests. Keep original render text
 as a tracked test input. No Maven plugin or build-tool abstraction is required.
 
+## Share intrinsic validation through an interface
+
+Kafka topic provisioning has the same local rules in Order, Worker and
+Supplier Schemas. A managed topic needs a literal pattern and a partition
+count. A prefix selects external topics and cannot declare a partition count.
+The Engine API publishes these rules with the
+[`KafkaTopicProvisioning` interface](../../modules/api/src/main/groovy/io/schelm/api/KafkaTopicProvisioning.groovy).
+
+```groovy
+interface KafkaTopicProvisioning {
+    KafkaTopicManagement getManagement()
+    KafkaTopicPattern getPattern()
+    Integer getPartitions()
+
+    @Validate
+    public static class Rules {
+        private final KafkaTopicProvisioning topic
+
+        public Rules(KafkaTopicProvisioning topic) {
+            this.topic = topic
+        }
+
+        public void provisioningContract() {
+            assert topic.management != KafkaTopicManagement.MANAGED || topic.pattern == KafkaTopicPattern.LITERAL :
+                'managed Kafka topics require LITERAL pattern; PREFIX selectors must be EXTERNAL'
+            assert topic.management != KafkaTopicManagement.MANAGED || topic.partitions != null :
+                'managed Kafka topics require partitions'
+            assert topic.pattern != KafkaTopicPattern.PREFIX || topic.partitions == null :
+                'PREFIX selectors cannot declare partitions'
+        }
+    }
+}
+```
+
+With KlumAST 4.3.0-rc.1, declare the public static `@Validate` class directly
+inside the interface. Give it exactly one explicit public constructor that
+takes that interface type. Declare each rule as a public parameterless instance
+method. The getters supply Model values. KlumAST invokes the nested rule on the
+completed Model and runs a declaration once even when several inheritance paths
+reach it. The same lifecycle works when a Schema compiles against the published
+interface JAR. [KlumAST interface validation](https://github.com/klum-dsl/klum-ast/blob/v4.3.0-rc.1/docs/user/Validation.md#validation-classes-in-interfaces)
+
+The [`KafkaTopic` Schema](../../modules/api/src/main/groovy/io/schelm/api/Kafka.groovy)
+implements the interface through its Model properties. Its `@DSL` subtypes
+inherit the rule. This excerpt shows the properties used by the interface.
+
+```groovy
+@DSL
+abstract class KafkaTopic implements KafkaTopicProvisioning {
+    @Required
+    KafkaTopicManagement management = KafkaTopicManagement.MANAGED
+
+    @Required
+    KafkaTopicPattern pattern = KafkaTopicPattern.LITERAL
+
+    @Min(value = 1L, message = 'partitions must be positive')
+    Integer partitions
+}
+```
+
+Order uses `WriteOnlyTopic`, and Worker uses `ReadOnlyTopic`. These same types
+can complete independently of an Environment.
+
+```groovy
+def writer = WriteOnlyTopic.Create.FromStruct([partitions: 2])
+assert writer.management == KafkaTopicManagement.MANAGED
+assert writer.pattern == KafkaTopicPattern.LITERAL
+assert writer.partitions == 2
+
+def reader = ReadOnlyTopic.Create.FromStruct([management: 'EXTERNAL', pattern: 'PREFIX'])
+assert reader.management == KafkaTopicManagement.EXTERNAL
+assert reader.pattern == KafkaTopicPattern.PREFIX
+assert reader.partitions == null
+
+// Fails with a KlumValidationException because the default management is MANAGED.
+ReadOnlyTopic.Create.FromStruct([pattern: 'PREFIX'])
+```
+
+The last call reports `managed Kafka topics require LITERAL pattern; PREFIX
+selectors must be EXTERNAL` at error severity. The executable example is
+[`KafkaTopicContractSpec`, “a managed writer and an external prefix reader share the provisioning rule”](../../modules/api/src/test/groovy/io/schelm/api/KafkaTopicContractSpec.groovy).
+The neighboring test uses construction with automatic `VERIFY` deferred to
+inspect the stored finding and its `Rules.provisioningContract()` origin before
+explicitly verifying the same Model.
+
+Order's supported partition ranges still belong to the Order Schema, and
+fixed access directions belong to the Kafka topic types. AppOp checks require
+both the completed Application and the completed Environment, for example when
+checking whether two declarations resolve to the same physical topic after
+binding Kafka Facts. AppOp's ScHelm Canvas has its own lifecycle. Keep those
+joint checks in preparation after binding.
+
 ## Construct Models before reaching for files
 
 [AuthorModels](../../libraries/reference-supplier/src/testFixtures/groovy/io/schelm/supplier/AuthorModels.groovy)
