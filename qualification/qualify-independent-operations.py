@@ -974,7 +974,7 @@ def exercise_workbench(args, cli, control, full_associations, environment):
         result = yaml.safe_load(run(args, "workbench-validate-" + stage, cli, "ops", "validate", checkout, *orders,
                                     "-e", stage, environment=environment))
         assert result == dict(validated="operations", stage=stage, operatorProfile="default",
-                              factKeys=["audit", "backup", "primary"])
+                              factKeys=["audit", "backup", "primary", "unrelated"])
         assert read_tree(checkout) == before
 
     def reject(label, action, options, status, *tokens):
