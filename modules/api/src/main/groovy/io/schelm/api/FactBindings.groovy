@@ -31,7 +31,7 @@ final class FactBindings {
                                    String assignmentSource = null) {
         if (authored != null && authored.applicationId != packageId)
             throw new IllegalArgumentException('Fact assignments belong to a different Application')
-        new FactBindings(environment, environment.factInventory(environmentSource).requireRuntimeInventory(), assignmentOrigin(authored, assignmentSource),
+        new FactBindings(environment, environment.factInventory(environmentSource).requireRuntimeInventory(), locateAssignments(authored, assignmentSource),
             Map.copyOf(authored?.roles ?: [:]),
             new LinkedHashSet<String>(), admittedContract, '', '', Map.of())
     }
@@ -41,7 +41,7 @@ final class FactBindings {
                                       Predicate<Class<?>> admittedContract, String assignmentSource) {
         if (authored != null && authored.applicationId != packageId)
             throw new IllegalArgumentException('Fact assignments belong to a different Application')
-        new FactBindings(null, inventory, assignmentOrigin(authored, assignmentSource), Map.copyOf(authored?.roles ?: [:]),
+        new FactBindings(null, inventory, locateAssignments(authored, assignmentSource), Map.copyOf(authored?.roles ?: [:]),
             Set.of(), admittedContract, '', '', Map.of())
     }
 
@@ -206,7 +206,7 @@ final class FactBindings {
     }
 
     private static String location(Object model) { KlumObjectSupport.of(model).constructionPath }
-    private static String assignmentOrigin(FactAssignments model, String source) {
+    private static String locateAssignments(FactAssignments model, String source) {
         model == null ? null : source ?: location(model)
     }
 
