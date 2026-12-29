@@ -19,6 +19,8 @@ java {
     }
 }
 
+tasks.named('compileGroovy') { groovyOptions.parameters = true }
+
 group = 'io.schelm'
 version = schelmEngineVersion
 

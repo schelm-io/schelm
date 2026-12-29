@@ -10,7 +10,8 @@ def kafkaResources = ['2-kafka.render.groovy', '3-kafka-user.render.groovy']
 def productDescriptor = [
     kind: 'application', id: 'order-worker',
     roots: [application: [type: 'io.schelm.worker.WorkerApplication']],
-    preparation: [mode: 'joint', type: 'io.schelm.worker.WorkerPreparer'],
+    preparation: [mode: 'joint', type: 'io.schelm.worker.WorkerPreparer',
+                  views: [[mount: 'services', sourceMember: 'services', type: 'io.schelm.supplier.KafkaService']]],
     renderer: [script: [:]],
     scripts: [directory: 'render', entries: kafkaPreparation + ['10-worker.render.groovy'] + kafkaResources, helpers: ['SupplierRender.groovy']],
 ]

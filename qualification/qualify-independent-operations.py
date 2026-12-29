@@ -50,7 +50,8 @@ def definition(kind, identity, version, root):
     return dict(kind=kind, id=identity, version=version, type=root)
 
 
-def project(args, name, version, source, dependencies=(), product=None, contract_version="1.0", joint=True):
+def project(args, name, version, source, dependencies=(), product=None, contract_version="1.0", joint=True,
+            canvas=False, retain_names=True):
     directory = args.output / "producers" / f"{name}-{version}"
     directory.mkdir(parents=True)
     (directory / "settings.gradle").write_text(f"""
@@ -87,7 +88,11 @@ dependencies {{
 """
     for dependency in dependencies:
         build += f"    implementation '{dependency}'\n"
+    if canvas:
+        build += f"    compileOnly 'io.schelm:schelm-projection-runtime:{args.engine}'\n"
+        build += f"    compileOnly 'io.schelm:schelm-projection-compiler:{args.engine}'\n"
     build += "}\n"
+    build += f"tasks.named('compileGroovy') {{ groovyOptions.parameters = {str(retain_names).lower()} }}\n"
     (directory / "src/main/groovy").mkdir(parents=True)
     (directory / "src/main/groovy/Models.groovy").write_text(HEADER + source)
     if product:
@@ -100,6 +105,9 @@ dependencies {{
         body_types = [] if app else [root] + [fragment["type"] for fragment in extra_roots.values() if fragment["keyed"]]
         quoted = lambda names: ", ".join(f"'{name}'" for name in names)
         preparation = "[mode: 'joint', type: 'records.apps.Preparer']" if joint else "[mode: 'trivial']"
+        if product.get("views"):
+            rows = ["[" + ", ".join(f"{key}: '{value}'" for key, value in view.items()) + "]" for view in product["views"]]
+            preparation = preparation[:-1] + f", views: [{', '.join(rows)}]]"
         owner = "preparationOwner files(tasks.named('jar'))" if joint else ""
         build += f"""
 dependencies {{
@@ -165,8 +173,12 @@ render(ConfigMap) { metadata { name applicationName } }
 }}
 """
     (directory / "build.gradle").write_text(HEADER + build)
-    run(args, f"{name}-{version}-build", ROOT / "gradlew", "-p", directory, "--offline", "--max-workers=2",
-        f"-Dmaven.repo.local={args.repository}", "publishToMavenLocal", *(["generateRenderGdsl"] if product and app else []))
+    gradle = [ROOT / "gradlew", "-p", directory, "--offline", "--max-workers=2", f"-Dmaven.repo.local={args.repository}"]
+    if not retain_names:
+        run(args, f"{name}-{version}-producer-reject", *gradle, "verifyPackageAssembly", expected=1,
+            contains=("requires retained input names",), render_failure=False)
+        return directory / "build/distributions" / f"{name}-package-{product['version']}.zip"
+    run(args, f"{name}-{version}-build", *gradle, "publishToMavenLocal", *(["generateRenderGdsl"] if product and app else []))
     if not product:
         return args.repository.joinpath(*GROUP.split("."), name, version, f"{name}-{version}.jar")
     filename = f"{name}-package-{product['version']}.zip"
@@ -188,28 +200,53 @@ def run(args, label, *command, expected=0, contains=(), render_failure=True, env
 
 def app_source(audit, use_supplier=True):
     check = """
-        AuditFacts archive = bindings.mount('records', 'records').require('audit', 'archive', null, AuditFacts)
-        assert selected.facts.values().any { it.is(archive) }
-        RecordsSupplier.checkArchive(archive)
+        def records = bindings.view(RecordsView, 'records')
+        def primaryRecords = bindings.view(RecordsView, 'primaryRecords')
+        assert records.is(bindings.view(RecordsView, 'records'))
+        assert records.source.is(app.records)
+        assert primaryRecords.source.is(app.primaryRecords)
+        assert selected.facts.values().any { it.is(records.audit) }
+        assert primaryRecords.audit.is(primary)
+        assert records.class.is(primaryRecords.class)
+        assert Checked.constructions == 1 && records.order == 1 && primaryRecords.order == 2 && RecordsView.constructions == 2
+        assert new File(records.class.protectionDomain.codeSource.location.toURI()).name == 'records-supplier-2.0.jar'
+        RecordsSupplier.checkArchive(records.audit)
 """ if audit else ""
     supplier_import = "import records.supplier.RecordsSupplier" if use_supplier else ""
+    if audit:
+        supplier_import += "\nimport records.supplier.RecordsSettings\nimport records.supplier.RecordsView"
     supplier_witness = f"assert RecordsSupplier.release() == '{'2.0' if audit else '1.0'}'" if use_supplier else ""
+    sources = "RecordsSettings records\n    RecordsSettings primaryRecords" if audit else ""
+    selection = """def checked = bindings.view(Checked)
+        assert checked.is(bindings.view(Checked)) && checked.application.is(app)
+        assert checked.class.protectionDomain.codeSource.location == app.class.protectionDomain.codeSource.location
+        AuditFacts primary = checked.primary()""" if audit else (
+            "AuditFacts primary = bindings.require('database', 'database', null, AuditFacts, 'orders.database')")
+    constructor = """final Orders application
+    static int constructions
+    Checked(@FromModel Orders application, @Requires('orders.database') AuditFacts database) {
+        assert !Boolean.getBoolean('schelm.qualify.noSelectedConstruction')
+        constructions++
+        this.application = application
+        this.fact = database
+    }""" if audit else "Checked(AuditFacts fact) { this.fact = fact }"
     return f"""package records.apps
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.*
 import io.schelm.renderer.AppOpPreparer
-import io.schelm.binding.Provides
+import io.schelm.binding.*
 import jakarta.validation.constraints.NotBlank
 import records.AuditFacts
 {supplier_import}
 
 @DSL class Orders extends Application {{
     @NotBlank String name
+    {sources}
 }}
 
 final class Preparer implements AppOpPreparer<Orders, Environment> {{
     Object prepare(PackageMetadata metadata, Orders app, Environment selected, FactBindings bindings) {{
-        AuditFacts primary = bindings.require('database', 'database', null, AuditFacts, 'orders.database')
+        {selection}
         assert selected.facts.values().any {{ it.is(primary) }}
         assert primary.class.packageName == selected.class.packageName
         assert primary.class.protectionDomain.codeSource.location == selected.class.protectionDomain.codeSource.location
@@ -217,13 +254,13 @@ final class Preparer implements AppOpPreparer<Orders, Environment> {{
         assert new File(AuditFacts.protectionDomain.codeSource.location.toURI()).name == 'records-contract-1.0.jar'
         {supplier_witness}
         {check}
-        new Checked(primary)
+        {"checked" if audit else "new Checked(primary)"}
     }}
 }}
 
 final class Checked {{
     private final AuditFacts fact
-    Checked(AuditFacts fact) {{ this.fact = fact }}
+    {constructor}
     @Provides('records/primary')
     AuditFacts primary() {{ fact }}
 }}
@@ -288,19 +325,45 @@ def prepare_products(args):
         if (!fact.host.startsWith('archive.')) throw new IllegalArgumentException('Archive endpoint policy')
     }
 """ if version == "2.0" else ""
+        supplier_view = """
+@DSL class RecordsSettings { String publicationKey }
+
+@Canvas final class RecordsView {
+    @Donor @FromModel RecordsSettings source
+    @Donor @Requires(from = 'publicationKey') AuditFacts audit
+    static int constructions
+    @From({ RecordsView.countView(source) }) Integer order
+
+    private static Integer countView(RecordsSettings source) {
+        assert source != null
+        assert !Boolean.getBoolean('schelm.qualify.noSelectedConstruction')
+        ++constructions
+    }
+}
+""" if version == "2.0" else ""
         project(args, "records-supplier", version, f"""package records.supplier
 import records.AuditFacts
+import com.blackbuild.klum.ast.DSL
+import io.schelm.binding.*
+{"import io.schelm.projection.*" if supplier_view else ""}
 final class RecordsSupplier {{
     static String release() {{ '{version}' }}
     {audit}
 }}
-""", [f"{GROUP}:records-contract:1.0"])
+{supplier_view}
+""", [f"{GROUP}:records-contract:1.0"], canvas=bool(supplier_view))
 
     application = {}
+    order_views = [dict(type="records.apps.Checked"),
+                   dict(type="records.supplier.RecordsView", mount="records", sourceMember="records"),
+                   dict(type="records.supplier.RecordsView", mount="primaryRecords", sourceMember="primaryRecords")]
     for name, app_version, supplier in [("orders", ORDERS_VERSION, "2.0"), ("billing", "1.0", "1.0")]:
+        info = definition("application", name, app_version, "records.apps.Orders")
+        if name == "orders":
+            info["views"] = order_views
         application[name] = project(args, name, app_version, app_source(name == "orders"),
                                     [f"{GROUP}:records-supplier:{supplier}", f"{GROUP}:records-contract:1.0"],
-                                    definition("application", name, app_version, "records.apps.Orders"))
+                                    info)
         with ZipFile(application[name]) as archive:
             descriptor = yaml.safe_load(archive.read("package.yaml"))
             requirement = descriptor["requiresContracts"][CONTRACT]
@@ -308,10 +371,19 @@ final class RecordsSupplier {{
             assert f"lib/records-supplier-{supplier}.jar" in descriptor["jars"]
             assert not any("records-contract" in name or "operator" in name for name in descriptor["jars"])
             assert archive.read("render/records.render.groovy") == (HEADER + APP_SCRIPT).encode()
+            if name == "orders":
+                assert descriptor["preparation"]["views"] == [
+                    dict(view, jar=descriptor["preparation"]["jar"] if index == 0 else "lib/records-supplier-2.0.jar")
+                    for index, view in enumerate(order_views)]
+                supplier_jar = args.repository.joinpath(*GROUP.split("."), "records-supplier/2.0/records-supplier-2.0.jar")
+                assert archive.read("lib/records-supplier-2.0.jar") == supplier_jar.read_bytes()
         gdsl = list((args.output / "producers" / f"{name}-{app_version}" / "build").rglob("schelm-render.gdsl"))
         assert len(gdsl) == 1 and "def environmentType = 'io.schelm.api.Environment'" in gdsl[0].read_text()
 
     frozen = application["orders"].read_bytes()
+    bad_metadata = dict(definition("application", "orders", ORDERS_VERSION, "records.apps.Orders"), views=order_views)
+    application["no-retained-names"] = project(args, "no-retained-names", ORDERS_VERSION, app_source(True),
+        [f"{GROUP}:records-supplier:2.0", f"{GROUP}:records-contract:1.0"], bad_metadata, retain_names=False)
     operators = {}
     for name, identity, version, root, group, member, contract_version in [
             ("a1", "standard-ops", "1.0", "StandardStage", "Databases", "databases", "1.0"),
@@ -493,13 +565,19 @@ def checkout_for(args, name, app, operator, billing=None):
     apps = [("orders", app, ORDERS_VERSION)] + ([] if billing is None else [("billing", billing, "1.0")])
     for identity, path, version in apps:
         location = install_file(checkout, path)
-        write_yaml(checkout / "models" / f"{identity}.yaml", dict(version=version, name=identity))
+        model = dict(version=version, name=identity)
+        if identity == "orders":
+            with ZipFile(path) as archive:
+                if yaml.safe_load(archive.read("package.yaml"))["preparation"].get("views"):
+                    model.update(records=dict(publicationKey="orders.audit"),
+                                 primaryRecords=dict(publicationKey="orders.database" if member == "databases" else "primary"))
+        write_yaml(checkout / "models" / f"{identity}.yaml", model)
         output = f"published/{identity}"
         assignments = {}
         for stage in ("test", "prod"):
             assignments[stage] = f"assignments/{identity}-{stage}.yaml"
             roles = {} if member == "databases" else {"database": "primary"}
-            if identity == "orders":
+            if identity == "orders" and member != "databases":
                 roles["records.audit"] = "audit"
             write_yaml(checkout / assignments[stage], {"roles": roles})
         deployment = dict(deploymentId=identity, applicationPackage=dict(id=identity, version=version, location=location),
@@ -1067,6 +1145,8 @@ def exercise(args, cli, apps, operators, frozen):
             alias = checkout / "publication-alias"
             alias.symlink_to(neighbor.parent, target_is_directory=True)
             before = read_tree(checkout)
+            exercise_selected_failures(args, cli, checkout, *selection)
+            assert read_tree(checkout) == before
             for i, destination in enumerate([alias / "billing", checkout / "deployments/billing",
                                              checkout / "stages", checkout / "published/orders/../billing"]):
                 run(args, f"neighbor-protection-{i}", cli, "render", checkout, *selection, "-e", "test", "-o",
@@ -1144,10 +1224,15 @@ def exercise(args, cli, apps, operators, frozen):
                      dict(original, local={"databases": {"primary": {"host": "other.test", "keys": ["other"]}}}), "Duplicate Fact key")]:
                 write_yaml(assignment, {"roles": roles})
                 write_yaml(source, document)
+                if label == "missing":
+                    invalid_model = yaml.safe_load(valid_application)
+                    invalid_model["records"]["publicationKey"] = "missing.audit"
+                    write_yaml(model_path, invalid_model)
                 origins = ("#/inventory/databases/primary", "#/local/databases/primary") if label == "duplicates" else ()
                 run(args, f"rejected-{label}", cli, "render", checkout, "-e", "test", expected=5,
                     contains=(advice, *origins))
                 assert read_tree(published) == before
+                model_path.write_bytes(valid_application)
             write_yaml(source, original)
             write_yaml(assignment, {"roles": {"database": "primary", "records.audit": "audit"}})
             invalid_environment = copy.deepcopy(original)
@@ -1188,6 +1273,7 @@ def exercise(args, cli, apps, operators, frozen):
     assert (old / "published/billing/application.yaml").read_bytes() == (
         args.output / "a2/published/billing/application.yaml").read_bytes()
     assert apps["orders"].read_bytes() == frozen
+    verify_selected_admission(args, cli, apps, operators["a1"])
     unadmitted = checkout_for(args, "unadmitted-contract", apps["unadmitted"], operators["b1"])
     run(args, "unadmitted-contract-resolve", cli, "resolve", unadmitted, "--deployment", "orders")
     run(args, "unadmitted-contract-render", cli, "render", unadmitted, "--deployment", "orders", "-e", "test",
@@ -1208,6 +1294,53 @@ def exercise(args, cli, apps, operators, frozen):
     assert read_tree(zero / "published/orders") == prior
     verify_config_map(equivalent)
     verify_promotion(args, cli, apps["orders"], operators["a2"], equivalent["test"])
+
+
+def exercise_selected_failures(args, cli, checkout, *selection):
+    model = checkout / "models/orders.yaml"
+    assignment = checkout / "assignments/orders-test.yaml"
+    originals = {path: path.read_bytes() for path in (model, assignment)}
+    options = os.environ.get("SCHELM_OPTS", "")
+    forbidden = dict(os.environ, SCHELM_OPTS=options + " -Dschelm.qualify.noSelectedConstruction=true")
+
+    def rejected(label, tokens, environment=None, extra=()):
+        before = read_tree(checkout)
+        run(args, label, cli, "render", checkout, *selection, "-e", "test", *extra, expected=5,
+            contains=("APP_OP_PREPARATION", *tokens), environment=environment)
+        assert read_tree(checkout) == before
+
+    try:
+        absent = yaml.safe_load(originals[model])
+        del absent["records"]
+        write_yaml(model, absent)
+        rejected("selected-source-missing", ("Preparation source", "records", "completed Model is missing"), forbidden)
+        model.write_bytes(originals[model])
+
+        write_yaml(assignment, {"roles": {"database": "primary", "records.audit": "unrelated"}})
+        rejected("selected-contract-mismatch", ("records.audit", "WRONG_TYPE"), forbidden)
+        write_yaml(assignment, {"roles": {"database": "primary", "records.audit": "primary"}})
+        rejected("selected-joint-check", ("Archive endpoint policy",), extra=("--stacktrace",))
+    finally:
+        for path, content in originals.items():
+            path.write_bytes(content)
+
+
+def verify_selected_admission(args, cli, apps, operator):
+    checkout = checkout_for(args, "selected-no-names", apps["no-retained-names"], operator)
+    selection = ("--deployment", "orders")
+    run(args, "selected-no-names-resolve", cli, "resolve", checkout, *selection)
+    run(args, "selected-no-names-render", cli, "render", checkout, *selection, "-e", "test", expected=6,
+        contains=("PACKAGE_LOADING", "requires retained input names"))
+    wrong = checkout_for(args, "selected-wrong-owner", apps["orders"], operator)
+    package = wrong / "packages" / apps["orders"].name
+    with ZipFile(io.BytesIO(package.read_bytes())) as original, ZipFile(package, "w") as archive:
+        descriptor = yaml.safe_load(original.read("package.yaml"))
+        descriptor["preparation"]["views"][1]["jar"] = descriptor["preparation"]["jar"]
+        for entry in original.infolist():
+            content = yaml.safe_dump(descriptor).encode() if entry.filename == "package.yaml" else original.read(entry)
+            archive.writestr(entry, content)
+    run(args, "selected-wrong-owner-resolve", cli, "resolve", wrong, *selection, "--stacktrace", expected=6,
+        contains=("Missing preparation view in its declared defining JAR",))
 
 
 def verify_config_map(equivalent):

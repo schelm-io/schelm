@@ -260,6 +260,23 @@ def qualify_yaml_databases(run, work, repository):
     assert assigned == {"host": "pg-dedicated.prod.internal", "port": 6432}
     assert render_endpoint("database-render-test-replay", "test") == test
     assert (checkout / "schelm.lock").read_bytes() == lock
+    published = work / "published-database"
+    neighbor = work / "database-neighbor.yaml"
+    neighbor.write_text("neighbor: preserved\n")
+    run("database-publish", "render", relative, "-e", "test", "-o", published)
+    previous = {path.relative_to(published): path.read_bytes() for path in published.rglob("*") if path.is_file()}
+    audit_file = inventory / "audit.database.yaml"
+    audit_bytes = audit_file.read_bytes()
+    audit_file.write_text(yaml.safe_dump({"keys": ["another.audit"], "host": "pg-audit.internal", "port": 5432}))
+    try:
+        rejected = run("database-mandatory-audit", "render", relative, "-e", "test", "-o", published, status=5)
+        assert b"APP_OP_PREPARATION" in rejected.stderr and b"auditDatabase" in rejected.stderr
+        assert not rejected.stdout
+        assert {path.relative_to(published): path.read_bytes() for path in published.rglob("*") if path.is_file()} == previous
+        assert neighbor.read_text() == "neighbor: preserved\n"
+    finally:
+        audit_file.write_bytes(audit_bytes)
+    assert render_endpoint("database-render-after-failure", "test") == test
     return {"packages": packages, "schemaSha256": sha256((schemas / resource).read_bytes()),
             "test": test, "prodReplacement": prod, "prodAssignment": assigned}
 

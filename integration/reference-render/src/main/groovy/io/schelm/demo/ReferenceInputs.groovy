@@ -12,6 +12,8 @@ import io.schelm.api.PackageMetadata
 import io.schelm.order.OrderPreparer
 import io.schelm.worker.WorkerPreparer
 import io.schelm.runtime.AppOpPreparation
+import io.schelm.runtime.OperationsContracts
+import io.schelm.runtime.SelectedPreparation
 import io.schelm.renderer.PackageRenderContext
 import io.schelm.renderer.ScriptPackageRenderer
 import io.schelm.distribution.ProductDescriptor
@@ -68,8 +70,22 @@ final class ReferenceInputs {
             File source = source('worker-model', 'worker-prod-assignments.yaml')
             assignments = ModelFileLoader.fromMap(FactAssignments, ModelFileLoader.readYaml(source), source.absolutePath, metadata.id)
         }
+        def bindings = FactBindings.forPackage(selected, metadata.id, assignments)
         AppOpPreparation.prepare(preparer, metadata, application, selected,
-            FactBindings.forPackage(selected, metadata.id, assignments), ReferenceInputs.class.classLoader)
+            preparation(name).construct(application, bindings), ReferenceInputs.class.classLoader)
+    }
+
+    @Memoized
+    private static SelectedPreparation preparation(String name) {
+        def descriptor = descriptor(name)
+        def loader = ReferenceInputs.class.classLoader
+        def paths = descriptor.jars().collectEntries { member ->
+            File artifact = configuredFile("schelm.member.${Path.of(member).fileName}")
+            requireMemberOriginal(name, member, artifact)
+            [(member): artifact.toPath()]
+        }
+        SelectedPreparation.admit(descriptor, { String member -> paths[member] },
+            descriptor.metadata().rootType('application', Application, loader), loader, OperationsContracts.&isEngineApi)
     }
 
     static Map<String, Path> targetOwners(ProductDescriptor descriptor) {
@@ -109,10 +125,14 @@ final class ReferenceInputs {
     @Memoized
     private static boolean requireOriginal(String product, String member, Class<?> type) {
         File jar = new File(type.protectionDomain.codeSource.location.toURI())
+        requireMemberOriginal(product, member, jar)
+    }
+
+    private static boolean requireMemberOriginal(String product, String member, File jar) {
         new ZipFile(configuredFile("schelm.product.$product")).withCloseable { zip ->
             byte[] archived = zip.getInputStream(zip.getEntry(member)).withCloseable { it.bytes }
             if (!jar.isFile() || !Arrays.equals(jar.bytes, archived))
-                throw new IllegalArgumentException("Callable input $type.name differs from its original Package member $member")
+                throw new IllegalArgumentException("Callable input $jar.name differs from its original Package member $member")
         }
         true
     }

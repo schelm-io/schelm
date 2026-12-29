@@ -66,6 +66,9 @@ def renderSources = tasks.register('prepareProductRenderSources', Sync) {
         inputs.files(fileTree('../../examples/gitops') { include '*/models/*.groovy', '*/models/*.yaml', '*/models/*.yml' })
         doFirst {
             def artifacts = configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts
+            artifacts.findAll { it.moduleVersion.id.group == 'io.schelm' }.each { artifact ->
+                systemProperty "schelm.member.${artifact.file.name}", artifact.file.absolutePath
+            }
             [order: 'order-schema', worker: 'worker-schema', operator: 'schelm-reference-platform-schema'].each { name, module ->
                 def selected = artifacts.findAll {
                     it.moduleVersion.id.group == 'io.schelm' && it.name == module

@@ -88,12 +88,125 @@ preflight. Renderer Scripts read them through matching typed `@Requires`
 local declarations. JVM renderers can use `context.requireAppOp(Contract.class)`.
 A joint Package prepares even when its view supplies zero values.
 
-The [Worker preparer](../../examples/worker/worker-config-projection/src/main/groovy/io/schelm/worker/WorkerPreparer.groovy)
-mounts the Supplier-owned `services` subtree. To assign a different Kafka Fact,
-Operations sets `factAssignments.<package-id>.roles.services.messaging`
-in the Environment. The [stage-specific database example](../../examples/order/FACT-ASSIGNMENT.md)
-demonstrates explicit selection and pairing one completed Application with two
-Environments.
+The [Worker Package](../../examples/worker/worker-package/build.gradle) selects
+the Supplier's `KafkaService` view over its `services` child. A deployment can
+assign a different Kafka Fact through the assignment role `services.messaging`.
+The [stage-specific Order example](../../examples/order/FACT-ASSIGNMENT.md) pairs
+one completed Application with two Environments.
+
+### Selected preparation views
+
+List always-required plain and Canvas views under `preparation.views`. The
+finished descriptor records each view's defining JAR and optional mount. A
+`sourceMember` selects one directly owned Schema child of the Application. Omit
+it to select the original Application root. Keep Java constructor parameter
+names with `-parameters` or use `groovyOptions.parameters = true` for Groovy.
+Use the compiled input names as roles and prefix Supplier roles with their mount.
+
+For example, an Orders Model owns two instances of the Supplier's settings.
+Operations publishes the `main` and `audit` endpoints as `PostgresFacts`.
+
+```groovy
+@DSL class PreparationOrders extends Application {
+    RecordsSettings records
+    RecordsSettings archive
+}
+@DSL class RecordsSettings { String label; String databaseKey }
+@DSL class PreparationOperations extends Environment { PostgresFacts main; PostgresFacts audit }
+
+final class PlainOrders {
+    final PreparationOrders model
+    final PostgresFacts database
+
+    PlainOrders(@FromModel PreparationOrders model, @Requires('main') PostgresFacts database) {
+        this.model = model
+        this.database = database
+    }
+}
+
+@Canvas final class RecordsView {
+    @Donor @FromModel RecordsSettings settings
+    @Donor @Requires(from = 'databaseKey') PostgresFacts database
+}
+```
+
+```yaml
+# Application Model
+version: '1'
+records: {label: records, databaseKey: main}
+archive: {label: archive, databaseKey: audit}
+```
+
+```yaml
+# Operations Environment body for the selected stage
+main: {host: primary.internal}
+audit: {host: archive.internal}
+```
+
+```yaml
+# Finished package.yaml fragment
+preparation:
+  mode: joint
+  type: example.RecordsPreparer
+  jar: lib/orders.jar
+  views:
+    - {type: example.PlainOrders, jar: lib/orders.jar}
+    - {type: example.RecordsView, jar: lib/records.jar, mount: records, sourceMember: records}
+    - {type: example.RecordsView, jar: lib/records.jar, mount: archive, sourceMember: archive}
+```
+
+The host resolves every input before constructing any selected views. Each
+occurrence is constructed once, in descriptor order. `@FromModel` receives the
+original completed Model. `@Requires` takes an exact advertised Fact contract.
+A `from` selector reads one String key from the declared source type. An
+assignment overrides the key for its specific role, such as `archive.database`.
+A view that receives a Model argument still needs that Model when its Fact
+roles are assigned.
+
+The joint preparer receives the same typed instance on repeated lookups. It still
+runs if the renderer reads no exports. Use ordinary typed constructors and the
+same `FactBindings` for conditional requirements and for final composition.
+
+```groovy
+final class RecordsPreparer implements AppOpPreparer<PreparationOrders, PreparationOperations> {
+    CheckedRecords prepare(PackageMetadata metadata, PreparationOrders orders,
+                           PreparationOperations operations, FactBindings bindings) {
+        def plain = bindings.view(PlainOrders)
+        def archive = bindings.view(RecordsView, 'archive')
+        if (plain.database.is(archive.database))
+            throw new IllegalArgumentException('Archive and orders need distinct Facts')
+        new CheckedRecords(plain.database, archive.database)
+    }
+}
+
+final class CheckedRecords {
+    private final PostgresFacts database
+    private final PostgresFacts audit
+
+    CheckedRecords(PostgresFacts database, PostgresFacts audit) {
+        this.database = database
+        this.audit = audit
+    }
+
+    @Provides('example/database') PostgresFacts getDatabase() { database }
+    @Provides('example/audit') PostgresFacts getAudit() { audit }
+}
+```
+
+The Script receives the checked provision values. For `main` at
+`primary.internal` and `audit` at `archive.internal`, the data map for a
+renderer contribution is `[databaseHost: 'primary.internal', auditHost: 'archive.internal']`.
+
+```groovy
+@Requires('example/database') PostgresFacts database
+@Requires('example/audit') PostgresFacts audit
+def data = [databaseHost: database.host, auditHost: audit.host]
+```
+
+The [SelectedPreparationSpec](../../modules/runtime/src/test/groovy/io/schelm/runtime/SelectedPreparationSpec.groovy)
+scenario “a plain view and two Supplier Canvas mounts receive the original Models
+and Facts before checked rendering” captures that map from the Script and checks
+reference identity and construction counts.
 
 ### Provides on an interface
 
@@ -115,10 +228,9 @@ The getter is then a provision of that entry. It runs once after the Script
 and its `finally` blocks complete successfully and is available to later
 entries. Both paths use the existing typed `@Requires` declaration.
 
-When several declarations mark the same getter, they must agree on the key.
-Matching declarations count as one provider. Different keys on the same
-getter fail as conflicting declarations. The usual one-provider-per-name rule
-still applies to distinct getters and explicitly provided locals.
+Declare a provision once for a getter and its overrides. Provision addresses
+are checked by exact contract and key. Distinct advertised contracts may share
+a key.
 
 “A DatabaseProvider getter publishes under the declared interface return type”
 in [AppOpPreparationSpec](../../modules/runtime/src/test/groovy/io/schelm/runtime/AppOpPreparationSpec.groovy)

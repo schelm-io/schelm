@@ -13,7 +13,7 @@ public @interface Requires {
     /** Explicit key. Omit to use the type default or a selector. */
     String value() default BindingNames.DEFAULT_NAME;
 
-    /** Reserved for selected preparation inputs. RenderScript declarations use static keys. */
+    /** Read one key from a declared JavaBean property of the selected preparation source Model. */
     String from() default BindingNames.NO_SELECTOR;
 
     /** Exact advertised contract. Omit to use the declared input type. */
