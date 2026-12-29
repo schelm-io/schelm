@@ -460,8 +460,8 @@ final class CliInputs {
 
     static void addOption(CommandSpec spec, OptionSpec option) {
         for (var name : option.names()) {
-            var existing = spec.findOption(name);
-            if (existing == null && spec.parent() != null) existing = spec.parent().findOption(name);
+            var existing = effectiveOption(spec, name);
+            if (existing == null && spec.parent() != null) existing = effectiveOption(spec.parent(), name);
             long occurrences = Arrays.stream(option.names())
                     .filter(spelling -> spec.optionsCaseInsensitive() ? name.equalsIgnoreCase(spelling) : name.equals(spelling))
                     .count();
@@ -471,6 +471,11 @@ final class CliInputs {
             }
         }
         spec.addOption(option);
+    }
+
+    private static OptionSpec effectiveOption(CommandSpec spec, String name) {
+        var option = spec.optionsMap().get(name);
+        return option == null ? spec.negatedOptionsMap().get(name) : option;
     }
 
     private static String declaration(OptionSpec option) {

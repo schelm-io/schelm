@@ -272,4 +272,20 @@ class CliAuthoringSpec extends Specification {
         CliCollidingDiagnosticsRoot  | '--quiet'     | 'CliAuthoringBundle.output'| 'label'
         CliCollidingPropertiesRoot   | 'noteInput'   | 'note'                     | 'entry'
     }
+
+    def 'child options cannot shadow an effective spelling added by a root hook'() {
+        given:
+        def cli = KlumCli.forSchema('notes', 'notes 1', CliAuthoringRoot, Object,
+                { tree -> throw new AssertionError('grammar only') })
+
+        when:
+        cli.grammar(new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()), { root ->
+            root.optionsCaseInsensitive(true).addOption(OptionSpec.builder('--CONFIRMED').build())
+        }, CliAuthoringSpec::decode)
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains('CLI option --confirmed conflicts in notes notes')
+        failure.message.contains('--CONFIRMED')
+    }
 }
