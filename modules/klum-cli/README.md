@@ -68,7 +68,9 @@ with an ASCII letter and can contain ASCII letters, digits and hyphens.
 Command declarations must be on the invocation type. Its inherited config
 inputs, options and shared scopes are supported. Alias spellings must be unique
 among command names and root Struct input names, including construction keys,
-config-only operations and virtual inputs.
+config-only operations and virtual inputs. The grammar reserves compiled
+root operation spellings even when Struct later rejects a candidate signature
+or selects another overload.
 Inherited root options and reserved help and version options participate in
 grammar collision checks.
 

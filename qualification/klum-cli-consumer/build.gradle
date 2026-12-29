@@ -13,6 +13,7 @@ java {
 }
 
 application {
+    applicationName = 'word-tool'
     mainClass = 'example.echo.EchoCli'
 }
 
@@ -103,7 +104,7 @@ def launcherCheck = tasks.register('verifyLauncher')
         errorOutput = diagnostic
         doFirst {
             def distribution = install.get().destinationDir
-            commandLine 'bash', new File(distribution, 'bin/klum-cli-consumer').absolutePath, *example.argv
+            commandLine 'bash', new File(distribution, "bin/${application.applicationName}").absolutePath, *example.argv
             workingDir = layout.buildDirectory.dir('launcher-working-dir').get().asFile
             workingDir.mkdirs()
         }
