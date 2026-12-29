@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build once, then run independently compiled Operations products against the installed CLI."""
 import argparse
+from contextlib import ExitStack
 import copy
 import hashlib
 import io
@@ -9,6 +10,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from tempfile import mkdtemp
 from zipfile import ZipFile
 
 import yaml
@@ -21,6 +23,8 @@ API = "records.AuditFacts"
 ENDPOINT_VIEW = "records.EndpointView"
 CONTRACT = "records.audit"
 ORDERS_VERSION = "2.0.0-rc.1"
+STOCK_ORDERS_VERSION = "3.0.0-rc.1"
+REFERENCE_OPS_VERSION = "0.1.0-SNAPSHOT"
 UPGRADE_VERSION = "2.0.0-rc.1"
 HEADER = "// SPDX-License-Identifier: Apache-2.0\n"
 APP_SCRIPT = """import io.schelm.manifests.kubernetes.configuration.ConfigMap
@@ -51,7 +55,7 @@ def definition(kind, identity, version, root):
 
 
 def project(args, name, version, source, dependencies=(), product=None, contract_version="1.0", joint=True,
-            canvas=False, retain_names=True, documentation=False):
+            canvas=False, retain_names=True, documentation=False, java_view=False):
     directory = args.output / "producers" / f"{name}-{version}"
     directory.mkdir(parents=True)
     (directory / "settings.gradle").write_text(f"""
@@ -95,6 +99,17 @@ dependencies {{
     if documentation:
         build += """
 apply plugin: 'com.blackbuild.annodocimal.groovy-plugin'
+"""
+    if java_view:
+        java = directory / "src/main/java/records/supplier"
+        java.mkdir(parents=True)
+        shutil.copyfile(ROOT / "qualification/fixtures/RecordsSelection.java", java / "RecordsSelection.java")
+        build += """
+dependencies {
+    compileOnly 'com.blackbuild.annodocimal:anno-docimal-annotations:1.0.2'
+    annotationProcessor 'com.blackbuild.annodocimal:anno-docimal-apt:1.0.2'
+}
+tasks.named('compileJava') { options.compilerArgs.add('-parameters') }
 """
     if not documentation or not retain_names:
         build += f"tasks.named('compileGroovy') {{ groovyOptions.parameters = {str(retain_names).lower()} }}\n"
@@ -159,12 +174,12 @@ schelmPackage {{
         shared = f"['{CONTRACT}': [artifact: '{contract}', types: [{anchors}]]]"
         if app:
             declare_contract = product.get("declareContract", True)
-            if declare_contract:
+            if declare_contract and contract_version is not None:
                 build += f"""
     contractRequirements = {shared}
     contractCompileClasspath(configurations.compileClasspath)
 """
-            else:
+            elif contract_version is not None:
                 build += f"    project.dependencies.add('compileOnly', '{contract}')\n"
             build += f"""
     schema.preparation = {preparation}
@@ -181,11 +196,11 @@ schelmRender {{ ideGdsl = true }}
 """
             scripts = directory / "src/main/render"
             scripts.mkdir(parents=True)
-            (scripts / "records.render.groovy").write_text(HEADER + (APP_SCRIPT if joint and declare_contract else '''
+            (scripts / "records.render.groovy").write_text(product.get("script", HEADER + (APP_SCRIPT if joint and declare_contract else '''
 import io.schelm.manifests.kubernetes.configuration.ConfigMap
 String applicationName = model.name
 render(ConfigMap) { metadata { name applicationName } }
-'''))
+''')))
         else:
             if extra_roots:
                 build += f"    schema.roots.environment.stageOverrideMembers = {product['overrides']!r}\n"
@@ -200,7 +215,10 @@ render(ConfigMap) { metadata { name applicationName } }
 }}
 """
     (directory / "build.gradle").write_text(HEADER + build)
-    gradle = [ROOT / "gradlew", "-p", directory, "--offline", "--max-workers=2", f"-Dmaven.repo.local={args.repository}"]
+    gradle = [ROOT / "gradlew", "-p", directory, "--max-workers=2", f"-Dmaven.repo.local={args.repository}"]
+    # On a cold cache the Java producer must resolve the public, pinned processor.
+    if not java_view or args.offline:
+        gradle.append("--offline")
     if not retain_names:
         run(args, f"{name}-{version}-producer-reject", *gradle, "verifyPackageAssembly", expected=1,
             contains=("requires retained input names",), render_failure=False)
@@ -242,12 +260,15 @@ def app_source(audit, use_supplier=True):
         assert Checked.constructions == 1 && records.order == 1 && primaryRecords.order == 2 && RecordsView.constructions == 2
         assert new File(records.class.protectionDomain.codeSource.location.toURI()).name == 'records-supplier-2.0.jar'
         RecordsSupplier.checkArchive(records.audit)
+        if (app.checkDedicatedArchive) {
+            RecordsSupplier.checkArchive(bindings.require('dedicatedArchive', 'dedicatedArchive', null, AuditFacts, null))
+        }
 """ if audit else ""
     supplier_import = "import records.supplier.RecordsSupplier" if use_supplier else ""
     if audit:
         supplier_import += "\nimport records.supplier.RecordsSettings\nimport records.supplier.RecordsView"
     supplier_witness = f"assert RecordsSupplier.release() == '{'2.0' if audit else '1.0'}'" if use_supplier else ""
-    sources = "RecordsSettings records\n    RecordsSettings primaryRecords" if audit else ""
+    sources = "RecordsSettings records\n    RecordsSettings primaryRecords\n    boolean checkDedicatedArchive" if audit else ""
     selection = """def checked = bindings.view(Checked)
         assert checked.is(bindings.view(Checked)) && checked.application.is(app)
         assert checked.auxiliary.is(selected.facts.unrelated)
@@ -364,52 +385,49 @@ interface EndpointView {{ String getHost() }}
 """
 
 
-def prepare_products(args):
-    c1 = project(args, "records-contract", "1.0", contract_source("host"))
-    c2 = project(args, "records-contract", "2.0", contract_source("address"))
-    assert digest(c1.read_bytes()) != digest(c2.read_bytes())
-    for version in ("1.0", "2.0"):
-        audit = """
-    static void checkArchive(AuditFacts fact) {
-        if (!fact.host.startsWith('archive.')) throw new IllegalArgumentException('Archive endpoint policy')
-    }
-""" if version == "2.0" else ""
-        supplier_view = """
-@DSL class RecordsSettings { String publicationKey }
+def build_records_supplier(args, version, contract, dependencies=(), *, canvas=True, java_view=False):
+    supplier_view = f"""
+@DSL class RecordsSettings {{ String publicationKey }}
 
-@Canvas final class RecordsView {
+@Canvas final class RecordsView {{
     @Donor @FromModel RecordsSettings source
     /** Storage selected by this Records integration. */
-    @Donor @Requires(from = 'publicationKey') AuditFacts audit
+    @Donor @Requires(from = 'publicationKey') {contract.rsplit('.', 1)[1]} audit
     static int constructions
-    @From({ RecordsView.countView(source) }) Integer order
+    @From({{ RecordsView.countView(source) }}) Integer order
 
-    private static Integer countView(RecordsSettings source) {
+    private static Integer countView(RecordsSettings source) {{
         assert source != null
         assert !Boolean.getBoolean('schelm.qualify.noSelectedConstruction')
         ++constructions
-    }
-}
-
-final class RecordsSelection {
-    RecordsSelection(@Requires('unrelated') KafkaFacts auxiliary,
-                     @Requires(from = 'publicationKey') AuditFacts database) {
-        assert !Boolean.getBoolean('schelm.qualify.noSelectedConstruction')
-    }
-}
-""" if version == "2.0" else ""
-        project(args, "records-supplier", version, f"""package records.supplier
-import records.AuditFacts
+    }}
+}}
+""" if canvas else ""
+    audit = f"""
+    static void checkArchive({contract.rsplit('.', 1)[1]} fact) {{
+        if (!fact.host.startsWith('archive.')) throw new IllegalArgumentException('Archive endpoint policy')
+    }}
+""" if canvas else ""
+    return project(args, "records-supplier", version, f"""package records.supplier
+import {contract}
 import com.blackbuild.klum.ast.DSL
-import io.schelm.api.KafkaFacts
 import io.schelm.binding.*
-{"import io.schelm.projection.*" if supplier_view else ""}
+{"import io.schelm.projection.*" if canvas else ""}
 final class RecordsSupplier {{
     static String release() {{ '{version}' }}
     {audit}
 }}
 {supplier_view}
-""", [f"{GROUP}:records-contract:1.0"], canvas=bool(supplier_view), documentation=bool(supplier_view))
+""", dependencies, canvas=canvas, documentation=canvas, java_view=java_view)
+
+
+def prepare_products(args):
+    c1 = project(args, "records-contract", "1.0", contract_source("host"))
+    c2 = project(args, "records-contract", "2.0", contract_source("address"))
+    assert digest(c1.read_bytes()) != digest(c2.read_bytes())
+    shared = [f"{GROUP}:records-contract:1.0"]
+    build_records_supplier(args, "1.0", API, shared, canvas=False)
+    build_records_supplier(args, "2.0", API, shared, java_view=True)
 
     application = {}
     order_views = [dict(type="records.apps.Checked"),
@@ -1177,7 +1195,7 @@ def read_tree(directory):
     return {entry.relative_to(directory): entry.read_bytes() for entry in directory.rglob("*") if entry.is_file()}
 
 
-def inspect_preparation(args, checkout):
+def inspect_preparation(args, checkout, stock_checkout):
     consumer = args.output / "preparation-completeness"
     source = consumer / "src/test/groovy"
     source.mkdir(parents=True)
@@ -1208,10 +1226,122 @@ dependencies {{
 tasks.named('test') {{
     systemProperty 'schelm.checkout', providers.gradleProperty('finishedCheckout').get()
     systemProperty 'schelm.ordersVersion', '{ORDERS_VERSION}'
+    systemProperty 'schelm.stockCheckout', providers.gradleProperty('stockCheckout').get()
+    systemProperty 'schelm.stockOrdersVersion', '{STOCK_ORDERS_VERSION}'
 }}
 """)
     run(args, "selected-preparation-documentary", ROOT / "gradlew", "-p", consumer, "--offline", "--max-workers=2",
-        f"-Dmaven.repo.local={args.repository}", f"-PfinishedCheckout={checkout}", "check")
+        f"-Dmaven.repo.local={args.repository}", f"-PfinishedCheckout={checkout}", f"-PstockCheckout={stock_checkout}", "check")
+
+
+def inspect_without_producer_sources(args, checkout, stock_checkout):
+    sources = sorted((args.output / "producers").glob("*/src"))
+    assert sources, "Expected generated producer sources before documentary qualification"
+    temporary = Path(mkdtemp(prefix="producer-sources-", dir=args.output))
+    try:
+        with ExitStack() as restore:
+            for source in sources:
+                parked = temporary / source.parent.name
+                source.rename(parked)
+                restore.callback(parked.rename, source)
+            for source in sources:
+                assert not source.exists(), f"Producer sources still present: {source}"
+            print(f"Inspect finished Packages with {len(sources)} producer source directories unavailable", flush=True)
+            inspect_preparation(args, checkout, stock_checkout)
+    finally:
+        # Leave any sources that could not be restored available for recovery.
+        if not any(temporary.iterdir()):
+            temporary.rmdir()
+
+
+def exercise_stock_records(args, cli):
+    supplier = build_records_supplier(args, "3.0", "io.schelm.api.PostgresFacts")
+    views = [dict(type="records.supplier.RecordsView", mount=member, sourceMember=member)
+             for member in ("records", "primaryRecords")]
+    product = dict(definition("application", "orders", STOCK_ORDERS_VERSION, "records.apps.Orders"), views=views,
+                   script=(ROOT / "qualification/fixtures/stock-records.render.groovy").read_text())
+    source = (ROOT / "qualification/fixtures/StockOrders.groovy").read_text().removeprefix(HEADER)
+    application = project(args, "orders", STOCK_ORDERS_VERSION, source,
+                          [f"{GROUP}:records-supplier:3.0"], product, contract_version=None)
+    operator = args.repository / "io/schelm/ops-package" / REFERENCE_OPS_VERSION / f"ops-package-{REFERENCE_OPS_VERSION}.zip"
+    with ZipFile(application) as archive:
+        descriptor = yaml.safe_load(archive.read("package.yaml"))
+        member = f"lib/{supplier.name}"
+        assert descriptor["preparation"]["views"] == [dict(view, jar=member) for view in views]
+        assert not descriptor.get("requiresContracts")
+        assert archive.read(member) == supplier.read_bytes()
+        assert archive.read("render/records.render.groovy").decode() == product["script"]
+
+    checkout = args.output / "stock-records"
+    (checkout / "published").mkdir(parents=True)
+    fragments = [{"path": f"inventory/{name}.database.yaml", "key": handle}
+                 for name, handle in [("primary", "pg-main"), ("archive", "pg-archive")]]
+    project_model = dict(
+        operatorProfiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
+                                                      location=install_file(checkout, operator))}},
+        shared=fragments,
+        stages={
+            "test": {"environment": "stages/common.yaml"},
+            "prod": {"environment": "stages/common.yaml", "fragments": [
+                {"path": "inventory/primary-prod.database.yaml", "key": "pg-main", "replaces": ["pg-main"]},
+                {"path": "inventory/dedicated.database.yaml", "key": "pg-dedicated"},
+            ]},
+        },
+    )
+    write_yaml(checkout / "ops.schelm.yaml", project_model)
+    write_yaml(checkout / "stages/common.yaml", {})
+    deployment_path = checkout / "schelm.yaml"
+    deployment = dict(
+        deploymentId="orders", operationsProject="ops.schelm.yaml",
+        applicationPackage=dict(id="orders", version=STOCK_ORDERS_VERSION, location=install_file(checkout, application)),
+        models=dict(application="models/orders.yaml"), render=dict(defaultNamespace="orders", output="published/orders"),
+    )
+    write_yaml(deployment_path, deployment)
+    write_yaml(checkout / "models/orders.yaml", dict(version=STOCK_ORDERS_VERSION, name="orders",
+               records={"publicationKey": "orders.audit"}, primaryRecords={"publicationKey": "orders.database"}))
+    for name, keys, description, host in [
+            ("primary", ["orders.database", "billing.database"], "Storage for current orders.", "primary.test.internal"),
+            ("archive", ["orders.audit"], "Long-term order records.", "archive.test.internal"),
+            ("primary-prod", ["orders.database"], "Production storage for current orders.", "primary.prod.internal"),
+            ("dedicated", ["production.dedicated"], "Dedicated production endpoint.", "dedicated.prod.internal"),
+    ]:
+        write_yaml(checkout / f"inventory/{name}.database.yaml", dict(keys=keys, description=description, host=host, port=5432))
+
+    run(args, "stock-records-resolve", cli, "resolve", checkout)
+    lock = (checkout / "schelm.lock").read_bytes()
+    run(args, "stock-records-schemas", cli, "schemas", checkout)
+    associations = yaml.safe_load((checkout / "schemas/associations.yaml").read_text())["files"]
+    assert all(associations[row["path"]] == "io.schelm.ops.ReferencePostgres.schema.json" for row in fragments)
+
+    def render(label, stage, primary):
+        run(args, label, cli, "render", checkout, "-e", stage)
+        manifest = yaml.safe_load((checkout / "published/orders/application.yaml").read_text())
+        assert manifest["kind"] == "ConfigMap" and manifest["metadata"]["name"] == "orders"
+        assert manifest["data"] == dict(archiveHost="archive.test.internal", primaryHost=primary)
+
+    report = yaml.safe_load(run(args, "stock-records-validate", cli, "ops", "validate", checkout, "-e", "test"))
+    assert set(report["factKeys"]) == {"pg-main", "pg-archive"}
+    render("stock-records-test", "test", "primary.test.internal")
+    render("stock-records-replacement", "prod", "primary.prod.internal")
+    assignment = "assignments/orders-prod.yaml"
+    deployment["models"]["factAssignments"] = {"prod": assignment}
+    write_yaml(deployment_path, deployment)
+    write_yaml(checkout / assignment, {"roles": {"primaryRecords.audit": "pg-dedicated"}})
+    render("stock-records-assignment", "prod", "dedicated.prod.internal")
+    render("stock-records-replay", "test", "primary.test.internal")
+    assert (checkout / "schelm.lock").read_bytes() == lock
+    archive_path = checkout / fragments[1]["path"]
+    original = archive_path.read_bytes()
+    try:
+        write_yaml(archive_path, dict(yaml.safe_load(original), keys=["another.audit"]))
+        run(args, "stock-records-valid-with-missing-requirement", cli, "ops", "validate", checkout, "-e", "test")
+        before = read_tree(checkout)
+        run(args, "stock-records-missing-publication", cli, "render", checkout, "-e", "test", expected=5,
+            contains=("APP_OP_PREPARATION", "records.audit", "MISSING"))
+        assert read_tree(checkout) == before
+    finally:
+        archive_path.write_bytes(original)
+    return checkout
 
 
 def exercise(args, cli, apps, operators, frozen):
@@ -1220,8 +1350,6 @@ def exercise(args, cli, apps, operators, frozen):
         checkout = checkout_for(args, name, apps["orders"], operators[name], apps["billing"] if name != "a1" else None)
         selection = [] if name == "a1" else ["--deployment", "orders"]
         run(args, name + "-resolve", cli, "resolve", checkout, *selection)
-        if name == "a1":
-            inspect_preparation(args, checkout)
         run(args, name + "-schemas", cli, "schemas", checkout, *selection)
         for phase, stage in [("test", "test"), ("prod", "prod"), ("replay-test", "test")]:
             run(args, name + "-render-" + phase, cli, "render", checkout, *selection, "-e", stage)
@@ -1241,6 +1369,7 @@ def exercise(args, cli, apps, operators, frozen):
             assert f"application.sha256={digest(apps['billing'].read_bytes())}" in billing_lock
             assert orders_lock.split("operator.sha256=")[1] == billing_lock.split("operator.sha256=")[1]
         if name == "b1":
+            exercise_imperative_assignment(args, cli, checkout, *selection)
             neighbor = checkout / "published/billing"
             orders = checkout / "published/orders"
             for output in (orders, neighbor):
@@ -1390,6 +1519,13 @@ def exercise(args, cli, apps, operators, frozen):
     run(args, "zero-consumers-resolve", cli, "resolve", zero, "--deployment", "orders")
     run(args, "zero-consumers-valid", cli, "render", zero, "--deployment", "orders", "-e", "test")
     prior = read_tree(zero / "published/orders")
+    config["models"]["factAssignments"] = {"test": "assignments/orders-test.yaml"}
+    write_yaml(deployment, config)
+    run(args, "zero-consumers-reject-assignment", cli, "render", zero, "--deployment", "orders", "-e", "test",
+        "--stacktrace", expected=5, contains=("APP_OP_PREPARATION", "cannot consume Fact assignments"))
+    assert read_tree(zero / "published/orders") == prior
+    config["models"].pop("factAssignments")
+    write_yaml(deployment, config)
     write_yaml(zero / "stages/test.yaml", dict(stage_document("test", "services"),
         local={"services": {"primary": {"host": "other.test"}}}))
     run(args, "zero-consumers-eager-duplicates", cli, "render", zero, "--deployment", "orders", "-e", "test",
@@ -1426,6 +1562,30 @@ def exercise_selected_failures(args, cli, checkout, *selection):
     finally:
         for path, content in originals.items():
             path.write_bytes(content)
+
+
+def exercise_imperative_assignment(args, cli, checkout, *selection):
+    model = checkout / "models/orders.yaml"
+    assignment = checkout / "assignments/orders-test.yaml"
+    authored_model = model.read_bytes()
+    authored_assignment = assignment.read_bytes()
+    roles = dict(yaml.safe_load(authored_assignment)["roles"], dedicatedArchive="audit")
+    try:
+        write_yaml(model, dict(yaml.safe_load(authored_model), checkDedicatedArchive=True))
+        write_yaml(assignment, {"roles": roles})
+        published = read_tree(checkout / "published")
+        run(args, "selected-imperative-assignment", cli, "render", checkout, *selection, "-e", "test")
+        assert read_tree(checkout / "published") == published
+
+        roles["recrods.audit"] = "audit"
+        write_yaml(assignment, {"roles": roles})
+        before = read_tree(checkout)
+        run(args, "selected-unclaimed-assignment", cli, "render", checkout, *selection, "-e", "test", expected=5,
+            contains=("APP_OP_PREPARATION", "UNKNOWN_ROLE", "recrods.audit", "/roles/recrods.audit"))
+        assert read_tree(checkout) == before
+    finally:
+        model.write_bytes(authored_model)
+        assignment.write_bytes(authored_assignment)
 
 
 def verify_selected_admission(args, cli, apps, operator):
@@ -1512,6 +1672,7 @@ def main():
     parser.add_argument("engine")
     parser.add_argument("manifests")
     parser.add_argument("--thin-cli", type=Path, help="Also test Operations admission with the separate-JAR CLI")
+    parser.add_argument("--offline", action="store_true", help="Reuse a cached Java documentation processor")
     parser.add_argument("--typed-files-from", type=Path,
                         help="Replay only the typed-files layer against a retained parent control checkout")
     args = parser.parse_args()
@@ -1528,6 +1689,8 @@ def main():
         if args.thin_cli is not None:
             exercise_contract_admission(args, launcher, args.thin_cli.resolve())
         exercise(args, launcher, apps, operators, frozen)
+        stock_checkout = exercise_stock_records(args, launcher)
+        inspect_without_producer_sources(args, args.output / "a1", stock_checkout)
         equivalent = {stage: (args.output / f"a1-{stage}.yaml").read_bytes() for stage in ("test", "prod")}
     else:
         control = args.typed_files_from.resolve()

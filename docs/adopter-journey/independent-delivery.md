@@ -14,6 +14,8 @@ ZIPs with the extracted launcher. The
 [delivery contract](../contracts/independent-operations.md) specifies producer
 declarations, checkout files and CLI behavior. For copyable end-to-end commands
 with the reference Packages, start with [First Render](first-render.md).
+The [Records and PostgreSQL walkthrough](database-publications.md#bind-the-records-supplier-twice)
+shows both Records mounts with the stock Operator and authored YAML.
 
 ## 1. Publish a new Supplier release
 
@@ -62,7 +64,7 @@ once, and each operator adopts without coordinating a change among the others.
 
 The Standard operator releases a new Operator ZIP with a new Environment root
 and moves inline inventory into shared and stage-specific typed files. It keeps
-contract 1.0, preserves the logical Fact keys, and updates its Operations
+contract 1.0, preserves the publication keys, and updates its Operations
 project and stage routes. It can stage Orders against a new profile and a
 separate project file when Billing still needs the old layout. After resolving
 and reviewing the new Orders lock, it checks the selected stage and renders
@@ -79,8 +81,10 @@ On adopting Orders 2, the operator assigns its existing `audit` Fact to
 `records.audit` in the Orders stage assignments. If the needed service is
 missing, the operator provisions it outside ScHelm and adds a typed Fact to
 its own inventory. The assignment selects the original object. Several
-consumers can share a registered Fact. The Environment inventory detects
-duplicate keys and repeated registrations within its collection scope.
+consumers can share a registered Fact. The inventory rejects duplicate handles,
+repeat occurrences of the same original, and publications with the same scope,
+exact Class and publication key. Multiple aliases can advertise one original.
+See the [binding vocabulary](../../CONTEXT.md#binding-vocabulary).
 
 A pair can pass artifact admission and intrinsic Operations validation yet
 fail when Orders prepares it. For example, an endpoint suitable for the primary

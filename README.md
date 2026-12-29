@@ -47,6 +47,9 @@ See [Package authoring](docs/adopter-journey/package-authoring.md) for the
 producer builds and the [independent delivery journey](docs/adopter-journey/independent-delivery.md)
 for local upgrades, Fact assignments and replay.
 
+Follow [Orders from Supplier Schema to rendered ConfigMap](docs/adopter-journey/database-publications.md#bind-the-records-supplier-twice)
+to bind two occurrences of one view to independent Operations YAML.
+
 ## Why ScHelm?
 
 - **Application developers and architects** work with PostgreSQL access,

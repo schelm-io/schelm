@@ -18,10 +18,10 @@ in the Order deployment.
 roles: {database: pgB, records.audit: pgC}
 ```
 
-The example omits the inventory here. Each key such as `pgC` selects an
-original Fact in that Environment. A role such as `records.audit` is scoped
-to one Package. The Domain exposed at `records/archive` has its own Model
-and construction paths.
+Each assignment target such as `pgC` is the inventory handle of an original
+Fact in that Environment. A role such as `records.audit` is scoped to one
+Package. The Domain exposed at `records/archive` has its own Model and
+construction paths. See the [binding vocabulary](../../CONTEXT.md#binding-vocabulary).
 
 ```groovy
 def order = ModelFileLoader.load(OrderDatabaseApplication, orderFile)
@@ -37,10 +37,11 @@ assert archive.is(selected.pgC)
 
 Using the same `order` with Prod selects `prod.pgA` and `prod.pgC`.
 Returning to Test again selects its original objects. The Application retains
-its original access requirements throughout. Unknown Fact names, wrong
+its original access requirements throughout. Unknown handles, wrong
 contract types and mismatching trusted explicit selections fail during
 preparation. A Package can deliberately choose a unique-type policy for a role
-with no named assignment. Multiple matching Facts then produce an ambiguity.
+with no named assignment. Two distinct originals advertising the exact
+contract then produce an ambiguity. Several aliases of one original count once.
 
 The [documentary scenario](order-schema/src/test/groovy/io/schelm/order/factassignment/DatabaseAssignmentSpec.groovy)
 `the same completed Application borrows Facts from Test then Prod then Test`

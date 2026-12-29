@@ -25,10 +25,10 @@ import static io.schelm.runtime.PreparationCompleteness.Mode.ASSIGNMENT
 
 @Tag('documentary')
 @Issue('https://github.com/schelm-io/schelm/issues/124')
-@See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-selected-preparation')
 class PreparationCompletenessDocumentaryTest extends Specification {
     @TempDir Path scratch
 
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-selected-preparation')
     def 'Inspect compiled Orders and Records inputs before delivering any originals'() {
         given: 'the locked, independently sealed Application, Supplier, contract and Operator artifacts'
         def checkout = Path.of(System.getProperty('schelm.checkout'))
@@ -65,6 +65,11 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         def member = declarations['records.audit'].declaration().id().occurrence().viewJar()
         member.path() == 'lib/records-supplier-2.0.jar'
         member.sha256() == appPackage.memberDigests()[member.path()]
+        def javaDatabase = declarations['recordsSelection.database'].declaration()
+        javaDatabase.prose() == 'Database selected by the primary Records Model.'
+        javaDatabase.id().declaration().member() == '<init>(io.schelm.api.KafkaFacts,records.AuditFacts)#database'
+        javaDatabase.id().occurrence().viewJar() == member
+        declarations['recordsSelection.auxiliary'].declaration().prose() == null
         def packageSha = declarations.database.declaration().id().occurrence().application().archiveSha256()
         packageSha ==~ /[0-9a-f]{64}/
         checkout.resolve('schelm.lock').toFile().text.readLines().contains("application.sha256=$packageSha".toString())
@@ -180,6 +185,21 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         replaced.resolution().replacedOrigin() == 'inventory/base.yaml#/'
         replaced.resolution().replacementDeclaration() == 'ops.schelm.yaml#/stages/prod/fragments/0/replaces/0'
 
+        when: 'the assignment document also names roles outside the selected declarations'
+        def additional = ModelFileLoader.loadYaml(FactAssignments,
+            'roles: {recrods.audit: audit, database: primary, dedicatedArchive: audit}', 'assignments/test.yaml', 'orders')
+        def unverified = plan.inspect('test', app, inventory, additional, 'assignments/test.yaml')
+
+        then:
+        unverified.imperativeDemand() == PreparationCompleteness.ImperativeDemand.UNASSESSED
+        unverified.problems().empty
+        roles(unverified).database.assignment().handle() == 'primary'
+        unverified.unverifiedAssignments() == ['dedicatedArchive', 'recrods.audit'].collect { role ->
+            new PreparationCompleteness.UnverifiedAssignment(role,
+                new PreparationCompleteness.Assignment('audit', 'assignments/test.yaml', "/roles/${role}".toString()),
+                PreparationCompleteness.AssignmentStatus.UNVERIFIED)
+        }
+
         when: 'an assignment is incompatible, a key is missing, or a duplicate is known'
         def wrong = ModelFileLoader.loadYaml(FactAssignments, 'roles: {database: unrelated}', 'assignments/test.yaml', 'orders')
         def primaryEntry = FactEntry.model('primary', inventory.facts.primary, [])
@@ -252,6 +272,92 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         cleanup:
         System.clearProperty('schelm.qualify.noSelectedConstruction')
         foreignLoader?.close()
+        loader?.close()
+    }
+
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage')
+    def 'Bind two Records occurrences to stock Operations YAML'() {
+        given: 'the locked stock reference Operator and the independently built Orders Package'
+        def checkout = Path.of(System.getProperty('schelm.stockCheckout'))
+        def version = System.getProperty('schelm.stockOrdersVersion')
+        def products = PackageResolver.cached(checkout, null,
+            new PackageResolver.Selection('orders', version, "packages/orders-package-${version}.zip"),
+            new PackageResolver.Selection('reference-ops', '0.1.0-SNAPSHOT', 'packages/ops-package-0.1.0-SNAPSHOT.zip'))
+        def appPackage = products.application()
+        def operator = products.operator()
+        def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
+            PreparationCompleteness.class.classLoader)
+        def appType = appPackage.metadata().rootType('application', Application, loader)
+        def app = ModelFileLoader.load(appType, checkout.resolve('models/orders.yaml').toFile())
+        def primary = new OperationsSources.Fragment(checkout.resolve('inventory/primary.database.yaml').toFile(),
+            'postgres', 'pg-main', [])
+        def archive = new OperationsSources.Fragment(checkout.resolve('inventory/archive.database.yaml').toFile(),
+            'postgres', 'pg-archive', [])
+        def stage = checkout.resolve('stages/common.yaml').toFile()
+        def sources = new OperationsSources(stage, null, [primary, archive], [])
+
+        when:
+        def plan = PreparationCompleteness.admit(appPackage, operator, loader)
+        def inventory = OperationsModels.inspectInventory(operator, sources, checkout, 'test', loader)
+        def result = plan.inspect('test', app, inventory, null)
+        def rows = roles(result)
+
+        then:
+        rows['records.audit'].resolution().handle() == 'pg-archive'
+        rows['primaryRecords.audit'].resolution().handle() == 'pg-main'
+        rows['records.audit'].declaration().prose() == 'Storage selected by this Records integration.'
+        rows['records.audit'].declaration().id().declaration() == rows['primaryRecords.audit'].declaration().id().declaration()
+        rows['records.audit'].sourceOrigin() != rows['primaryRecords.audit'].sourceOrigin()
+        roles(plan.inspect('test', null, inventory, null))['records.audit'].status() == PENDING
+        result.inventory().facts().find { it.handle() == 'pg-main' }.aliases()*.key() == ['orders.database', 'billing.database']
+
+        when: 'Prod replaces the primary original'
+        def replacement = new OperationsSources.Fragment(checkout.resolve('inventory/primary-prod.database.yaml').toFile(),
+            'postgres', 'pg-main', ['pg-main'])
+        def dedicated = new OperationsSources.Fragment(checkout.resolve('inventory/dedicated.database.yaml').toFile(),
+            'postgres', 'pg-dedicated', [])
+        def prodSources = new OperationsSources(stage, null, [primary, archive], [replacement, dedicated])
+        def prodInventory = OperationsModels.inspectInventory(operator, prodSources, checkout, 'prod', loader)
+        def prod = plan.inspect('prod', app, prodInventory, null)
+
+        then:
+        prod.inventory().facts().find { it.handle() == 'pg-main' }.aliases()*.key() == ['orders.database']
+        roles(prod)['records.audit'].resolution().factOrigin() == rows['records.audit'].resolution().factOrigin()
+
+        and: 'the archive launcher rendered both independently bound endpoints'
+        def config = ModelFileLoader.readYaml(checkout.resolve('published/orders/application.yaml').toFile())
+        config.kind == 'ConfigMap'
+        config.metadata.name == 'orders'
+        config.data == [archiveHost: 'archive.test.internal', primaryHost: 'primary.test.internal']
+
+        cleanup:
+        loader?.close()
+    }
+
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-selected-preparation')
+    def 'Report assignments supplied to trivial preparation'() {
+        given:
+        def checkout = Path.of(System.getProperty('schelm.checkout')).resolveSibling('zero-consumers')
+        def version = System.getProperty('schelm.ordersVersion')
+        def products = PackageResolver.cached(checkout, checkout.resolve('deployments/orders/schelm.lock'), null,
+            new PackageResolver.Selection('orders', version, "packages/inventory-only-package-${version}.zip"),
+            null, new PackageResolver.Selection('team-ops', '1.0', 'packages/b1-package-1.0.zip'), 'default')
+        def appPackage = products.application()
+        def operator = products.operator()
+        def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
+            PreparationCompleteness.class.classLoader)
+        def path = 'assignments/orders-test.yaml'
+        def assignments = ModelFileLoader.loadKeyed(FactAssignments, checkout.resolve(path).toFile(), 'orders', loader)
+
+        when:
+        def report = PreparationCompleteness.admit(appPackage, operator, loader).inspect('test', null, null, assignments, path)
+
+        then:
+        report.bindings().empty
+        report.unverifiedAssignments()*.role() == ['database', 'records.audit']
+        report.problems()*.reason() == ['Trivial preparation cannot consume Fact assignments']
+
+        cleanup:
         loader?.close()
     }
 
