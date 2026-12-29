@@ -116,11 +116,9 @@
     }
   ],
   "gradle": {
+    "skipArtifactsUpdate": true,
     "lockFileMaintenance": {
-      "enabled": true,
-      "groupName": "Gradle lockfile maintenance",
-      "schedule": ["* 6-10 * * 1"],
-      "dependencyDashboardApproval": true
+      "enabled": false
     }
   }
 }

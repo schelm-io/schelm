@@ -122,27 +122,25 @@ routine Gradle, SHA-pinned GitHub Actions and Python validation updates by
 purpose. A designated maintainer owns review and qualification of update
 PRs. Automatic merge is disabled.
 
-- Approve the separate Gradle lockfile maintenance proposal in the Dependency
-  Dashboard. Renovate runs the checked-in Gradle Wrappers to refresh project
-  and buildscript locks within Gradle's declared policy. Keep lockfile-only
-  changes to private resolution separate from deliberate changes to published
-  floors. Review the resolved graphs, including BOM alignment, and CLI
-  attribution when the shipped closure changes.
-- For native lockfile maintenance, the runner needs permission to execute the
-  checked-in Gradle Wrapper under Java 21 and an isolated Maven repository
-  populated for the exact engine and manifests pair. Use the existing
-  publication order in the [validation guide](validation.md), then point
-  the runner's Gradle subprocesses at that repository with
-  `maven.repo.local`. An empty repository cannot resolve the ScHelm
-  plugin markers used by independent builds. Approve the proposal once
-  the runner has these inputs. Verify that every supported build resolves
-  its required configurations and regenerates the expected locks. Gradle dependency
-  reports can contain failed edges even when the command succeeds. Keep the
-  documented unavailable workload and other negative fixture inputs intact.
+- Mend-hosted Renovate proposes Gradle declaration updates. The Gradle manager
+  skips artifact generation and scheduled lockfile maintenance is disabled.
+  The maintainer adds the affected project and buildscript locks to each
+  candidate using the [lock update procedure](#refreshing-a-lock). Perform
+  lock-only updates within declared ranges in a separate maintainer PR. Review
+  BOM alignment and CLI attribution when the shipped graph changes.
+- Native lock refresh needs Java 21, the checked-in Wrappers and staged Engine
+  and Manifests publications, including the Engine plugin markers and CLI
+  fixture ZIPs. Use the [qualification publication order](validation.md) and
+  pass `maven.repo.local` for the isolated stage to each Wrapper. Check each
+  affected independent build and validate both project and buildscript locks.
+  Gradle can print `FAILED` dependency edges even when the report exits zero.
 - Use the Dependency Dashboard for Gradle Wrapper, Maven Wrapper, major and
   other policy-sensitive proposals. Verify Wrapper distribution URLs and
-  checksums, and any changed scripts and Wrapper JARs. Run the affected
-  Gradle checks or the [published Maven consumer check](#maven-consumer-check)
+  checksums, and any changed scripts and Wrapper JARs. The Gradle Wrapper
+  manager updates these artifacts separately from Gradle declarations. If
+  the hosted update leaves an incomplete Wrapper or lock set, regenerate it
+  with the staged inputs before qualification. Run the affected Gradle
+  checks or the [published Maven consumer check](#maven-consumer-check)
   on the exact candidate head. The dependency plugin version in the Maven
   check script is maintained by the same owner. Review it alongside the
   Maven toolchain and rerun the consumer check after a plugin update.
@@ -170,9 +168,7 @@ route findings tied to the selected graph or artifact digest, including
 upstream advisories that the scanner missed. Review coverage and feed
 freshness before relying on the reports.
 
-On the first authorized hosted run, verify the Dashboard gates, weekly
-grouping and PR limits, Actions lookup and SHA/tag preservation, and Wrapper
-checksums. Exercise native lock generation with the prepublished isolated
-repository and inspect project and buildscript locks and resolved graphs
-before accepting the first batch. Qualify changes through the applicable
-existing checks on the exact candidate head.
+After deploying a config change, check the hosted job log and verify the
+Dashboard gates, weekly grouping, PR limits and Actions SHA/tag pairs. Check
+Wrapper checksums on approved Wrapper candidates. Qualify completed update
+branches through the applicable existing checks on their exact heads.
