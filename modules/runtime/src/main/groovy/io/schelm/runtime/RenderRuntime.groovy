@@ -10,9 +10,7 @@ import io.schelm.api.ModelFileLoader
 import io.schelm.api.PackageMetadata
 import io.schelm.renderer.ApplicationPackageRenderer
 import io.schelm.renderer.PackageRenderContext
-import io.schelm.distribution.PackageResolver
 import io.schelm.distribution.PreparedProduct
-import java.util.function.Predicate
 
 /** Renders with resolved package artifacts and model sources. */
 final class RenderRuntime {
@@ -65,11 +63,7 @@ final class RenderRuntime {
                 // Validate every declared root's defining artifact before renderer construction or Model evaluation.
                 PackageRendererLoader.requireRootSource(applicationType, applicationProduct.role('applicationJar'), 'applicationJar')
                 def operationsModels = OperationsModels.admit(operatorProduct, loader, operationsSources)
-                Set<Class<?>> admittedContracts = PackageResolver.admittedContractTypes(applicationProduct, operatorProduct)
-                    .collect { Class.forName(it, false, loader) }.toSet()
-                Predicate<Class<?>> admittedContract = { Class<?> contract ->
-                    OperationsContracts.isEngineApi(contract) || admittedContracts.contains(contract)
-                }
+                def admittedContract = OperationsContracts.admit(applicationProduct, operatorProduct, loader)
                 PackageRendererLoader.requireTargetSelection(applicationProduct.targetOwners(), renderContext.targetOwners())
                 PackageRendererLoader.requireTargetSources(applicationProduct, loader)
 
@@ -80,8 +74,7 @@ final class RenderRuntime {
                     type.getConstructor()
                 }
                 def preparerFactory = AppOpPreparation.admit(applicationProduct, loader)
-                def preparation = SelectedPreparation.admit(applicationProduct.descriptor(),
-                    { String member -> applicationProduct.directory().resolve(member) }, applicationType, loader, admittedContract)
+                def preparation = SelectedPreparation.admit(applicationProduct, applicationType, loader, admittedContract)
                 DeclaredInputs inputs = DeclaredInputs.admit(applicationProduct, applicationType, loader)
                 // Admit the fixed host's target factories before reading any Models. The original Scripts execute later.
                 ApplicationPackageRenderer scriptRenderer = applicationProduct.descriptor().scriptRenderer()

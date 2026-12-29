@@ -64,7 +64,8 @@ order:
 
 The [documentary test](../../integration/reference-render/src/test/groovy/io/schelm/demo/DatabasePublicationsDocumentaryTest.groovy)
 “Order renders the endpoint from a YAML database publication” asserts that
-value using the original database Model. The
+value using the original database Model. Its inventory evidence shows one
+`pg-main` with the description “Central PostgreSQL instance” and both aliases. The
 [archive qualification](../../qualification/qualify-cli-distribution.py)
 also runs the default file route, schema export, validation and render with the
 extracted CLI and the published Packages.
@@ -84,6 +85,61 @@ other original and its publication keys are still available to other roles.
 # assignments/orders-prod.yaml, selected by models.factAssignments.prod
 roles: {database: pg-dedicated}
 ```
+
+## Inspect selected preparation
+
+The callable preparation result describes the views selected by the finished
+Application Package. It reads a Plain requirement's constructor `@param` or
+a Canvas requirement's original donor-field Javadoc. A declaration without
+retained prose has an empty prose value. Source inputs such as
+`@FromModel RecordsSettings source` have their own context rows.
+
+The independent Orders fixture mounts the Supplier's `RecordsView` twice.
+The YAML Application Model selects different names from the two owned children.
+
+```yaml
+records: {publicationKey: orders.audit}
+primaryRecords: {publicationKey: orders.database}
+```
+
+In a callable host with the verified Packages and their shared class loader,
+read the declarations first. Then supply the independently completed
+Application and effective Operations inventory to evaluate the selected roles.
+
+```groovy
+def plan = PreparationCompleteness.admit(appPackage, operator, loader)
+def declarations = plan.declarations('test')
+def result = plan.inspect('test', app, inventory, null)
+def rows = result.bindings().collectEntries { [(it.declaration().role()): it] }
+
+assert rows.database.status() == SATISFIED
+assert rows.database.resolution().matchedKey() == 'orders.database'
+assert rows['records.audit'].resolution().matchedKey() == 'orders.audit'
+```
+
+Both mounts report “Storage selected by this Records integration.” from the
+same compiled donor field. Their occurrence records retain different source
+members and origins. The Plain `database` requirement reports “PostgreSQL
+storage for completed orders.” and `auxiliary` has no retained prose.
+
+With the Application Model unavailable, the fixed `database` key can still
+resolve and the selector-backed `records.audit` is pending. A known named
+publication is also pending if an unevaluated publication could duplicate its
+address. An explicit assignment of `database` to the known admitted `primary`
+handle resolves that role and lists both eligible aliases. The inventory can
+still report pending or conflicting inputs independently.
+
+Declaration inspection runs before any authored input read. Evaluation reads
+supported authored properties on completed Models. It records selection
+evidence. The selected constructor phase can separately record delivery of
+the original inputs actually passed to a constructor. The result marks
+imperative demand as unassessed. `schelm ops validate` still checks Operations
+inputs on their own, and render still runs the mandatory joint checks.
+
+[PreparationCompletenessDocumentaryTest](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy),
+“Inspect compiled Orders and Records inputs before delivering any originals,”
+asserts these results using the finished Orders, Supplier and Operator
+artifacts from the independent Operations qualification.
 
 ## Publish from a custom Operator Schema
 

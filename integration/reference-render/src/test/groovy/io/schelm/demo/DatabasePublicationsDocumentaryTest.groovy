@@ -7,6 +7,7 @@ import io.schelm.api.FactInventory
 import io.schelm.api.ModelFileLoader
 import io.schelm.ops.OpsEnvironment
 import io.schelm.ops.ReferencePostgres
+import io.schelm.runtime.PreparationCompleteness
 import spock.lang.Issue
 import spock.lang.See
 import spock.lang.Specification
@@ -47,6 +48,10 @@ class DatabasePublicationsDocumentaryTest extends Specification {
 
         then:
         selected.externalFacts.facts['pg-main'].is(database)
+        def purpose = PreparationCompleteness.inventoryOnly('test', null, inventory).inventory().facts()
+            .find { it.handle() == 'pg-main' }
+        purpose.description() == 'Central PostgreSQL instance'
+        purpose.aliases()*.key() == ['database', 'billing.database']
         new YamlSlurper().parseText(orderConfigMap.data['application.yaml']).order.database ==
             [host: 'pg-main.internal', port: 5432]
     }

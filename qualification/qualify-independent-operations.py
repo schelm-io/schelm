@@ -92,7 +92,8 @@ dependencies {{
         build += f"    compileOnly 'io.schelm:schelm-projection-runtime:{args.engine}'\n"
         build += f"    compileOnly 'io.schelm:schelm-projection-compiler:{args.engine}'\n"
     build += "}\n"
-    build += f"tasks.named('compileGroovy') {{ groovyOptions.parameters = {str(retain_names).lower()} }}\n"
+    build += (f"tasks.named('compileGroovy') {{ groovyOptions.parameters = {str(retain_names).lower()}; "
+              "groovyOptions.optimizationOptions.put('groovydoc', true) }\n")
     (directory / "src/main/groovy").mkdir(parents=True)
     (directory / "src/main/groovy/Models.groovy").write_text(HEADER + source)
     if product:
@@ -219,16 +220,23 @@ def app_source(audit, use_supplier=True):
     sources = "RecordsSettings records\n    RecordsSettings primaryRecords" if audit else ""
     selection = """def checked = bindings.view(Checked)
         assert checked.is(bindings.view(Checked)) && checked.application.is(app)
+        assert checked.auxiliary.is(selected.facts.unrelated)
         assert checked.class.protectionDomain.codeSource.location == app.class.protectionDomain.codeSource.location
         AuditFacts primary = checked.primary()""" if audit else (
             "AuditFacts primary = bindings.require('database', 'database', null, AuditFacts, 'orders.database')")
     constructor = """final Orders application
+    final KafkaFacts auxiliary
     static int constructions
-    Checked(@FromModel Orders application, @Requires('orders.database') AuditFacts database) {
+    /**
+     * @param database PostgreSQL storage for completed orders.
+     */
+    Checked(@FromModel Orders application, @Requires('orders.database') AuditFacts database,
+            @Requires('unrelated') KafkaFacts auxiliary) {
         assert !Boolean.getBoolean('schelm.qualify.noSelectedConstruction')
         constructions++
         this.application = application
         this.fact = database
+        this.auxiliary = auxiliary
     }""" if audit else "Checked(AuditFacts fact) { this.fact = fact }"
     return f"""package records.apps
 import com.blackbuild.klum.ast.DSL
@@ -270,7 +278,15 @@ final class Checked {{
 def ops_source(package, root, group, attribute, member):
     aliased = package == "a1"
     publication = "@Provides(type = AuditFacts, from = 'keys')\n" if aliased else ""
-    keys = "    List<String> keys\n" if aliased else ""
+    keys = "    List<String> keys\n    String description\n" if aliased else ""
+    pending = """
+@DSL
+@Provides(type = AuditFacts, from = 'possibleKey')
+class PendingEndpoint extends AuditFacts {
+    String host
+    String getPossibleKey() { throw new AssertionError('Inspection invoked an unsupported publication selector') }
+}
+""" if aliased else ""
     entry = (f"FactEntry.model(key, fact, ['{member}', key])" if aliased
              else f"FactEntry.named(key, fact, ['{member}', key], AuditFacts)")
     return f"""package records.ops.{package}
@@ -285,6 +301,7 @@ import records.AuditFacts
     @Key String inventoryKey
 {keys}    @NotBlank String {attribute}
 }}
+{pending}
 
 @DSL class {group} implements FactProvider {{
     Map<String, Endpoint> {member}
@@ -330,6 +347,7 @@ def prepare_products(args):
 
 @Canvas final class RecordsView {
     @Donor @FromModel RecordsSettings source
+    /** Storage selected by this Records integration. */
     @Donor @Requires(from = 'publicationKey') AuditFacts audit
     static int constructions
     @From({ RecordsView.countView(source) }) Integer order
@@ -542,6 +560,7 @@ def stage_document(stage, member, upgrade=False):
     facts = dict(primary=dict(host=f"primary.{stage}.internal"), audit=dict(host=f"archive.{stage}.internal"))
     if member == "databases":
         facts["primary"]["keys"] = ["orders.database", "billing.database"]
+        facts["primary"]["description"] = "Central PostgreSQL instance"
         facts["audit"]["keys"] = ["orders.audit"]
     first = {"primary": facts.pop("primary")} if upgrade else facts
     result = dict(inventory={member: first}, unrelated=dict(clusterName="unrelated"))
@@ -1113,12 +1132,48 @@ def read_tree(directory):
     return {entry.relative_to(directory): entry.read_bytes() for entry in directory.rglob("*") if entry.is_file()}
 
 
+def inspect_preparation(args, checkout):
+    consumer = args.output / "preparation-completeness"
+    source = consumer / "src/test/groovy"
+    source.mkdir(parents=True)
+    shutil.copyfile(ROOT / "qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy",
+                    source / "PreparationCompletenessDocumentaryTest.groovy")
+    (consumer / "settings.gradle").write_text("""
+pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }
+dependencyResolutionManagement {
+    repositories {
+        mavenLocal { content { includeGroup 'io.schelm' } }
+        mavenCentral()
+    }
+}
+rootProject.name = 'finished-preparation-completeness'
+""")
+    (consumer / "build.gradle").write_text(f"""
+plugins {{ id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1' }}
+groovyDependencies {{ groovyVersion = '5.1.3' }}
+java {{ toolchain {{ languageVersion = JavaLanguageVersion.of(21) }} }}
+dependencies {{
+    spock 'org.spockframework:spock-core:2.4-groovy-5.0'
+    testImplementation 'io.schelm:schelm-runtime:{args.engine}'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}}
+tasks.named('test') {{
+    systemProperty 'schelm.checkout', providers.gradleProperty('finishedCheckout').get()
+    systemProperty 'schelm.ordersVersion', '{ORDERS_VERSION}'
+}}
+""")
+    run(args, "selected-preparation-documentary", ROOT / "gradlew", "-p", consumer, "--offline", "--max-workers=2",
+        f"-Dmaven.repo.local={args.repository}", f"-PfinishedCheckout={checkout}", "check")
+
+
 def exercise(args, cli, apps, operators, frozen):
     equivalent = {}
     for name in ("a1", "b1", "a2"):
         checkout = checkout_for(args, name, apps["orders"], operators[name], apps["billing"] if name != "a1" else None)
         selection = [] if name == "a1" else ["--deployment", "orders"]
         run(args, name + "-resolve", cli, "resolve", checkout, *selection)
+        if name == "a1":
+            inspect_preparation(args, checkout)
         run(args, name + "-schemas", cli, "schemas", checkout, *selection)
         for phase, stage in [("test", "test"), ("prod", "prod"), ("replay-test", "test")]:
             run(args, name + "-render-" + phase, cli, "render", checkout, *selection, "-e", stage)

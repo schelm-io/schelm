@@ -2,12 +2,16 @@
 package io.schelm.runtime;
 
 import io.schelm.api.Fact;
+import io.schelm.distribution.PackageResolver;
+import io.schelm.distribution.PreparedProduct;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
+import java.util.HashSet;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** Checks the Engine-owned part of Operations contract admission. */
@@ -16,6 +20,21 @@ public final class OperationsContracts {
     private static final Set<String> API_TYPES = apiTypes();
 
     private OperationsContracts() {}
+
+    static Predicate<Class<?>> admit(PreparedProduct application, PreparedProduct operator, ClassLoader loader)
+            throws ClassNotFoundException {
+        Set<String> names = PackageResolver.admittedContractTypes(application, operator);
+        Set<Class<?>> anchors = new HashSet<>();
+        for (var offer : operator.descriptor().providesContracts().values()) {
+            for (String name : offer.getTypes()) {
+                if (!names.contains(name)) continue;
+                var type = Class.forName(name, false, loader);
+                PackageRendererLoader.requireRootSource(type, operator.directory().resolve(offer.getJar()), "Operations contract");
+                anchors.add(type);
+            }
+        }
+        return type -> isEngineApi(type) || anchors.contains(type);
+    }
 
     /** A public type from the original Engine API, whether the API is separate or shaded. */
     public static boolean isEngineApi(Class<?> type) {

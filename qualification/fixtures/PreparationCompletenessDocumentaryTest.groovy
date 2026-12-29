@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.qualification
+
+import io.schelm.api.Application
+import io.schelm.api.Environment
+import io.schelm.api.FactAssignments
+import io.schelm.api.FactEntry
+import io.schelm.api.FactInventory
+import io.schelm.api.KafkaFacts
+import io.schelm.api.ModelFileLoader
+import io.schelm.distribution.PackageResolver
+import io.schelm.runtime.PreparationCompleteness
+import spock.lang.Issue
+import spock.lang.See
+import spock.lang.Specification
+import spock.lang.Tag
+
+import java.nio.file.Path
+
+import static io.schelm.runtime.PreparationCompleteness.Status.*
+import static io.schelm.runtime.PreparationCompleteness.Mode.ASSIGNMENT
+
+@Tag('documentary')
+@Issue('https://github.com/schelm-io/schelm/issues/124')
+@See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-selected-preparation')
+class PreparationCompletenessDocumentaryTest extends Specification {
+    def 'Inspect compiled Orders and Records inputs before delivering any originals'() {
+        given: 'the locked, independently sealed Application, Supplier, contract and Operator artifacts'
+        def checkout = Path.of(System.getProperty('schelm.checkout'))
+        def version = System.getProperty('schelm.ordersVersion')
+        def products = PackageResolver.cached(checkout, null,
+            new PackageResolver.Selection('orders', version, "packages/orders-package-${version}.zip"),
+            new PackageResolver.Selection('standard-ops', '1.0', 'packages/a1-package-1.0.zip'))
+        def appPackage = products.application()
+        def operator = products.operator()
+        def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
+            PreparationCompleteness.class.classLoader)
+        def appType = appPackage.metadata().rootType('application', Application, loader)
+        def environmentType = operator.metadata().rootType('environment', Environment, loader)
+        def stage = 'stages/test.yaml'
+        def app = ModelFileLoader.load(appType, checkout.resolve('models/orders.yaml').toFile())
+        def environment = ModelFileLoader.loadKeyed(environmentType, checkout.resolve(stage).toFile(), 'test', loader)
+        def inventory = environment.factInventory(stage)
+        def deliveries = []
+
+        when: 'the same selected declarations are inspected without Model input or constructor execution'
+        System.setProperty('schelm.qualify.noSelectedConstruction', 'true')
+        def plan = PreparationCompleteness.admit(appPackage, operator, loader)
+        def declarations = roles(plan.declarations('test'))
+
+        then:
+        declarations.database.declaration().prose() == 'PostgreSQL storage for completed orders.'
+        declarations.auxiliary.declaration().prose() == null
+        declarations['records.audit'].declaration().prose() == 'Storage selected by this Records integration.'
+        declarations['records.audit'].declaration().id().declaration() ==
+            declarations['primaryRecords.audit'].declaration().id().declaration()
+        declarations['records.audit'].declaration().id().occurrence() !=
+            declarations['primaryRecords.audit'].declaration().id().occurrence()
+        def member = declarations['records.audit'].declaration().id().occurrence().viewJar()
+        member.path() == 'lib/records-supplier-2.0.jar'
+        member.sha256() == appPackage.memberDigests()[member.path()]
+        declarations.values()*.status().toSet() == [PENDING] as Set
+        deliveries.empty
+
+        when: 'the two separately completed YAML Models are available'
+        def result = plan.inspect('test', app, inventory, null)
+        def rows = roles(result)
+        def withoutApplication = roles(plan.inspect('test', null, inventory, null))
+        def primary = result.inventory().facts().find { it.handle() == 'primary' }
+
+        then:
+        result.problems().empty
+        result.imperativeDemand() == PreparationCompleteness.ImperativeDemand.UNASSESSED
+        result.sources().size() == 3
+        rows.database.status() == SATISFIED
+        rows.database.resolution().matchedKey() == 'orders.database'
+        rows['records.audit'].resolution().matchedKey() == 'orders.audit'
+        rows['records.audit'].sourceOrigin() != rows['primaryRecords.audit'].sourceOrigin()
+        rows.database.declaration().contract().member().path() == 'lib/records-contract-1.0.jar'
+        primary.aliases()*.key() == ['orders.database', 'billing.database']
+        result.inventory().facts().count { it.description() == 'Central PostgreSQL instance' } == 1
+        withoutApplication.database.status() == SATISFIED
+        withoutApplication['records.audit'].status() == PENDING
+        !PreparationCompleteness.inventoryOnly('test', operator, inventory).applicationScopeAvailable()
+        deliveries.empty
+
+        when: 'a publication is unavailable, but an assignment can choose a known original'
+        def pendingType = Class.forName('records.ops.a1.PendingEndpoint', false, loader)
+        def pending = ModelFileLoader.loadYaml(pendingType, 'host: other.internal', 'inventory/pending.yaml', null)
+        def partial = FactInventory.Collector.forInspection(false)
+            .shared('inventory/pending.yaml', [FactEntry.model('later', pending, [])])
+            .shared(stage, [FactEntry.model('primary', inventory.facts.primary, ['inventory', 'databases', 'primary'])])
+            .finish()
+        def assigned = ModelFileLoader.loadYaml(FactAssignments, 'roles: {database: primary}', 'assignments/test.yaml', 'orders')
+        def open = plan.inspect('test', app, partial, null)
+        def remapped = plan.inspect('test', app, partial, assigned)
+        def db = roles(remapped).database
+
+        then:
+        roles(open).database.status() == PENDING
+        remapped.inventory().status() == PreparationCompleteness.InventoryStatus.PENDING
+        db.status() == SATISFIED
+        db.resolution().mode() == ASSIGNMENT
+        db.resolution().matchedKey() == null
+        db.resolution().eligibleAliases() == ['billing.database', 'orders.database']
+        db.assignment().member() == '/roles/database'
+
+        when: 'an assignment is incompatible, a key is missing, or a duplicate is known'
+        def wrong = ModelFileLoader.loadYaml(FactAssignments, 'roles: {database: unrelated}', 'assignments/test.yaml', 'orders')
+        def primaryEntry = FactEntry.model('primary', inventory.facts.primary, [])
+        def sparse = FactInventory.Collector.forInspection(false).shared(stage, [primaryEntry]).finish()
+        def duplicate = ModelFileLoader.loadYaml(inventory.facts.primary.getClass(),
+            'host: duplicate.internal\nkeys: [orders.database]', 'inventory/duplicate.yaml', 'duplicate')
+        def conflicting = FactInventory.Collector.forInspection(false).shared(stage, [primaryEntry])
+            .shared('inventory/duplicate.yaml', [FactEntry.model('duplicate', duplicate, [])]).finish()
+        def conflict = plan.inspect('test', app, conflicting, null)
+        def assignedConflict = plan.inspect('test', app, conflicting, assigned)
+
+        then:
+        roles(plan.inspect('test', app, inventory, wrong)).database.status() == INCOMPATIBLE
+        roles(plan.inspect('test', app, sparse, null))['records.audit'].status() == MISSING
+        roles(conflict).database.status() == CONFLICTING
+        conflict.inventory().status() == PreparationCompleteness.InventoryStatus.CONFLICTING
+        conflict.inventory().conflicts().size() == 1
+        roles(assignedConflict).database.status() == SATISFIED
+
+        when: 'the real constructor phase fails prebinding and then succeeds with complete inputs'
+        try {
+            plan.constructSelected(app, environment, wrong, stage, deliveries::add)
+            assert false : 'The incompatible role must fail before any constructor'
+        } catch (io.schelm.api.FactSelectionFailure failure) {
+            assert failure.reason == io.schelm.api.FactSelectionFailure.Reason.WRONG_TYPE
+        }
+        def preboundOnly = deliveries.isEmpty()
+        System.clearProperty('schelm.qualify.noSelectedConstruction')
+        def constructed = plan.constructSelected(app, environment, null, stage, deliveries::add)
+        def supplierView = Class.forName('records.supplier.RecordsView', false, loader)
+
+        then:
+        preboundOnly
+        constructed.view(supplierView, 'records').audit.is(inventory.facts.audit)
+        constructed.view(supplierView, 'records').source.is(app.records)
+        deliveries.find { it.input() == rows.database.declaration().id() }.fact() == rows.database.resolution()
+        deliveries.find { it.input() == rows['records.audit'].declaration().id() }.fact() == rows['records.audit'].resolution()
+        deliveries.count { it.fact() == null } == 3
+
+        cleanup:
+        System.clearProperty('schelm.qualify.noSelectedConstruction')
+        loader?.close()
+    }
+
+    private static Map roles(PreparationCompleteness.Report result) {
+        result.bindings().collectEntries { [(it.declaration().role()): it] }
+    }
+}

@@ -43,6 +43,10 @@ record PreparationSource(Class<?> type, Field field, Method getter) {
     String member() { return field == null ? null : field.getName(); }
 
     Object read(Object application) {
+        return read(application, false);
+    }
+
+    Object read(Object application, boolean allowMissing) {
         Object value = application;
         if (getter != null) {
             try {
@@ -54,6 +58,7 @@ record PreparationSource(Class<?> type, Field field, Method getter) {
                 throw invalid("could not read owned Model");
             }
         }
+        if (value == null && allowMissing) return null;
         if (value == null) throw invalid("completed Model is missing");
         if (!type.isInstance(value)) throw invalid("expected completed Model of type " + type.getName());
         return value;

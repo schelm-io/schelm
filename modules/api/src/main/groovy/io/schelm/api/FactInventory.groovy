@@ -2,6 +2,7 @@
 package io.schelm.api
 
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
+import io.schelm.binding.AuthoredModelProperty
 import io.schelm.binding.BindingIndex
 import io.schelm.binding.ProvisionDeclarations
 import io.schelm.renderexec.PreparedProvisionFailure
@@ -14,14 +15,25 @@ final class FactInventory {
     private final BindingIndex<Publication> publications
     private final String baseSource
     private final Map<String, String> memberSources
+    final List<PendingPublication> pending
+    final List<PublicationConflict> conflicts
+    final boolean visibilityPending
+    private final boolean inspection
 
-    private FactInventory(Map<String, Registration> registrations, String baseSource, Map<String, String> memberSources) {
+    private FactInventory(Map<String, Registration> registrations, String baseSource, Map<String, String> memberSources,
+                          boolean inspection, boolean visibilityPending, List<PublicationConflict> sharedConflicts,
+                          List<PendingPublication> replacedPending) {
         this.registrations = Collections.unmodifiableMap(new LinkedHashMap<>(registrations))
         this.facts = Collections.unmodifiableMap(registrations.collectEntries { key, value -> [(key): value.fact] })
         this.publications = new BindingIndex<>(BindingIndex.Scope.OPERATIONS)
+        List<PublicationConflict> found = []
         registrations.values().each { registration ->
-            registration.publications.each { add(publications, it) }
+            registration.publications.each { add(publications, it, inspection ? found : null) }
         }
+        this.pending = List.copyOf(registrations.values().collectMany { it.pending } + replacedPending)
+        this.conflicts = List.copyOf((found + sharedConflicts).unique { [it.key(), it.firstOrigin(), it.secondOrigin()] })
+        this.visibilityPending = visibilityPending
+        this.inspection = inspection
         this.baseSource = baseSource
         this.memberSources = Map.copyOf(memberSources)
     }
@@ -67,12 +79,18 @@ final class FactInventory {
 
     String origin(String handle) { registrations[handle]?.origin }
     String replacedOrigin(String handle) { registrations[handle]?.replacedOrigin }
+    List<Publication> publications(String handle) { List.copyOf(registrations[handle]?.publications ?: []) }
+    Set<Class<?>> contracts(String handle) { Set.copyOf(registrations[handle]?.contracts ?: []) }
 
     Publication at(RunKey<?> key) { publications.get(key) }
     List<Publication> named(String key) { publications.named(key).collect { it.value() } }
     List<Publication> advertising(Class<?> contract) { publications.advertising(contract) }
 
     record Publication(String handle, RunKey<?> key, Fact fact, String origin) {}
+    record PendingPublication(String handle, Class<?> contract, String key, String origin, boolean effective) {
+        boolean couldPublish(String name) { effective && (key == null || key == name) }
+    }
+    record PublicationConflict(RunKey<?> key, String firstOrigin, String secondOrigin, boolean effective) {}
 
     private static final class Registration {
         final String handle
@@ -80,6 +98,8 @@ final class FactInventory {
         final String origin
         final String replacedOrigin
         final List<Publication> publications = []
+        final List<PendingPublication> pending = []
+        final Set<Class<?>> contracts = new LinkedHashSet<>()
 
         Registration(String handle, Fact fact, String origin, String replacedOrigin) {
             this.handle = handle
@@ -90,6 +110,7 @@ final class FactInventory {
 
         void advertise(RunKey<?> key, String location) {
             publications.add(new Publication(handle, key, fact, location))
+            contracts.add(key.type())
         }
     }
 
@@ -100,12 +121,27 @@ final class FactInventory {
         private final Map<Fact, String> instances = new IdentityHashMap<>()
         private final BindingIndex<Publication> sharedPublications = new BindingIndex<>(BindingIndex.Scope.OPERATIONS)
         private final ProvisionDeclarations.Reads reads = new ProvisionDeclarations.Reads()
+        private final boolean inspection
+        private final boolean visibilityPending
+        private final List<PublicationConflict> sharedConflicts = []
+        private final List<PendingPublication> replacedPending = []
 
-        Collector() {}
+        Collector() { this(false, false) }
+
+        /** Use completed contributions and read only ordinary authored publication properties. */
+        static Collector forInspection(boolean visibilityPending) { new Collector(true, visibilityPending) }
+
+        private Collector(boolean inspection, boolean visibilityPending) {
+            this.inspection = inspection
+            this.visibilityPending = visibilityPending
+        }
 
         private Collector(FactInventory seed) {
+            this(seed.inspection, seed.visibilityPending)
             shared.putAll(seed.registrations)
             shared.values().each { instances.put(it.fact, it.origin) }
+            sharedConflicts.addAll(seed.conflicts.findAll { !it.effective() })
+            replacedPending.addAll(seed.pending.findAll { !it.effective() })
         }
 
         Collector shared(String source, Iterable<FactEntry> entries, FactProvider owner = null) {
@@ -113,7 +149,7 @@ final class FactInventory {
             contribute(shared, local, entries, { location(source, it) })
             if (owner != null) attach(owner, local.values(), ownerLocation(source, []))
             local.values().each { registration ->
-                registration.publications.each { add(sharedPublications, it) }
+                registration.publications.each { add(sharedPublications, it, inspection ? sharedConflicts : null, false) }
             }
             this
         }
@@ -133,6 +169,9 @@ final class FactInventory {
                         throw new FactReplacementFailure('Replacement has no shared Fact', bounded(entry.handle()), origin)
                     if (entry.fact().getClass() != original.fact.getClass())
                         throw new FactReplacementFailure('Replacement must have the same Class', bounded(entry.handle()), origin, original.origin)
+                    original.pending.each {
+                        replacedPending.add(new PendingPublication(it.handle(), it.contract(), it.key(), it.origin(), false))
+                    }
                 } else if (original != null) {
                     rejectInstance(entry, origin)
                     throw new FactRegistrationFailure(bounded(entry.handle()), original.origin, origin, false)
@@ -145,7 +184,7 @@ final class FactInventory {
         }
 
         FactInventory finish(String baseSource = null, Map<String, String> memberSources = [:]) {
-            new FactInventory(shared + stage, baseSource, memberSources)
+            new FactInventory(shared + stage, baseSource, memberSources, inspection, visibilityPending, sharedConflicts, replacedPending)
         }
 
         private void contribute(Map<String, Registration> tier, Map<String, Registration> local,
@@ -166,6 +205,12 @@ final class FactInventory {
                 registration.advertise(key, origin)
             }
             declarations.each { declaration ->
+                registration.contracts.add(declaration.contract())
+                if (inspection && declaration.selector() != null &&
+                        !AuthoredModelProperty.matches(entry.fact().getClass(), declaration.selector())) {
+                    registration.pending.add(new PendingPublication(entry.handle(), declaration.contract(), null, origin, true))
+                    return
+                }
                 atOrigin(origin) {
                     declaration.keys(entry.fact(), reads).each { registration.advertise(it, origin) }
                 }
@@ -188,7 +233,16 @@ final class FactInventory {
             originals.each { local.put(it.fact, it) }
             atOrigin(origin) {
                 ProvisionDeclarations.getters(owner.getClass()).each { declaration ->
-                    def keys = declaration.keys(owner, reads)
+                    if (inspection && !AuthoredModelProperty.matches(owner.getClass(), declaration.getter())) {
+                        String name = declaration.selector() == null ? declaration.staticKey().name() : null
+                        originals.findAll { declaration.contract().isInstance(it.fact) }.each {
+                            it.pending.add(new PendingPublication(it.handle, declaration.contract(), name, origin, true))
+                        }
+                        return
+                    }
+                    boolean readKey = !inspection || declaration.selector() == null ||
+                        AuthoredModelProperty.matches(owner.getClass(), declaration.selector())
+                    def keys = readKey ? declaration.keys(owner, reads) : []
                     String member = bounded(declaration.relationship())
                     Object provided
                     try {
@@ -201,6 +255,9 @@ final class FactInventory {
                     def registration = local.get(provided)
                     if (registration == null)
                         throw new FactPublicationFailure("@Provides ${member} must return a nominated original Fact", origin)
+                    registration.contracts.add(declaration.contract())
+                    if (!readKey)
+                        registration.pending.add(new PendingPublication(registration.handle, declaration.contract(), null, origin, true))
                     keys.each { registration.advertise(it, "${origin} (${member})".toString()) }
                 }
             }
@@ -220,10 +277,15 @@ final class FactInventory {
         }
     }
 
-    private static void add(BindingIndex<Publication> index, Publication publication) {
+    private static void add(BindingIndex<Publication> index, Publication publication,
+                            List<PublicationConflict> conflicts, boolean effective = true) {
         def previous = index.putIfAbsent(publication.key(), publication)
         if (previous != null) {
             def key = publication.key()
+            if (conflicts != null) {
+                conflicts.add(new PublicationConflict(key, previous.origin(), publication.origin(), effective))
+                return
+            }
             throw new FactPublicationFailure("Duplicate Fact publication '${bounded(key.name())}' for ${bounded(key.type().name)}",
                 previous.origin(), publication.origin())
         }
