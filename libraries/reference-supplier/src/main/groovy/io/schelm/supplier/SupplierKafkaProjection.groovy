@@ -20,14 +20,14 @@ final class SupplierKafkaProjection {
     }
 
     static KafkaServicesData prepareServices(PackageMetadata metadata, Environment environment, KafkaService service) {
-        new KafkaServicesView(service.provider, prepare(metadata, environment, service.domain, service.messaging))
+        new KafkaServicesView(service.provider, renderInputs(metadata, environment, service.domain, service.messaging))
     }
 
     static KafkaRenderInputs prepare(PackageMetadata metadata, Environment environment,
                                      DomainProvider source, FactBindings bindings) {
         def entry = requireKafka(source)
         KafkaFacts facts = bindings.require('messaging', entry.key, entry.value, KafkaFacts, 'messaging')
-        prepare(metadata, environment, entry.value, facts)
+        renderInputs(metadata, environment, entry.value, facts)
     }
 
     static Map.Entry<String, Kafka> requireKafka(DomainProvider source) {
@@ -36,7 +36,7 @@ final class SupplierKafkaProjection {
         domains.entrySet().first()
     }
 
-    private static KafkaRenderInputs prepare(PackageMetadata metadata, Environment environment, Kafka domain, KafkaFacts facts) {
+    private static KafkaRenderInputs renderInputs(PackageMetadata metadata, Environment environment, Kafka domain, KafkaFacts facts) {
         new KafkaView(domain, facts, environment, KafkaRenderContext.from(metadata.id, environment))
     }
 
