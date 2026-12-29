@@ -178,7 +178,7 @@ final class CliInputs {
             var scope = field.getAnnotation(CliScope.class);
             var command = field.getAnnotation(CliCommand.class);
             boolean admitted = fact != null && !fact.ignored() && fact.exclusion().isEmpty();
-            if (admitted) configMembers.add(new ConfigMember(field.getName(),
+            if (admitted && command == null) configMembers.add(new ConfigMember(field.getName(),
                     structuralName(fact.value(), fact.rename()), bundle, field));
             if (command != null) {
                 if (scope != null) {
@@ -221,9 +221,18 @@ final class CliInputs {
                 }
             }
         }
+        if (path.isEmpty()) reserveKey(schemaFact.keyMember(), builder);
         for (var method : declared) {
+            if (path.isEmpty()) reserveKey(method.getDeclaredAnnotation(GeneratedInput.Key.class), method);
             var operation = method.getAnnotation(GeneratedInput.Operation.class);
-            if (!method.isAnnotationPresent(GeneratedInput.VirtualScope.class) || operation.ignored()) {
+            boolean input = operation != null && !operation.ignored() && !operation.role().equals("LIFECYCLE")
+                    && method.getParameterCount() <= 1;
+            boolean virtual = input && method.isAnnotationPresent(GeneratedInput.VirtualScope.class);
+            if (input && (path.isEmpty() || virtual)) {
+                configMembers.add(new ConfigMember(
+                        method.getName(), structuralName(method.getName(), operation.rename()), bundle, method));
+            }
+            if (!virtual) {
                 if (method.isAnnotationPresent(CliOnly.class)) {
                     throw new IllegalStateException("@CliOnly requires an admitted CLI input: " + method);
                 }
@@ -231,9 +240,13 @@ final class CliInputs {
             }
             var parameter = (ParameterizedType) method.getGenericParameterTypes()[0];
             var type = (Class<?>) parameter.getActualTypeArguments()[0];
-            configMembers.add(new ConfigMember(
-                    method.getName(), structuralName(method.getName(), operation.rename()), bundle, method));
             add(policy, path, method.getName(), operation.rename(), type, method, false, true, bundle);
+        }
+    }
+
+    private void reserveKey(GeneratedInput.Key key, AnnotatedElement declaration) {
+        if (key != null && !key.value().isEmpty() && !key.ignored()) {
+            configMembers.add(new ConfigMember(key.value(), structuralName(key.value(), key.rename()), null, declaration));
         }
     }
 
@@ -253,10 +266,12 @@ final class CliInputs {
         var occupied = new LinkedHashMap<String, AnnotatedElement>();
         for (var member : configMembers) {
             if (member.bundle() != null) continue;
-            occupy(occupied, member.structuralName(), member.declaration(), ignoreCase);
+            // A Struct operation can have several compiled overloads for one config key.
+            occupied.putIfAbsent(commandKey(member.structuralName(), ignoreCase), member.declaration());
         }
         for (var command : commands) {
             checkCommandName(command.name(), command.field());
+            occupy(occupied, command.name(), command.field(), ignoreCase);
             for (var alias : command.aliases()) {
                 checkCommandName(alias, command.field());
                 occupy(occupied, alias, command.field(), ignoreCase);
@@ -272,10 +287,14 @@ final class CliInputs {
 
     private static void occupy(Map<String, AnnotatedElement> occupied, String name, AnnotatedElement declaration,
                                boolean ignoreCase) {
-        var previous = occupied.putIfAbsent(ignoreCase ? name.toLowerCase(Locale.ROOT) : name, declaration);
+        var previous = occupied.putIfAbsent(commandKey(name, ignoreCase), declaration);
         if (previous != null) {
             throw new IllegalStateException("CLI name '" + name + "' conflicts: " + previous + " and " + declaration);
         }
+    }
+
+    private static String commandKey(String name, boolean ignoreCase) {
+        return ignoreCase ? name.toLowerCase(Locale.ROOT) : name;
     }
 
     static Class<?> builder(Class<?> schema) {

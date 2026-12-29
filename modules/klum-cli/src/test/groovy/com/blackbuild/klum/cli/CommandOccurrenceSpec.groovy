@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.blackbuild.klum.cli
 
+import com.blackbuild.klum.ast.Builder
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Field
+import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.Owner
 import com.blackbuild.klum.ast.Struct
 import com.blackbuild.klum.ast.Validate
@@ -58,12 +60,13 @@ class CommandOccurrenceSpec extends Specification {
         })
         def grammar = cli.grammar(out, err)
         def config = {
-            [workspace: 'configured', inspect: ['target-name': 'inspection'], audit: ['target-name': 'audit-default']]
+            ['workspace-default': 'configured', inspect: ['target-name': 'inspection'], audit: ['target-name': 'audit-default']]
         }
 
         expect:
         grammar.subcommands.inspect.is(grammar.subcommands.verify)
         !grammar.subcommands.inspect.is(grammar.subcommands.audit)
+        grammar.commandSpec.findOption('--workspace-default') == null
 
         when:
         def inspected = cli.prepare(grammar, ['--workspace=east', 'verify', '--target=jar'] as String[], config, {}).get()
@@ -155,6 +158,9 @@ class CommandOccurrenceSpec extends Specification {
         root                        | message
         InheritedKeyCollision       | "CLI name 'reserved' conflicts"
         VirtualKeyCollision         | "CLI name 'virtual-name' conflicts"
+        ConfigOperationCollision    | "CLI name 'endpoint' conflicts"
+        ConfigCommandCollision      | "CLI name 'reset' conflicts"
+        ConstructionKeyCollision    | "CLI name 'site-key' conflicts"
         CommandAliasCollision       | "CLI name 'audit' conflicts"
         RepeatedAlias               | "CLI name 'verify' conflicts"
         RepeatedCanonicalSpelling   | "CLI name 'inspect' conflicts"
@@ -201,6 +207,9 @@ class OccurrenceRoot extends OccurrenceSettings {
 
     String label = 'default'
 
+    @Builder.Method @Struct.Name('workspace-default')
+    void setWorkspaceDefault(String value) { workspace = value }
+
     @CliCommand(aliases = 'st') StatusOccurrenceRequest status
 
     @CliHelp('Inspect interactively.')
@@ -246,6 +255,28 @@ class VirtualKeyCollision {
     void update(OccurrenceDefaults value) {}
 
     @CliCommand(aliases = 'virtual-name') OccurrenceRequest inspect
+}
+
+@DSL
+class ConfigOperationCollision {
+    @Builder.Method
+    void endpoint(String value) {}
+
+    @CliCommand(aliases = 'endpoint') OccurrenceRequest inspect
+}
+
+@DSL
+class ConfigCommandCollision {
+    @Builder.Method
+    void reset() {}
+
+    @CliCommand(aliases = 'reset') OccurrenceRequest inspect
+}
+
+@DSL
+class ConstructionKeyCollision {
+    @Key @Struct.Name('site-key') String id
+    @CliCommand(aliases = 'site-key') OccurrenceRequest inspect
 }
 
 @DSL

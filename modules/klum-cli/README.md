@@ -53,8 +53,8 @@ if (request.present) {
 
 With caller-supplied writers, this prints `HELLO` to `out`.
 `echo --help` prints the description and generated syntax, and
-`prepare` returns empty before any Model construction. The CLI reports a blank
-message as invalid. The [documentary test](src/test/groovy/com/blackbuild/klum/cli/KlumCliSpec.groovy)
+`prepare` returns empty before any Model construction.
+The [documentary test](src/test/groovy/com/blackbuild/klum/cli/KlumCliSpec.groovy)
 *“a compiled Echo Schema supplies generated help and a typed request”* checks
 the help and typed result.
 
@@ -67,7 +67,8 @@ request type can declare two independent commands. Command spellings start
 with an ASCII letter and can contain ASCII letters, digits and hyphens.
 Command declarations must be on the invocation type. Its inherited config
 inputs, options and shared scopes are supported. Alias spellings must be unique
-among command names and admitted root config keys, including virtual inputs.
+among command names and root Struct input names, including construction keys,
+config-only operations and virtual inputs.
 Inherited root options and reserved help and version options participate in
 grammar collision checks.
 

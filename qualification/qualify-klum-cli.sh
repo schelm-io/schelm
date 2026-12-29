@@ -11,10 +11,10 @@ klum_cli() {
     local build="$1"
     shift
     "$root/gradlew" -p "$build" --console=plain \
-        "-PklumCliRepository=$repository" "-PklumCliVersion=$version" "$@"
+        "-Dmaven.repo.local=$repository" "-PklumCliRepository=$repository" "-PklumCliVersion=$version" "$@"
 }
 
-klum_cli "$consumer/schema" "-Dmaven.repo.local=$repository" clean publishToMavenLocal "$@"
+klum_cli "$consumer/schema" clean check publishToMavenLocal "$@"
 klum_cli "$consumer" clean check "$@"
 
 if [[ -n "${SCHELM_COVERAGE_AGENT:-}" ]]; then
