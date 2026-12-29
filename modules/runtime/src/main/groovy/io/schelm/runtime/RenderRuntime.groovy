@@ -90,7 +90,8 @@ final class RenderRuntime {
                 FactAssignments assignments = assignmentSource == null ? null : ModelFileLoader.fromMap(
                     FactAssignments, ModelFileLoader.readYaml(assignmentSource), assignmentSource.absolutePath, applicationPackage.id)
                 stage = ModelRenderFailure.Stage.FACT_INVENTORY
-                FactBindings bindings = FactBindings.forPackage(selected, applicationPackage.id, assignments, environmentSource.absolutePath, admittedContract)
+                FactBindings bindings = FactBindings.forPackage(selected, applicationPackage.id, assignments,
+                    environmentSource.absolutePath, admittedContract, assignmentSource?.absolutePath)
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.APPLICATION_MODEL
                 Application application = ModelFileLoader.load(applicationType, applicationSource, inputContext, null, loader)

@@ -1150,7 +1150,10 @@ dependencyResolutionManagement {
 rootProject.name = 'finished-preparation-completeness'
 """)
     (consumer / "build.gradle").write_text(f"""
-plugins {{ id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1' }}
+plugins {{
+    id 'groovy'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1'
+}}
 groovyDependencies {{ groovyVersion = '5.1.3' }}
 java {{ toolchain {{ languageVersion = JavaLanguageVersion.of(21) }} }}
 dependencies {{

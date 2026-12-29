@@ -58,7 +58,9 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         def member = declarations['records.audit'].declaration().id().occurrence().viewJar()
         member.path() == 'lib/records-supplier-2.0.jar'
         member.sha256() == appPackage.memberDigests()[member.path()]
-        declarations.database.declaration().id().occurrence().application().archiveSha256() == appPackage.archiveSha256()
+        def packageSha = declarations.database.declaration().id().occurrence().application().archiveSha256()
+        packageSha ==~ /[0-9a-f]{64}/
+        checkout.resolve('schelm.lock').toFile().text.readLines().contains("application.sha256=$packageSha".toString())
         declarations.values()*.status().toSet() == [PENDING] as Set
         deliveries.empty
 
@@ -93,7 +95,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
             .finish()
         def assigned = ModelFileLoader.loadYaml(FactAssignments, 'roles: {database: primary}', 'assignments/test.yaml', 'orders')
         def open = plan.inspect('test', app, partial, null)
-        def remapped = plan.inspect('test', app, partial, assigned)
+        def remapped = plan.inspect('test', app, partial, assigned, 'assignments/test.yaml')
         def db = roles(remapped).database
 
         then:
@@ -109,7 +111,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         when: 'the assignment is available before the inventory, or the stage replaces an original'
         def dynamicAssignment = ModelFileLoader.loadYaml(FactAssignments,
             'roles: {records.audit: primary}', 'assignments/test.yaml', 'orders')
-        def withoutInventory = plan.inspect('test', app, null, dynamicAssignment)
+        def withoutInventory = plan.inspect('test', app, null, dynamicAssignment, 'assignments/test.yaml')
         def replacement = ModelFileLoader.loadYaml(inventory.facts.primary.getClass(),
             'host: primary.prod.internal\nkeys: [orders.database]', 'inventory/prod.yaml', 'primary')
         def collector = FactInventory.Collector.forInspection(false)
@@ -150,20 +152,20 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         def inspectionEnvironment = ModelFileLoader.loadKeyed(environmentType, checkout.resolve(stage).toFile(), 'test',
             loader, [externalFacts: conflicting])
         try {
-            plan.constructSelected(app, inspectionEnvironment, null, stage, deliveries::add)
+            plan.constructSelected(app, inspectionEnvironment, null, stage, null, deliveries::add)
             assert false : 'The inspection inventory must never be accepted for preparation'
         } catch (IllegalArgumentException failure) {
             assert failure.message.contains('inspection inventory')
         }
         try {
-            plan.constructSelected(app, environment, wrong, stage, deliveries::add)
+            plan.constructSelected(app, environment, wrong, stage, 'assignments/test.yaml', deliveries::add)
             assert false : 'The incompatible role must fail before any constructor'
         } catch (io.schelm.api.FactSelectionFailure failure) {
             assert failure.reason == io.schelm.api.FactSelectionFailure.Reason.WRONG_TYPE
         }
         def preboundOnly = deliveries.isEmpty()
         System.clearProperty('schelm.qualify.noSelectedConstruction')
-        def constructed = plan.constructSelected(app, environment, null, stage, deliveries::add)
+        def constructed = plan.constructSelected(app, environment, null, stage, null, deliveries::add)
         def supplierView = Class.forName('records.supplier.RecordsView', false, loader)
 
         then:
@@ -174,8 +176,28 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         deliveries.find { it.input() == rows['records.audit'].declaration().id() }.fact() == rows['records.audit'].resolution()
         deliveries.count { it.fact() == null } == 3
 
+        when: 'an otherwise usable inventory comes from a second class space'
+        def foreignLoader = new URLClassLoader(loader.URLs, PreparationCompleteness.class.classLoader)
+        def foreignType = Class.forName(inventory.facts.primary.getClass().name, false, foreignLoader)
+        def foreignPrimary = ModelFileLoader.loadYaml(foreignType, 'host: other.internal\nkeys: [orders.database]',
+            'inventory/foreign.yaml', 'foreign-primary')
+        def foreignInventory = FactInventory.collect('inventory/foreign.yaml', [FactEntry.model('foreign-primary', foreignPrimary, [])])
+        def foreign = plan.inspect('test', app, foreignInventory, null)
+        def foreignEnvironment = ModelFileLoader.loadKeyed(environmentType, checkout.resolve(stage).toFile(), 'test',
+            loader, [externalFacts: foreignInventory])
+        deliveries.clear()
+        plan.constructSelected(app, foreignEnvironment, null, stage, null, deliveries::add)
+
+        then:
+        def rejection = thrown(IllegalArgumentException)
+        rejection.message.contains('outside the admitted Operator artifacts')
+        foreign.inventory().status() == PreparationCompleteness.InventoryStatus.INVALID
+        foreign.problems()*.subject() == ['foreign-primary']
+        deliveries.empty
+
         cleanup:
         System.clearProperty('schelm.qualify.noSelectedConstruction')
+        foreignLoader?.close()
         loader?.close()
     }
 

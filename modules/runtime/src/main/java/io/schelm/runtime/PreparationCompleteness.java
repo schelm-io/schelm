@@ -97,11 +97,12 @@ public final class PreparationCompleteness {
 
     /** Run only the ordinary selected constructor phase, observing delivery if requested. */
     public FactBindings constructSelected(Application completed, Environment environment, FactAssignments assignments,
-            String environmentSource, Consumer<Delivery> observer) throws ReflectiveOperationException {
+            String environmentSource, String assignmentSource, Consumer<Delivery> observer) throws ReflectiveOperationException {
         this.environment.cast(environment);
         application.cast(completed);
         var bindings = FactBindings.forPackage(environment, preparation.product().descriptor().id(), assignments,
-                environmentSource, admittedContract);
+                environmentSource, admittedContract, assignmentSource);
+        bindings.requireOriginals(type -> originalFact(type, operator, this.environment.getClassLoader()));
         return preparation.construct(completed, bindings, observer);
     }
 
@@ -110,28 +111,22 @@ public final class PreparationCompleteness {
      * a null assignment Model denotes a selection with no assignments.
      */
     public Report inspect(String stage, Application completed, FactInventory inventory, FactAssignments assignments) {
+        return inspect(stage, completed, inventory, assignments, null);
+    }
+
+    /** Supply the selected assignment document path when it is available to the host. */
+    public Report inspect(String stage, Application completed, FactInventory inventory, FactAssignments assignments, String assignmentSource) {
         var problems = new ArrayList<Problem>();
         if (completed != null && !application.isInstance(completed)) {
             problems.add(new Problem(Site.SOURCE, null, application.getName(), "Model differs from the admitted Application"));
             completed = null;
         }
-        boolean invalidInventory = false;
-        if (inventory != null) {
-            for (var entry : inventory.getFacts().entrySet()) {
-                if (!originalFact(entry.getValue().getClass())) {
-                    problems.add(new Problem(Site.INVENTORY, null, text(entry.getKey()), "Fact is outside the admitted Operator artifacts"));
-                    invalidInventory = true;
-                }
-            }
-        }
-        Inventory evidence = invalidInventory
-                ? new Inventory(packageId(operator), InventoryStatus.INVALID, true, List.of(), List.of(), List.of())
-                : inventory(operator, preparation.product(), inventory, problems);
-        FactInventory available = inventory == null || invalidInventory
+        Inventory evidence = inventory(operator, inventory, environment.getClassLoader(), problems);
+        FactInventory available = inventory == null || evidence.status() == InventoryStatus.INVALID
                 ? FactInventory.Collector.forInspection(true).finish() : inventory;
         FactBindings bindings = null;
         try {
-            bindings = FactBindings.forInspection(available, preparation.product().descriptor().id(), assignments, admittedContract);
+            bindings = FactBindings.forInspection(available, preparation.product().descriptor().id(), assignments, admittedContract, assignmentSource);
         } catch (IllegalArgumentException invalid) {
             problems.add(new Problem(Site.INVENTORY, null, null, "Assignments belong to a different Application"));
         }
@@ -172,7 +167,7 @@ public final class PreparationCompleteness {
     /** Inventory evidence remains available when the selected Application scope is unavailable. */
     public static Report inventoryOnly(String stage, PreparedProduct operator, FactInventory inventory) {
         var problems = new ArrayList<Problem>();
-        return new Report(text(stage), false, ImperativeDemand.UNASSESSED, inventory(operator, null, inventory, problems),
+        return new Report(text(stage), false, ImperativeDemand.UNASSESSED, inventory(operator, inventory, null, problems),
                 List.of(), List.of(), List.copyOf(problems));
     }
 
@@ -225,22 +220,31 @@ public final class PreparationCompleteness {
         }
     }
 
-    private static Inventory inventory(PreparedProduct operator, PreparedProduct application, FactInventory inventory, List<Problem> problems) {
+    private static Inventory inventory(PreparedProduct operator, FactInventory inventory, ClassLoader loader, List<Problem> problems) {
         if (inventory == null) return new Inventory(packageId(operator), InventoryStatus.PENDING, true, List.of(), List.of(), List.of());
+        if (operator != null) {
+            var foreign = inventory.getFacts().entrySet().stream()
+                    .filter(entry -> !originalFact(entry.getValue().getClass(), operator, loader)).toList();
+            if (!foreign.isEmpty()) {
+                foreign.forEach(entry -> problems.add(new Problem(Site.INVENTORY, null, text(entry.getKey()),
+                        "Fact is outside the admitted Operator artifacts")));
+                return new Inventory(packageId(operator), InventoryStatus.INVALID, true, List.of(), List.of(), List.of());
+            }
+        }
         var facts = new ArrayList<InventoryFact>();
         inventory.getFacts().forEach((handle, fact) -> {
             var aliases = inventory.publications(handle).stream().map(publication ->
-                    new Alias(type(publication.key().type(), application, operator), text(publication.key().name()), text(publication.origin())))
+                    new Alias(type(publication.key().type(), null, operator), text(publication.key().name()), text(publication.origin())))
                     .toList();
-            var contracts = inventory.contracts(handle).stream().map(contract -> type(contract, application, operator))
+            var contracts = inventory.contracts(handle).stream().map(contract -> type(contract, null, operator))
                     .sorted(java.util.Comparator.comparing(Type::name)).toList();
-            facts.add(new InventoryFact(text(handle), type(fact.getClass(), application, operator),
+            facts.add(new InventoryFact(text(handle), type(fact.getClass(), null, operator),
                     text(inventory.origin(handle)), text(inventory.replacedOrigin(handle)), text(inventory.replacementDeclaration(handle)),
                     description(fact, handle, problems), contracts, aliases));
         });
         var pending = inventory.getPending().stream().map(publication -> new PendingPublication(text(publication.handle()),
-                type(publication.contract(), application, operator), text(publication.key()), text(publication.origin()), publication.effective())).toList();
-        var conflicts = inventory.getConflicts().stream().map(conflict -> new Conflict(type(conflict.key().type(), application, operator),
+                type(publication.contract(), null, operator), text(publication.key()), text(publication.origin()), publication.effective())).toList();
+        var conflicts = inventory.getConflicts().stream().map(conflict -> new Conflict(type(conflict.key().type(), null, operator),
                 text(conflict.key().name()), text(conflict.firstOrigin()), text(conflict.secondOrigin()), conflict.effective())).toList();
         var status = !conflicts.isEmpty() ? InventoryStatus.CONFLICTING : inventory.getVisibilityPending() || !pending.isEmpty()
                 ? InventoryStatus.PENDING : InventoryStatus.COMPLETE;
@@ -305,11 +309,12 @@ public final class PreparationCompleteness {
 
     private Type type(Class<?> type) { return type(type, preparation.product(), operator); }
 
-    private boolean originalFact(Class<?> type) {
+    private static boolean originalFact(Class<?> type, PreparedProduct operator, ClassLoader loader) {
         if (OperationsContracts.isEngineApi(type)) return true;
         if (member(type, operator) == null) return false;
+        if (loader == null) return true;
         try {
-            return Class.forName(type.getName(), false, environment.getClassLoader()) == type;
+            return Class.forName(type.getName(), false, loader) == type;
         } catch (ClassNotFoundException unavailable) {
             return false;
         }
