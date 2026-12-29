@@ -102,7 +102,11 @@ class SelectedPreparationSpec extends Specification {
         def foreign = loader.loadClass(ForeignRecordsSettings.name)
         assert foreign != ForeignRecordsSettings && foreign.protectionDomain.codeSource.location == original
         def child = ModelFileLoader.fromMap(foreign, [label: 'archive', databaseKey: 'audit'], 'sibling.yaml', null)
-        def orders = PreparationOrders.Create.With { version '1'; archive(child) }
+        def orders = ordersModel()
+        // Simulate a foreign value at the host's runtime boundary after normal Model completion.
+        def field = PreparationOrders.getDeclaredField('archive')
+        field.accessible = true
+        field.set(orders, child)
         def selection = admit([view(PlainOrders), view(RecordsView, 'archive', 'archive')])
 
         when:
