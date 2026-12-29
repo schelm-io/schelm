@@ -193,9 +193,9 @@ def qualify_yaml_databases(run, work, repository):
     relative = "yaml-database-publications"
     checkout = work / relative
     packages, _, _ = prepare_checkout(checkout, repository)
-    descriptor_path = checkout / "schelm.yaml"
-    descriptor = yaml.safe_load(descriptor_path.read_text())
-    project = descriptor.pop("operations")
+    deployment_path = checkout / "schelm.yaml"
+    deployment = yaml.safe_load(deployment_path.read_text())
+    project = deployment.pop("operations")
     project.update(
         shared=[{"path": "inventory/main.database.yaml", "key": "pg-main"},
                 {"path": "inventory/audit.database.yaml", "key": "pg-audit"}],
@@ -207,8 +207,8 @@ def qualify_yaml_databases(run, work, repository):
             ]},
         },
     )
-    descriptor["operationsProject"] = "ops.schelm.yaml"
-    descriptor_path.write_text(yaml.safe_dump(descriptor))
+    deployment["operationsProject"] = "ops.schelm.yaml"
+    deployment_path.write_text(yaml.safe_dump(deployment))
     (checkout / "ops.schelm.yaml").write_text(yaml.safe_dump(project))
     stage = checkout / "models/test.yaml"
     platform = yaml.safe_load(stage.read_text())
@@ -236,8 +236,8 @@ def qualify_yaml_databases(run, work, repository):
     assert associations["inventory/audit.database.yaml"] == resource
     operator = checkout / project["operatorProfiles"]["default"]["package"]["location"]
     with zipfile.ZipFile(operator) as archive:
-        descriptor = yaml.safe_load(archive.read("package.yaml"))
-        fragment = descriptor["roots"]["fragments"]["postgres"]
+        operator_descriptor = yaml.safe_load(archive.read("package.yaml"))
+        fragment = operator_descriptor["roots"]["fragments"]["postgres"]
         assert fragment["type"] == "io.schelm.ops.ReferencePostgres" and fragment["schemas"] == [resource]
         with zipfile.ZipFile(BytesIO(archive.read(fragment["jar"]))) as implementation:
             assert (schemas / resource).read_bytes() == implementation.read(f"META-INF/schelm/json-schema/{resource}")
@@ -254,8 +254,8 @@ def qualify_yaml_databases(run, work, repository):
     assignment = "assignments/orders-prod.yaml"
     (checkout / "assignments").mkdir()
     (checkout / assignment).write_text(yaml.safe_dump({"roles": {"database": "pg-dedicated"}}))
-    descriptor["models"]["factAssignments"] = {"prod": assignment}
-    descriptor_path.write_text(yaml.safe_dump(descriptor))
+    deployment["models"]["factAssignments"] = {"prod": assignment}
+    deployment_path.write_text(yaml.safe_dump(deployment))
     assigned = render_endpoint("database-render-assignment", "prod")
     assert assigned == {"host": "pg-dedicated.prod.internal", "port": 6432}
     assert render_endpoint("database-render-test-replay", "test") == test
