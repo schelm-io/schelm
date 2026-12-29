@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build once, then run independently compiled Operations products against the installed CLI."""
 import argparse
+from contextlib import ExitStack
 import copy
 import hashlib
 import io
@@ -9,6 +10,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from tempfile import mkdtemp
 from zipfile import ZipFile
 
 import yaml
@@ -1232,6 +1234,26 @@ tasks.named('test') {{
         f"-Dmaven.repo.local={args.repository}", f"-PfinishedCheckout={checkout}", f"-PstockCheckout={stock_checkout}", "check")
 
 
+def inspect_without_producer_sources(args, checkout, stock_checkout):
+    sources = sorted((args.output / "producers").glob("*/src"))
+    assert sources, "Expected generated producer sources before documentary qualification"
+    temporary = Path(mkdtemp(prefix="producer-sources-", dir=args.output))
+    try:
+        with ExitStack() as restore:
+            for source in sources:
+                parked = temporary / source.parent.name
+                source.rename(parked)
+                restore.callback(parked.rename, source)
+            for source in sources:
+                assert not source.exists(), f"Producer sources still present: {source}"
+            print(f"Inspect finished Packages with {len(sources)} producer source directories unavailable", flush=True)
+            inspect_preparation(args, checkout, stock_checkout)
+    finally:
+        # Leave any sources that could not be restored available for recovery.
+        if not any(temporary.iterdir()):
+            temporary.rmdir()
+
+
 def exercise_stock_records(args, cli):
     supplier = build_records_supplier(args, "3.0", "io.schelm.api.PostgresFacts")
     views = [dict(type="records.supplier.RecordsView", mount=member, sourceMember=member)
@@ -1668,7 +1690,7 @@ def main():
             exercise_contract_admission(args, launcher, args.thin_cli.resolve())
         exercise(args, launcher, apps, operators, frozen)
         stock_checkout = exercise_stock_records(args, launcher)
-        inspect_preparation(args, args.output / "a1", stock_checkout)
+        inspect_without_producer_sources(args, args.output / "a1", stock_checkout)
         equivalent = {stage: (args.output / f"a1-{stage}.yaml").read_bytes() for stage in ("test", "prod")}
     else:
         control = args.typed_files_from.resolve()
