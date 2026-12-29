@@ -4,7 +4,6 @@ package io.schelm.runtime
 import io.schelm.artifact.ArtifactSnapshot
 import io.schelm.api.Application
 import io.schelm.api.Environment
-import io.schelm.api.Fact
 import io.schelm.api.FactAssignments
 import io.schelm.api.FactBindings
 import io.schelm.api.ModelFileLoader
@@ -67,7 +66,6 @@ final class RenderRuntime {
                 def operationsModels = OperationsModels.admit(operatorProduct, loader, operationsSources)
                 Set<Class<?>> admittedContracts = PackageResolver.admittedContractTypes(applicationProduct, operatorProduct)
                     .collect { Class.forName(it, false, loader) }.toSet()
-                def apiSource = Fact.protectionDomain.codeSource.location
                 PackageRendererLoader.requireTargetSelection(applicationProduct.targetOwners(), renderContext.targetOwners())
                 PackageRendererLoader.requireTargetSources(applicationProduct, loader)
 
@@ -94,8 +92,7 @@ final class RenderRuntime {
                     FactAssignments, ModelFileLoader.readYaml(assignmentSource), assignmentSource.absolutePath, applicationPackage.id)
                 stage = ModelRenderFailure.Stage.FACT_INVENTORY
                 FactBindings bindings = FactBindings.forPackage(selected, applicationPackage.id, assignments, environmentSource.absolutePath) { Class<?> contract ->
-                    contract.classLoader == null || contract.classLoader == ClassLoader.platformClassLoader ||
-                        contract.protectionDomain.codeSource?.location == apiSource || admittedContracts.contains(contract)
+                    OperationsContracts.isEngineApi(contract) || admittedContracts.contains(contract)
                 }
                 diagnostics.clear()
                 stage = ModelRenderFailure.Stage.APPLICATION_MODEL

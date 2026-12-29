@@ -16,7 +16,7 @@ build() {
 }
 
 # Construct engine artifacts, the CLI and all three plugin markers before independent consumption.
-engine clean publishToMavenLocal :schelm-cli:shadowDistTar "$@"
+engine clean publishToMavenLocal :schelm-cli:shadowDistTar :schelm-cli:installDist "$@"
 bash "$root/qualification/qualify-klum-cli.sh" "$repository" "$@"
 bash "$root/integration/projection/verify.sh" --published "$repository" "$projection_evidence" "$@"
 (

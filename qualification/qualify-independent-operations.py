@@ -18,6 +18,7 @@ from jsonschema import Draft4Validator, Draft202012Validator
 ROOT = Path(__file__).resolve().parents[1]
 GROUP = "example.records"
 API = "records.AuditFacts"
+ENDPOINT_VIEW = "records.EndpointView"
 CONTRACT = "records.audit"
 ORDERS_VERSION = "2.0.0-rc.1"
 UPGRADE_VERSION = "2.0.0-rc.1"
@@ -119,7 +120,8 @@ schelmPackage {{
     packageVersion = '{product["version"]}'
     def schema = [kind: '{product["kind"]}', id: '{product["id"]}', roots: [{role}: [type: '{root}']]]
 """
-        shared = f"['{CONTRACT}': [artifact: '{contract}', types: ['{API}']]]"
+        anchors = quoted(product.get("anchors", [API]))
+        shared = f"['{CONTRACT}': [artifact: '{contract}', types: [{anchors}]]]"
         if app:
             declare_contract = product.get("declareContract", True)
             if declare_contract:
@@ -265,18 +267,20 @@ import records.AuditFacts
 """
 
 
-def prepare_products(args):
-    def contract(attribute):
-        return f"""package records
+def contract_source(attribute):
+    return f"""package records
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.Fact
+interface EndpointView {{ String getHost() }}
 @DSL abstract class AuditFacts extends Fact {{
     abstract String get{attribute.capitalize()}()
 }}
 """
 
-    c1 = project(args, "records-contract", "1.0", contract("host"))
-    c2 = project(args, "records-contract", "2.0", contract("address"))
+
+def prepare_products(args):
+    c1 = project(args, "records-contract", "1.0", contract_source("host"))
+    c2 = project(args, "records-contract", "2.0", contract_source("address"))
     assert digest(c1.read_bytes()) != digest(c2.read_bytes())
     for version in ("1.0", "2.0"):
         audit = """
@@ -342,6 +346,63 @@ final class RecordsSupplier {{
         assert not any("records-contract" in name for name in descriptor["jars"])
     reject_alternate_variant(args, c1)
     return application, operators, frozen
+
+
+def exercise_contract_admission(args, archived, thin):
+    """Run the same finished Application and Operator through both Engine layouts."""
+    app_info = definition("application", "orders", ORDERS_VERSION, "records.apps.Orders")
+    ops_info = definition("operator", "admission-ops", "1.0", "records.ops.a1.StandardStage")
+    for product in (app_info, ops_info):
+        product["anchors"] = [API, ENDPOINT_VIEW]
+    contract = f"{GROUP}:records-contract:1.0"
+    application_source = app_source(False, use_supplier=False).replace("import records.AuditFacts",
+        "import records.AuditFacts\nimport records.EndpointView").replace("        new Checked(primary)", """
+        switch (app.name) {
+            case 'built-in':
+                assert bindings.require('probe', 'unrelated', null, KafkaFacts, 'unrelated').is(selected.facts.unrelated)
+                break
+            case 'matched-interface':
+                assert !Fact.isAssignableFrom(EndpointView)
+                assert EndpointView.is(Class.forName(EndpointView.name, false, Thread.currentThread().contextClassLoader))
+                assert EndpointView.protectionDomain.codeSource.location == AuditFacts.protectionDomain.codeSource.location
+                assert bindings.require('probe', 'database', null, EndpointView, 'orders.database').is(primary)
+                break
+            case 'shaded-dependency':
+                assert selected.factInventory().advertising(GroovyObject).any { it.fact().is(primary) }
+                bindings.require('probe', 'database', null, GroovyObject, 'orders.database')
+                break
+            case 'jdk':
+                assert selected.factInventory().advertising(Object).any { it.fact().is(primary) }
+                bindings.require('probe', 'database', null, Object, 'orders.database')
+                break
+        }
+        new Checked(primary)""")
+    operator_source = ops_source("a1", "StandardStage", "Databases", "host", "databases").replace(
+        "import records.AuditFacts", "import records.AuditFacts\nimport records.EndpointView").replace(
+        "@DSL class Endpoint extends AuditFacts", """@Provides(type = EndpointView, from = 'keys')
+@Provides(type = GroovyObject, from = 'keys')
+@Provides(type = Object, from = 'keys')
+@DSL class Endpoint extends AuditFacts implements EndpointView""")
+    application = project(args, "admission-app", ORDERS_VERSION, application_source, [contract], app_info)
+    operator = project(args, "admission-operator", "1.0", operator_source, [contract], ops_info)
+    for layout, launcher in (("archived", archived), ("separate", thin)):
+        checkout = checkout_for(args, f"admission-{layout}", application, (operator, ops_info, "databases"))
+        write_yaml(checkout / "assignments/orders-test.yaml", {"roles": {}})
+        selection = ("--deployment", "orders", "-e", "test")
+        run(args, f"admission-{layout}-resolve", launcher, "resolve", checkout, "--deployment", "orders")
+        for case, rejected in [("built-in", None), ("matched-interface", None),
+                               ("shaded-dependency", "groovy.lang.GroovyObject"), ("jdk", "java.lang.Object")]:
+            write_yaml(checkout / "models/orders.yaml", dict(version=ORDERS_VERSION, name=case))
+            label = f"admission-{layout}-{case}"
+            output = checkout / "published/orders"
+            if rejected is None:
+                run(args, label, launcher, "render", checkout, *selection)
+                assert yaml.safe_load((output / "application.yaml").read_text())["data"]["host"] == "primary.test.internal"
+            else:
+                before = read_tree(output)
+                run(args, label, launcher, "render", checkout, *selection, expected=5,
+                    contains=("APP_OP_PREPARATION", "UNADMITTED_CONTRACT", rejected))
+                assert read_tree(output) == before
 
 
 def reject_alternate_variant(args, original):
@@ -1214,6 +1275,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("engine")
     parser.add_argument("manifests")
+    parser.add_argument("--thin-cli", type=Path, help="Also test Operations admission with the separate-JAR CLI")
     parser.add_argument("--typed-files-from", type=Path,
                         help="Replay only the typed-files layer against a retained parent control checkout")
     args = parser.parse_args()
@@ -1227,6 +1289,8 @@ def main():
     c1 = args.repository.joinpath(*GROUP.split("."), "records-contract/1.0/records-contract-1.0.jar")
     if args.typed_files_from is None:
         apps, operators, frozen = prepare_products(args)
+        if args.thin_cli is not None:
+            exercise_contract_admission(args, launcher, args.thin_cli.resolve())
         exercise(args, launcher, apps, operators, frozen)
         equivalent = {stage: (args.output / f"a1-{stage}.yaml").read_bytes() for stage in ("test", "prod")}
     else:

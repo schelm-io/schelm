@@ -64,6 +64,27 @@ tasks.register('probeNestedConfig', JavaExec) {
     args layout.buildDirectory.dir('nested-config-88').get().asFile.absolutePath
 }
 
+// Retain the API artifact boundary even when the CLI combines its dependencies.
+def apiTypes = layout.buildDirectory.file('generated/engine-api/META-INF/schelm/engine-api-types')
+def writeApiTypes = tasks.register('writeEngineApiTypes') {
+    def classFiles = sourceSets.main.output.classesDirs.asFileTree.matching { include '**/*.class' }
+    inputs.files(classFiles).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(apiTypes)
+    doLast {
+        Set<String> names = new TreeSet<>()
+        classFiles.visit { entry ->
+            if (!entry.directory)
+                names.add(entry.relativePath.pathString.replace('/', '.').replaceFirst(/\.class$/, ''))
+        }
+        File output = apiTypes.get().asFile
+        output.parentFile.mkdirs()
+        output.setText(names.join('\n') + '\n', 'UTF-8')
+    }
+}
+tasks.named('processResources') {
+    from(writeApiTypes) { into 'META-INF/schelm' }
+}
+
 // The Package owns publication of its generated input schemas.
 klumSchema.jsonSchema {
     rootTypes.add('io.schelm.api.FactAssignments')
