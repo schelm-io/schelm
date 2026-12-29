@@ -3,6 +3,7 @@
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :private-leaf:dependencies --write-locks
 com.blackbuild.annodocimal:anno-docimal-annotations:1.0.2=renderCompiler
+com.blackbuild.annodocimal:anno-docimal-ast:1.0.2=renderCompiler
 com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-rc.1=renderCompiler
 com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-rc.1=renderCompiler
 com.blackbuild.klum.ast:klum-ast-bom:4.3.0-rc.1=renderCompiler

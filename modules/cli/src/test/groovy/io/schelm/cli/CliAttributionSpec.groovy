@@ -17,6 +17,8 @@ class CliAttributionSpec extends Specification {
                     ['META-INF/LICENSE', 'META-INF/NOTICE'])
             checkOriginalEntries(executable, AnnoDoc, 'com.blackbuild.annodocimal', 'anno-docimal-annotations',
                     ['META-INF/anno-docimal/LICENSE'])
+            checkOriginalEntries(executable, Class.forName('com.blackbuild.annodocimal.ast.Documentation'),
+                    'com.blackbuild.annodocimal', 'anno-docimal-ast', ['META-INF/anno-docimal/LICENSE'])
         }
     }
 

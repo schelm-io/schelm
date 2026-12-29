@@ -3,6 +3,7 @@
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew :api-service:dependencies --write-locks
 com.blackbuild.annodocimal:anno-docimal-annotations:1.0.2=bundled,packageSbomTooling,providedRuntime,renderCompiler
+com.blackbuild.annodocimal:anno-docimal-ast:1.0.2=packageSbomTooling,providedRuntime,renderCompiler
 com.blackbuild.klum.ast:klum-ast-annotations:4.3.0-rc.1=bundled,packageSbomTooling,providedRuntime,renderCompiler
 com.blackbuild.klum.ast:klum-ast-bean-validation:4.3.0-rc.1=bundled,packageSbomTooling,providedRuntime,renderCompiler
 com.blackbuild.klum.ast:klum-ast-bom:4.3.0-rc.1=bundled,packageSbomTooling,providedRuntime,renderCompiler

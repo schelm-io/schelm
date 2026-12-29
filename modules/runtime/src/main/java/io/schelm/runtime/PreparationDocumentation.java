@@ -2,16 +2,23 @@
 package io.schelm.runtime;
 
 import com.blackbuild.annodocimal.annotations.AnnoDoc;
+import com.blackbuild.annodocimal.annotations.InlineJavadocs;
+import com.blackbuild.annodocimal.ast.Documentation;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.Parameter;
+import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Reads prose from the admitted declaration and its original defining JAR. */
 final class PreparationDocumentation {
@@ -24,22 +31,25 @@ final class PreparationDocumentation {
             var doc = field.getDeclaredAnnotation(AnnoDoc.class);
             String javadoc = doc == null ? javaDocs.computeIfAbsent(field.getDeclaringClass(), ignored -> originalDocs(view))
                     .getProperty("field." + field.getName()) : doc.value();
-            return javadoc == null ? null : text(body(javadoc));
+            var parsed = parse(javadoc);
+            return text(Stream.concat(parsed.getSummary().stream(),
+                    parsed.getBlocks().stream().map(Documentation.Block::getText)).collect(Collectors.joining(" ")));
         }
         var constructor = view.constructor();
         var doc = constructor.getDeclaredAnnotation(AnnoDoc.class);
         String javadoc = doc == null
                 ? javaDocs.computeIfAbsent(constructor.getDeclaringClass(), ignored -> originalDocs(view))
-                    .getProperty("method.<init>(" + Arrays.stream(constructor.getParameterTypes())
-                            .map(Class::getCanonicalName).collect(Collectors.joining(",")) + ")")
+                    .getProperty("method.<init>(" + Arrays.stream(constructor.getParameters())
+                            .map(PreparationDocumentation::processorType).collect(Collectors.joining(",")) + ")")
                 : doc.value();
-        return javadoc == null ? null : parameter(javadoc, constructor.getParameters()[position].getName());
+        return text(parse(javadoc).getParameters().get(constructor.getParameters()[position].getName()));
     }
 
     private static Properties originalDocs(SelectedPreparation.Occurrence view) {
         var result = new Properties();
         if (view.member() == null) return result;
-        String resource = view.constructor().getDeclaringClass().getName().replace('.', '/') + "__annodoc.properties";
+        String resource = view.constructor().getDeclaringClass().getName().replace('.', '/') + InlineJavadocs.JAVADOC_PROPERTIES_SUFFIX;
+        // ClassDocExtractor opens a loader resource. Keep fallback reads in this exact verified member.
         try (var jar = new JarFile(view.owner().toFile())) {
             var entry = jar.getJarEntry(resource);
             if (entry == null || entry.getSize() > MAX_RESOURCE_BYTES) return result;
@@ -53,27 +63,30 @@ final class PreparationDocumentation {
         return result;
     }
 
-    private static String body(String doc) {
-        return doc.lines().map(String::strip).takeWhile(line -> !line.startsWith("@"))
-                .collect(Collectors.joining(" "));
+    private static Documentation parse(String raw) {
+        if (raw == null || raw.length() > MAX_RESOURCE_BYTES) return Documentation.empty();
+        try {
+            return Documentation.parse(raw);
+        } catch (IllegalArgumentException unavailable) {
+            return Documentation.empty();
+        }
     }
 
-    private static String parameter(String doc, String name) {
-        boolean collecting = false;
-        var prose = new StringBuilder();
-        for (String line : (Iterable<String>) doc.lines()::iterator) {
-            String trimmed = line.strip();
-            if (trimmed.startsWith("@")) {
-                if (collecting) break;
-                String[] parts = trimmed.split("\\s+", 3);
-                collecting = parts.length >= 2 && parts[0].equals("@param") && parts[1].equals(name);
-                if (collecting && parts.length == 3) prose.append(parts[2]);
-            } else if (collecting && !trimmed.isEmpty()) {
-                prose.append(' ').append(trimmed);
-            }
-            if (prose.length() >= MAX_TEXT) break;
+    /** Match the Java processor's erased declared types and javac upper-bound spelling. */
+    private static String processorType(Parameter parameter) {
+        Type type = parameter.getParameterizedType();
+        if (type instanceof TypeVariable<?> variable) {
+            var bounds = variable.getBounds();
+            String implicitObject = bounds.length > 1 && parameter.getType().isInterface() ? "java.lang.Object&" : "";
+            return implicitObject + Arrays.stream(bounds).map(PreparationDocumentation::canonicalType).collect(Collectors.joining("&"));
         }
-        return text(prose.toString());
+        if (type instanceof GenericArrayType) return canonicalType(type);
+        return parameter.getType().getCanonicalName();
+    }
+
+    private static String canonicalType(Type type) {
+        if (type instanceof Class<?> declared) return declared.getCanonicalName();
+        return type.getTypeName().replace('$', '.').replace(", ", ",");
     }
 
     static String text(String value) {

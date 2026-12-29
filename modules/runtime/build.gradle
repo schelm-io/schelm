@@ -21,6 +21,7 @@ dependencies {
     api project(':schelm-api')
     api project(':schelm-projection-runtime')
     api project(':schelm-target-support')
+    implementation 'com.blackbuild.annodocimal:anno-docimal-ast:1.0.2'
     // The host-provided closure supplies the library API, never a provider/bridge.
     implementation platform(libs.slf4j.bom)
     implementation libs.slf4j.api
