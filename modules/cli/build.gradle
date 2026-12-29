@@ -195,6 +195,8 @@ def publishedPackageTest = tasks.register('publishedPackageTest', Test) {
     javaLauncher = fixtureJava
     useJUnitPlatform()
     include publishedPackageSpecs
+    // Specs use private writable fixtures; only ExecutableJarSpec publishes shared rendered output.
+    maxParallelForks = 2
     dependsOn fixtures, fixtureRepository
     inputs.file manifestsRoot.map { new File(it, 'integration/examples/workload.render.groovy') }
     inputs.dir gitOpsCheckouts
