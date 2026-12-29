@@ -10,8 +10,8 @@ import java.util.function.Supplier
 /** Invocation-local named selection over the original Facts of one completed Environment. */
 final class FactBindings {
     /** A declared role bound to an original. Assigned handles have no matched publication key. */
-    record DeclaredFact<T>(T value, Class<T> contract, String handle, String origin, String key,
-                           String modelSource, String assignmentSource, String assignmentMember) {}
+    record DeclaredFact(Object value, Class<?> contract, String handle, String origin, String key,
+                        String modelSource, String assignmentSource, String assignmentMember) {}
     private record SelectionSource(Supplier<Object> model, String domainPath, String member) {}
 
     private final Environment environment
@@ -67,15 +67,15 @@ final class FactBindings {
     }
 
     /** Host entry point for a declared requirement. An assignment can bypass reading its key. */
-    public <T> DeclaredFact<T> bindDeclared(String mount, String localRole, String sourceMember, Supplier<Object> source,
-                                            Class<T> contract, Supplier<String> key) {
+    DeclaredFact bindDeclared(String mount, String localRole, String sourceMember, Supplier<Object> source,
+                              Class<?> contract, Supplier<String> key) {
         requireSegment(localRole)
         if (mount != null) requireSegment(mount)
         String role = scope + (mount == null ? '' : mount + '.') + localRole
         def selected = select(role, new SelectionSource(source, null, sourceMember ?: '<root>'), contract, key, null, false)
         boolean assigned = assignments.containsKey(role)
         Object model = source.get()
-        new DeclaredFact<>(contract.cast(selected.fact()), contract, selected.handle(),
+        new DeclaredFact(contract.cast(selected.fact()), contract, selected.handle(),
             assigned ? inventory.origin(selected.handle()) : selected.origin(), assigned ? null : selected.key().name(),
             model == null ? null : location(model), assigned ? location(authored) : null,
             assigned ? "/roles/$role".toString() : null)

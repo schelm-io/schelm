@@ -45,7 +45,7 @@ public final class SelectedPreparation {
         Object value();
     }
     record BoundModel(Object value) implements BoundInput {}
-    record BoundFact(FactBindings.DeclaredFact<?> selection) implements BoundInput {
+    record BoundFact(FactBindings.DeclaredFact selection) implements BoundInput {
         @Override public Object value() { return selection.value(); }
     }
 
