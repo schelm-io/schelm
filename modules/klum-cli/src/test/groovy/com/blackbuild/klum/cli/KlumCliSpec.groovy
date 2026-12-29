@@ -38,6 +38,7 @@ class KlumCliSpec extends Specification {
         contents.toString().contains('Print one message.')
         contents.toString().contains('Message to print.')
         contents.toString().contains('--uppercase')
+        contents.toString().contains('Convert the message to uppercase.')
 
         when:
         contents.buffer.setLength(0)
@@ -392,19 +393,19 @@ class KlumCliSpec extends Specification {
 
 @DSL
 class EchoInvocation {
+    /** Print one message. */
     @CliCommand EchoRequest echo
 }
 
 @DSL
-@CliHelp('Print one message.')
 class EchoRequest {
-    @CliHelp('Message to print.')
+    /** Message to print. */
     @CliSyntax(position = 0)
     @Struct.Required
     @Validate({ it != null && !it.isBlank() })
     String message
 
-    @CliHelp('Convert the message to uppercase.')
+    /** Convert the message to uppercase. */
     boolean uppercase
 
     @CliOnly String label
@@ -473,11 +474,11 @@ class CheckInvocation {
 
 @DSL
 class CheckRequest {
-    @CliHelp('Products to check.')
+    /** Products to check. */
     @CliSyntax(position = 0)
     List<String> products
 
-    @CliHelp('Expression to evaluate.')
+    /** Expression to evaluate. */
     @CliSyntax(options = ['-e', '--eval'])
     @Struct.Name('eval')
     List<String> expressions

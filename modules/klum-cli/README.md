@@ -15,23 +15,25 @@ compiler to the Groovy compilation classpath. The complete [independent
 Schema build](../../qualification/klum-cli-consumer/schema/build.gradle) and
 [launcher](../../qualification/klum-cli-consumer/src/main/groovy/example/echo/EchoCli.groovy)
 show the dependency setup and the application entry point.
+Enable [Groovydoc capture](#author-help-in-the-schema) in the Schema producer
+so the published Schema carries the authored help text.
 
 ```groovy
 @DSL
 class EchoInvocation {
+    /** Print one message. */
     @CliCommand EchoRequest echo
 }
 
 @DSL
-@CliHelp('Print one message.')
 class EchoRequest {
-    @CliHelp('Message to print.')
+    /** Message to print. */
     @CliSyntax(position = 0)
     @Struct.Required
     @Validate({ it != null && !it.isBlank() })
     String message
 
-    @CliHelp('Convert the message to uppercase.')
+    /** Convert the message to uppercase. */
     boolean uppercase
 
     @CliOnly String label
@@ -117,6 +119,20 @@ request members. On a field, `@CliHelp` supplies intentional terminal wording.
 KlumCLI uses that override first, then the field's retained prose, then the
 request type's summary. Alias help uses the canonical occurrence's description.
 
+Use a field override when the terminal needs a shorter description.
+
+```groovy
+/** Inspect one target and show contextual details for interactive users. */
+@CliHelp('Inspect interactively.')
+@CliCommand(aliases = 'verify')
+InspectRequest inspect
+```
+
+The [documentary test](src/test/groovy/com/blackbuild/klum/cli/CommandOccurrenceSpec.groovy)
+“intentional field help takes precedence over the request type and is shared
+by the alias” checks the wording `Inspect interactively.` for both `inspect`
+and `verify`.
+
 Apply the published `com.blackbuild.annodocimal.groovy-plugin` at version
 `1.0.2` in the Schema producer to enable Groovydoc input. The matched KlumAST
 `4.3.0-rc.1` compiler dependency brings the global AnnoDocimal capture provider
@@ -174,11 +190,11 @@ more operands, or one or more with `@Struct.Required`.
 ```groovy
 @DSL
 class CheckRequest {
-    @CliHelp('Products to check.')
+    /** Products to check. */
     @CliSyntax(position = 0)
     List<String> products
 
-    @CliHelp('Expression to evaluate.')
+    /** Expression to evaluate. */
     @CliSyntax(options = ['-e', '--eval'])
     @Struct.Name('eval')
     List<String> expressions
@@ -243,6 +259,8 @@ The script publishes the Schema separately, then compiles the launcher against
 the finished Schema and KlumCLI Maven modules. The callable check covers
 packaged help, version, typed dispatch, invalid inputs, lazy handlers and
 host logging ownership. It checks the CodeSource and digest of each of the
-three JARs. Separate processes check the installed launcher, including the
-nonzero status, and exercise the explicit logging preset with its runtime
-dependencies.
+three JARs. The script compiles the Schema in a disposable producer directory
+and removes that directory before exercising the installed help. It checks
+canonical and alias help, distinct occurrence descriptions, and option prose.
+Separate processes also check the launcher's nonzero status and exercise the
+explicit logging preset with its runtime dependencies.

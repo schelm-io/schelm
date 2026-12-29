@@ -90,6 +90,9 @@ class CommandOccurrenceSpec extends Specification {
         audited.model.workspace == 'configured'
     }
 
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/klum-cli/README.md#author-help-in-the-schema')
+    @Issue('https://github.com/schelm-io/schelm/issues/133')
     def 'intentional field help takes precedence over the request type and is shared by the alias'() {
         given:
         def cli = KlumCli.forSchema('workbench', 'workbench 1', OccurrenceRoot, OccurrenceRequest,
@@ -103,6 +106,7 @@ class CommandOccurrenceSpec extends Specification {
         then:
         canonical == alias
         canonical.contains('Inspect interactively.')
+        !canonical.contains('Inspect one target and show contextual details for interactive users.')
         audit.contains('Examine a target.')
     }
 
@@ -212,6 +216,7 @@ class OccurrenceRoot extends OccurrenceSettings {
 
     @CliCommand(aliases = 'st') StatusOccurrenceRequest status
 
+    /** Inspect one target and show contextual details for interactive users. */
     @CliHelp('Inspect interactively.')
     @CliCommand(aliases = 'verify') OccurrenceRequest inspect
 

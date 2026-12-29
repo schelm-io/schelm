@@ -5,6 +5,9 @@ plugins {
     id 'maven-publish'
 }
 
+// The pinned plugin on the root buildscript enables Groovydoc for the Schema examples.
+apply plugin: 'com.blackbuild.annodocimal.groovy-plugin'
+
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(21) }
     withSourcesJar()
