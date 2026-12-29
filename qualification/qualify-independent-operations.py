@@ -368,11 +368,11 @@ def exercise_contract_admission(args, archived, thin):
                 assert bindings.require('probe', 'database', null, EndpointView, 'orders.database').is(primary)
                 break
             case 'shaded-dependency':
-                assert selected.factInventory().advertising(GroovyObject).any { it.fact().is(primary) }
+                assert selected.factInventory(null).advertising(GroovyObject).any { it.fact().is(primary) }
                 bindings.require('probe', 'database', null, GroovyObject, 'orders.database')
                 break
             case 'jdk':
-                assert selected.factInventory().advertising(Object).any { it.fact().is(primary) }
+                assert selected.factInventory(null).advertising(Object).any { it.fact().is(primary) }
                 bindings.require('probe', 'database', null, Object, 'orders.database')
                 break
         }
