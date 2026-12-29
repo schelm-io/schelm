@@ -34,15 +34,32 @@ public final class PreparedProvisionFailure extends IllegalArgumentException {
     }
 
     public record Declaration(String key, String contract, String relationship) {
+        public Declaration {
+            key = bounded(key);
+            contract = bounded(contract);
+            relationship = bounded(relationship);
+        }
+
         public static Declaration of(RunKey<?> key, String relationship) {
-            String name = key == null ? null : key.name();
             Class<?> type = key == null ? null : key.type();
-            return new Declaration(key == null || RunKey.problem(key) != null ? null : bounded(name),
-                    type == null ? null : bounded(type.getName()), bounded(relationship));
+            return new Declaration(key == null || RunKey.problem(key) != null ? null : key.name(),
+                    type == null ? null : type.getName(), relationship);
         }
 
         private static String bounded(String text) {
-            return text == null ? null : text.substring(0, Math.min(512, text.length())).replaceAll("[\\p{Cntrl}]", "?");
+            if (text == null) return null;
+            int length = Math.min(512, text.codePointCount(0, text.length()));
+            return text.substring(0, text.offsetByCodePoints(0, length));
+        }
+
+        private static String display(String value) {
+            return value == null ? "null" : value.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", "?");
+        }
+
+        @Override
+        public String toString() {
+            return "Declaration[key=" + display(key) + ", contract=" + display(contract)
+                    + ", relationship=" + display(relationship) + "]";
         }
     }
 
