@@ -4,6 +4,7 @@ package io.schelm.packaging;
 import io.schelm.distribution.ProductArchive;
 import io.schelm.distribution.ProductDescriptor;
 import io.schelm.distribution.ArtifactCoordinate;
+import io.schelm.runtime.OperationsContracts;
 import io.schelm.runtime.PackageRendererLoader;
 import io.schelm.runtime.SelectedPreparation;
 
@@ -123,7 +124,7 @@ public final class PackageAssemblyVerifier {
                 }
             }
             SelectedPreparation.admit(descriptor, bundled::get, application, loader,
-                    type -> SelectedPreparation.engineContract(type) || admitted.contains(type));
+                    type -> OperationsContracts.isEngineApi(type) || admitted.contains(type));
         }
     }
 

@@ -2,7 +2,6 @@
 package io.schelm.runtime;
 
 import io.schelm.api.Application;
-import io.schelm.api.Fact;
 import io.schelm.api.FactBindings;
 import io.schelm.binding.BindingNames;
 import io.schelm.binding.FromModel;
@@ -69,13 +68,6 @@ public final class SelectedPreparation {
         this.sourceAdmission = sourceAdmission;
     }
 
-    /** Engine API classes and JDK classes are shared without a Package contract anchor. */
-    public static boolean engineContract(Class<?> type) {
-        var source = type.getProtectionDomain().getCodeSource();
-        return type.getClassLoader() == null || type.getClassLoader() == ClassLoader.getPlatformClassLoader()
-                || (source != null && source.getLocation().equals(Fact.class.getProtectionDomain().getCodeSource().getLocation()));
-    }
-
     /** The producer and runtime admit the same declaration and compiled ABI without constructing code or Models. */
     public static SelectedPreparation admit(ProductDescriptor descriptor, Function<String, Path> memberPath,
             Class<?> application, ClassLoader loader, Predicate<Class<?>> admittedContract) throws ClassNotFoundException {
@@ -83,7 +75,7 @@ public final class SelectedPreparation {
         var jars = descriptor.jars().stream().map(memberPath).map(path -> path.toAbsolutePath().normalize().toUri()).toList();
         Predicate<Class<?>> sourceAdmission = type -> {
             if (!sameClass(type, loader)) return false;
-            if (admittedContract.test(type)) return true;
+            if (OperationsContracts.isEngineApi(type)) return true;
             var source = type.getProtectionDomain().getCodeSource();
             if (source == null || !source.getLocation().getProtocol().equals("file")) return false;
             return jars.contains(Path.of(URI.create(source.getLocation().toExternalForm())).toAbsolutePath().normalize().toUri());

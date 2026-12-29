@@ -12,6 +12,7 @@ import io.schelm.api.PackageMetadata
 import io.schelm.order.OrderPreparer
 import io.schelm.worker.WorkerPreparer
 import io.schelm.runtime.AppOpPreparation
+import io.schelm.runtime.OperationsContracts
 import io.schelm.runtime.SelectedPreparation
 import io.schelm.renderer.PackageRenderContext
 import io.schelm.renderer.ScriptPackageRenderer
@@ -84,7 +85,7 @@ final class ReferenceInputs {
             [(member): artifact.toPath()]
         }
         SelectedPreparation.admit(descriptor, { String member -> paths[member] },
-            descriptor.metadata().rootType('application', Application, loader), loader, SelectedPreparation.&engineContract)
+            descriptor.metadata().rootType('application', Application, loader), loader, OperationsContracts.&isEngineApi)
     }
 
     static Map<String, Path> targetOwners(ProductDescriptor descriptor) {
