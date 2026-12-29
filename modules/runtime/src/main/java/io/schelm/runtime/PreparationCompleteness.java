@@ -129,9 +129,10 @@ public final class PreparationCompleteness {
         Inventory evidence = inventory(operator, inventory, environment.getClassLoader(), problems);
         FactInventory available = inventory == null || evidence.status() == InventoryStatus.INVALID
                 ? FactInventory.Collector.forInspection(true).finish() : inventory;
+        var descriptor = preparation.product().descriptor();
         FactBindings bindings = null;
         try {
-            bindings = FactBindings.forInspection(available, preparation.product().descriptor().id(), assignments, admittedContract, assignmentSource);
+            bindings = FactBindings.forInspection(available, descriptor.id(), assignments, admittedContract, assignmentSource);
         } catch (IllegalArgumentException invalid) {
             problems.add(new Problem(Site.INVENTORY, null, null, "Assignments belong to a different Application"));
         }
@@ -173,6 +174,9 @@ public final class PreparationCompleteness {
                         .map(role -> new UnverifiedAssignment(text(role), assignment(assignments.getRoles().get(role), origin, role),
                                 AssignmentStatus.UNVERIFIED))
                         .toList();
+        if (!unverified.isEmpty() && descriptor.preparerType() == null)
+            problems.add(new Problem(Site.APPLICATION_ADMISSION, null, text(descriptor.id()),
+                    "Trivial preparation cannot consume Fact assignments"));
         return new Report(text(stage), true, ImperativeDemand.UNASSESSED, evidence,
                 List.copyOf(sources), List.copyOf(requirements), unverified, List.copyOf(problems));
     }

@@ -4,7 +4,8 @@
 
 Orders uses one Records component for its archive and again for its primary
 storage. The Supplier publishes the semantic settings and Canvas view in one
-library JAR. The Schema owns the choice of a PostgreSQL publication. The view
+library JAR. The Schema exposes the selector field and the authored Application
+Model chooses a PostgreSQL publication key. The view
 receives the original completed settings with `@FromModel` and the original
 Fact with `@Requires`. Write the requirement's prose on the donor field.
 
@@ -58,8 +59,8 @@ primaryRecords: {publicationKey: orders.database}
 ```
 
 Orders builds and releases the ZIP independently using the Engine's
-`PostgresFacts` contract. The Operator Package and Models enter through the
-deployment and its lock. See the [independent delivery journey](independent-delivery.md)
+`PostgresFacts` contract. The deployment selects the Operator Package and
+Models. Its lock pins the Packages. See the [independent delivery journey](independent-delivery.md)
 for an Application and multiple Operator releases that share a custom contract.
 
 ## Supply the Records inventory
@@ -168,7 +169,8 @@ data:
 
 The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
 asserts these values, the Prod replacement and role assignment, the Test replay,
-and preserved output on failure. In Prod, only `primaryHost` changes, first to
+and preserved output on failure. Of the two ConfigMap data entries, only
+`primaryHost` changes in Prod, first to
 `primary.prod.internal` with replacement alone and then to
 `dedicated.prod.internal` with the assignment.
 
@@ -274,7 +276,7 @@ names during compilation.
 apply plugin: 'com.blackbuild.annodocimal.groovy-plugin'
 ```
 
-In the two documentary producers, the compile classpath separately supplies
+In the documentary producers, the compile classpath separately supplies
 `anno-docimal-global-ast:1.0.2`. Its
 `InlineJavadocsGlobalTransformation` captures the authored comments. The
 qualification checks that provider and reads the resulting documentation
@@ -344,7 +346,9 @@ supplied roles outside the selected declarations with their targets and
 source file/member. For example, `dedicatedArchive` and `recrods.audit` are
 both `UNVERIFIED` in inspection. The preparer can claim `dedicatedArchive`
 when the Model calls for it. Joint preparation still rejects an unclaimed
-`recrods.audit`. `schelm ops validate` checks Operations inputs on their own.
+`recrods.audit`. For trivial preparation, inspection also reports that
+the Package cannot consume assignments. `schelm ops validate` checks
+Operations inputs on their own.
 
 [PreparationCompletenessDocumentaryTest](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy),
 “Inspect compiled Orders and Records inputs before delivering any originals,”

@@ -37,8 +37,8 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 A binding address comprises its visibility scope, exact advertised `Class` and
 publication key. An inventory handle and a publication key can share a spelling
 by convention. One original can advertise several aliases. Checked AppOp
-exports and successful Script publications enter the render catalog for one run
-and follow its ordered visibility rules.
+exports seed the render catalog for one invocation. A Script publishes to
+later entries after it succeeds.
 
 ## Model, Package and rendering contracts
 

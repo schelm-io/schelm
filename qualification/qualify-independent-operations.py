@@ -1346,6 +1346,7 @@ def exercise(args, cli, apps, operators, frozen):
             assert f"application.sha256={digest(apps['billing'].read_bytes())}" in billing_lock
             assert orders_lock.split("operator.sha256=")[1] == billing_lock.split("operator.sha256=")[1]
         if name == "b1":
+            exercise_imperative_assignment(args, cli, checkout, *selection)
             neighbor = checkout / "published/billing"
             orders = checkout / "published/orders"
             for output in (orders, neighbor):
@@ -1495,6 +1496,13 @@ def exercise(args, cli, apps, operators, frozen):
     run(args, "zero-consumers-resolve", cli, "resolve", zero, "--deployment", "orders")
     run(args, "zero-consumers-valid", cli, "render", zero, "--deployment", "orders", "-e", "test")
     prior = read_tree(zero / "published/orders")
+    config["models"]["factAssignments"] = {"test": "assignments/orders-test.yaml"}
+    write_yaml(deployment, config)
+    run(args, "zero-consumers-reject-assignment", cli, "render", zero, "--deployment", "orders", "-e", "test",
+        "--stacktrace", expected=5, contains=("APP_OP_PREPARATION", "cannot consume Fact assignments"))
+    assert read_tree(zero / "published/orders") == prior
+    config["models"].pop("factAssignments")
+    write_yaml(deployment, config)
     write_yaml(zero / "stages/test.yaml", dict(stage_document("test", "services"),
         local={"services": {"primary": {"host": "other.test"}}}))
     run(args, "zero-consumers-eager-duplicates", cli, "render", zero, "--deployment", "orders", "-e", "test",
@@ -1528,16 +1536,33 @@ def exercise_selected_failures(args, cli, checkout, *selection):
         rejected("selected-contract-mismatch", ("records.audit", "WRONG_TYPE"), forbidden)
         write_yaml(assignment, {"roles": {"database": "primary", "records.audit": "primary"}})
         rejected("selected-joint-check", ("Archive endpoint policy",), extra=("--stacktrace",))
-        write_yaml(model, dict(yaml.safe_load(originals[model]), checkDedicatedArchive=True))
-        write_yaml(assignment, {"roles": {"dedicatedArchive": "audit"}})
-        published = read_tree(checkout / "published")
-        run(args, "selected-imperative-assignment", cli, "render", checkout, *selection, "-e", "test")
-        assert read_tree(checkout / "published") == published
-        write_yaml(assignment, {"roles": {"dedicatedArchive": "audit", "recrods.audit": "audit"}})
-        rejected("selected-unclaimed-assignment", ("UNKNOWN_ROLE", "recrods.audit", "/roles/recrods.audit"))
     finally:
         for path, content in originals.items():
             path.write_bytes(content)
+
+
+def exercise_imperative_assignment(args, cli, checkout, *selection):
+    model = checkout / "models/orders.yaml"
+    assignment = checkout / "assignments/orders-test.yaml"
+    authored_model = model.read_bytes()
+    authored_assignment = assignment.read_bytes()
+    roles = dict(yaml.safe_load(authored_assignment)["roles"], dedicatedArchive="audit")
+    try:
+        write_yaml(model, dict(yaml.safe_load(authored_model), checkDedicatedArchive=True))
+        write_yaml(assignment, {"roles": roles})
+        published = read_tree(checkout / "published")
+        run(args, "selected-imperative-assignment", cli, "render", checkout, *selection, "-e", "test")
+        assert read_tree(checkout / "published") == published
+
+        roles["recrods.audit"] = "audit"
+        write_yaml(assignment, {"roles": roles})
+        before = read_tree(checkout)
+        run(args, "selected-unclaimed-assignment", cli, "render", checkout, *selection, "-e", "test", expected=5,
+            contains=("APP_OP_PREPARATION", "UNKNOWN_ROLE", "recrods.audit", "/roles/recrods.audit"))
+        assert read_tree(checkout) == before
+    finally:
+        model.write_bytes(authored_model)
+        assignment.write_bytes(authored_assignment)
 
 
 def verify_selected_admission(args, cli, apps, operator):

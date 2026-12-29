@@ -311,6 +311,19 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         roles(plan.inspect('test', null, inventory, null))['records.audit'].status() == PENDING
         result.inventory().facts().find { it.handle() == 'pg-main' }.aliases()*.key() == ['orders.database', 'billing.database']
 
+        when: 'Prod replaces the primary original'
+        def replacement = new OperationsSources.Fragment(checkout.resolve('inventory/primary-prod.database.yaml').toFile(),
+            'postgres', 'pg-main', ['pg-main'])
+        def dedicated = new OperationsSources.Fragment(checkout.resolve('inventory/dedicated.database.yaml').toFile(),
+            'postgres', 'pg-dedicated', [])
+        def prodSources = new OperationsSources(stage, null, [primary, archive], [replacement, dedicated])
+        def prodInventory = OperationsModels.inspectInventory(operator, prodSources, checkout, 'prod', loader)
+        def prod = plan.inspect('prod', app, prodInventory, null)
+
+        then:
+        prod.inventory().facts().find { it.handle() == 'pg-main' }.aliases()*.key() == ['orders.database']
+        roles(prod)['records.audit'].resolution().factOrigin() == rows['records.audit'].resolution().factOrigin()
+
         and: 'the archive launcher rendered both independently bound endpoints'
         def config = ModelFileLoader.readYaml(checkout.resolve('published/orders/application.yaml').toFile())
         config.kind == 'ConfigMap'
