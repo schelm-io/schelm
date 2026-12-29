@@ -20,6 +20,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Consumer;
@@ -33,6 +34,7 @@ public final class PreparationCompleteness {
     public enum SelectorKind { FIXED, TYPE_DEFAULT, MODEL_PROPERTY }
     public enum Mode { NAMED, ASSIGNMENT }
     public enum ImperativeDemand { UNASSESSED }
+    public enum AssignmentStatus { UNVERIFIED }
     public enum Site { APPLICATION_ADMISSION, INVENTORY, SOURCE, SELECTOR, DESCRIPTION }
 
     public record PackageId(String id, String version, String archiveSha256, String descriptorSha256) {}
@@ -45,6 +47,8 @@ public final class PreparationCompleteness {
     public record Requirement(InputId id, String role, Type contract, Selector selector, String prose) {}
     public record SourceInput(InputId id, Type inputType, Status status, String origin) {}
     public record Assignment(String handle, String origin, String member) {}
+    /** Supplied assignment whose role has no selected declaration to inspect. */
+    public record UnverifiedAssignment(String role, Assignment assignment, AssignmentStatus status) {}
     public record Alias(Type contract, String key, String publicationOrigin) {}
     public record Resolution(Mode mode, String handle, String matchedKey, String publicationOrigin,
                              String factOrigin, String replacedOrigin, String replacementDeclaration,
@@ -60,7 +64,8 @@ public final class PreparationCompleteness {
                             List<PendingPublication> pending, List<Conflict> conflicts) {}
     public record Problem(Site site, InputId input, String subject, String reason) {}
     public record Report(String stage, boolean applicationScopeAvailable, ImperativeDemand imperativeDemand,
-                         Inventory inventory, List<SourceInput> sources, List<Binding> bindings, List<Problem> problems) {}
+                         Inventory inventory, List<SourceInput> sources, List<Binding> bindings,
+                         List<UnverifiedAssignment> unverifiedAssignments, List<Problem> problems) {}
     public record Delivery(InputId input, String sourceOrigin, Resolution fact) {}
 
     private final SelectedPreparation preparation;
@@ -134,6 +139,7 @@ public final class PreparationCompleteness {
         var docs = new PreparationDocumentation();
         var sources = new ArrayList<SourceInput>();
         var requirements = new ArrayList<Binding>();
+        var declaredRoles = new HashSet<String>();
         for (var occurrence : preparation.occurrences()) {
             Object original = null;
             PreparationInputFailure sourceFailure = null;
@@ -154,28 +160,34 @@ public final class PreparationCompleteness {
                             original == null ? Status.PENDING : Status.SATISFIED, origin(original)));
                 } else if (input instanceof SelectedPreparation.Requirement required) {
                     String role = occurrence.mount() == null ? required.localRole() : occurrence.mount() + "." + required.localRole();
+                    declaredRoles.add(role);
                     var declaration = new Requirement(id, text(role), type(required.contract()), selector(required),
                             docs.requirement(occurrence, required, position));
                     requirements.add(assess(occurrence, required, declaration, values, bindings, available, problems));
                 }
             }
         }
+        String origin = bindings == null ? null : bindings.assignmentOrigin();
+        List<UnverifiedAssignment> unverified = bindings == null || assignments == null ? List.of() :
+                assignments.getRoles().keySet().stream().filter(role -> !declaredRoles.contains(role)).sorted()
+                        .map(role -> new UnverifiedAssignment(text(role), assignment(assignments.getRoles().get(role), origin, role),
+                                AssignmentStatus.UNVERIFIED))
+                        .toList();
         return new Report(text(stage), true, ImperativeDemand.UNASSESSED, evidence,
-                List.copyOf(sources), List.copyOf(requirements), List.copyOf(problems));
+                List.copyOf(sources), List.copyOf(requirements), unverified, List.copyOf(problems));
     }
 
     /** Inventory evidence remains available when the selected Application scope is unavailable. */
     public static Report inventoryOnly(String stage, PreparedProduct operator, FactInventory inventory) {
         var problems = new ArrayList<Problem>();
         return new Report(text(stage), false, ImperativeDemand.UNASSESSED, inventory(operator, inventory, null, problems),
-                List.of(), List.of(), List.copyOf(problems));
+                List.of(), List.of(), List.of(), List.copyOf(problems));
     }
 
     private Binding assess(SelectedPreparation.Occurrence view, SelectedPreparation.Requirement required, Requirement declaration,
             SelectedPreparation.SourceValues values, FactBindings bindings, FactInventory inventory, List<Problem> problems) {
         String handle = bindings == null ? null : bindings.assignedHandle(view.mount(), required.localRole());
-        var assignment = handle == null ? null : new Assignment(text(handle), text(bindings.assignmentOrigin()),
-                text("/roles/" + declaration.role()));
+        var assignment = handle == null ? null : assignment(handle, bindings.assignmentOrigin(), declaration.role());
         String key = null;
         if (bindings != null && assignment == null) {
             try {
@@ -219,6 +231,10 @@ public final class PreparationCompleteness {
             };
             return new Binding(declaration, status, source, evaluatedKey, assignment, null);
         }
+    }
+
+    private static Assignment assignment(String handle, String origin, String role) {
+        return new Assignment(text(handle), text(origin), text("/roles/" + role));
     }
 
     private static Inventory inventory(PreparedProduct operator, FactInventory inventory, ClassLoader loader, List<Problem> problems) {

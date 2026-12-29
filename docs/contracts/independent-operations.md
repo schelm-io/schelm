@@ -102,7 +102,8 @@ payload for a stage whose key comes from the invocation.
 Use [YAML database publications](../adopter-journey/database-publications.md) for
 the shipped PostgreSQL route. Inventory handles identify originals for
 assignments and replacement. Publication keys select an original by exact
-advertised contract within the effective stage inventory.
+advertised contract within the effective stage inventory. See the
+[binding vocabulary](../../CONTEXT.md#binding-vocabulary).
 
 A typed group can expose a map of keyed Facts. Each registration carries its
 member path within the group. The Environment explicitly names the groups it
@@ -127,7 +128,9 @@ roles: {database: pg-main}
 ```
 
 The host completes the Environment and checks all registrations before calling
-the preparer. A repeated key or instance identifies both member paths. The joint
+the preparer. A duplicate handle, duplicate inventory occurrence of one
+original, or conflicting publication reports both origins. Publications conflict
+at the same scope, exact advertised Class and publication key. The joint
 preparer receives `FactBindings` already scoped to the Application and stage.
 
 ```groovy
@@ -221,8 +224,12 @@ In Prod, the `pg-main` replacement has the same concrete Class as the
 shared Fact. Bindings see the new original instance while provenance also
 retains the shared origin. `pg-archive` continues to refer to its original
 instance, and the final Environment resolves the new archive policy against
-its inline `backup` Fact. The host rejects repeated keys and instances
-before preparation. Each stage replacement must export the key it declares.
+its inline `backup` Fact. The stage must supply exactly one replacement
+occurrence under the declared handle. It displaces every publication attached
+to the shared original, including publications from group getters. The
+replacement supplies its complete publication set, which can differ from
+the shared original's set. The host checks inventory and publication conflicts
+before preparation.
 
 An overlay is a YAML partial Struct for a YAML Environment. The allowed
 commands are scalar replacements and a complete new unkeyed owned child.

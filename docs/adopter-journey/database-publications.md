@@ -1,5 +1,177 @@
 # Publish PostgreSQL from Operations YAML
 
+## Bind the Records Supplier twice
+
+Orders uses one Records component for its archive and again for its primary
+storage. The Supplier publishes the semantic settings and Canvas view in one
+library JAR. The Schema owns the choice of a PostgreSQL publication. The view
+receives the original completed settings with `@FromModel` and the original
+Fact with `@Requires`. Write the requirement's prose on the donor field.
+
+```groovy
+@DSL class RecordsSettings { String publicationKey }
+
+@Canvas final class RecordsView {
+    @Donor @FromModel RecordsSettings source
+
+    /** Storage selected by this Records integration. */
+    @Donor @Requires(from = 'publicationKey') PostgresFacts audit
+}
+```
+
+In the Groovy producer apply the AnnoDocimal capture configuration described
+under [Inspect selected preparation](#inspect-selected-preparation).
+
+Orders owns two `RecordsSettings` children, `records` and `primaryRecords`.
+Its build takes the published Supplier dependency and selects one occurrence per
+child. The Package plugin records the original defining JAR for each mount.
+This excerpt comes from the [Gradle producer in the qualification](../../qualification/qualify-independent-operations.py).
+
+```groovy
+dependencies {
+    implementation 'example.records:records-supplier:3.0'
+}
+configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
+schelmPackage {
+    schema.preparation = [mode: 'joint', type: 'records.apps.Preparer', views: [
+        [type: 'records.supplier.RecordsView', mount: 'records', sourceMember: 'records'],
+        [type: 'records.supplier.RecordsView', mount: 'primaryRecords', sourceMember: 'primaryRecords']
+    ]]
+    descriptor = schema
+}
+```
+
+Here `schema` is the Application descriptor map defined in the same block.
+The [preparer](../../qualification/fixtures/StockOrders.groovy) retrieves the
+two views with `bindings.view(RecordsView, 'records')` and
+`bindings.view(RecordsView, 'primaryRecords')`. It checks that each view has
+its selected original child and Fact and applies the Supplier's archive
+endpoint policy. Its checked view publishes both Facts for the
+[render Script](../../qualification/fixtures/stock-records.render.groovy).
+
+```yaml
+# models/orders.yaml
+version: 3.0.0-rc.1
+name: orders
+records: {publicationKey: orders.audit}
+primaryRecords: {publicationKey: orders.database}
+```
+
+Orders builds and releases the ZIP independently using the Engine's
+`PostgresFacts` contract. The Operator Package and Models enter through the
+deployment and its lock. See the [independent delivery journey](independent-delivery.md)
+for an Application and multiple Operator releases that share a custom contract.
+
+## Supply the Records inventory
+
+Select the shipped `reference-ops` Operator Package and its default
+`*.database.yaml` route. Operations authors YAML using the supplied Schema.
+For Test, the keyed Environment body in `stages/common.yaml` is `{}`.
+
+```yaml
+# ops.schelm.yaml
+operatorProfiles:
+  default:
+    package:
+      id: reference-ops
+      version: 0.1.0-SNAPSHOT
+      location: packages/ops-package-0.1.0-SNAPSHOT.zip
+shared:
+  - {path: inventory/primary.database.yaml, key: pg-main}
+  - {path: inventory/archive.database.yaml, key: pg-archive}
+stages:
+  test: {environment: stages/common.yaml}
+  prod:
+    environment: stages/common.yaml
+    fragments:
+      - {path: inventory/primary-prod.database.yaml, key: pg-main, replaces: [pg-main]}
+      - {path: inventory/dedicated.database.yaml, key: pg-dedicated}
+```
+
+```yaml
+# inventory/primary.database.yaml
+keys: [orders.database, billing.database]
+description: Storage for current orders.
+host: primary.test.internal
+port: 5432
+```
+
+```yaml
+# inventory/archive.database.yaml
+keys: [orders.audit]
+description: Long-term order records.
+host: archive.test.internal
+port: 5432
+```
+
+Point `operationsProject` in the deployment at `ops.schelm.yaml`. Declare
+`models.application: models/orders.yaml` and select the finished Orders ZIP.
+`pg-main` is an inventory handle and its two publication keys advertise the
+same original under `PostgresFacts`. See the [binding vocabulary](../../CONTEXT.md#binding-vocabulary).
+
+In Prod, `primary-prod.database.yaml` replaces `pg-main` as a whole. It sets
+`host: primary.prod.internal` and `keys: [orders.database]`, dropping the
+shared `billing.database` alias for Prod. An optional assignment file selected
+by `models.factAssignments.prod` redirects just the primary Records role.
+The dedicated original publishes `production.dedicated` and has host
+`dedicated.prod.internal`.
+
+```yaml
+# assignments/orders-prod.yaml
+roles: {primaryRecords.audit: pg-dedicated}
+```
+
+## Inspect and render the selected stage
+
+```sh
+schelm resolve .
+schelm schemas .
+schelm ops validate . -e test
+schelm render . -e test
+```
+
+With the approved Packages and selected files, the callable host can inspect
+the declarations and independently completed Models before constructing the
+views. [“Bind two Records occurrences to stock Operations YAML”](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy)
+shows the real setup. It obtains the verified Packages via
+`PackageResolver.cached` with the deployment's lock, creates one loader over
+their original JARs, completes the Application with `ModelFileLoader` and
+supplies `OperationsSources` for the stage and its two default-routed fragments.
+The CLI gets this selection from the Operations plan.
+
+```groovy
+def plan = PreparationCompleteness.admit(appPackage, operator, loader)
+def inventory = OperationsModels.inspectInventory(operator, sources, checkout, 'test', loader)
+def rows = plan.inspect('test', app, inventory, null).bindings()
+    .collectEntries { [(it.declaration().role()): it] }
+
+assert rows['records.audit'].resolution().handle() == 'pg-archive'
+assert rows['primaryRecords.audit'].resolution().handle() == 'pg-main'
+```
+
+Without the Application Model the selector-backed requirements are pending.
+Changing only the archive publication key to `another.audit` still passes
+intrinsic `ops validate`. Render fails at preparation for `records.audit`
+and preserves prior output. Even two resolved rows leave joint checks such
+as the archive endpoint policy to the actual preparer.
+
+Successful Test render produces this ConfigMap excerpt.
+
+```yaml
+kind: ConfigMap
+metadata:
+  name: orders
+data:
+  archiveHost: archive.test.internal
+  primaryHost: primary.test.internal
+```
+
+The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
+asserts these values, the Prod replacement and role assignment, the Test replay,
+and preserved output on failure. In Prod, only `primaryHost` changes, first to
+`primary.prod.internal` with replacement alone and then to
+`dedicated.prod.internal` with the assignment.
+
 ## Render Orders with YAML databases
 
 Use the shipped `reference-ops` Operator Package with the Order Application
@@ -108,6 +280,17 @@ In the two documentary producers, the compile classpath separately supplies
 qualification checks that provider and reads the resulting documentation
 from the finished constructor and field with producer sources absent.
 
+For Java Plain views, retain names with `-parameters`, include
+`com.blackbuild.annodocimal:anno-docimal-annotations:1.0.2` as `compileOnly`
+and add `com.blackbuild.annodocimal:anno-docimal-apt:1.0.2` to
+`annotationProcessor`. Annotate the class with `@InlineJavadocs` and write
+ordinary constructor `@param` Javadoc. The [AnnoDocimal project](https://github.com/blackbuild/anno-docimal)
+documents the capture mechanism. The [Java RecordsSelection](../../qualification/fixtures/RecordsSelection.java)
+is compiled separately from the reader. Its exact constructor parameter
+`database` yields “Database selected by the primary Records Model.” from
+the finished Supplier JAR. The undocumented `auxiliary` parameter remains
+valid and its prose is absent.
+
 The independent Orders fixture mounts the Supplier's `RecordsView` twice.
 The YAML Application Model selects different names from the two owned children.
 
@@ -156,8 +339,12 @@ Declaration inspection runs before any authored input read. Evaluation reads
 supported authored properties on completed Models. It records selection
 evidence. The selected constructor phase can separately record delivery of
 the original inputs actually passed to a constructor. The result marks
-imperative demand as unassessed. `schelm ops validate` still checks Operations
-inputs on their own, and render still runs the mandatory joint checks.
+imperative demand as `UNASSESSED`. The `unverifiedAssignments()` list reports
+supplied roles outside the selected declarations with their targets and
+source file/member. For example, `dedicatedArchive` and `recrods.audit` are
+both `UNVERIFIED` in inspection. The preparer can claim `dedicatedArchive`
+when the Model calls for it. Joint preparation still rejects an unclaimed
+`recrods.audit`. `schelm ops validate` checks Operations inputs on their own.
 
 [PreparationCompletenessDocumentaryTest](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy),
 “Inspect compiled Orders and Records inputs before delivering any originals,”

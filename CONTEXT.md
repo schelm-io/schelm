@@ -23,6 +23,25 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 | AppOp | A run-scoped joint view binding two independently completed Models and providing checked renderer inputs. |
 | Renderer | The projection that turns a completed Application and its Environment into deployment output. |
 
+## Binding vocabulary
+
+| Term | Meaning | Example |
+| --- | --- | --- |
+| Inventory handle | Identifies one original Fact in the effective Operations inventory. Stage replacements and assignment targets use handles. | `pg-main` |
+| Consumer contract | The exact advertised JVM `Class` the consumer requires. | `PostgresFacts` |
+| Publication key | Logical name under which a value is advertised for a contract. | `orders.database` |
+| Requirement role | Identifies one demand within an Application Package, qualified by its mount when present. | `records.audit` |
+| Mount | Identifies one selected view occurrence. | `records` |
+| Source member | Names the directly owned Application Model child selected for a view. An omitted member selects the root. | `primaryRecords` |
+
+A binding address comprises its visibility scope, exact advertised `Class` and
+publication key. An inventory handle and a publication key can share a spelling
+by convention. One original can advertise several aliases. Checked AppOp
+exports and successful Script publications enter the render catalog for one run
+and follow its ordered visibility rules.
+
+## Model, Package and rendering contracts
+
 The [nested Domain Provider contract](modules/api/README.md#domain-discovery)
 uses Provider-controlled typed queries over a virtual Domain namespace. The
 default combines direct Domain and DomainProvider Clusters, prefixing

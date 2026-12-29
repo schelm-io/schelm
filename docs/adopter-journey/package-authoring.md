@@ -14,6 +14,10 @@ or module for every row. Workload images and their builds remain independent.
 
 ## Supplier project
 
+The [Records walkthrough](database-publications.md#bind-the-records-supplier-twice)
+shows a Supplier view that consumes its original Model and a Fact, the
+Application's Gradle mount selections and the resulting manifests.
+
 One possible small layout is:
 
 ```text

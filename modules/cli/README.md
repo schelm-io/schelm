@@ -457,8 +457,9 @@ schelm ops ide ./gitops --editor intellij
 - **Validate** completes the selected Environment and its listed shared and
   stage fragments, applies its optional overlay, and verifies the effective Fact
   inventory. A successful report includes `validated: operations`, the stage,
-  Operator profile and effective Fact keys. The executable Order example reports
-  `auditDatabase`, `database`, `messaging`, `network` and `vault`. Application inputs, role assignments,
+  Operator profile and effective [Fact inventory handles](../../CONTEXT.md#binding-vocabulary)
+  under `factKeys`. The executable Order example reports `auditDatabase`,
+  `database`, `messaging`, `network` and `vault`. Application inputs, role assignments,
   joint preparation and renderer output are outside this result.
 - **Init** copies an embedded project to `ops.schelm.yaml` for review. Stock
   conventions such as `environments/<stage>.yaml` stay implicit unless the
