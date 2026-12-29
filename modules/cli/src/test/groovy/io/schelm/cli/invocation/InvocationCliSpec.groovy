@@ -35,9 +35,6 @@ class InvocationCliSpec extends Specification {
     }
 
     def 'concrete command declarations own the grammar and selected child has parent scope'() {
-        expect:
-        InvocationCli.commandTypes() == [resolve: ResolveInvocation, render: RenderInvocation, schemas: SchemasInvocation, promote: PromoteInvocation, ops: OpsInvocation]
-
         when:
         def cli = InvocationCli.grammar(out, err)
         def completed = construct(cli.parseArgs('-v', 'render', 'checkout with spaces',
@@ -45,15 +42,17 @@ class InvocationCliSpec extends Specification {
 
         then:
         handled.empty
-        completed.model.commands.keySet() == ['resolve', 'render', 'schemas', 'promote', 'ops'] as Set
-        def child = completed.model.commands.render
+        cli.subcommands.keySet() == ['resolve', 'render', 'schemas', 'promote', 'ops'] as Set
+        completed.command() == 'render'
+        def child = completed.model.render
         completed.selected.is(child)
         child instanceof RenderInvocation
         child.checkout == 'checkout with spaces'
         child.output == 'output with spaces'
         child.environment == 'test'
         child.invocation.is(completed.model)
-        completed.sources == [checkout: 'argv', environment: 'argv', output: 'argv', level: 'argv']
+        completed.sources == ['/render/checkout': 'argv', '/render/environment': 'argv',
+                              '/render/output': 'argv', '/tool/level': 'argv']
 
         when:
         probe.dispatch(completed, out, err)
@@ -220,7 +219,7 @@ class InvocationCliSpec extends Specification {
         then:
         completed.model.tool.level == DiagnosticLevel.ERROR
         completed.model.tool.stacktrace
-        completed.sources.stacktrace == 'argv'
+        completed.sources['/tool/stacktrace'] == 'argv'
         completed.model.tool.class.declaredFields.every { !it.type.name.startsWith('picocli.') }
         ToolScope.Create.With().level == ToolScope.DEFAULT_LEVEL
         !ToolScope.Create.With().stacktrace
@@ -411,9 +410,9 @@ class InvocationCliSpec extends Specification {
 
         then:
         envRequest.model.tool.level == DiagnosticLevel.DEBUG
-        envRequest.sources.level == 'SCHELM_VERBOSITY'
+        envRequest.sources['/tool/level'] == 'SCHELM_VERBOSITY'
         defaultRequest.model.tool.level == DiagnosticLevel.INFO
-        defaultRequest.sources.level == 'schema-default'
+        defaultRequest.sources['/tool/level'] == 'schema-default'
         handled.empty
     }
 

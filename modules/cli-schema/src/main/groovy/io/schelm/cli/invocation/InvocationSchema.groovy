@@ -2,7 +2,7 @@
 package io.schelm.cli.invocation
 
 import com.blackbuild.klum.ast.*
-import com.blackbuild.klum.ast.layer3.Cluster
+import com.blackbuild.klum.cli.CliCommand
 import com.blackbuild.klum.cli.CliPolicy
 import com.blackbuild.klum.cli.CliScope
 import com.blackbuild.klum.cli.CliSetting
@@ -14,14 +14,11 @@ class Invocation {
     /** Shared diagnostic inputs for every command. */
     @Required @CliScope('Diagnostics') ToolScope tool
 
-    ResolveInvocation resolve
-    RenderInvocation render
-    SchemasInvocation schemas
-    PromoteInvocation promote
-    OpsInvocation ops
-
-    @Cluster(includeNulls = false)
-    Map<String, Operation> getCommands() { [:] }
+    @CliCommand ResolveInvocation resolve
+    @CliCommand RenderInvocation render
+    @CliCommand SchemasInvocation schemas
+    @CliCommand PromoteInvocation promote
+    @CliCommand OpsInvocation ops
 }
 
 /** Explicit diagnostic inputs and effective trace policy shared by all commands. */

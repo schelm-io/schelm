@@ -15,9 +15,7 @@ import picocli.CommandLine.Model.OptionSpec;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -64,20 +62,8 @@ public final class InvocationCli {
 
     private static final String VERSION = "schelm "
             + Objects.requireNonNullElse(SchelmCli.class.getPackage().getImplementationVersion(), "development");
-    static final KlumCli<Invocation, Operation> CORE = new KlumCli<>("schelm", VERSION, Invocation.class,
-            commandTypes(), tree -> Invocation.Create.FromStruct(tree, "invocation"),
-            Invocation::getCommands, model -> List.of(model.getTool()));
-
-    static Map<String, Class<? extends Operation>> commandTypes() {
-        // The same concrete Operation declarations supply the Model Cluster.
-        Map<String, Class<? extends Operation>> commands = new LinkedHashMap<>();
-        for (var field : Invocation.class.getDeclaredFields()) {
-            if (Operation.class.isAssignableFrom(field.getType())) {
-                commands.put(field.getName(), field.getType().asSubclass(Operation.class));
-            }
-        }
-        return Collections.unmodifiableMap(commands);
-    }
+    static final KlumCli<Invocation, Operation> CORE = KlumCli.forSchema("schelm", VERSION, Invocation.class,
+            Operation.class, tree -> Invocation.Create.FromStruct(tree, "invocation"));
 
     static String token(Enum<?> value) {
         try {
@@ -156,7 +142,7 @@ public final class InvocationCli {
         DiagnosticLevel level = flags.level();
         if (flags.quiet() || flags.verbose() > 0) {
             tool.put("level", token(level));
-            sources.put("level", "argv");
+            sources.put("/tool/level", "argv");
         } else if (env.containsKey("SCHELM_VERBOSITY")) {
             // Do not read an overridden fallback.
             String value = env.get("SCHELM_VERBOSITY");
@@ -165,26 +151,28 @@ public final class InvocationCli {
                 throw new InputFailure("Invalid SCHELM_VERBOSITY; expected error, info, debug or trace (lowercase)");
             }
             tool.put("level", value);
-            sources.put("level", "SCHELM_VERBOSITY");
+            sources.put("/tool/level", "SCHELM_VERBOSITY");
         } else {
-            sources.put("level", "schema-default");
+            sources.put("/tool/level", "schema-default");
         }
 
         if (flags.requested()) {
             tool.put("stacktrace", true);
-            sources.put("stacktrace", "argv");
+            sources.put("/tool/stacktrace", "argv");
         }
         levelSelected.accept(level, flags.requested());
         bound.input().put("tool", tool);
     }
 
-    void dispatch(KlumCli.Completed<Invocation, Operation> completed, PrintWriter out, PrintWriter err) throws Exception {
-        CORE.dispatch(completed, out, err, selected -> {
+    int dispatch(KlumCli.Completed<Invocation, Operation> completed, PrintWriter out, PrintWriter err) throws Exception {
+        return CORE.dispatch(completed, out, err, selected -> {
             var handler = handlers.apply(selected);
             if (handler == null) return null;
             var scope = selected.getInvocation().getTool();
-            return (output, diagnostic) -> handler.execute(new Context(
-                    scope.getLevel(), output, diagnostic, scope.showStacktraces()));
+            return (output, diagnostic) -> {
+                handler.execute(new Context(scope.getLevel(), output, diagnostic, scope.showStacktraces()));
+                return ExitStatus.SUCCESS.code();
+            };
         });
     }
 
@@ -232,8 +220,7 @@ public final class InvocationCli {
         }
 
         constructed.accept(completed.model());
-        dispatch(completed, out, err);
-        return ExitStatus.SUCCESS.code();
+        return dispatch(completed, out, err);
     }
 
     private int report(String message, Exception failure, PrintWriter err, ExitStatus status) {

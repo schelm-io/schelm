@@ -13,7 +13,6 @@ import picocli.CommandLine.Model.OptionSpec;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,8 +35,8 @@ public final class KlumCli<R, C> {
     /** Inputs and their provenance for one selected command, before construction. */
     public record Bound(CommandLine.ParseResult parsing, Map<String, Object> input, Map<String, String> sources) {}
 
-    /** A validated invocation, with its typed selected request and input provenance. */
-    public record Completed<R, C>(R model, C selected, Map<String, String> sources) {}
+    /** A validated invocation with the canonical Struct name, selected request and provenance by Struct pointer. */
+    public record Completed<R, C>(R model, String command, C selected, Map<String, String> sources) {}
 
     /** An input rejection with a message suitable for diagnostic output. */
     public static final class InputFailure extends RuntimeException {
@@ -46,35 +45,36 @@ public final class KlumCli<R, C> {
         private InputFailure(String message, KlumModelException cause) { super(message, cause); }
     }
 
-    /** A host action using caller-owned streams. */
+    /** A host action using caller-owned streams and returning a host-defined result. */
     @FunctionalInterface
     public interface Handler {
-        void execute(PrintWriter out, PrintWriter err) throws Exception;
+        int execute(PrintWriter out, PrintWriter err) throws Exception;
     }
 
     private final String name;
     private final String version;
-    private final Class<R> root;
-    private final Map<String, Class<? extends C>> commands;
+    private final Class<C> requestType;
+    private final CliInputs shared;
+    private final Map<String, CliInputs.Command> commands = new LinkedHashMap<>();
     private final Function<Map<String, Object>, R> fromStruct;
-    private final Function<R, Map<String, C>> requests;
-    private final Function<R, List<?>> sharedScopes;
 
     /**
-     * Registers command aliases as named children of the root Struct. Pass the
-     * generated root factory and accessors for the built requests and shared scopes.
-     * Each shared scope is verified with the selected command before dispatch.
+     * Discovers commands and shared scopes on the invocation Schema. The
+     * factory constructs the root from the canonical Struct map.
      */
-    public KlumCli(String name, String version, Class<R> root, Map<String, Class<? extends C>> commands,
-                   Function<Map<String, Object>, R> fromStruct, Function<R, Map<String, C>> requests,
-                   Function<R, List<?>> sharedScopes) {
+    public static <R, C> KlumCli<R, C> forSchema(String name, String version, Class<R> root, Class<C> requestType,
+                                               Function<Map<String, Object>, R> fromStruct) {
+        return new KlumCli<>(name, version, root, requestType, fromStruct);
+    }
+
+    private KlumCli(String name, String version, Class<R> root, Class<C> requestType,
+                    Function<Map<String, Object>, R> fromStruct) {
         this.name = Objects.requireNonNull(name);
         this.version = Objects.requireNonNull(version);
-        this.root = Objects.requireNonNull(root);
-        this.commands = Collections.unmodifiableMap(new LinkedHashMap<>(commands));
+        this.requestType = Objects.requireNonNull(requestType);
         this.fromStruct = Objects.requireNonNull(fromStruct);
-        this.requests = Objects.requireNonNull(requests);
-        this.sharedScopes = Objects.requireNonNull(sharedScopes);
+        shared = CliInputs.root(Objects.requireNonNull(root), requestType);
+        shared.commands().forEach(command -> commands.put(command.name(), command));
     }
 
     /** Builds a fresh parser for an invocation or for help and completion. */
@@ -89,27 +89,20 @@ public final class KlumCli<R, C> {
      */
     public CommandLine grammar(PrintWriter out, PrintWriter err, Consumer<CommandSpec> configureRoot,
                                Function<String, Map<String, Object>> decodeMapping) {
-        return grammar(name, version, root, commands, out, err, configureRoot, decodeMapping);
-    }
-
-    static CommandLine grammar(String name, String version, Class<?> rootSchema,
-                               Map<String, ? extends Class<?>> commands, PrintWriter out, PrintWriter err,
-                               Consumer<CommandSpec> configureRoot, Function<String, Map<String, Object>> decodeMapping) {
-        var policy = CliInputs.Policy.DEFAULT.at(rootSchema);
-        var shared = CliInputs.discover(rootSchema, policy, "");
         var root = node(name, version, shared);
         shared.register(root, true, decodeMapping);
         configureRoot.accept(root);
-        commands.forEach((alias, concrete) -> {
-            var inputs = CliInputs.discover(concrete, policy.at(concrete), "/" + alias);
-            var child = node(alias, version, inputs);
+        if (root.subcommandsCaseInsensitive()) shared.checkCommandNames(true);
+        for (var command : commands.values()) {
+            var child = node(command.name(), version, command.inputs())
+                    .aliases(command.aliases().toArray(String[]::new))
+                    .optionsCaseInsensitive(root.optionsCaseInsensitive());
             // Attach inherited options before checking the local scope for collisions.
-            root.addSubcommand(alias, child);
+            root.addSubcommand(command.name(), child);
             child.usageMessage().footer(root.usageMessage().footer());
-            inputs.register(child, false, decodeMapping);
-            String description = CliInputs.summary(concrete);
-            if (!description.isEmpty()) child.usageMessage().description(description);
-        });
+            command.inputs().register(child, false, decodeMapping);
+            child.usageMessage().description(command.description().toArray(String[]::new));
+        }
         var cli = new CommandLine(root).setOut(out).setErr(err).setExpandAtFiles(false);
         cli.setColorScheme(CommandLine.Help.defaultColorScheme(CommandLine.Help.Ansi.OFF));
         return cli;
@@ -158,7 +151,7 @@ public final class KlumCli<R, C> {
         var parsed = cli.parseArgs(argv);
         if (CommandLine.printHelpIfRequested(parsed)) return Optional.empty();
         checkCancellation();
-        return Optional.of(construct(parsed, config.get(), customize));
+        return Optional.of(construct(parsed, selectedCommand(parsed), config.get(), customize));
     }
 
     /** Prepares an invocation from argv without a caller-supplied configuration mapping. */
@@ -168,25 +161,39 @@ public final class KlumCli<R, C> {
 
     /** Composes a parsed command path with explicit config and completes the root Model once. */
     public Completed<R, C> construct(CommandLine.ParseResult parsed, Map<String, ?> config, Consumer<Bound> customize) {
-        var selected = parsed.subcommand();
-        if (selected == null) throw new InputFailure("Select a command; use --help");
-        String alias = selected.commandSpec().name();
-        Map<String, String> sources = new LinkedHashMap<>();
-        var body = inputs(selected.commandSpec()).bind(selected, CliInputs.mapping(config, alias), sources);
-        var tree = inputs(parsed.commandSpec()).bind(parsed, config, sources);
-        tree.put(alias, body);
-        commands.forEach((name, type) -> {
-            if (!name.equals(alias) && config.containsKey(name)) {
-                var policy = CliInputs.Policy.DEFAULT.at(root).at(type);
-                CliInputs.discover(type, policy, "/" + name).admitConfig(CliInputs.mapping(config, name));
-            }
-        });
-        customize.accept(new Bound(parsed, tree, sources));
-        return complete(alias, tree, sources);
+        return construct(parsed, selectedCommand(parsed), config, customize);
     }
 
-    private Completed<R, C> complete(String command, Map<String, Object> input, Map<String, String> sources) {
-        if (!commands.containsKey(command)) throw new IllegalArgumentException("Unknown registered command " + command);
+    private Completed<R, C> construct(CommandLine.ParseResult parsed, CliInputs.Command command,
+                                      Map<String, ?> config, Consumer<Bound> customize) {
+        var commandName = command.name();
+        Map<String, String> sources = new LinkedHashMap<>();
+        for (var occurrence : commands.values()) {
+            for (var alias : occurrence.aliases()) {
+                if (config.containsKey(alias)) {
+                    throw new InputFailure("Use the canonical config key '" + occurrence.name() + "' instead of alias '" + alias + "'");
+                }
+            }
+            if (occurrence != command && config.containsKey(occurrence.name())) {
+                occurrence.inputs().admitConfig(CliInputs.mapping(config, occurrence.name()));
+            }
+        }
+        var body = command.inputs().bind(parsed.subcommand(), CliInputs.mapping(config, commandName), sources);
+        var tree = shared.bind(parsed, config, sources);
+        tree.put(commandName, body);
+        customize.accept(new Bound(parsed, tree, sources));
+        return complete(command, tree, sources);
+    }
+
+    private CliInputs.Command selectedCommand(CommandLine.ParseResult parsed) {
+        var selected = parsed.subcommand();
+        if (selected == null) throw new InputFailure("Select a command; use --help");
+        var command = commands.get(selected.commandSpec().name());
+        if (command == null) throw new IllegalArgumentException("Unknown registered command " + selected.commandSpec().name());
+        return command;
+    }
+
+    private Completed<R, C> complete(CliInputs.Command command, Map<String, Object> input, Map<String, String> sources) {
         Map<String, Object> tree = new LinkedHashMap<>();
         commands.keySet().forEach(name -> tree.put(name, Map.of()));
         tree.putAll(input);
@@ -211,16 +218,15 @@ public final class KlumCli<R, C> {
             };
         }
 
-        var builtRequests = requests.apply(model);
-        C selected = Objects.requireNonNull(builtRequests.get(command), "Missing completed command " + command);
+        C selected = requestType.cast(Objects.requireNonNull(command.read(model), "Missing completed command " + command.name()));
         var failLevel = KlumSchemaSupport.getKlumValidation().getFailLevel();
         verifySelected(model, selected, failLevel);
-        builtRequests.forEach((name, request) -> {
-            if (request != selected && input.get(name) instanceof Map<?, ?> supplied && !supplied.isEmpty()) {
-                verifySuppliedDormantFields(name, request, supplied, failLevel);
+        for (var dormant : commands.values()) {
+            if (dormant != command && input.get(dormant.name()) instanceof Map<?, ?> supplied && !supplied.isEmpty()) {
+                dormant.verifySupplied(model, supplied, failLevel);
             }
-        });
-        return new Completed<>(model, selected, Map.copyOf(sources));
+        }
+        return new Completed<>(model, command.name(), selected, Map.copyOf(sources));
     }
 
     private static String inputMember(String name) {
@@ -235,13 +241,8 @@ public final class KlumCli<R, C> {
     void verifySelected(R model, C selected, Validate.Level failLevel) {
         var result = KlumObjectSupport.of(model).getValidation().getResult();
         if (result != null) KlumValidationResult.throwOn(List.of(result), failLevel);
-        sharedScopes.apply(model).forEach(scope -> KlumObjectSupport.of(scope).getValidation().verify(failLevel));
+        shared.verifyShared(model, failLevel);
         KlumObjectSupport.of(selected).getValidation().verify(failLevel);
-    }
-
-    private void verifySuppliedDormantFields(String name, C request, Map<?, ?> supplied, Validate.Level failLevel) {
-        var policy = CliInputs.Policy.DEFAULT.at(root).at(request.getClass());
-        CliInputs.discover(request.getClass(), policy, "/" + name).verifySupplied(request, supplied, failLevel);
     }
 
     /** Checks cooperative cancellation without clearing the thread interrupt flag. */
@@ -249,14 +250,15 @@ public final class KlumCli<R, C> {
         if (Thread.currentThread().isInterrupted()) throw new CancellationException("Invocation interrupted");
     }
 
-    /** Allocates and calls the host's handler only after preparation succeeded. */
-    public void dispatch(Completed<R, C> completed, PrintWriter out, PrintWriter err,
-                         Function<C, Handler> handlers) throws Exception {
+    /** Allocates and calls the host's handler, flushes both writers and returns the handler result. */
+    public int dispatch(Completed<R, C> completed, PrintWriter out, PrintWriter err,
+                        Function<C, Handler> handlers) throws Exception {
         checkCancellation();
         var handler = handlers.apply(completed.selected());
         if (handler == null) throw new IllegalStateException("No explicitly bound handler");
-        handler.execute(out, err);
+        int result = handler.execute(out, err);
         out.flush();
         err.flush();
+        return result;
     }
 }

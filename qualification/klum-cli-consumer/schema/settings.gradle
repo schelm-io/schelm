@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+pluginManagement {
+    repositories { mavenCentral() }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == 'com.blackbuild.annodocimal.groovy-plugin') {
+                useModule("com.blackbuild.annodocimal:anno-docimal-gradle-plugin:${requested.version}")
+            }
+        }
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven { url = uri(providers.gradleProperty('klumCliRepository').get()) }
+            }
+            filter { includeGroup 'io.schelm' }
+        }
+        mavenCentral()
+    }
+}
+rootProject.name = 'echo-schema'
+
+apply from: file('../../../gradle/dependency-locking.gradle')

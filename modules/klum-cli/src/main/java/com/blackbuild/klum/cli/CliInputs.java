@@ -13,19 +13,24 @@ import picocli.CommandLine.Model.PositionalParamSpec;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.blackbuild.klum.cli.KlumCli.InputFailure;
 
 final class CliInputs {
+    private static final Pattern COMMAND_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9-]*");
+
     record Policy(boolean options, boolean shortAliases) {
         static final Policy DEFAULT = new Policy(true, false);
 
@@ -44,18 +49,40 @@ final class CliInputs {
         }
     }
 
-    private record Bundle(String name, String heading, String description, Field field) {
+    private record Bundle(String name, String heading, String description, Field field) {}
+
+    record Command(String name, List<String> aliases, Field field, Policy rootPolicy, CliInputs inputs) {
+        List<String> description() {
+            var occurrence = help(field, false);
+            if (!occurrence.isEmpty() || field.isAnnotationPresent(CliHelp.class)) return occurrence;
+            String fallback = summary(field.getType());
+            return fallback.isEmpty() ? List.of() : List.of(fallback);
+        }
+
         Object read(Object request) {
-            try {
-                field.trySetAccessible();
-                return field.get(request);
-            } catch (IllegalAccessException failure) {
-                throw new IllegalStateException("Cannot read CLI bundle " + field, failure);
-            }
+            return readField(field, request);
+        }
+
+        void verifySupplied(Object model, Map<?, ?> supplied, Validate.Level failLevel) {
+            var request = read(model);
+            if (request == null) return;
+            var concrete = request.getClass();
+            var completedInputs = concrete == field.getType()
+                    ? inputs : requestInputs(concrete, rootPolicy, pointer("", name));
+            completedInputs.verifySupplied(request, supplied, failLevel);
         }
     }
 
-    private record ConfigMember(String member, String structuralName, Bundle bundle) {}
+    private record ConfigMember(String member, String structuralName, Bundle bundle, AnnotatedElement declaration) {}
+
+    private static Object readField(Field field, Object model) {
+        try {
+            field.trySetAccessible();
+            return field.get(model);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException("Cannot read CLI Schema field " + field, failure);
+        }
+    }
 
     record Binding(String member, String structuralName, String path, Class<?> type, AnnotatedElement declaration,
                    int position, List<String> options, List<String> help, boolean required, boolean cliOnly,
@@ -113,16 +140,26 @@ final class CliInputs {
 
     private final List<ConfigMember> configMembers = new ArrayList<>();
     private final List<Binding> bindings = new ArrayList<>();
+    private final List<Bundle> scopes = new ArrayList<>();
+    private final List<Command> commands = new ArrayList<>();
 
-    static CliInputs discover(Class<?> schema, Policy policy, String path) {
+    static CliInputs root(Class<?> schema, Class<?> requestType) {
         var result = new CliInputs();
-        result.discover(schema, policy, path, null);
+        result.discover(schema, Policy.DEFAULT.at(schema), "", null, requestType);
+        if (result.commands.isEmpty()) throw new IllegalStateException("No @CliCommand fields on " + schema.getName());
+        result.checkCommandNames(false);
         return result;
     }
 
-    private void discover(Class<?> schema, Policy policy, String path, Bundle bundle) {
+    private static CliInputs requestInputs(Class<?> type, Policy rootPolicy, String path) {
+        var result = new CliInputs();
+        result.discover(type, rootPolicy.at(type), path, null, null);
+        return result;
+    }
+
+    private void discover(Class<?> schema, Policy policy, String path, Bundle bundle, Class<?> requestType) {
         if (schema == Object.class) return;
-        discover(schema.getSuperclass(), policy, path, bundle);
+        discover(schema.getSuperclass(), policy, path, bundle, null);
         // The compiled Builder identifies admitted members without instantiating the Model or its defaults.
         var builder = builder(schema);
         var schemaFact = builder.getDeclaredAnnotation(GeneratedInput.Schema.class);
@@ -139,10 +176,27 @@ final class CliInputs {
             var accessor = fields.get(field.getName());
             var fact = accessor == null ? null : accessor.getAnnotation(GeneratedInput.Field.class);
             var scope = field.getAnnotation(CliScope.class);
+            var command = field.getAnnotation(CliCommand.class);
             boolean admitted = fact != null && !fact.ignored() && fact.exclusion().isEmpty();
-            if (admitted) configMembers.add(new ConfigMember(
-                    field.getName(), structuralName(fact.value(), fact.rename()), bundle));
-            if (scope != null) {
+            if (admitted) configMembers.add(new ConfigMember(field.getName(),
+                    structuralName(fact.value(), fact.rename()), bundle, field));
+            if (command != null) {
+                if (scope != null) {
+                    throw new IllegalStateException("Conflicting @CliCommand and @CliScope roles: " + field);
+                }
+                if (!admitted || requestType == null || Modifier.isStatic(field.getModifiers())
+                        || Modifier.isAbstract(field.getType().getModifiers())
+                        || !requestType.isAssignableFrom(field.getType())) {
+                    throw new IllegalStateException("@CliCommand requires a direct admitted invocation field "
+                            + "of a concrete request Schema (inherited declarations are unsupported): " + field);
+                }
+                if (field.isAnnotationPresent(CliOnly.class) || field.isAnnotationPresent(CliSyntax.class)) {
+                    throw new IllegalStateException("Declare @CliOnly and @CliSyntax on request inputs: " + field);
+                }
+                String name = structuralName(fact.value(), fact.rename());
+                var inputs = requestInputs(field.getType(), policy, pointer(path, name));
+                commands.add(new Command(name, List.of(command.aliases()), field, policy, inputs));
+            } else if (scope != null) {
                 if (!admitted || bundle != null) {
                     throw new IllegalStateException("@CliScope requires a direct owned bundle: " + field);
                 }
@@ -150,7 +204,9 @@ final class CliInputs {
                     throw new IllegalStateException("Declare @CliOnly on individual bundle inputs: " + field);
                 }
                 String name = structuralName(fact.value(), fact.rename());
-                discover(field.getType(), policy, pointer(path, name), new Bundle(name, scope.value(), summary(field), field));
+                var nested = new Bundle(name, scope.value(), summary(field), field);
+                scopes.add(nested);
+                discover(field.getType(), policy, pointer(path, name), nested, null);
             } else if (admitted && supported(field)) {
                 add(policy, path, field.getName(), fact.rename(), field.getType(), field, fact.rawInputRequired(),
                         false, bundle);
@@ -176,8 +232,49 @@ final class CliInputs {
             var parameter = (ParameterizedType) method.getGenericParameterTypes()[0];
             var type = (Class<?>) parameter.getActualTypeArguments()[0];
             configMembers.add(new ConfigMember(
-                    method.getName(), structuralName(method.getName(), operation.rename()), bundle));
+                    method.getName(), structuralName(method.getName(), operation.rename()), bundle, method));
             add(policy, path, method.getName(), operation.rename(), type, method, false, true, bundle);
+        }
+    }
+
+    List<Command> commands() {
+        return List.copyOf(commands);
+    }
+
+    void verifyShared(Object model, Validate.Level failLevel) {
+        for (var scope : scopes) {
+            // Root validation checks required fields. An absent optional scope has no value to verify.
+            var value = readField(scope.field(), model);
+            if (value != null) KlumObjectSupport.of(value).getValidation().verify(failLevel);
+        }
+    }
+
+    void checkCommandNames(boolean ignoreCase) {
+        var occupied = new LinkedHashMap<String, AnnotatedElement>();
+        for (var member : configMembers) {
+            if (member.bundle() != null) continue;
+            occupy(occupied, member.structuralName(), member.declaration(), ignoreCase);
+        }
+        for (var command : commands) {
+            checkCommandName(command.name(), command.field());
+            for (var alias : command.aliases()) {
+                checkCommandName(alias, command.field());
+                occupy(occupied, alias, command.field(), ignoreCase);
+            }
+        }
+    }
+
+    private static void checkCommandName(String name, Field field) {
+        if (!COMMAND_NAME.matcher(name).matches()) {
+            throw new IllegalStateException("Invalid CLI command spelling '" + name + "': " + field);
+        }
+    }
+
+    private static void occupy(Map<String, AnnotatedElement> occupied, String name, AnnotatedElement declaration,
+                               boolean ignoreCase) {
+        var previous = occupied.putIfAbsent(ignoreCase ? name.toLowerCase(Locale.ROOT) : name, declaration);
+        if (previous != null) {
+            throw new IllegalStateException("CLI name '" + name + "' conflicts: " + previous + " and " + declaration);
         }
     }
 
@@ -289,7 +386,7 @@ final class CliInputs {
         for (var bundle : configMembers.stream().map(ConfigMember::bundle).filter(Objects::nonNull).distinct().toList()) {
             if (input.get(bundle.name()) instanceof Map<?, ?> nested) {
                 var members = suppliedMembers(nested, bundle);
-                if (!members.isEmpty()) verifySupplied(bundle.read(request), members, failLevel);
+                if (!members.isEmpty()) verifySupplied(readField(bundle.field(), request), members, failLevel);
             }
         }
     }
@@ -345,7 +442,11 @@ final class CliInputs {
     static void addOption(CommandSpec spec, OptionSpec option) {
         for (var name : option.names()) {
             var existing = spec.findOption(name);
-            if (existing != null || Arrays.stream(option.names()).filter(name::equals).count() > 1) {
+            if (existing == null && spec.parent() != null) existing = spec.parent().findOption(name);
+            long occurrences = Arrays.stream(option.names())
+                    .filter(spelling -> spec.optionsCaseInsensitive() ? name.equalsIgnoreCase(spelling) : name.equals(spelling))
+                    .count();
+            if (existing != null || occurrences > 1) {
                 throw new IllegalStateException("CLI option " + name + " conflicts in " + spec.qualifiedName()
                         + ": " + declaration(existing == null ? option : existing) + " and " + declaration(option));
             }
@@ -406,7 +507,7 @@ final class CliInputs {
             var target = binding.bundle() == null ? result : bundles.computeIfAbsent(binding.bundle(),
                     bundle -> mapping(config, bundle.name()));
             target.put(binding.structuralName(), value);
-            sources.put(binding.member(), "argv");
+            sources.put(binding.path(), "argv");
         }
         bundles.forEach((bundle, values) -> result.put(bundle.name(), values));
         return result;

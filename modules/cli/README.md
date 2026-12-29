@@ -7,8 +7,8 @@ One FromStruct call constructs the command tree before the CLI verifies the sele
 ## Authoring commands
 
 The private [CLI Schema](../cli-schema/src/main/groovy/io/schelm/cli/invocation/InvocationSchema.groovy)
-declares each command on the root. The field `RenderInvocation render` registers
-the `render` verb and exposes its request through the command Cluster. Existing
+declares each command on the root. The field `@CliCommand RenderInvocation render`
+registers the `render` verb and holds the completed request. Existing
 `CheckoutOperation.checkout` declares positional index zero for `render`.
 The concrete command declares its remaining inputs.
 
@@ -394,14 +394,17 @@ in “ordinary CLI identifies invalid prepared provisions without exposing suppl
 The internal `schelm-cli-schema` module compiles the trusted Schemas and their
 KlumAST factories before the Java CLI compiles. The [KlumCLI library](../klum-cli/README.md)
 reads their syntax and documentation metadata to build a fresh picocli grammar.
-ScHelm supplies its commands, diagnostics and handler bindings. The standalone
+The invocation Schema declares the commands. ScHelm supplies diagnostics and
+handler bindings. The standalone
 launcher explicitly installs the KlumCLI process logging preset. Help and version use
 that grammar without constructing a Model or creating services. For a command,
-matched arguments and diagnostics populate one command tree. The matched command
-name stays in the CLI and selects the corresponding typed request from the
-`commands` Cluster. For example, `schelm render ./checkout -e test` populates
+matched arguments and diagnostics populate one command tree. KlumCLI returns
+the canonical Struct name and its typed request. For example,
+`schelm render ./checkout -e test` populates
 `Invocation.render` with checkout and environment and uses `Invocation.tool`
 for diagnostics. Each request retains its owner backlink to the same Invocation.
+Input provenance uses Struct pointers such as `/render/environment`,
+`/tool/level` and `/tool/stacktrace`.
 
 The CLI defers automatic verification only during the synchronous factory call.
 Construction still runs Model validation and stores findings. Before binding a

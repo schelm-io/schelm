@@ -26,14 +26,12 @@ class KlumCliSpec extends Specification {
 
     @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/klum-cli/README.md#author-a-command')
-    @Issue(['https://github.com/schelm-io/schelm/issues/108', 'https://github.com/schelm-io/schelm/issues/117'])
+    @Issue(['https://github.com/schelm-io/schelm/issues/108', 'https://github.com/schelm-io/schelm/issues/117', 'https://github.com/schelm-io/schelm/issues/133'])
     def 'a compiled Echo Schema supplies generated help and a typed request'() {
         given:
         List<EchoRequest> allocated = []
-        def cli = new KlumCli<>('word-tool', 'word-tool 1', EchoInvocation, [echo: EchoRequest],
-                { tree -> EchoInvocation.Create.FromStruct(tree) },
-                { model -> [echo: model.echo] },
-                { model -> [] })
+        def cli = KlumCli.forSchema('word-tool', 'word-tool 1', EchoInvocation, EchoRequest,
+                { tree -> EchoInvocation.Create.FromStruct(tree) })
 
         expect:
         cli.prepare(['echo', '--help'] as String[], out, err).empty
@@ -44,14 +42,17 @@ class KlumCliSpec extends Specification {
         when:
         contents.buffer.setLength(0)
         def request = cli.prepare(['echo', 'hello', '--uppercase', '--label='] as String[], out, err).get()
-        cli.dispatch(request, out, err, { EchoRequest selected ->
+        def status = cli.dispatch(request, out, err, { EchoRequest selected ->
             allocated << selected
             return { PrintWriter output, PrintWriter diagnostic ->
                 output.println(selected.uppercase ? selected.message.toUpperCase(Locale.ROOT) : selected.message)
+                return 0
             } as KlumCli.Handler
         })
 
         then:
+        status == 0
+        request.command() == 'echo'
         allocated == [request.model.echo]
         allocated.first().label == ''
         contents.toString().readLines() == ['HELLO']
@@ -102,7 +103,7 @@ class KlumCliSpec extends Specification {
         completed.selected.products == ['alpha', 'beta']
         completed.selected.expressions == ['first', 'second']
         completed.selected.all
-        completed.sources == [products: 'argv', expressions: 'argv', all: 'argv']
+        completed.sources == ['/check/products': 'argv', '/check/eval': 'argv', '/check/all': 'argv']
     }
 
     def 'collection and boolean input follows argv, config and Schema presence'() {
@@ -119,7 +120,7 @@ class KlumCliSpec extends Specification {
         completed.selected.expressions == expressions
         completed.selected.all == all
         input.containsKey('eval') == supplied
-        completed.sources().containsKey('expressions') == argvExpressions
+        completed.sources().containsKey('/check/eval') == argvExpressions
 
         where:
         argv                               | config                                                | products | expressions | all   | supplied | argvExpressions
@@ -180,9 +181,8 @@ class KlumCliSpec extends Specification {
 
     def 'an unlocated rejection of the factory Schema declaration remains a model exception'() {
         given:
-        def cli = new KlumCli<>('word-tool', 'word-tool 1', InvalidKeyInvocation, [check: CheckRequest],
-                { tree -> InvalidKeyInvocation.Create.FromStruct(tree) },
-                { model -> [check: model.check] }, { model -> [] })
+        def cli = KlumCli.forSchema('word-tool', 'word-tool 1', InvalidKeyInvocation, CheckRequest,
+                { tree -> InvalidKeyInvocation.Create.FromStruct(tree) })
 
         when:
         cli.prepare(['check'] as String[], out, err)
@@ -376,27 +376,23 @@ class KlumCliSpec extends Specification {
     }
 
     private static KlumCli<CheckInvocation, CheckRequest> checkCli() {
-        new KlumCli<>('word-tool', 'word-tool 1', CheckInvocation, [check: CheckRequest],
-                { tree -> CheckInvocation.Create.FromStruct(tree) },
-                { model -> [check: model.check] }, { model -> [] })
+        KlumCli.forSchema('word-tool', 'word-tool 1', CheckInvocation, CheckRequest,
+                { tree -> CheckInvocation.Create.FromStruct(tree) })
     }
 
     private static KlumCli<EchoInvocation, EchoRequest> echoCli(java.util.function.Function<Map<String, Object>, EchoInvocation> factory) {
-        new KlumCli<>('word-tool', 'word-tool 1', EchoInvocation, [echo: EchoRequest], factory,
-                { model -> [echo: model.echo] }, { model -> [] })
+        KlumCli.forSchema('word-tool', 'word-tool 1', EchoInvocation, EchoRequest, factory)
     }
 
     private static KlumCli<WindowInvocation, WindowCommand> windowCli() {
-        new KlumCli<>('window-tool', 'window-tool 1', WindowInvocation, [open: OpenWindow, later: LaterWindow],
-                { tree -> WindowInvocation.Create.FromStruct(tree) },
-                { model -> [open: model.open, later: model.later] },
-                { model -> [model.settings] })
+        KlumCli.forSchema('window-tool', 'window-tool 1', WindowInvocation, WindowCommand,
+                { tree -> WindowInvocation.Create.FromStruct(tree) })
     }
 }
 
 @DSL
 class EchoInvocation {
-    EchoRequest echo
+    @CliCommand EchoRequest echo
 }
 
 @DSL
@@ -417,8 +413,8 @@ class EchoRequest {
 @DSL
 class WindowInvocation {
     @Required @CliScope('Shared settings') WindowSettings settings
-    OpenWindow open
-    LaterWindow later
+    @CliCommand OpenWindow open
+    @CliCommand LaterWindow later
 }
 
 @DSL
@@ -472,7 +468,7 @@ class DormantSettings {
 
 @DSL
 class CheckInvocation {
-    CheckRequest check
+    @CliCommand CheckRequest check
 }
 
 @DSL
@@ -499,5 +495,5 @@ class ReviewTarget {
 @DSL
 class InvalidKeyInvocation {
     @Key @Struct.Ignore String id
-    CheckRequest check
+    @CliCommand CheckRequest check
 }

@@ -12,14 +12,14 @@ same version.
 Use Java 21, Groovy 5.1.3 and KlumAST 4.3.0-rc.1. Add the staged
 `io.schelm:klum-cli:<engine-version>` library, Groovy, and the KlumAST
 compiler to the Groovy compilation classpath. The complete [independent
-build](../../qualification/klum-cli-consumer/build.gradle) and
-[callable example](../../qualification/klum-cli-consumer/src/main/groovy/example/echo/EchoCli.groovy)
-show the dependency setup, imports and application entry point.
+Schema build](../../qualification/klum-cli-consumer/schema/build.gradle) and
+[launcher](../../qualification/klum-cli-consumer/src/main/groovy/example/echo/EchoCli.groovy)
+show the dependency setup and the application entry point.
 
 ```groovy
 @DSL
 class EchoInvocation {
-    EchoRequest echo
+    @CliCommand EchoRequest echo
 }
 
 @DSL
@@ -37,16 +37,15 @@ class EchoRequest {
     @CliOnly String label
 }
 
-def cli = new KlumCli<>('word-tool', 'word-tool 1', EchoInvocation, [echo: EchoRequest],
-        { tree -> EchoInvocation.Create.FromStruct(tree) },
-        { model -> [echo: model.echo] },
-        { model -> [] })
+def cli = KlumCli.forSchema('word-tool', 'word-tool 1', EchoInvocation, EchoRequest,
+        { tree -> EchoInvocation.Create.FromStruct(tree) })
 
 def request = cli.prepare(['echo', 'hello', '--uppercase', '--label='] as String[], out, err)
 if (request.present) {
     cli.dispatch(request.get(), out, err, { EchoRequest selected ->
         { PrintWriter output, PrintWriter diagnostic ->
             output.println(selected.uppercase ? selected.message.toUpperCase(Locale.ROOT) : selected.message)
+            return 0
         } as KlumCli.Handler
     })
 }
@@ -59,14 +58,70 @@ message as invalid. The [documentary test](src/test/groovy/com/blackbuild/klum/c
 *“a compiled Echo Schema supplies generated help and a typed request”* checks
 the help and typed result.
 
-The command alias matches a child of the root Struct. Pass the root factory,
-an accessor for built requests by alias, and an accessor for shared scopes to
-validate. A command request can refer to its owning root via KlumAST
-`@Owner`. `dispatch` checks cancellation before calling the application's
-handler factory and passes the supplied writers to the handler. The application
-owns service lifetime, exit codes and error reporting. Picocli and KlumAST
-exceptions can include supplied values, so choose the diagnostics exposed to
-your callers.
+Declare a command on a direct admitted field of the invocation Schema. The
+field's Struct name is the canonical command and config key. Use
+`@Struct.Name` for a deliberate structural spelling. `@CliCommand(aliases = 'verify')`
+adds an argv spelling for the same command, so both forms use the same
+completed field and `completed.command()` value. Two fields of the same
+request type can declare two independent commands. Command spellings start
+with an ASCII letter and can contain ASCII letters, digits and hyphens.
+Command declarations must be on the invocation type. Its inherited config
+inputs, options and shared scopes are supported. Alias spellings must be unique
+among command names and admitted root config keys, including virtual inputs.
+Inherited root options and reserved help and version options participate in
+grammar collision checks.
+
+A request can refer to its owning invocation through KlumAST `@Owner`.
+`dispatch` checks cancellation before calling the application's handler factory,
+passes the caller's writers to the handler, flushes them on return and returns
+the handler's integer. The application owns service lifetime, exit status and
+error reporting. Picocli and KlumAST exceptions can include supplied values,
+so choose the diagnostics exposed to your callers.
+
+### Dispatch a command and return status
+
+The [finished word-tool Schema](../../qualification/klum-cli-consumer/schema/src/main/groovy/example/echo/EchoInvocation.groovy)
+declares `@CliCommand(aliases = 'st') StatusRequest status`. Its status handler reads
+typed global options and the shared defaults through the request's owner.
+The [documentary test](src/test/groovy/com/blackbuild/klum/cli/CommandOccurrenceSpec.groovy)
+“status and st share the completed occurrence and return the handler status”
+executes both argv forms. The status portion of the callable uses a config
+supplier returning `[defaults: [:]]`.
+
+```groovy
+def completed = cli.prepare(cli.grammar(out, err), argv as String[], config, {}).get()
+int status = cli.dispatch(completed, out, err, { selected ->
+    { PrintWriter stdout, PrintWriter stderr ->
+        def root = selected.invocation
+        stdout.println("status ${root.workspace} ${root.dryRun} [${root.label}] ${root.defaults.zone}")
+        return 7
+    } as KlumCli.Handler
+})
+```
+
+Both `word-tool --label= status` and `word-tool st --label=` print
+`status . false [] local`, leave stderr empty and return exit status 7
+from the installed launcher. Run `word-tool verify --workspace=east --target=jar`
+to select the `inspect` occurrence. It prints `inspect jar east false [default] local`
+and writes `diagnostic inspect` to stderr. `audit` uses its own config and
+its own help description even though it also holds an `InspectRequest`.
+
+### Author help in the Schema
+
+Write an ordinary Groovydoc comment on each command field that needs its own
+description. Put shared request documentation on the type and option help on
+request members. On a field, `@CliHelp` supplies intentional terminal wording.
+KlumCLI uses that override first, then the field's retained prose, then the
+request type's summary. Alias help uses the canonical occurrence's description.
+
+Apply the published `com.blackbuild.annodocimal.groovy-plugin` at version
+`1.0.2` in the Schema producer to enable Groovydoc input. The matched KlumAST
+`4.3.0-rc.1` compiler dependency brings the global AnnoDocimal capture provider
+onto that compilation's classpath. Where the compiler does not supply it,
+add `com.blackbuild.annodocimal:anno-docimal-global-ast:1.0.2` to the Schema
+compile classpath for global capture. The
+[producer settings](../../qualification/klum-cli-consumer/schema/settings.gradle)
+resolve the published plugin implementation from Maven Central.
 
 ### Syntax and inputs
 
@@ -79,29 +134,31 @@ your callers.
   needed to disambiguate. Boolean positionals require an explicit value.
   Enums use their Struct tokens. A visible `@Struct.Required` field must appear
   in argv because picocli checks the grammar before the config supplier is called.
-- `@CliHelp` supplies terminal wording. Compiled member documentation can
-  supply help text where the Schema build retains it. `@CliScope` exposes an
+- `@CliScope` exposes an
   owned shared bundle as a named help section and inherits its options into
   each command. Root options can appear before or after a command.
 - For a typed virtual setter, supply a mapping decoder through the
   `grammar` overload. The decoder accepts the argv token and returns a Struct
   mapping or throws `IllegalArgumentException` to signal invalid input.
 - The extended `prepare` overload takes a supplier of an explicit root Struct
-  mapping. Supply command inputs under their alias. KlumCLI checks
+  mapping. Supply command inputs under their canonical Struct name. KlumCLI checks
   `@CliOnly` when admitting config, then places matched argv values over that
   map before applying Schema defaults. An explicit `false` or empty string is
   supplied input. The caller chooses any config source and file format.
+  Matched values record their provenance by Struct pointer, for example
+  `/workspace`, `/defaults/zone` or `/inspect/target-name`.
 - A Struct input rejected during admission or payload decoding, such as an unknown
   config member, produces `KlumCli.InputFailure`. Its message identifies the
   affected member when available. The original exception is available as the cause for
   deliberate diagnostics. Schema validation, factory faults and failures inside
   an invoked setter or handler retain their own exception types.
-- KlumCLI completes the root once, then verifies root constraints, the shared
-  scopes and the selected subtree. Dormant requests can retain findings on
+- KlumCLI completes the root once, then verifies root constraints, present
+  shared scopes declared with `@CliScope`, and the selected subtree. An omitted
+  optional scope has no value to verify. Use KlumAST required constraints for
+  mandatory scopes. Dormant requests can retain findings on
   missing inputs. A failing constraint on a supplied direct dormant field
-  or a supplied member of its `@CliScope` bundle blocks dispatch. Help and
-  version bypass config, completion and
-  handler allocation.
+  or a supplied member of its `@CliScope` bundle blocks dispatch. Help, version
+  and argv syntax failures bypass config, completion and handler allocation.
 
 ### Repeat options and accept variadic operands
 
@@ -134,8 +191,8 @@ assert completed.selected.expressions == ['first', 'second']
 assert completed.selected.all
 ```
 
-The example registers `CheckRequest` under the `check` alias in its root
-Schema, as in the [documentary test](src/test/groovy/com/blackbuild/klum/cli/KlumCliSpec.groovy)
+The example declares `@CliCommand CheckRequest check` in its root Schema,
+as in the [documentary test](src/test/groovy/com/blackbuild/klum/cli/KlumCliSpec.groovy)
 *“a check Schema admits ordered products and expressions with a bare boolean alias”*.
 
 Matched argv lists replace the corresponding config lists before the single
@@ -174,15 +231,15 @@ read the product version from that checkout's Wrapper.
 
 ```sh
 stage="$(mktemp -d)"
-version="$(./gradlew --console=plain -q :printVersion)"
+export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew --console=plain -q :printVersion)"
 ./gradlew "-Dmaven.repo.local=$stage" :klum-cli:publishToMavenLocal
-./gradlew -p qualification/klum-cli-consumer \
-    "-PklumCliRepository=$stage" "-PklumCliVersion=$version" clean check
+bash qualification/qualify-klum-cli.sh "$stage"
 ```
 
-The independent build resolves the finished library as an external Maven
-module. Its callable check covers help, version, typed dispatch, invalid
-inputs, lazy handlers and host logging ownership. It compares the loaded
-KlumCLI JAR's digest with the staged artifact. Separate processes run the
-application entry point and exercise the explicit logging preset with its
-runtime dependencies.
+The script publishes the Schema separately, then compiles the launcher against
+the finished Schema and KlumCLI Maven modules. The callable check covers
+packaged help, version, typed dispatch, invalid inputs, lazy handlers and
+host logging ownership. It checks the CodeSource and digest of each of the
+three JARs. Separate processes check the installed launcher, including the
+nonzero status, and exercise the explicit logging preset with its runtime
+dependencies.

@@ -8,17 +8,20 @@ version="${ORG_GRADLE_PROJECT_schelmEngineVersion:?Select the exact Engine versi
 shift
 
 klum_cli() {
-    "$root/gradlew" -p "$consumer" --console=plain \
+    local build="$1"
+    shift
+    "$root/gradlew" -p "$build" --console=plain \
         "-PklumCliRepository=$repository" "-PklumCliVersion=$version" "$@"
 }
 
-klum_cli clean check "$@"
+klum_cli "$consumer/schema" "-Dmaven.repo.local=$repository" clean publishToMavenLocal "$@"
+klum_cli "$consumer" clean check "$@"
 
 if [[ -n "${SCHELM_COVERAGE_AGENT:-}" ]]; then
     destination="${SCHELM_KLUM_CLI_COVERAGE_FILE:-}"
     data="$consumer/build/jacoco/standalone.exec"
     # The ordinary check above has already established functional behavior in its own JVM.
-    if [[ -n "$destination" ]] && klum_cli verifyLogging "-PklumCliCoverageAgent=$SCHELM_COVERAGE_AGENT" "$@" &&
+    if [[ -n "$destination" ]] && klum_cli "$consumer" verifyLogging "-PklumCliCoverageAgent=$SCHELM_COVERAGE_AGENT" "$@" &&
         test -s "$data" && cp "$data" "$destination"; then
         echo "Finished KlumCLI standalone coverage: $(wc -c < "$destination") bytes"
     else
