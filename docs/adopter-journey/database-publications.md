@@ -117,12 +117,14 @@ primaryRecords: {publicationKey: orders.database}
 ```
 
 In a callable host with the verified Packages and their shared class loader,
-read the declarations first. Then supply the independently completed
-Application and effective Operations inventory to evaluate the selected roles.
+read the declarations first. The Operations collector can then independently
+complete the selected stage and inspect its known publications. Supply that
+inventory and the independently completed Application to evaluate the roles.
 
 ```groovy
 def plan = PreparationCompleteness.admit(appPackage, operator, loader)
 def declarations = plan.declarations('test')
+def inventory = OperationsModels.inspectInventory(operator, operationsSources, checkout, 'test', loader)
 def result = plan.inspect('test', app, inventory, null)
 def rows = result.bindings().collectEntries { [(it.declaration().role()): it] }
 
@@ -140,8 +142,9 @@ With the Application Model unavailable, the fixed `database` key can still
 resolve and the selector-backed `records.audit` is pending. A known named
 publication is also pending if an unevaluated publication could duplicate its
 address. An explicit assignment of `database` to the known admitted `primary`
-handle resolves that role and lists both eligible aliases. The inventory can
-still report pending or conflicting inputs independently.
+handle resolves that role and lists both eligible aliases. An assignment to
+a handle whose only matching advertisement is unevaluated remains pending.
+The inventory can report pending or conflicting inputs independently.
 
 When the `primaryRecords` child is missing, a fixed requirement resolves even
 when its occurrence nominates that child. A dynamic requirement that uses

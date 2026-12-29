@@ -88,6 +88,11 @@ final class FactInventory {
         this
     }
 
+    FactInventory requireInspectionInventory() {
+        if (!inspection) throw new IllegalArgumentException('Environment requires an inspection inventory')
+        this
+    }
+
     Publication at(RunKey<?> key) { publications.get(key) }
     List<Publication> named(String key) { publications.named(key).collect { it.value() } }
     List<Publication> advertising(Class<?> contract) { publications.advertising(contract) }

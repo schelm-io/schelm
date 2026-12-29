@@ -317,6 +317,7 @@ class PendingEndpoint extends AuditFacts {
     String getPossibleKey() { throw new AssertionError('Inspection invoked an unsupported publication selector') }
 }
 """ if aliased else ""
+    pending_member = "    PendingEndpoint pending\n" if aliased else ""
     entry = (f"FactEntry.model(key, fact, ['{member}', key])" if aliased
              else f"FactEntry.named(key, fact, ['{member}', key], AuditFacts)")
     return f"""package records.ops.{package}
@@ -345,6 +346,7 @@ import records.AuditFacts
     {group} inventory
     {group} local
     KafkaFacts unrelated
+{pending_member}
 
     protected Map<String, FactProvider> factGroups() {{ [inventory: inventory, local: local] }}
 }}

@@ -154,8 +154,7 @@ final class FactBindings {
                 throw failure(FactSelectionFailure.Reason.CONFLICT, role, source, assigned, explicit, contract, choices)
         } else if (assigned != null) {
             Fact target = inventory.facts[assigned]
-            boolean advertised = claim ? eligible.any { it.handle() == assigned } : inventory.contracts(assigned).contains(contract)
-            if (target == null || !advertised) {
+            if (target == null || !inventory.publications(assigned).any { it.key().type() == contract }) {
                 throw failure(target == null ? FactSelectionFailure.Reason.MISSING : FactSelectionFailure.Reason.WRONG_TYPE,
                     role, source, assigned, target ?: environment, contract, choices)
             }

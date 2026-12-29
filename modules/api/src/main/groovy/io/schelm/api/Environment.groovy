@@ -63,6 +63,12 @@ abstract class Environment {
         external.requireRuntimeInventory().withInline(source, this, directEntries(), selectedGroups())
     }
 
+    /** Complete inline publication evidence on an Environment loaded in inspection mode. */
+    FactInventory inspectFactInventory(String source) {
+        def external = externalFacts ?: FactInventory.Collector.forInspection(false).finish()
+        external.requireInspectionInventory().withInline(source, this, directEntries(), selectedGroups())
+    }
+
     private Map<String, FactProvider> selectedGroups() {
         factGroups().findAll { member, group -> group != null }
     }

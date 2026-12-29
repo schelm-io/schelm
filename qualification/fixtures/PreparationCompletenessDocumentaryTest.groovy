@@ -8,12 +8,16 @@ import io.schelm.api.FactEntry
 import io.schelm.api.FactInventory
 import io.schelm.api.ModelFileLoader
 import io.schelm.distribution.PackageResolver
+import io.schelm.runtime.OperationsModels
+import io.schelm.runtime.OperationsSources
 import io.schelm.runtime.PreparationCompleteness
 import spock.lang.Issue
 import spock.lang.See
 import spock.lang.Specification
 import spock.lang.Tag
+import spock.lang.TempDir
 
+import java.nio.file.Files
 import java.nio.file.Path
 
 import static io.schelm.runtime.PreparationCompleteness.Status.*
@@ -23,6 +27,8 @@ import static io.schelm.runtime.PreparationCompleteness.Mode.ASSIGNMENT
 @Issue('https://github.com/schelm-io/schelm/issues/124')
 @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-selected-preparation')
 class PreparationCompletenessDocumentaryTest extends Specification {
+    @TempDir Path scratch
+
     def 'Inspect compiled Orders and Records inputs before delivering any originals'() {
         given: 'the locked, independently sealed Application, Supplier, contract and Operator artifacts'
         def checkout = Path.of(System.getProperty('schelm.checkout'))
@@ -75,6 +81,8 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         result.imperativeDemand() == PreparationCompleteness.ImperativeDemand.UNASSESSED
         result.sources().size() == 3
         rows.database.status() == SATISFIED
+        rows.database.sourceOrigin() != null
+        rows.database.evaluatedKey() == null
         rows.database.resolution().matchedKey() == 'orders.database'
         rows['records.audit'].resolution().matchedKey() == 'orders.audit'
         rows['records.audit'].evaluatedKey() == 'orders.audit'
@@ -121,27 +129,33 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         missingSource.message.contains("source 'primaryRecords': completed Model is missing")
         deliveries.empty
 
-        when: 'a publication is unavailable, but an assignment can choose a known original'
-        def pendingType = Class.forName('records.ops.a1.PendingEndpoint', false, loader)
-        def pending = ModelFileLoader.loadYaml(pendingType, 'host: other.internal', 'inventory/pending.yaml', null)
-        def partial = FactInventory.Collector.forInspection(false)
-            .shared('inventory/pending.yaml', [FactEntry.model('later', pending, [])])
-            .shared(stage, [FactEntry.model('primary', inventory.facts.primary, ['inventory', 'databases', 'primary'])])
-            .finish()
+        when: 'the selected Operations files include an inline Fact whose publication cannot be evaluated'
+        def partialStage = Files.writeString(scratch.resolve('test.yaml'),
+            Files.readString(checkout.resolve(stage)) + '\npending: {host: other.internal}\n')
+        def selection = new OperationsSources(partialStage.toFile(), null, [], [])
+        def partial = OperationsModels.inspectInventory(operator, selection, scratch, 'test', loader)
         def assigned = ModelFileLoader.loadYaml(FactAssignments, 'roles: {database: primary}', 'assignments/test.yaml', 'orders')
+        def uncertainTarget = ModelFileLoader.loadYaml(FactAssignments,
+            'roles: {database: pending}', 'assignments/test.yaml', 'orders')
         def open = plan.inspect('test', app, partial, null)
         def remapped = plan.inspect('test', app, partial, assigned, 'assignments/test.yaml')
         def db = roles(remapped).database
+        def unresolvedAssignment = roles(plan.inspect('test', app, partial, uncertainTarget, 'assignments/test.yaml')).database
 
         then:
         roles(open).database.status() == PENDING
         remapped.inventory().status() == PreparationCompleteness.InventoryStatus.PENDING
+        remapped.inventory().pending()*.origin() == ['test.yaml#/pending']
         db.status() == SATISFIED
+        db.evaluatedKey() == null
         db.resolution().mode() == ASSIGNMENT
         db.resolution().matchedKey() == null
         db.resolution().eligibleAliases() == ['billing.database', 'orders.database']
         db.assignment().member() == '/roles/database'
         db.assignment().origin().contains('assignments/test.yaml')
+        unresolvedAssignment.status() == PENDING
+        unresolvedAssignment.assignment().handle() == 'pending'
+        unresolvedAssignment.resolution() == null
 
         when: 'the assignment is available before the inventory, or the stage replaces an original'
         def dynamicAssignment = ModelFileLoader.loadYaml(FactAssignments,
@@ -174,6 +188,8 @@ class PreparationCompletenessDocumentaryTest extends Specification {
             .shared('inventory/duplicate.yaml', [FactEntry.model('duplicate', duplicate, [])]).finish()
         def conflict = plan.inspect('test', app, conflicting, null)
         def assignedConflict = plan.inspect('test', app, conflicting, assigned)
+        def assignedSecond = ModelFileLoader.loadYaml(FactAssignments,
+            'roles: {database: duplicate}', 'assignments/test.yaml', 'orders')
 
         then:
         roles(plan.inspect('test', app, inventory, wrong)).database.status() == INCOMPATIBLE
@@ -182,6 +198,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         conflict.inventory().status() == PreparationCompleteness.InventoryStatus.CONFLICTING
         conflict.inventory().conflicts().size() == 1
         roles(assignedConflict).database.status() == SATISFIED
+        roles(plan.inspect('test', app, conflicting, assignedSecond)).database.resolution().handle() == 'duplicate'
 
         when: 'the real constructor phase fails prebinding and then succeeds with complete inputs'
         def inspectionEnvironment = ModelFileLoader.loadKeyed(environmentType, checkout.resolve(stage).toFile(), 'test',
