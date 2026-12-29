@@ -44,7 +44,7 @@ abstract class Kafka extends Domain {
  * later and are deliberately absent from this source model.
  */
 @DSL
-abstract class KafkaTopic {
+abstract class KafkaTopic implements KafkaTopicProvisioning {
     /** Deployment manages this concrete Topic by default; Suppliers may expose an override. */
     @Required
     KafkaTopicManagement management = KafkaTopicManagement.MANAGED
@@ -66,13 +66,7 @@ abstract class KafkaTopic {
     KafkaTopicAccess getEffectiveAccess() { access ?: fixedAccess() }
 
     @Validate
-    void topicContract() {
-        assert management != KafkaTopicManagement.MANAGED || pattern == KafkaTopicPattern.LITERAL :
-            'managed Kafka topics require LITERAL pattern; PREFIX selectors must be EXTERNAL'
-        assert management != KafkaTopicManagement.MANAGED || partitions != null :
-            'managed Kafka topics require partitions'
-        assert pattern != KafkaTopicPattern.PREFIX || partitions == null :
-            'PREFIX selectors cannot declare partitions'
+    void fixedAccessContract() {
         assert access == null || fixedAccess() == null || access == fixedAccess() :
             "${getClass().simpleName} requires ${fixedAccess()} access; use GenericTopic for another explicit direction"
     }

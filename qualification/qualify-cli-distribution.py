@@ -269,7 +269,24 @@ def qualify(archive, jar, repository, output):
     assert direct.stdout == result.stdout
     target = "rendered Ü 'output'"
     assert not run("directory-render", "render", "-e", "test", "-o", target, "--", relative).stdout
-    assert list((work / target).rglob("*.yaml"))
+    destination = work / target
+    published = {p.relative_to(destination): p.read_bytes() for p in destination.rglob("*") if p.is_file()}
+    assert any(path.suffix == ".yaml" for path in published)
+
+    application_model = checkout / "models/application.acme-order-application.yaml"
+    original_model = application_model.read_bytes()
+    invalid_model = yaml.safe_load(original_model)
+    invalid_model["messaging"] = {"resultTopic": {"pattern": "PREFIX"}}
+    try:
+        application_model.write_text(yaml.safe_dump(invalid_model))
+        invalid = run("invalid-topic-provisioning", "render", "-e", "test", "-o", target, "--", relative, status=5)
+        assert not invalid.stdout
+        assert b"Cannot complete APPLICATION_MODEL" in invalid.stderr
+        assert b"resultTopic" in invalid.stderr and b"ERROR: validation finding" in invalid.stderr
+        assert {p.relative_to(destination): p.read_bytes() for p in destination.rglob("*") if p.is_file()} == published
+    finally:
+        application_model.write_bytes(original_model)
+
     assert not run("offline-schemas", "schemas", "--", relative).stdout
     assert (checkout / "schemas" / schema_name).read_bytes() == application_schema
     assert (checkout / "schelm.lock").read_bytes() == lock
