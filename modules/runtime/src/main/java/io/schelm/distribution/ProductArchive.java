@@ -60,6 +60,10 @@ public final class ProductArchive {
     }
 
     static Preparation prepare(Path archive, Path destination, String source, Budget budget) throws IOException {
+        return prepare(archive, destination, source, budget, null);
+    }
+
+    static Preparation prepare(Path archive, Path destination, String source, Budget budget, String archiveSha256) throws IOException {
         directoryEnvelope(archive, MAX_ENTRIES);
         // Commons Compress eagerly creates entry objects. Bound the actual count with the JDK's
         // compact central-directory index first, even when the ordinary footer count understates it.
@@ -73,7 +77,7 @@ public final class ProductArchive {
                 Set<String> preparedPaths = preparedPaths(destination, members);
                 Contents content = read(zip, members, destination, true, preparedPaths);
                 Map<String, String> classes = validateJars(destination, content, budget);
-                return new Preparation(new PreparedProduct(content.descriptor(), destination, source, content.hashes()), classes);
+                return new Preparation(new PreparedProduct(content.descriptor(), destination, source, content.hashes(), archiveSha256), classes);
             }
             Files.createDirectories(destination.getParent());
             Path staging = Files.createTempDirectory(destination.getParent(), ".prepare-");
@@ -82,7 +86,7 @@ public final class ProductArchive {
                 Map<String, String> classes = validateJars(staging, content, budget);
                 // Only a fully verified tree is promoted. Concurrent preparation is not supported.
                 Files.move(staging, destination, StandardCopyOption.ATOMIC_MOVE);
-                return new Preparation(new PreparedProduct(content.descriptor(), destination, source, content.hashes()), classes);
+                return new Preparation(new PreparedProduct(content.descriptor(), destination, source, content.hashes(), archiveSha256), classes);
             } finally { deleteTree(staging); }
         }
     }

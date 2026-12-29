@@ -11,7 +11,14 @@ public record OperationsSources(File environment, File overlay, List<Fragment> s
         stage = List.copyOf(stage);
     }
 
-    public record Fragment(File source, String alias, String key, List<String> replaces) {
+    public record ReplacementSource(File file, List<String> members) {
+        public ReplacementSource { members = List.copyOf(members); }
+    }
+
+    public record Fragment(File source, String alias, String key, List<String> replaces, ReplacementSource replacementSource) {
         public Fragment { replaces = List.copyOf(replaces); }
+        public Fragment(File source, String alias, String key, List<String> replaces) {
+            this(source, alias, key, replaces, null);
+        }
     }
 }

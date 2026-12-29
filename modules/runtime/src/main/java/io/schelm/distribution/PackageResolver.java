@@ -221,7 +221,7 @@ public final class PackageResolver {
     private static ProductArchive.Preparation prepare(Path root, Path archive, URI source, String digest, ProductArchive.Budget budget) throws IOException {
         Path parent = root.resolve(".schelm/prepared");
         cacheDirectory(root.resolve(".schelm")); cacheDirectory(parent);
-        return ProductArchive.prepare(archive, parent.resolve(digest), source + "#sha256=" + digest, budget);
+        return ProductArchive.prepare(archive, parent.resolve(digest), source + "#sha256=" + digest, budget, digest);
     }
     private static void cacheDirectory(Path path) throws IOException {
         if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {

@@ -163,7 +163,26 @@ final class OperationsModels {
     }
 
     Environment construct(OperationsSources sources, Path checkout, String stage, ClassLoader loader) {
-        def collector = new FactInventory.Collector()
+        complete(sources, checkout, stage, loader, new FactInventory.Collector())
+    }
+
+    /** Complete the selected Operations Models and inspect supported publication properties in the supplied class space. */
+    static FactInventory inspectInventory(PreparedProduct operator, OperationsSources sources, Path checkout,
+                                          String stage, ClassLoader loader) {
+        Thread thread = Thread.currentThread()
+        ClassLoader previous = thread.contextClassLoader
+        thread.contextClassLoader = loader
+        try {
+            def models = admit(operator, loader, sources)
+            def selected = models.complete(sources, checkout, stage, loader, FactInventory.Collector.forInspection(false))
+            selected.inspectFactInventory(origin(checkout, sources.environment()))
+        } finally {
+            thread.contextClassLoader = previous
+        }
+    }
+
+    private Environment complete(OperationsSources sources, Path checkout, String stage, ClassLoader loader,
+                                 FactInventory.Collector collector) {
         sources.shared().each { fragment ->
             if (!fragment.replaces().empty) throw new IllegalArgumentException('Only stage fragments can replace shared Facts')
             def contribution = contribution(fragment)
@@ -171,7 +190,9 @@ final class OperationsModels {
         }
         sources.stage().each { fragment ->
             def contribution = contribution(fragment)
-            collector.stage(origin(checkout, fragment.source()), contribution.entries(), fragment.replaces(), contribution.group())
+            def replacement = fragment.replacementSource()
+            collector.stage(origin(checkout, fragment.source()), contribution.entries(), fragment.replaces(), contribution.group(),
+                replacement == null ? null : origin(checkout, replacement.file()), replacement?.members() ?: [])
         }
         File baseFile = sources.environment()
         File overlayFile = sources.overlay()

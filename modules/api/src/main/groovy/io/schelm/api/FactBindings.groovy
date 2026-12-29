@@ -11,12 +11,14 @@ import java.util.function.Supplier
 final class FactBindings {
     /** A declared role bound to an original. Assigned handles have no matched publication key. */
     record DeclaredFact(Object value, Class<?> contract, String handle, String origin, String key,
-                        String modelSource, String assignmentSource, String assignmentMember) {}
+                        String modelSource, String assignmentSource, String assignmentMember,
+                        String factOrigin, String replacedOrigin, String replacementDeclaration, List<String> aliases) {}
     private record SelectionSource(Supplier<Object> model, String domainPath, String member) {}
+    private record Selection(Fact fact, String handle, FactInventory.Publication publication) {}
 
     private final Environment environment
     private final FactInventory inventory
-    private final FactAssignments authored
+    private final String assignmentOrigin
     private final Map<String, String> assignments
     private final Set<String> claimed
     private final Predicate<Class<?>> admittedContract
@@ -25,18 +27,38 @@ final class FactBindings {
     private final Map<String, Object> views
 
     static FactBindings forPackage(Environment environment, String packageId, FactAssignments authored,
-                                   String environmentSource = null, Predicate<Class<?>> admittedContract = { Class<?> type -> true }) {
+                                   String environmentSource = null, Predicate<Class<?>> admittedContract = { Class<?> type -> true },
+                                   String assignmentSource = null) {
         if (authored != null && authored.applicationId != packageId)
             throw new IllegalArgumentException('Fact assignments belong to a different Application')
-        new FactBindings(environment, environment.factInventory(environmentSource), authored, Map.copyOf(authored?.roles ?: [:]),
+        new FactBindings(environment, environment.factInventory(environmentSource).requireRuntimeInventory(), locateAssignments(authored, assignmentSource),
+            Map.copyOf(authored?.roles ?: [:]),
             new LinkedHashSet<String>(), admittedContract, '', '', Map.of())
     }
 
-    private FactBindings(Environment environment, FactInventory inventory, FactAssignments authored, Map<String, String> assignments, Set<String> claimed,
+    /** A selection view of evidence collected from completed models. No assignment claims are made here. */
+    static FactBindings forInspection(FactInventory inventory, String packageId, FactAssignments authored,
+                                      Predicate<Class<?>> admittedContract, String assignmentSource) {
+        if (authored != null && authored.applicationId != packageId)
+            throw new IllegalArgumentException('Fact assignments belong to a different Application')
+        new FactBindings(null, inventory, locateAssignments(authored, assignmentSource), Map.copyOf(authored?.roles ?: [:]),
+            Set.of(), admittedContract, '', '', Map.of())
+    }
+
+    String assignedHandle(String mount, String localRole) { assignments[declaredRole(mount, localRole)] }
+    String assignmentOrigin() { assignmentOrigin }
+
+    /** Check the host's custody policy against the inventory already collected for this invocation. */
+    void requireOriginals(Predicate<Class<?>> admittedOriginal) {
+        if (inventory.facts.values().any { !admittedOriginal.test(it.getClass()) })
+            throw new IllegalArgumentException('Fact is outside the admitted Operator artifacts')
+    }
+
+    private FactBindings(Environment environment, FactInventory inventory, String assignmentOrigin, Map<String, String> assignments, Set<String> claimed,
                          Predicate<Class<?>> admittedContract, String scope, String domainPrefix, Map<String, Object> views) {
         this.environment = environment
         this.inventory = inventory
-        this.authored = authored
+        this.assignmentOrigin = assignmentOrigin
         this.assignments = assignments
         this.claimed = claimed
         this.admittedContract = admittedContract
@@ -48,7 +70,7 @@ final class FactBindings {
     /** Give a Supplier its own role namespace without changing any Model's ownership. */
     FactBindings mount(String roleScope, String providerPath) {
         requireSegment(roleScope)
-        new FactBindings(environment, inventory, authored, assignments, claimed, admittedContract, scope + roleScope + '.', domainPrefix + providerPath + '/', views)
+        new FactBindings(environment, inventory, assignmentOrigin, assignments, claimed, admittedContract, scope + roleScope + '.', domainPrefix + providerPath + '/', views)
     }
 
     /** Retrieve the exact selected view for this mount, or for a named mount relative to it. */
@@ -63,22 +85,40 @@ final class FactBindings {
 
     /** Host entry point after all selected views have been constructed. Shares invocation claims. */
     FactBindings withViews(Map<String, Object> selected) {
-        new FactBindings(environment, inventory, authored, assignments, claimed, admittedContract, scope, domainPrefix, Map.copyOf(selected))
+        new FactBindings(environment, inventory, assignmentOrigin, assignments, claimed, admittedContract, scope, domainPrefix, Map.copyOf(selected))
     }
 
     /** Host entry point for a declared requirement. An assignment can bypass reading its key. */
     DeclaredFact bindDeclared(String mount, String localRole, String sourceMember, Supplier<Object> source,
                               Class<?> contract, Supplier<String> key) {
+        declared(mount, localRole, sourceMember, source, contract, key, true)
+    }
+
+    DeclaredFact inspectDeclared(String mount, String localRole, String sourceMember, Supplier<Object> source,
+                                 Class<?> contract, Supplier<String> key) {
+        declared(mount, localRole, sourceMember, source, contract, key, false)
+    }
+
+    private String declaredRole(String mount, String localRole) {
         requireSegment(localRole)
         if (mount != null) requireSegment(mount)
-        String role = scope + (mount == null ? '' : mount + '.') + localRole
-        def selected = select(role, new SelectionSource(source, null, sourceMember ?: '<root>'), contract, key, null, false)
+        scope + (mount == null ? '' : mount + '.') + localRole
+    }
+
+    private DeclaredFact declared(String mount, String localRole, String sourceMember, Supplier<Object> source,
+                                  Class<?> contract, Supplier<String> key, boolean claim) {
+        String role = declaredRole(mount, localRole)
+        def selected = select(role, new SelectionSource(source, null, sourceMember ?: '<root>'), contract, key, null, false, claim)
         boolean assigned = assignments.containsKey(role)
         Object model = source.get()
+        String origin = inventory.origin(selected.handle())
+        List<String> aliases = inventory.publications(selected.handle()).findAll { it.key().type() == contract }
+            .collect { it.key().name() }.unique().sort()
         new DeclaredFact(contract.cast(selected.fact()), contract, selected.handle(),
-            assigned ? inventory.origin(selected.handle()) : selected.origin(), assigned ? null : selected.key().name(),
-            model == null ? null : location(model), assigned ? location(authored) : null,
-            assigned ? "/roles/$role".toString() : null)
+            assigned ? origin : selected.publication().origin(), assigned ? null : selected.publication().key().name(),
+            model == null ? null : location(model), assigned ? assignmentOrigin : null,
+            assigned ? "/roles/$role".toString() : null, origin, inventory.replacedOrigin(selected.handle()),
+            inventory.replacementDeclaration(selected.handle()), List.copyOf(aliases))
     }
 
     public <T> T require(String localRole, String relativePath, Domain domain, Class<T> contract,
@@ -96,8 +136,8 @@ final class FactBindings {
         contract.cast(select(scope + localRole, source, contract, null, null, true).fact())
     }
 
-    private FactInventory.Publication select(String role, SelectionSource source, Class<?> contract,
-                                              Supplier<String> key, Object explicit, boolean unique) {
+    private Selection select(String role, SelectionSource source, Class<?> contract,
+                             Supplier<String> key, Object explicit, boolean unique, boolean claim = true) {
         String assigned = assignments[role]
         if (!admittedContract.test(contract))
             throw failure(FactSelectionFailure.Reason.UNADMITTED_CONTRACT, role, source, assigned, environment, contract, [])
@@ -113,12 +153,13 @@ final class FactBindings {
             if (selected == null)
                 throw failure(FactSelectionFailure.Reason.CONFLICT, role, source, assigned, explicit, contract, choices)
         } else if (assigned != null) {
-            selected = eligible.find { it.handle() == assigned }
-            if (selected == null) {
-                Fact target = inventory.facts[assigned]
+            Fact target = inventory.facts[assigned]
+            if (target == null || !inventory.publications(assigned).any { it.key().type() == contract }) {
                 throw failure(target == null ? FactSelectionFailure.Reason.MISSING : FactSelectionFailure.Reason.WRONG_TYPE,
                     role, source, assigned, target ?: environment, contract, choices)
             }
+            if (claim) claimed.add(role)
+            return new Selection(target, assigned, null)
         } else if (unique) {
             def originals = new IdentityHashMap<Fact, FactInventory.Publication>()
             eligible.each { originals.put(it.fact(), it) }
@@ -140,8 +181,8 @@ final class FactBindings {
         }
         if (selected == null)
             throw failure(FactSelectionFailure.Reason.MISSING, role, source, defaultKey, environment, contract, choices)
-        claimed.add(role)
-        selected
+        if (claim) claimed.add(role)
+        new Selection(selected.fact(), selected.handle(), selected)
     }
 
     void verifyAllAssignmentsClaimed() {
@@ -157,13 +198,16 @@ final class FactBindings {
                                                 Class<?> contract, List<String> choices, String factOrigin = null) {
         Object model = source.model()?.get()
         new FactSelectionFailure(reason, role, source.domainPath(), model == null ? null : location(model),
-            key, factOrigin ?: (fact.is(inventory.facts[key]) ? inventory.origin(key) : fact instanceof Fact || fact instanceof Environment ? location(fact) : null),
-            authored == null ? null : location(authored),
+            key, factOrigin ?: (fact != null && fact.is(inventory.facts[key]) ? inventory.origin(key) : fact instanceof Fact || fact instanceof Environment ? location(fact) : null),
+            assignmentOrigin,
             assignments.containsKey(role) ? "/roles/$role".toString() : null,
             contract?.name, fact instanceof Fact ? fact.class.name : null, choices, source.member())
     }
 
     private static String location(Object model) { KlumObjectSupport.of(model).constructionPath }
+    private static String locateAssignments(FactAssignments model, String source) {
+        model == null ? null : source ?: location(model)
+    }
 
     private static void requireSegment(String name) {
         if (!(name ==~ /[A-Za-z0-9][A-Za-z0-9_-]*/))

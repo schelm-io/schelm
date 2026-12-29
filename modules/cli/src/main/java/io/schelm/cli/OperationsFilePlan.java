@@ -81,8 +81,14 @@ final class OperationsFilePlan {
         }
         var shared = shared(selected, schemas);
         var stage = new ArrayList<OperationsSources.Fragment>();
-        if (config != null) for (var source : config.getFragments())
-            stage.add(fragment(source, source.getReplaces(), selected, schemas));
+        if (config != null) {
+            int position = 0;
+            for (var source : config.getFragments()) {
+                var fragment = fragment(source, source.getReplaces(), selected, schemas);
+                var replacement = replacementSource(name, position++);
+                stage.add(new OperationsSources.Fragment(fragment.source(), fragment.alias(), fragment.key(), fragment.replaces(), replacement));
+            }
+        }
         requireDistinct(selected);
         return new Stage(new OperationsSources(base.toFile(), overlay == null ? null : overlay.toFile(), shared, stage), Map.copyOf(schemas));
     }
@@ -109,6 +115,17 @@ final class OperationsFilePlan {
     }
 
     String environmentBody() { return PackagedSchemas.environmentBody(environment); }
+
+    private OperationsSources.ReplacementSource replacementSource(String stage, int position) {
+        var path = deployment.projectFile();
+        var members = new ArrayList<String>();
+        if (path == null) {
+            path = deployment.descriptor();
+            members.add("operations");
+        }
+        members.addAll(List.of("stages", stage, "fragments", Integer.toString(position), "replaces"));
+        return new OperationsSources.ReplacementSource(path.toFile(), members);
+    }
 
     private OperationsSources.Fragment fragment(SharedOperationsFragment source, List<String> replaces,
                                                List<Path> selected, Map<Path, Payload> schemas) throws IOException {

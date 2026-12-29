@@ -3,10 +3,12 @@ package io.schelm.runtime;
 
 import io.schelm.api.Application;
 import io.schelm.api.FactBindings;
+import io.schelm.binding.AuthoredModelProperty;
 import io.schelm.binding.BindingNames;
 import io.schelm.binding.FromModel;
 import io.schelm.binding.Requires;
 import io.schelm.distribution.ProductDescriptor;
+import io.schelm.distribution.PreparedProduct;
 import io.schelm.projection.CanvasConstructor;
 import io.schelm.projection.Donor;
 import io.schelm.renderexec.RunKey;
@@ -26,6 +28,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -36,7 +39,7 @@ public final class SelectedPreparation {
     }
     record ModelInput(AnnotatedElement declaration) implements Input {}
     record Requirement(AnnotatedElement declaration, String localRole, Class<?> contract, String key, Method selector) implements Input {}
-    record Occurrence(String mount, Path owner, PreparationSource source, Constructor<?> constructor, List<Input> inputs) {
+    record Occurrence(String mount, String member, Path owner, PreparationSource source, Constructor<?> constructor, List<Input> inputs) {
         String scope() { return mount == null ? "" : mount; }
     }
 
@@ -50,28 +53,48 @@ public final class SelectedPreparation {
 
     record Resolved(Occurrence occurrence, List<BoundInput> arguments) {
         Object construct() throws ReflectiveOperationException {
+            return construct(() -> {});
+        }
+
+        Object construct(Runnable delivered) throws ReflectiveOperationException {
+            Object view;
             try {
-                return occurrence.constructor().newInstance(arguments.stream().map(BoundInput::value).toArray());
+                view = occurrence.constructor().newInstance(arguments.stream().map(BoundInput::value).toArray());
             } catch (InvocationTargetException failure) {
+                delivered.run();
                 if (failure.getCause() instanceof RuntimeException runtime) throw runtime;
                 if (failure.getCause() instanceof Error error) throw error;
                 throw failure;
             }
+            delivered.run();
+            return view;
         }
     }
 
     private final List<Occurrence> occurrences;
     private final Predicate<Class<?>> sourceAdmission;
+    private final PreparedProduct product;
 
-    private SelectedPreparation(List<Occurrence> occurrences, Predicate<Class<?>> sourceAdmission) {
+    private SelectedPreparation(List<Occurrence> occurrences, Predicate<Class<?>> sourceAdmission, PreparedProduct product) {
         this.occurrences = List.copyOf(occurrences);
         this.sourceAdmission = sourceAdmission;
+        this.product = product;
     }
 
     /** The producer and runtime admit the same declaration and compiled ABI without constructing code or Models. */
     public static SelectedPreparation admit(ProductDescriptor descriptor, Function<String, Path> memberPath,
             Class<?> application, ClassLoader loader, Predicate<Class<?>> admittedContract) throws ClassNotFoundException {
-        if (descriptor.preparationViews().isEmpty()) return new SelectedPreparation(List.of(), ignored -> false);
+        return admit(descriptor, memberPath, application, loader, admittedContract, null);
+    }
+
+    static SelectedPreparation admit(PreparedProduct product, Class<?> application, ClassLoader loader,
+            Predicate<Class<?>> admittedContract) throws ClassNotFoundException {
+        return admit(product.descriptor(), product.directory()::resolve, application, loader, admittedContract, product);
+    }
+
+    private static SelectedPreparation admit(ProductDescriptor descriptor, Function<String, Path> memberPath,
+            Class<?> application, ClassLoader loader, Predicate<Class<?>> admittedContract, PreparedProduct product) throws ClassNotFoundException {
+        if (descriptor.preparationViews().isEmpty()) return new SelectedPreparation(List.of(), ignored -> false, product);
         var jars = descriptor.jars().stream().map(memberPath).map(path -> path.toAbsolutePath().normalize().toUri()).toList();
         Predicate<Class<?>> sourceAdmission = type -> {
             if (!sameClass(type, loader)) return false;
@@ -93,9 +116,9 @@ public final class SelectedPreparation {
                 if (!sourceAdmission.test(source.type())) throw source.invalid("declared Schema is outside the admitted artifacts");
                 sourceByMember.put(member, source);
             }
-            occurrences.add(admitOccurrence(type, view.getMount(), owner, source, sourceAdmission, admittedContract));
+            occurrences.add(admitOccurrence(type, view.getMount(), view.getJar(), owner, source, sourceAdmission, admittedContract));
         }
-        return new SelectedPreparation(occurrences, sourceAdmission);
+        return new SelectedPreparation(occurrences, sourceAdmission, product);
     }
 
     private static boolean sameClass(Class<?> type, ClassLoader loader) {
@@ -107,6 +130,11 @@ public final class SelectedPreparation {
     }
 
     static Occurrence admitOccurrence(Class<?> type, String mount, Path owner, PreparationSource source,
+            Predicate<Class<?>> admittedSource, Predicate<Class<?>> admittedContract) {
+        return admitOccurrence(type, mount, null, owner, source, admittedSource, admittedContract);
+    }
+
+    private static Occurrence admitOccurrence(Class<?> type, String mount, String member, Path owner, PreparationSource source,
             Predicate<Class<?>> admittedSource, Predicate<Class<?>> admittedContract) {
         if (!Modifier.isPublic(type.getModifiers()) || Modifier.isAbstract(type.getModifiers()) || type.isEnum()
                 || (type.isMemberClass() && !Modifier.isStatic(type.getModifiers())))
@@ -168,30 +196,25 @@ public final class SelectedPreparation {
                 arguments.add(new Requirement(declaration, parameter.getName(), contract, key, selector));
             }
         }
-        return new Occurrence(mount, owner, source, constructor, List.copyOf(arguments));
+        return new Occurrence(mount, member, owner, source, constructor, List.copyOf(arguments));
     }
 
     List<Occurrence> occurrences() { return occurrences; }
+    PreparedProduct product() { return product; }
 
     List<Resolved> resolve(Application application, FactBindings bindings) {
-        var sources = new HashMap<PreparationSource, Object>();
-        var keys = new IdentityHashMap<Object, Map<String, String>>();
+        var values = new SourceValues(application, false);
         var resolved = new ArrayList<Resolved>();
         for (var occurrence : occurrences) {
             var source = occurrence.source();
-            if (occurrence.inputs().stream().anyMatch(ModelInput.class::isInstance)) readSource(application, sources, source);
+            if (occurrence.inputs().stream().anyMatch(ModelInput.class::isInstance)) values.source(source);
             var arguments = new ArrayList<BoundInput>();
             for (var input : occurrence.inputs()) {
                 if (input instanceof ModelInput) {
-                    arguments.add(new BoundModel(sources.get(source)));
+                    arguments.add(new BoundModel(values.known(source)));
                 } else if (input instanceof Requirement requirement) {
                     var selection = bindings.bindDeclared(occurrence.mount(), requirement.localRole(), source.member(),
-                            () -> source.member() == null ? application : sources.get(source), requirement.contract(), () -> {
-                        if (requirement.selector() == null) return requirement.key();
-                        Object receiver = readSource(application, sources, source);
-                        return keys.computeIfAbsent(receiver, ignored -> new HashMap<>())
-                                .computeIfAbsent(requirement.selector().getName(), ignored -> key(requirement.selector(), receiver, source));
-                    });
+                            () -> values.known(source), requirement.contract(), () -> values.key(requirement, source));
                     arguments.add(new BoundFact(selection));
                 }
             }
@@ -202,22 +225,79 @@ public final class SelectedPreparation {
 
     /** Prebind every selected input, then construct the views in descriptor order. */
     public FactBindings construct(Application application, FactBindings bindings) throws ReflectiveOperationException {
+        return construct(application, bindings, null);
+    }
+
+    /** Observe argument delivery for selected constructors actually entered in this invocation. */
+    public FactBindings construct(Application application, FactBindings bindings,
+            Consumer<PreparationCompleteness.Delivery> observer) throws ReflectiveOperationException {
         if (occurrences.isEmpty()) return bindings;
         var resolved = resolve(application, bindings);
         Map<String, Object> views = new LinkedHashMap<>();
-        for (var view : resolved) views.put(view.occurrence().scope(), view.construct());
+        for (var view : resolved) {
+            if (observer == null) {
+                views.put(view.occurrence().scope(), view.construct());
+                continue;
+            }
+            views.put(view.occurrence().scope(),
+                    view.construct(() -> PreparationCompleteness.deliveries(this, view).forEach(observer)));
+        }
         return bindings.withViews(views);
     }
 
-    private Object readSource(Application application, Map<PreparationSource, Object> sources, PreparationSource source) {
-        return sources.computeIfAbsent(source, declared -> {
-            Object value = declared.read(application);
-            if (!sourceAdmission.test(value.getClass())) throw source.invalid("completed Model is outside the admitted artifacts");
-            return value;
-        });
+    final class SourceValues {
+        private record Read<T>(T value, PreparationInputFailure failure) {
+            T get() {
+                if (failure != null) throw failure;
+                return value;
+            }
+        }
+
+        private final Application application;
+        private final boolean inspect;
+        private final Map<PreparationSource, Read<Object>> sources = new HashMap<>();
+        private final Map<Object, Map<String, Read<String>>> keys = new IdentityHashMap<>();
+
+        SourceValues(Application application, boolean inspect) {
+            this.application = application;
+            this.inspect = inspect;
+        }
+
+        Object known(PreparationSource source) {
+            var read = sources.get(source);
+            return source.member() == null ? application : read == null ? null : read.value();
+        }
+
+        Object source(PreparationSource source) {
+            return sources.computeIfAbsent(source, declared -> read(() -> {
+                if (inspect && application == null) return null;
+                Object value = declared.read(application, inspect);
+                if (value != null && !sourceAdmission.test(value.getClass()))
+                    throw source.invalid("completed Model is outside the admitted artifacts");
+                return value;
+            })).get();
+        }
+
+        String key(Requirement requirement, PreparationSource source) {
+            if (requirement.selector() == null) return requirement.key();
+            if (inspect && !AuthoredModelProperty.matches(source.type(), requirement.selector())) return null;
+            Object receiver = source(source);
+            if (receiver == null) return null;
+            return keys.computeIfAbsent(receiver, ignored -> new HashMap<>())
+                    .computeIfAbsent(requirement.selector().getName(),
+                            ignored -> read(() -> readKey(requirement.selector(), receiver, source))).get();
+        }
+
+        private static <T> Read<T> read(java.util.function.Supplier<T> action) {
+            try {
+                return new Read<>(action.get(), null);
+            } catch (PreparationInputFailure failure) {
+                return new Read<>(null, failure);
+            }
+        }
     }
 
-    private static String key(Method selector, Object source, PreparationSource declaration) {
+    private static String readKey(Method selector, Object source, PreparationSource declaration) {
         Object value;
         try {
             value = selector.invoke(source);
