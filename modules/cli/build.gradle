@@ -24,6 +24,11 @@ java {
 
 
 configurations {
+    jsonSchemaTool {
+        canBeResolved = true
+        canBeConsumed = false
+        transitive = false
+    }
     gitOpsFixtures {
         transitive = false
         canBeConsumed = false
@@ -31,6 +36,7 @@ configurations {
 }
 
 dependencies {
+    jsonSchemaTool libs.klum.json.schema.tool
     implementation project(':klum-cli')
     implementation project(':schelm-cli-schema')
     implementation project(':schelm-runtime')
@@ -232,6 +238,8 @@ def diagnosticFixtureJar = tasks.register('diagnosticFixtureJar', Jar) {
     from sourceSets.diagnosticFixtures.output
 }
 def checkoutFixtureSchemas = tasks.register('generateCheckoutFixtureSchemas', com.blackbuild.klum.ast.gradle.GenerateKlumJsonSchema) {
+    // This application uses a direct probe task without applying the Schema plugin.
+    toolClasspath.from(configurations.jsonSchemaTool)
     dependsOn tasks.named('diagnosticFixturesClasses')
     classpath.from(sourceSets.diagnosticFixtures.runtimeClasspath)
     classpath.from(sourceSets.main.runtimeClasspath, sourceSets.main.compileClasspath)

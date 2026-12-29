@@ -10,8 +10,8 @@ buildscript {
 plugins {
     // Deliberately apply author-testing first: native plugin order must coexist.
     id 'io.schelm.author-testing' version "${schelmEngineVersion}"
-    id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
-    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.5'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-rc.1'
 }
 
 // The negative scenarios exercise the plugin's own dependency diagnostics.

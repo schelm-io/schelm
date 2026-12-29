@@ -17,7 +17,7 @@ klumSchema {
 
 dependencies {
     api "io.schelm:schelm-reference-supplier:${schelmEngineVersion}"
-    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.5'
+    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-rc.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

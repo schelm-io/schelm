@@ -9,14 +9,7 @@ plugins {
     id 'com.gradleup.shadow' version '9.6.1' apply false
 }
 
-def prepareIde = tasks.named('prepareIde')
-subprojects {
-    pluginManager.withPlugin('com.blackbuild.klum-ast-schema') {
-        def mirrors = tasks.named('createKlumDslSourceMirrors')
-        def schemas = tasks.named('generateKlumJsonSchema')
-        prepareIde.configure { dependsOn mirrors, schemas }
-    }
-}
+// KlumAST RC.1 wires source mirrors and configured JSON schemas into root prepareIde.
 
 subprojects {
     group = 'io.schelm'

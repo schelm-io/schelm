@@ -9,7 +9,7 @@ same version.
 
 ## Author a command
 
-Use Java 21, Groovy 5.1.3 and KlumAST 4.3.0-m.5. Add the staged
+Use Java 21, Groovy 5.1.3 and KlumAST 4.3.0-rc.1. Add the staged
 `io.schelm:klum-cli:<engine-version>` library, Groovy, and the KlumAST
 compiler to the Groovy compilation classpath. The complete [independent
 build](../../qualification/klum-cli-consumer/build.gradle) and

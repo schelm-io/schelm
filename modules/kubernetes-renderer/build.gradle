@@ -10,8 +10,8 @@ groovyDependencies {
     groovyVersion = libs.versions.groovy.get()
 }
 
-// Plugin 4.3.0-m.5 derives an unpublished groovy-5.1 Spock variant.
-// The published groovy-5.0 variant supports the Groovy 5 compiler family.
+// Keep the qualified published Spock variant explicit for this build.
+// KlumAST RC.1 also maps Groovy 5.1 to the supported groovy-5.0 family.
 dependencies { spock libs.spock.core }
 
 

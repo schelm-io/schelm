@@ -31,7 +31,7 @@ def stagedJar = file("${providers.gradleProperty('klumCliRepository').get()}/io/
 dependencies {
     implementation "io.schelm:klum-cli:$candidate"
     implementation 'org.apache.groovy:groovy:5.1.3'
-    compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-m.5'
+    compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-rc.1'
 
     callableImplementation sourceSets.main.output
     standaloneImplementation sourceSets.main.output

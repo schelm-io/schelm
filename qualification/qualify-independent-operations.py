@@ -68,8 +68,8 @@ dependencyResolutionManagement {{
 rootProject.name = '{name}'
 """)
     plugins = """
-    id 'com.blackbuild.convention.groovy' version '4.3.0-m.5'
-    id 'com.blackbuild.klum-ast-schema' version '4.3.0-m.5'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-rc.1'
     id 'maven-publish'
 """
     if product:
