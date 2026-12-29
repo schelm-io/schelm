@@ -6,7 +6,6 @@ import io.schelm.api.Environment
 import io.schelm.api.FactAssignments
 import io.schelm.api.FactEntry
 import io.schelm.api.FactInventory
-import io.schelm.api.KafkaFacts
 import io.schelm.api.ModelFileLoader
 import io.schelm.distribution.PackageResolver
 import io.schelm.runtime.PreparationCompleteness
@@ -59,6 +58,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         def member = declarations['records.audit'].declaration().id().occurrence().viewJar()
         member.path() == 'lib/records-supplier-2.0.jar'
         member.sha256() == appPackage.memberDigests()[member.path()]
+        declarations.database.declaration().id().occurrence().application().archiveSha256() == appPackage.archiveSha256()
         declarations.values()*.status().toSet() == [PENDING] as Set
         deliveries.empty
 
@@ -104,6 +104,28 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         db.resolution().matchedKey() == null
         db.resolution().eligibleAliases() == ['billing.database', 'orders.database']
         db.assignment().member() == '/roles/database'
+        db.assignment().origin().contains('assignments/test.yaml')
+
+        when: 'the assignment is available before the inventory, or the stage replaces an original'
+        def dynamicAssignment = ModelFileLoader.loadYaml(FactAssignments,
+            'roles: {records.audit: primary}', 'assignments/test.yaml', 'orders')
+        def withoutInventory = plan.inspect('test', app, null, dynamicAssignment)
+        def replacement = ModelFileLoader.loadYaml(inventory.facts.primary.getClass(),
+            'host: primary.prod.internal\nkeys: [orders.database]', 'inventory/prod.yaml', 'primary')
+        def collector = FactInventory.Collector.forInspection(false)
+            .shared('inventory/base.yaml', [FactEntry.model('primary', inventory.facts.primary, [])])
+        collector.stage('inventory/prod.yaml', [FactEntry.model('primary', replacement, [])], ['primary'],
+            null, 'ops.schelm.yaml', ['stages', 'prod', 'fragments', '0', 'replaces'])
+        def replaced = roles(plan.inspect('prod', app, collector.finish(), assigned)).database
+
+        then:
+        roles(withoutInventory)['records.audit'].status() == PENDING
+        roles(withoutInventory)['records.audit'].assignment().handle() == 'primary'
+        roles(withoutInventory)['records.audit'].evaluatedKey() == null
+        withoutInventory.sources()*.status().toSet() == [SATISFIED] as Set
+        replaced.resolution().factOrigin() == 'inventory/prod.yaml#/'
+        replaced.resolution().replacedOrigin() == 'inventory/base.yaml#/'
+        replaced.resolution().replacementDeclaration() == 'ops.schelm.yaml#/stages/prod/fragments/0/replaces/0'
 
         when: 'an assignment is incompatible, a key is missing, or a duplicate is known'
         def wrong = ModelFileLoader.loadYaml(FactAssignments, 'roles: {database: unrelated}', 'assignments/test.yaml', 'orders')
@@ -125,6 +147,14 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         roles(assignedConflict).database.status() == SATISFIED
 
         when: 'the real constructor phase fails prebinding and then succeeds with complete inputs'
+        def inspectionEnvironment = ModelFileLoader.loadKeyed(environmentType, checkout.resolve(stage).toFile(), 'test',
+            loader, [externalFacts: conflicting])
+        try {
+            plan.constructSelected(app, inspectionEnvironment, null, stage, deliveries::add)
+            assert false : 'The inspection inventory must never be accepted for preparation'
+        } catch (IllegalArgumentException failure) {
+            assert failure.message.contains('inspection inventory')
+        }
         try {
             plan.constructSelected(app, environment, wrong, stage, deliveries::add)
             assert false : 'The incompatible role must fail before any constructor'

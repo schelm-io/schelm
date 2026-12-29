@@ -60,7 +60,7 @@ abstract class Environment {
 
     FactInventory factInventory(String source) {
         def external = externalFacts ?: new FactInventory.Collector().finish()
-        external.withInline(source, this, directEntries(), selectedGroups())
+        external.requireRuntimeInventory().withInline(source, this, directEntries(), selectedGroups())
     }
 
     private Map<String, FactProvider> selectedGroups() {

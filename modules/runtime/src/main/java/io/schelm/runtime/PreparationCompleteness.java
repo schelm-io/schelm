@@ -29,13 +29,13 @@ import static io.schelm.runtime.PreparationDocumentation.text;
 /** Callable evidence for one admitted selected preparation scope. */
 public final class PreparationCompleteness {
     public enum Status { SATISFIED, MISSING, INCOMPATIBLE, CONFLICTING, PENDING }
-    public enum InventoryStatus { COMPLETE, CONFLICTING, PENDING }
+    public enum InventoryStatus { COMPLETE, CONFLICTING, INVALID, PENDING }
     public enum SelectorKind { FIXED, TYPE_DEFAULT, MODEL_PROPERTY }
     public enum Mode { NAMED, ASSIGNMENT }
     public enum ImperativeDemand { UNASSESSED }
     public enum Site { APPLICATION_ADMISSION, INVENTORY, SOURCE, SELECTOR, DESCRIPTION }
 
-    public record PackageId(String id, String version, String descriptorSha256) {}
+    public record PackageId(String id, String version, String archiveSha256, String descriptorSha256) {}
     public record Member(String path, String sha256) {}
     public record Type(String name, Member member) {}
     public record DeclarationId(String owner, String member, int argument, String jarSha256) {}
@@ -47,10 +47,12 @@ public final class PreparationCompleteness {
     public record Assignment(String handle, String origin, String member) {}
     public record Alias(Type contract, String key, String publicationOrigin) {}
     public record Resolution(Mode mode, String handle, String matchedKey, String publicationOrigin,
-                             String factOrigin, String replacedOrigin, List<String> eligibleAliases, Assignment assignment) {}
+                             String factOrigin, String replacedOrigin, String replacementDeclaration,
+                             List<String> eligibleAliases, Assignment assignment) {}
     public record Binding(Requirement declaration, Status status, String sourceOrigin,
                           String evaluatedKey, Assignment assignment, Resolution resolution) {}
-    public record InventoryFact(String handle, Type concreteType, String origin, String replacedOrigin, String description,
+    public record InventoryFact(String handle, Type concreteType, String origin, String replacedOrigin,
+                                String replacementDeclaration, String description,
                                 List<Type> contracts, List<Alias> aliases) {}
     public record PendingPublication(String handle, Type contract, String key, String origin, boolean effective) {}
     public record Conflict(Type contract, String key, String firstOrigin, String secondOrigin, boolean effective) {}
@@ -65,13 +67,15 @@ public final class PreparationCompleteness {
     private final PreparedProduct operator;
     private final Predicate<Class<?>> admittedContract;
     private final Class<?> application;
+    private final Class<?> environment;
 
     private PreparationCompleteness(SelectedPreparation preparation, PreparedProduct operator,
-            Predicate<Class<?>> admittedContract, Class<?> application) {
+            Predicate<Class<?>> admittedContract, Class<?> application, Class<?> environment) {
         this.preparation = preparation;
         this.operator = operator;
         this.admittedContract = admittedContract;
         this.application = application;
+        this.environment = environment;
     }
 
     /** Admit the compiled selected scope using the caller's verified Package class space. */
@@ -79,9 +83,11 @@ public final class PreparationCompleteness {
             ClassLoader loader) throws ReflectiveOperationException {
         Class<?> root = application.metadata().rootType("application", Application.class, loader);
         PackageRendererLoader.requireRootSource(root, application.role("applicationJar"), "applicationJar");
+        Class<?> environment = operator.metadata().rootType("environment", Environment.class, loader);
+        PackageRendererLoader.requireRootSource(environment, operator.role("environmentJar"), "environmentJar");
         var contracts = OperationsContracts.admit(application, operator, loader);
         return new PreparationCompleteness(SelectedPreparation.admit(application, root, loader, contracts),
-                operator, contracts, root);
+                operator, contracts, root, environment);
     }
 
     /** Inert: inspect only admitted declarations and original member metadata. */
@@ -92,9 +98,10 @@ public final class PreparationCompleteness {
     /** Run only the ordinary selected constructor phase, observing delivery if requested. */
     public FactBindings constructSelected(Application completed, Environment environment, FactAssignments assignments,
             String environmentSource, Consumer<Delivery> observer) throws ReflectiveOperationException {
+        this.environment.cast(environment);
+        application.cast(completed);
         var bindings = FactBindings.forPackage(environment, preparation.product().descriptor().id(), assignments,
                 environmentSource, admittedContract);
-        application.cast(completed);
         return preparation.construct(completed, bindings, observer);
     }
 
@@ -104,18 +111,29 @@ public final class PreparationCompleteness {
      */
     public Report inspect(String stage, Application completed, FactInventory inventory, FactAssignments assignments) {
         var problems = new ArrayList<Problem>();
-        boolean applicationValid = completed == null || application.isInstance(completed);
-        if (!applicationValid) {
+        if (completed != null && !application.isInstance(completed)) {
             problems.add(new Problem(Site.SOURCE, null, application.getName(), "Model differs from the admitted Application"));
             completed = null;
         }
-        FactBindings bindings = null;
+        boolean invalidInventory = false;
         if (inventory != null) {
-            try {
-                bindings = FactBindings.forInspection(inventory, preparation.product().descriptor().id(), assignments, admittedContract);
-            } catch (IllegalArgumentException invalid) {
-                problems.add(new Problem(Site.INVENTORY, null, null, "Assignments belong to a different Application"));
+            for (var entry : inventory.getFacts().entrySet()) {
+                if (!originalFact(entry.getValue().getClass())) {
+                    problems.add(new Problem(Site.INVENTORY, null, text(entry.getKey()), "Fact is outside the admitted Operator artifacts"));
+                    invalidInventory = true;
+                }
             }
+        }
+        Inventory evidence = invalidInventory
+                ? new Inventory(packageId(operator), InventoryStatus.INVALID, true, List.of(), List.of(), List.of())
+                : inventory(operator, preparation.product(), inventory, problems);
+        FactInventory available = inventory == null || invalidInventory
+                ? FactInventory.Collector.forInspection(true).finish() : inventory;
+        FactBindings bindings = null;
+        try {
+            bindings = FactBindings.forInspection(available, preparation.product().descriptor().id(), assignments, admittedContract);
+        } catch (IllegalArgumentException invalid) {
+            problems.add(new Problem(Site.INVENTORY, null, null, "Assignments belong to a different Application"));
         }
         var values = preparation.new SourceValues(completed, true);
         var docs = new PreparationDocumentation();
@@ -143,11 +161,11 @@ public final class PreparationCompleteness {
                     String role = occurrence.mount() == null ? required.localRole() : occurrence.mount() + "." + required.localRole();
                     var declaration = new Requirement(id, text(role), type(required.contract()), selector(required),
                             docs.requirement(occurrence, required, position));
-                    requirements.add(assess(occurrence, required, declaration, values, bindings, inventory, problems));
+                    requirements.add(assess(occurrence, required, declaration, values, bindings, available, problems));
                 }
             }
         }
-        return new Report(text(stage), true, ImperativeDemand.UNASSESSED, inventory(operator, preparation.product(), inventory, problems),
+        return new Report(text(stage), true, ImperativeDemand.UNASSESSED, evidence,
                 List.copyOf(sources), List.copyOf(requirements), List.copyOf(problems));
     }
 
@@ -164,7 +182,7 @@ public final class PreparationCompleteness {
         var assignment = handle == null ? null : new Assignment(text(handle), text(bindings.assignmentOrigin()),
                 text("/roles/" + declaration.role()));
         String key = null;
-        if (assignment == null) {
+        if (bindings != null && assignment == null) {
             try {
                 key = values.key(required, view.source());
             } catch (PreparationInputFailure invalid) {
@@ -217,7 +235,8 @@ public final class PreparationCompleteness {
             var contracts = inventory.contracts(handle).stream().map(contract -> type(contract, application, operator))
                     .sorted(java.util.Comparator.comparing(Type::name)).toList();
             facts.add(new InventoryFact(text(handle), type(fact.getClass(), application, operator),
-                    text(inventory.origin(handle)), text(inventory.replacedOrigin(handle)), description(fact, handle, problems), contracts, aliases));
+                    text(inventory.origin(handle)), text(inventory.replacedOrigin(handle)), text(inventory.replacementDeclaration(handle)),
+                    description(fact, handle, problems), contracts, aliases));
         });
         var pending = inventory.getPending().stream().map(publication -> new PendingPublication(text(publication.handle()),
                 type(publication.contract(), application, operator), text(publication.key()), text(publication.origin()), publication.effective())).toList();
@@ -261,7 +280,8 @@ public final class PreparationCompleteness {
                 text(selected.assignmentSource()), text(selected.assignmentMember()));
         return new Resolution(assignment == null ? Mode.NAMED : Mode.ASSIGNMENT, text(selected.handle()),
                 text(selected.key()), assignment == null ? text(selected.origin()) : null,
-                text(selected.factOrigin()), text(selected.replacedOrigin()), selected.aliases().stream().map(PreparationDocumentation::text).toList(), assignment);
+                text(selected.factOrigin()), text(selected.replacedOrigin()), text(selected.replacementDeclaration()),
+                selected.aliases().stream().map(PreparationDocumentation::text).toList(), assignment);
     }
 
     private static Selector selector(SelectedPreparation.Requirement input) {
@@ -284,6 +304,16 @@ public final class PreparationCompleteness {
     }
 
     private Type type(Class<?> type) { return type(type, preparation.product(), operator); }
+
+    private boolean originalFact(Class<?> type) {
+        if (OperationsContracts.isEngineApi(type)) return true;
+        if (member(type, operator) == null) return false;
+        try {
+            return Class.forName(type.getName(), false, environment.getClassLoader()) == type;
+        } catch (ClassNotFoundException unavailable) {
+            return false;
+        }
+    }
 
     private static Type type(Class<?> type, PreparedProduct application, PreparedProduct operator) {
         var member = member(type, application);
@@ -308,7 +338,7 @@ public final class PreparationCompleteness {
 
     private static PackageId packageId(PreparedProduct product) {
         return product == null ? null : new PackageId(text(product.descriptor().id()), text(product.descriptor().version()),
-                product.memberDigests().get("package.yaml"));
+                product.archiveSha256(), product.memberDigests().get("package.yaml"));
     }
 
     private static String origin(Object original) {

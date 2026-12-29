@@ -79,24 +79,35 @@ final class FactInventory {
 
     String origin(String handle) { registrations[handle]?.origin }
     String replacedOrigin(String handle) { registrations[handle]?.replacedOrigin }
+    String replacementDeclaration(String handle) { registrations[handle]?.replacementDeclaration }
     List<Publication> publications(String handle) { List.copyOf(registrations[handle]?.publications ?: []) }
     Set<Class<?>> contracts(String handle) { Set.copyOf(registrations[handle]?.contracts ?: []) }
+
+    FactInventory requireRuntimeInventory() {
+        if (inspection) throw new IllegalArgumentException('Cannot prepare views with an inspection inventory')
+        this
+    }
 
     Publication at(RunKey<?> key) { publications.get(key) }
     List<Publication> named(String key) { publications.named(key).collect { it.value() } }
     List<Publication> advertising(Class<?> contract) { publications.advertising(contract) }
 
     record Publication(String handle, RunKey<?> key, Fact fact, String origin) {}
-    record PendingPublication(String handle, Class<?> contract, String key, String origin, boolean effective) {
-        boolean couldPublish(String name) { effective && (key == null || key == name) }
+    enum Visibility { EFFECTIVE, SHARED_ONLY }
+    record PendingPublication(String handle, Class<?> contract, String key, String origin, Visibility visibility) {
+        boolean effective() { visibility == Visibility.EFFECTIVE }
+        boolean couldPublish(String name) { effective() && (key == null || key == name) }
     }
-    record PublicationConflict(RunKey<?> key, String firstOrigin, String secondOrigin, boolean effective) {}
+    record PublicationConflict(RunKey<?> key, String firstOrigin, String secondOrigin, Visibility visibility) {
+        boolean effective() { visibility == Visibility.EFFECTIVE }
+    }
 
     private static final class Registration {
         final String handle
         final Fact fact
         final String origin
         final String replacedOrigin
+        String replacementDeclaration
         final List<Publication> publications = []
         final List<PendingPublication> pending = []
         final Set<Class<?>> contracts = new LinkedHashSet<>()
@@ -149,12 +160,13 @@ final class FactInventory {
             contribute(shared, local, entries, { location(source, it) })
             if (owner != null) attach(owner, local.values(), ownerLocation(source, []))
             local.values().each { registration ->
-                registration.publications.each { add(sharedPublications, it, inspection ? sharedConflicts : null, false) }
+                registration.publications.each { add(sharedPublications, it, inspection ? sharedConflicts : null, Visibility.SHARED_ONLY) }
             }
             this
         }
 
-        void stage(String source, Iterable<FactEntry> entries, Collection<String> replaces, FactProvider owner = null) {
+        void stage(String source, Iterable<FactEntry> entries, Collection<String> replaces, FactProvider owner = null,
+                   String declarationFile = null, List<String> declarationMembers = []) {
             Set<String> pending = new LinkedHashSet<>(replaces)
             if (pending.size() != replaces.size()) throw new FactReplacementFailure('Repeated replacement declaration', null, bounded(source))
             List<Registration> local = []
@@ -170,13 +182,16 @@ final class FactInventory {
                     if (entry.fact().getClass() != original.fact.getClass())
                         throw new FactReplacementFailure('Replacement must have the same Class', bounded(entry.handle()), origin, original.origin)
                     original.pending.each {
-                        replacedPending.add(new PendingPublication(it.handle(), it.contract(), it.key(), it.origin(), false))
+                        replacedPending.add(new PendingPublication(it.handle(), it.contract(), it.key(), it.origin(), Visibility.SHARED_ONLY))
                     }
                 } else if (original != null) {
                     rejectInstance(entry, origin)
                     throw new FactRegistrationFailure(bounded(entry.handle()), original.origin, origin, false)
                 }
-                local.add(register(stage, entry, origin, replace ? original.origin : null))
+                Registration registered = register(stage, entry, origin, replace ? original.origin : null)
+                if (replace && declarationFile != null)
+                    registered.replacementDeclaration = ownerLocation(declarationFile, declarationMembers + [replaces.toList().indexOf(entry.handle()).toString()])
+                local.add(registered)
             }
             if (!pending.empty)
                 throw new FactReplacementFailure('Unused replacement', bounded(pending.first()), bounded(source))
@@ -208,7 +223,7 @@ final class FactInventory {
                 registration.contracts.add(declaration.contract())
                 if (inspection && declaration.selector() != null &&
                         !AuthoredModelProperty.matches(entry.fact().getClass(), declaration.selector())) {
-                    registration.pending.add(new PendingPublication(entry.handle(), declaration.contract(), null, origin, true))
+                    registration.pending.add(new PendingPublication(entry.handle(), declaration.contract(), null, origin, Visibility.EFFECTIVE))
                     return
                 }
                 atOrigin(origin) {
@@ -235,8 +250,11 @@ final class FactInventory {
                 ProvisionDeclarations.getters(owner.getClass()).each { declaration ->
                     if (inspection && !AuthoredModelProperty.matches(owner.getClass(), declaration.getter())) {
                         String name = declaration.selector() == null ? declaration.staticKey().name() : null
-                        originals.findAll { declaration.contract().isInstance(it.fact) }.each {
-                            it.pending.add(new PendingPublication(it.handle, declaration.contract(), name, origin, true))
+                        def candidates = originals.findAll { declaration.contract().isInstance(it.fact) }
+                        if (candidates.empty)
+                            throw new FactPublicationFailure("@Provides ${bounded(declaration.relationship())} has no compatible nominated Fact", origin)
+                        candidates.each {
+                            it.pending.add(new PendingPublication(it.handle, declaration.contract(), name, origin, Visibility.EFFECTIVE))
                         }
                         return
                     }
@@ -257,7 +275,7 @@ final class FactInventory {
                         throw new FactPublicationFailure("@Provides ${member} must return a nominated original Fact", origin)
                     registration.contracts.add(declaration.contract())
                     if (!readKey)
-                        registration.pending.add(new PendingPublication(registration.handle, declaration.contract(), null, origin, true))
+                        registration.pending.add(new PendingPublication(registration.handle, declaration.contract(), null, origin, Visibility.EFFECTIVE))
                     keys.each { registration.advertise(it, "${origin} (${member})".toString()) }
                 }
             }
@@ -278,12 +296,12 @@ final class FactInventory {
     }
 
     private static void add(BindingIndex<Publication> index, Publication publication,
-                            List<PublicationConflict> conflicts, boolean effective = true) {
+                            List<PublicationConflict> conflicts, Visibility visibility = Visibility.EFFECTIVE) {
         def previous = index.putIfAbsent(publication.key(), publication)
         if (previous != null) {
             def key = publication.key()
             if (conflicts != null) {
-                conflicts.add(new PublicationConflict(key, previous.origin(), publication.origin(), effective))
+                conflicts.add(new PublicationConflict(key, previous.origin(), publication.origin(), visibility))
                 return
             }
             throw new FactPublicationFailure("Duplicate Fact publication '${bounded(key.name())}' for ${bounded(key.type().name)}",

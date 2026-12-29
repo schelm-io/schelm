@@ -171,7 +171,9 @@ final class OperationsModels {
         }
         sources.stage().each { fragment ->
             def contribution = contribution(fragment)
-            collector.stage(origin(checkout, fragment.source()), contribution.entries(), fragment.replaces(), contribution.group())
+            def replacement = fragment.replacementSource()
+            collector.stage(origin(checkout, fragment.source()), contribution.entries(), fragment.replaces(), contribution.group(),
+                replacement == null ? null : origin(checkout, replacement.file()), replacement?.members() ?: [])
         }
         File baseFile = sources.environment()
         File overlayFile = sources.overlay()

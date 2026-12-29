@@ -22,14 +22,16 @@ final class PreparationDocumentation {
     String requirement(SelectedPreparation.Occurrence view, SelectedPreparation.Requirement input, int position) {
         if (input.declaration() instanceof Field field) {
             var doc = field.getDeclaredAnnotation(AnnoDoc.class);
-            return text(doc == null ? null : body(doc.value()));
+            String javadoc = doc == null ? javaDocs.computeIfAbsent(field.getDeclaringClass(), ignored -> originalDocs(view))
+                    .getProperty("field." + field.getName()) : doc.value();
+            return javadoc == null ? null : text(body(javadoc));
         }
         var constructor = view.constructor();
         var doc = constructor.getDeclaredAnnotation(AnnoDoc.class);
         String javadoc = doc == null
                 ? javaDocs.computeIfAbsent(constructor.getDeclaringClass(), ignored -> originalDocs(view))
                     .getProperty("method.<init>(" + Arrays.stream(constructor.getParameterTypes())
-                            .map(Class::getTypeName).collect(Collectors.joining(",")) + ")")
+                            .map(Class::getCanonicalName).collect(Collectors.joining(",")) + ")")
                 : doc.value();
         return javadoc == null ? null : parameter(javadoc, constructor.getParameters()[position].getName());
     }

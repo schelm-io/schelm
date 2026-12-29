@@ -12,7 +12,7 @@ final class FactBindings {
     /** A declared role bound to an original. Assigned handles have no matched publication key. */
     record DeclaredFact(Object value, Class<?> contract, String handle, String origin, String key,
                         String modelSource, String assignmentSource, String assignmentMember,
-                        String factOrigin, String replacedOrigin, List<String> aliases) {}
+                        String factOrigin, String replacedOrigin, String replacementDeclaration, List<String> aliases) {}
     private record SelectionSource(Supplier<Object> model, String domainPath, String member) {}
     private record Selection(Fact fact, String handle, FactInventory.Publication publication) {}
 
@@ -30,7 +30,7 @@ final class FactBindings {
                                    String environmentSource = null, Predicate<Class<?>> admittedContract = { Class<?> type -> true }) {
         if (authored != null && authored.applicationId != packageId)
             throw new IllegalArgumentException('Fact assignments belong to a different Application')
-        new FactBindings(environment, environment.factInventory(environmentSource), authored, Map.copyOf(authored?.roles ?: [:]),
+        new FactBindings(environment, environment.factInventory(environmentSource).requireRuntimeInventory(), authored, Map.copyOf(authored?.roles ?: [:]),
             new LinkedHashSet<String>(), admittedContract, '', '', Map.of())
     }
 
@@ -109,7 +109,8 @@ final class FactBindings {
         new DeclaredFact(contract.cast(selected.fact()), contract, selected.handle(),
             assigned ? origin : selected.publication().origin(), assigned ? null : selected.publication().key().name(),
             model == null ? null : location(model), assigned ? location(authored) : null,
-            assigned ? "/roles/$role".toString() : null, origin, inventory.replacedOrigin(selected.handle()), List.copyOf(aliases))
+            assigned ? "/roles/$role".toString() : null, origin, inventory.replacedOrigin(selected.handle()),
+            inventory.replacementDeclaration(selected.handle()), List.copyOf(aliases))
     }
 
     public <T> T require(String localRole, String relativePath, Domain domain, Class<T> contract,
@@ -145,7 +146,8 @@ final class FactBindings {
                 throw failure(FactSelectionFailure.Reason.CONFLICT, role, source, assigned, explicit, contract, choices)
         } else if (assigned != null) {
             Fact target = inventory.facts[assigned]
-            if (target == null || !inventory.contracts(assigned).contains(contract)) {
+            boolean advertised = claim ? eligible.any { it.handle() == assigned } : inventory.contracts(assigned).contains(contract)
+            if (target == null || !advertised) {
                 throw failure(target == null ? FactSelectionFailure.Reason.MISSING : FactSelectionFailure.Reason.WRONG_TYPE,
                     role, source, assigned, target ?: environment, contract, choices)
             }
