@@ -4,7 +4,7 @@ package io.schelm.order
 import io.schelm.api.PostgresFacts
 import io.schelm.api.Environment
 import io.schelm.projection.*
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 import io.schelm.supplier.KafkaRenderInputs
 
 @Canvas

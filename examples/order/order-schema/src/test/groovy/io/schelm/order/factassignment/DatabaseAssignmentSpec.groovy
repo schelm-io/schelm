@@ -66,14 +66,15 @@ class DatabaseAssignmentSpec extends Specification {
         error.reason == reason
         error.domainPath == 'database'
         error.source && error.factSource
-        error.candidates == ['pgA', 'pgB', 'pgC']
+        error.candidates == candidates
+        error.actualType == actualType
 
         where:
-        scenario     | reason
-        'ambiguous'  | FactSelectionFailure.Reason.AMBIGUOUS
-        'wrong type' | FactSelectionFailure.Reason.WRONG_TYPE
-        'conflict'   | FactSelectionFailure.Reason.CONFLICT
-        'missing'    | FactSelectionFailure.Reason.MISSING
+        scenario     | reason                                | candidates           | actualType
+        'ambiguous'  | FactSelectionFailure.Reason.AMBIGUOUS  | ['pgA', 'pgB', 'pgC'] | null
+        'wrong type' | FactSelectionFailure.Reason.WRONG_TYPE | [KafkaFacts.name]    | KafkaFacts.name
+        'conflict'   | FactSelectionFailure.Reason.CONFLICT   | ['pgA', 'pgB', 'pgC'] | PostgresFacts.name
+        'missing'    | FactSelectionFailure.Reason.MISSING    | ['pgA', 'pgB', 'pgC'] | null
     }
 
     private static Map bind(OrderDatabaseApplication order, DatabaseEnvironment selected) {

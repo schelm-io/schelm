@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package bindingfixture.supplier
 
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 
 class Message {}
 

@@ -8,7 +8,7 @@ import io.schelm.renderer.AppOpProvider
 import io.schelm.renderexec.PreparedProvisionFailure
 import io.schelm.renderexec.PreparedValues
 import io.schelm.renderexec.RunKey
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 import io.schelm.renderscript.fixtures.DatabaseProvider
 import io.schelm.renderscript.fixtures.DatabaseProvider.DatabaseDetails
 import io.schelm.renderscript.fixtures.InheritedDatabaseProvider
@@ -83,7 +83,7 @@ class AppOpPreparationSpec extends Specification {
         view.reads == 1
     }
 
-    def 'a direct declaration and identical overrides provide the same single value'() {
+    def 'direct and interface declarations dispatch once with the same exact contract'() {
         given:
         DatabaseDetails details = new ResolvedDatabase(endpoint: 'pg.test')
         def direct = new DirectDatabaseView(details: details)
@@ -99,6 +99,18 @@ class AppOpPreparationSpec extends Specification {
         }
         direct.reads == 1
         override.reads == 1
+    }
+
+    def 'a repeated annotation on an override conflicts with its interface declaration even when the keys agree'() {
+        when:
+        prepareView(new RepeatedDatabaseView())
+
+        then:
+        def failure = thrown(PreparedProvisionFailure)
+        failure.reason() == PreparedProvisionFailure.Reason.CONFLICTING_DECLARATIONS
+        failure.declaration().key() == failure.conflicting().key()
+        [failure.declaration().relationship(), failure.conflicting().relationship()].toSet() ==
+            [DatabaseProvider.name + '#getDatabaseDetails', RepeatedDatabaseView.name + '#getDatabaseDetails'] as Set
     }
 
     def 'uses a public implementation of a getter declared on a package-private parent interface'() {
@@ -217,8 +229,13 @@ class AppOpPreparationSpec extends Specification {
         ResolvedDatabase details
         int reads
 
-        @Override @Provides(type = DatabaseDetails)
+        @Override
         ResolvedDatabase getDatabaseDetails() { ++reads; details }
+    }
+
+    static final class RepeatedDatabaseView implements DatabaseProvider {
+        @Override @Provides
+        DatabaseDetails getDatabaseDetails() { throw new AssertionError('conflict reached the getter') }
     }
 
     static final class InheritedDatabaseView implements InheritedDatabaseProvider {

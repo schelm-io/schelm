@@ -2,7 +2,7 @@
 import bindingfixture.supplier.Message
 import bindingfixture.supplier.RenderView
 import io.schelm.projection.Project
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Requires
 import io.schelm.manifests.kubernetes.configuration.ConfigMap
 
 @Project RenderView view

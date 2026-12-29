@@ -6,6 +6,7 @@ import com.blackbuild.klum.ast.Field
 import com.blackbuild.klum.ast.FieldType
 import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.layer3.Cluster
+import io.schelm.binding.Provides
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 
@@ -50,19 +51,36 @@ abstract class Environment {
     /** A root can nominate its authored group members for Fact registration. */
     protected Map<String, FactProvider> factGroups() { [:] }
 
-    Map<String, Fact> getFacts() { factInventory(null).facts }
+    /** Handle view for typed references, including during Environment completion. */
+    Map<String, Fact> getFacts() {
+        List<FactEntry> entries = directEntries()
+        selectedGroups().each { member, group -> entries.addAll(FactInventory.groupEntries(member, group)) }
+        FactInventory.handles(externalFacts, entries)
+    }
 
     FactInventory factInventory(String source) {
-        List<FactEntry> entries = []
-        getDirectFacts().each { key, fact ->
-            if (fact != null) entries.add(new FactEntry(key, fact, [key]))
-        }
-        factGroups().each { member, group ->
-            group?.factEntries()?.each { entry ->
-                entries.add(new FactEntry(entry.key(), entry.fact(), [member] + entry.members()))
+        def external = externalFacts ?: new FactInventory.Collector().finish()
+        external.withInline(source, this, directEntries(), selectedGroups())
+    }
+
+    private Map<String, FactProvider> selectedGroups() {
+        factGroups().findAll { member, group -> group != null }
+    }
+
+    private List<FactEntry> directEntries() {
+        Class<?> environmentType = getClass()
+        getDirectFacts().findResults { key, fact ->
+            if (fact == null) return null
+            // An annotated Fact defines its own keys. Stock fields advertise their declared contract and field name.
+            if (fact.getClass().getDeclaredAnnotationsByType(Provides).length > 0) return FactEntry.model(key, fact, [key])
+            Class<?> type = environmentType
+            while (type != null && type != Environment) {
+                def field = type.declaredFields.find { it.name == key && Fact.isAssignableFrom(it.type) }
+                if (field != null) return FactEntry.named(key, fact, [key], field.type)
+                type = type.superclass
             }
-        }
-        externalFacts == null ? FactInventory.collect(source, entries) : externalFacts.withInline(source, entries)
+            throw new IllegalArgumentException('Direct Fact must be a declared Environment field')
+        }.toList()
     }
 
     /**

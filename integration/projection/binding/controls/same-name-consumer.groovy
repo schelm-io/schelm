@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import bindingfixture.supplier.Message
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Requires
 
 @Requires Message message
 throw new AssertionError('declaration-control-body-executed')

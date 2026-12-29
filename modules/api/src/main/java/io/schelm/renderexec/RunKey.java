@@ -12,18 +12,24 @@ public record RunKey<T>(String name, Class<T> type) {
     /** Returns the conventional default shared key for this exact reference class. */
     public static <T> RunKey<T> forType(Class<T> type) {
         if (type.isPrimitive()) throw new IllegalArgumentException("Expected a reference class");
+        return new RunKey<>(defaultName(type), type);
+    }
+
+    private static String defaultName(Class<?> type) {
         String name = "type/" + type.getName();
-        if (!isQualifiedName(name)) {
+        if (!hasValidSegments(name)) {
             name = "type-bin/" + HexFormat.of().formatHex(type.getName().getBytes(StandardCharsets.UTF_8));
         }
-        return new RunKey<>(name, type);
+        return name;
     }
 
     /** Returns whether the supplied name follows the shared-key grammar. */
     public static boolean isQualifiedName(String name) {
-        if (name == null) return false;
+        return name != null && name.length() <= 256 && hasValidSegments(name);
+    }
+
+    private static boolean hasValidSegments(String name) {
         int separator = name.indexOf('/');
-        if (separator < 0) return false;
 
         // Match one segment at a time so depth does not consume regex stack space.
         var segment = NAME_SEGMENT.matcher(name);
@@ -37,10 +43,11 @@ public record RunKey<T>(String name, Class<T> type) {
     }
 
     static String problem(RunKey<?> key) {
-        if (key == null || !isQualifiedName(key.name()))
-            return "Expected a qualified key name";
+        if (key == null) return "Expected a qualified key name";
         if (key.type() == null || key.type().isPrimitive())
             return "Expected a reference class";
+        if (!isQualifiedName(key.name()) && !defaultName(key.type()).equals(key.name()))
+            return "Expected a qualified key name";
         return null;
     }
 }

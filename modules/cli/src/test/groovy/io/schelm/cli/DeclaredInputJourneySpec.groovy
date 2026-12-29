@@ -39,7 +39,7 @@ class DeclaredInputJourneySpec extends Specification {
         descriptor.scripts.entries = kafkaEntries.take(2) + '10-catalog.render.groovy' + kafkaEntries.drop(2)
         descriptor.scripts.helpers = [supplierHelper]
         entries['render/' + supplierHelper] = supplierText
-        entries['render/10-catalog.render.groovy'] = '''import io.schelm.renderscript.Requires
+        entries['render/10-catalog.render.groovy'] = '''import io.schelm.binding.Requires
 import io.schelm.supplier.KafkaRenderInputs
 import io.schelm.renderer.StrimziKafkaUser
 import io.schelm.renderer.ConfigMapProjection

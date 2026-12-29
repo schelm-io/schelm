@@ -2,17 +2,26 @@
 package io.schelm.api
 
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
+import io.schelm.binding.BindingIndex
+import io.schelm.binding.ProvisionDeclarations
+import io.schelm.renderexec.PreparedProvisionFailure
+import io.schelm.renderexec.RunKey
 
-/** An immutable selection index over the original Fact instances. */
+/** One effective tier of inventory occurrences and their exact advertised addresses. */
 final class FactInventory {
     final Map<String, Fact> facts
     private final Map<String, Registration> registrations
+    private final BindingIndex<Publication> publications
     private final String baseSource
     private final Map<String, String> memberSources
 
     private FactInventory(Map<String, Registration> registrations, String baseSource, Map<String, String> memberSources) {
         this.registrations = Collections.unmodifiableMap(new LinkedHashMap<>(registrations))
-        this.facts = Collections.unmodifiableMap(registrations.collectEntries { key, value -> [(key): value.fact()] })
+        this.facts = Collections.unmodifiableMap(registrations.collectEntries { key, value -> [(key): value.fact] })
+        this.publications = new BindingIndex<>(BindingIndex.Scope.OPERATIONS)
+        registrations.values().each { registration ->
+            registration.publications.each { add(publications, it) }
+        }
         this.baseSource = baseSource
         this.memberSources = Map.copyOf(memberSources)
     }
@@ -21,82 +30,212 @@ final class FactInventory {
         new Collector().shared(source, entries).finish()
     }
 
-    FactInventory withInline(String source, Iterable<FactEntry> entries) {
+    FactInventory withInline(String source, Object owner, List<FactEntry> direct, Map<String, FactProvider> groups) {
         def collector = new Collector(this)
-        for (FactEntry entry : entries) {
-            String origin = entry.members().isEmpty() ? null : memberSources[entry.members().first()]
-            collector.shared(origin ?: baseSource ?: source, [entry])
+        def inline = new LinkedHashMap<String, Registration>()
+        def locate = { FactEntry entry ->
+            String override = entry.members().isEmpty() ? null : memberSources[entry.members().first()]
+            location(override ?: baseSource ?: source, entry)
         }
+        collector.contribute(collector.shared, inline, direct, locate)
+        groups.each { member, group ->
+            List<FactEntry> entries = groupEntries(member, group)
+            def local = new LinkedHashMap<String, Registration>()
+            collector.contribute(collector.shared, local, entries, locate)
+            collector.attach(group, local.values(), ownerLocation(memberSources[member] ?: baseSource ?: source, [member]))
+            inline.putAll(local)
+        }
+        collector.attach(owner, inline.values(), ownerLocation(baseSource ?: source, []))
         collector.finish(baseSource, memberSources)
     }
 
-    String origin(String key) { registrations[key]?.origin() }
-    String replacedOrigin(String key) { registrations[key]?.replacedOrigin() }
+    /** Provides handle references during Model completion without reading publication getters. */
+    static Map<String, Fact> handles(FactInventory external, List<FactEntry> entries) {
+        def collector = external == null ? new Collector() : new Collector(external)
+        for (FactEntry entry : entries) {
+            String override = entry.members().isEmpty() ? null : external?.memberSources?.get(entry.members().first())
+            collector.registerOccurrence(collector.shared, entry, location(override ?: external?.baseSource, entry), null)
+        }
+        Collections.unmodifiableMap(collector.shared.collectEntries { key, value -> [(key): value.fact] })
+    }
 
-    private record Registration(Fact fact, String origin, String replacedOrigin) {}
+    static List<FactEntry> groupEntries(String member, FactProvider group) {
+        group.factEntries().collect { entry ->
+            new FactEntry(entry.handle(), entry.fact(), [member] + entry.members(), entry.advertisement())
+        }
+    }
 
-    /** One inventory construction, with separate shared and stage tiers. */
+    String origin(String handle) { registrations[handle]?.origin }
+    String replacedOrigin(String handle) { registrations[handle]?.replacedOrigin }
+
+    Publication at(RunKey<?> key) { publications.get(key) }
+    List<Publication> named(String key) { publications.named(key).collect { it.value() } }
+    List<Publication> advertising(Class<?> contract) { publications.advertising(contract) }
+
+    record Publication(String handle, RunKey<?> key, Fact fact, String origin) {}
+
+    private static final class Registration {
+        final String handle
+        final Fact fact
+        final String origin
+        final String replacedOrigin
+        final List<Publication> publications = []
+
+        Registration(String handle, Fact fact, String origin, String replacedOrigin) {
+            this.handle = handle
+            this.fact = fact
+            this.origin = origin
+            this.replacedOrigin = replacedOrigin
+        }
+
+        void advertise(RunKey<?> key, String location) {
+            publications.add(new Publication(handle, key, fact, location))
+        }
+    }
+
+    /** Collects completed selected roots before constructing the Environment LINK. */
     static final class Collector {
         private final Map<String, Registration> shared = new LinkedHashMap<>()
         private final Map<String, Registration> stage = new LinkedHashMap<>()
         private final Map<Fact, String> instances = new IdentityHashMap<>()
+        private final BindingIndex<Publication> sharedPublications = new BindingIndex<>(BindingIndex.Scope.OPERATIONS)
+        private final ProvisionDeclarations.Reads reads = new ProvisionDeclarations.Reads()
 
         Collector() {}
 
         private Collector(FactInventory seed) {
             shared.putAll(seed.registrations)
-            shared.values().each { instances.put(it.fact(), it.origin()) }
+            shared.values().each { instances.put(it.fact, it.origin) }
         }
 
-        Collector shared(String source, Iterable<FactEntry> entries) {
-            for (FactEntry entry : entries) register(shared, entry, location(source, entry), null)
+        Collector shared(String source, Iterable<FactEntry> entries, FactProvider owner = null) {
+            def local = new LinkedHashMap<String, Registration>()
+            contribute(shared, local, entries, { location(source, it) })
+            if (owner != null) attach(owner, local.values(), ownerLocation(source, []))
+            local.values().each { registration ->
+                registration.publications.each { add(sharedPublications, it) }
+            }
             this
         }
 
-        void stage(String source, Iterable<FactEntry> entries, Collection<String> replaces) {
+        void stage(String source, Iterable<FactEntry> entries, Collection<String> replaces, FactProvider owner = null) {
             Set<String> pending = new LinkedHashSet<>(replaces)
             if (pending.size() != replaces.size()) throw new FactReplacementFailure('Repeated replacement declaration', null, bounded(source))
+            List<Registration> local = []
             for (FactEntry entry : entries) {
                 String origin = location(source, entry)
-                Registration original = shared[entry.key()]
-                boolean replace = pending.remove(entry.key())
+                Registration original = shared[entry.handle()]
+                boolean replace = pending.remove(entry.handle())
                 if (replace) {
-                    if (stage.containsKey(entry.key()))
-                        throw new FactReplacementFailure('Repeated stage replacement', bounded(entry.key()), origin, stage[entry.key()].origin())
+                    if (stage.containsKey(entry.handle()))
+                        throw new FactReplacementFailure('Repeated stage replacement', bounded(entry.handle()), origin, stage[entry.handle()].origin)
                     if (original == null)
-                        throw new FactReplacementFailure('Replacement has no shared Fact', bounded(entry.key()), origin)
-                    if (entry.fact().getClass() != original.fact().getClass())
-                        throw new FactReplacementFailure('Replacement must have the same Class', bounded(entry.key()), origin, original.origin())
+                        throw new FactReplacementFailure('Replacement has no shared Fact', bounded(entry.handle()), origin)
+                    if (entry.fact().getClass() != original.fact.getClass())
+                        throw new FactReplacementFailure('Replacement must have the same Class', bounded(entry.handle()), origin, original.origin)
                 } else if (original != null) {
                     rejectInstance(entry, origin)
-                    throw new FactRegistrationFailure(bounded(entry.key()), original.origin(), origin, false)
+                    throw new FactRegistrationFailure(bounded(entry.handle()), original.origin, origin, false)
                 }
-                register(stage, entry, origin, replace ? original.origin() : null)
+                local.add(register(stage, entry, origin, replace ? original.origin : null))
             }
             if (!pending.empty)
                 throw new FactReplacementFailure('Unused replacement', bounded(pending.first()), bounded(source))
+            if (owner != null) attach(owner, local, ownerLocation(source, []))
         }
 
         FactInventory finish(String baseSource = null, Map<String, String> memberSources = [:]) {
             new FactInventory(shared + stage, baseSource, memberSources)
         }
 
-        private void register(Map<String, Registration> tier, FactEntry entry, String origin, String replaced) {
+        private void contribute(Map<String, Registration> tier, Map<String, Registration> local,
+                                Iterable<FactEntry> entries, Closure<String> locate) {
+            for (FactEntry entry : entries)
+                local[entry.handle()] = register(tier, entry, locate(entry), null)
+        }
+
+        private Registration register(Map<String, Registration> tier, FactEntry entry, String origin, String replaced) {
+            def registration = registerOccurrence(tier, entry, origin, replaced)
+            def declarations = atOrigin(origin) { ProvisionDeclarations.self(entry.fact().getClass()) }
+            if (entry.advertisement() != null) {
+                if (!declarations.empty)
+                    throw new FactPublicationFailure("Fact has both a typed registration and self-publications", origin)
+                def key = entry.advertisement()
+                if (!RunKey.isQualifiedName(key.name()) || key.type() == null || !key.type().isInstance(entry.fact()))
+                    throw new FactPublicationFailure("Invalid typed Fact advertisement", origin)
+                registration.advertise(key, origin)
+            }
+            declarations.each { declaration ->
+                atOrigin(origin) {
+                    declaration.keys(entry.fact(), reads).each { registration.advertise(it, origin) }
+                }
+            }
+            registration
+        }
+
+        private Registration registerOccurrence(Map<String, Registration> tier, FactEntry entry, String origin, String replaced) {
             rejectInstance(entry, origin)
-            Registration earlier = tier.putIfAbsent(entry.key(), new Registration(entry.fact(), origin, replaced))
-            if (earlier != null) throw new FactRegistrationFailure(bounded(entry.key()), earlier.origin(), origin, false)
+            Registration earlier = tier[entry.handle()]
+            if (earlier != null) throw new FactRegistrationFailure(bounded(entry.handle()), earlier.origin, origin, false)
+            def registration = new Registration(entry.handle(), entry.fact(), origin, replaced)
+            tier[entry.handle()] = registration
             instances.put(entry.fact(), origin)
+            registration
+        }
+
+        private void attach(Object owner, Collection<Registration> originals, String origin) {
+            def local = new IdentityHashMap<Fact, Registration>()
+            originals.each { local.put(it.fact, it) }
+            atOrigin(origin) {
+                ProvisionDeclarations.getters(owner.getClass()).each { declaration ->
+                    def keys = declaration.keys(owner, reads)
+                    String member = bounded(declaration.relationship())
+                    Object provided
+                    try {
+                        provided = declaration.read(owner, reads)
+                    } catch (PreparedProvisionFailure failure) {
+                        throw failure
+                    } catch (RuntimeException | AssertionError ignored) {
+                        throw new FactPublicationFailure("Cannot read @Provides ${member}", origin)
+                    }
+                    def registration = local.get(provided)
+                    if (registration == null)
+                        throw new FactPublicationFailure("@Provides ${member} must return a nominated original Fact", origin)
+                    keys.each { registration.advertise(it, "${origin} (${member})".toString()) }
+                }
+            }
         }
 
         private void rejectInstance(FactEntry entry, String origin) {
             String earlier = instances[entry.fact()]
-            if (earlier != null) throw new FactRegistrationFailure(bounded(entry.key()), earlier, origin, true)
+            if (earlier != null) throw new FactRegistrationFailure(bounded(entry.handle()), earlier, origin, true)
+        }
+
+        private static <T> T atOrigin(String origin, Closure<T> action) {
+            try {
+                action()
+            } catch (PreparedProvisionFailure failure) {
+                throw new FactPublicationFailure(failure.message, origin, null, failure)
+            }
+        }
+    }
+
+    private static void add(BindingIndex<Publication> index, Publication publication) {
+        def previous = index.putIfAbsent(publication.key(), publication)
+        if (previous != null) {
+            def key = publication.key()
+            throw new FactPublicationFailure("Duplicate Fact publication '${bounded(key.name())}' for ${bounded(key.type().name)}",
+                previous.origin(), publication.origin())
         }
     }
 
     private static String location(String source, FactEntry entry) {
-        if (source == null) return bounded(KlumObjectSupport.of(entry.fact()).constructionPath)
-        String pointer = entry.members().collect { it.replace('~', '~0').replace('/', '~1') }.join('/')
+        source == null ? bounded(KlumObjectSupport.of(entry.fact()).constructionPath) : ownerLocation(source, entry.members())
+    }
+
+    private static String ownerLocation(String source, List<String> members) {
+        if (source == null) return '<unknown>'
+        String pointer = members.collect { it.replace('~', '~0').replace('/', '~1') }.join('/')
         bounded(source.replace('%', '%25').replace('#', '%23')) + '#/' + bounded(pointer, '')
     }
 

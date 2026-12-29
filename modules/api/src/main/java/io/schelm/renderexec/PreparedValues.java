@@ -2,7 +2,7 @@
 package io.schelm.renderexec;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import io.schelm.binding.BindingIndex;
 import java.util.List;
 import java.util.Objects;
 
@@ -27,7 +27,7 @@ public record PreparedValues(String packageId, String preparer, List<Value> valu
         if (values == null)
             throw new PreparedProvisionFailure(MISSING_EXPORT_LIST, null, null).inPreparation(packageId, preparer);
         values = new ArrayList<>(values);
-        var names = new HashMap<String, PreparedProvisionFailure.Declaration>();
+        var addresses = new BindingIndex<PreparedProvisionFailure.Declaration>(BindingIndex.Scope.RENDER);
         for (var value : values) {
             if (value == null)
                 throw new PreparedProvisionFailure(MISSING_EXPORT, null, null).inPreparation(packageId, preparer);
@@ -39,7 +39,7 @@ public record PreparedValues(String packageId, String preparer, List<Value> valu
                 throw new PreparedProvisionFailure(NULL_VALUE, declaration, null).inPreparation(packageId, preparer);
             if (!key.type().isInstance(value.value()))
                 throw new PreparedProvisionFailure(INCOMPATIBLE_VALUE, declaration, null).inPreparation(packageId, preparer);
-            var previous = names.putIfAbsent(key.name(), declaration);
+            var previous = addresses.putIfAbsent(key, declaration);
             if (previous != null)
                 throw new PreparedProvisionFailure(DUPLICATE_KEY, declaration, previous).inPreparation(packageId, preparer);
         }

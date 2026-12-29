@@ -59,7 +59,7 @@ public class RuntimeRendererConsumer {
                     System.properties.put('schelm.test.loader', environment.class.classLoader)
                     System.properties.put('schelm.test.application', model)
                     System.properties.put('schelm.test.environment', environment)
-                    @io.schelm.renderscript.Requires io.schelm.order.OrderRenderData probeOrder
+                    @io.schelm.binding.Requires io.schelm.order.OrderRenderData probeOrder
                     def beforeRendering = groovy.json.JsonOutput.toJson(order.render.OrderViews.from(metadata, probeOrder))
                     """;
             List<File> artifacts = new ArrayList<>(applicationProduct.jars());

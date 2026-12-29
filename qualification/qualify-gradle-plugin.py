@@ -45,7 +45,7 @@ def render_selection_controls(gradle, checkout, repository, results):
     source.mkdir(parents=True)
     (source / 'entry.render.groovy').write_text("""import external.selection.NestedHelper
 import external.selection.LiteralHelper
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 
 @groovy.transform.Field final Object initializer = failInitializer()
 Object failInitializer() { throw new AssertionError('compile-only validation instantiated the Script') }
@@ -790,11 +790,11 @@ def main():
         ('syntax', original_entry + '\nif ( {\n', 'jar', 'startup failed'),
         ('import', 'import missing.render.DoesNotExist\n' + original_entry, 'publishToMavenLocal', 'unable to resolve class missing.render.DoesNotExist'),
         ('provided-reassignment', original_entry + '''
-@io.schelm.renderscript.Provides String provided = 'original'
+@io.schelm.binding.Provides String provided = 'original'
 provided = 'reassigned'
 ''', 'jar', 'The variable [provided] is declared final but is reassigned'),
         ('required-narrowing', original_entry + '''
-@io.schelm.renderscript.Requires(type = CharSequence) String narrowInput
+@io.schelm.binding.Requires(type = CharSequence) String narrowInput
 ''', 'jar', 'Required local type java.lang.String cannot accept shared contract java.lang.CharSequence'),
     ]:
         (render / entries[0]).write_text(text)

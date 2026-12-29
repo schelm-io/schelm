@@ -189,6 +189,82 @@ def wait_for_signal(entry, args, work, env, sig):
                     child.kill()
 
 
+def qualify_yaml_databases(run, work, repository):
+    relative = "yaml-database-publications"
+    checkout = work / relative
+    packages, _, _ = prepare_checkout(checkout, repository)
+    deployment_path = checkout / "schelm.yaml"
+    deployment = yaml.safe_load(deployment_path.read_text())
+    project = deployment.pop("operations")
+    project.update(
+        shared=[{"path": "inventory/main.database.yaml", "key": "pg-main"},
+                {"path": "inventory/audit.database.yaml", "key": "pg-audit"}],
+        stages={
+            "test": {"environment": "models/test.yaml"},
+            "prod": {"environment": "models/test.yaml", "fragments": [
+                {"path": "inventory/prod.database.yaml", "key": "pg-main", "replaces": ["pg-main"]},
+                {"path": "inventory/dedicated.database.yaml", "key": "pg-dedicated"},
+            ]},
+        },
+    )
+    deployment["operationsProject"] = "ops.schelm.yaml"
+    deployment_path.write_text(yaml.safe_dump(deployment))
+    (checkout / "ops.schelm.yaml").write_text(yaml.safe_dump(project))
+    stage = checkout / "models/test.yaml"
+    platform = yaml.safe_load(stage.read_text())
+    platform.pop("database")
+    platform.pop("auditDatabase")
+    stage.write_text(yaml.safe_dump(platform))
+
+    inventory = checkout / "inventory"
+    inventory.mkdir()
+    main = {"keys": ["database", "billing.database"], "description": "Central PostgreSQL instance",
+            "host": "pg-main.internal", "port": 5432}
+    (inventory / "main.database.yaml").write_text(yaml.safe_dump(main))
+    (inventory / "audit.database.yaml").write_text(yaml.safe_dump(
+        {"keys": ["auditDatabase"], "host": "pg-audit.internal", "port": 5432}))
+    (inventory / "prod.database.yaml").write_text(yaml.safe_dump(dict(main, host="pg-main.prod.internal")))
+    (inventory / "dedicated.database.yaml").write_text(yaml.safe_dump(
+        {"keys": ["production.dedicated"], "host": "pg-dedicated.prod.internal", "port": 6432}))
+    run("database-resolve", "resolve", relative)
+    lock = (checkout / "schelm.lock").read_bytes()
+    run("database-schemas", "schemas", relative)
+    schemas = checkout / "schemas"
+    associations = yaml.safe_load((schemas / "associations.yaml").read_text())["files"]
+    resource = "io.schelm.ops.ReferencePostgres.schema.json"
+    assert associations["inventory/main.database.yaml"] == resource
+    assert associations["inventory/audit.database.yaml"] == resource
+    operator = checkout / project["operatorProfiles"]["default"]["package"]["location"]
+    with zipfile.ZipFile(operator) as archive:
+        operator_descriptor = yaml.safe_load(archive.read("package.yaml"))
+        fragment = operator_descriptor["roots"]["fragments"]["postgres"]
+        assert fragment["type"] == "io.schelm.ops.ReferencePostgres" and fragment["schemas"] == [resource]
+        with zipfile.ZipFile(BytesIO(archive.read(fragment["jar"]))) as implementation:
+            assert (schemas / resource).read_bytes() == implementation.read(f"META-INF/schelm/json-schema/{resource}")
+    run("database-validate", "ops", "validate", relative, "-e", "test")
+    def render_endpoint(label, stage):
+        result = run(label, "render", relative, "-e", stage)
+        config, = [item for item in yaml.safe_load_all(result.stdout) if item["kind"] == "ConfigMap"]
+        return yaml.safe_load(config["data"]["application.yaml"])["order"]["database"]
+
+    test = render_endpoint("database-render-test", "test")
+    assert test == {"host": "pg-main.internal", "port": 5432}
+    prod = render_endpoint("database-render-replacement", "prod")
+    assert prod == {"host": "pg-main.prod.internal", "port": 5432}
+    assignment = "assignments/orders-prod.yaml"
+    (checkout / "assignments").mkdir()
+    (checkout / assignment).write_text(yaml.safe_dump({"roles": {"database": "pg-dedicated"}}))
+    deployment["models"]["factAssignments"] = {"prod": assignment}
+    deployment_path.write_text(yaml.safe_dump(deployment))
+    assigned = render_endpoint("database-render-assignment", "prod")
+    assert assigned == {"host": "pg-dedicated.prod.internal", "port": 6432}
+    assert render_endpoint("database-render-test-replay", "test") == test
+    assert (checkout / "schelm.lock").read_bytes() == lock
+    return {"packages": packages, "schemaSha256": sha256((schemas / resource).read_bytes()),
+            "test": test, "prodReplacement": prod, "prodAssignment": assigned}
+
+
+
 def qualify(archive, jar, repository, output):
     output.mkdir()
     installation, version = extract(archive, jar, output)
@@ -294,7 +370,9 @@ def qualify(archive, jar, repository, output):
                    options={"SCHELM_TEST_CANCEL": "true"}).stdout
     for sig in (signal.SIGINT, signal.SIGTERM):
         wait_for_signal(entry, render, work, env, sig)
+    databases = qualify_yaml_databases(run, work, repository)
     evidence = {
+        "databasePublications": databases,
         "platform": platform.platform(), "java": java.strip(), "version": version,
         "archive": {"name": archive.name, "sha256": sha256(archive.read_bytes())},
         "containedJar": {"path": JAR, "sha256": sha256(jar.read_bytes())},

@@ -105,7 +105,7 @@ public final class PackageResolver {
             Product app = materialize(root, appSource, application, "application", pins == null ? null : pins.get("application.sha256"), create, budget, retrieve, deadline, authentication);
             Product ops = materialize(root, opsSource, operator, "operator", pins == null ? null : pins.get("operator.sha256"), create, budget, retrieve, deadline, authentication);
             selected(app, application, "application"); selected(ops, operator, "operator");
-            validateContracts(app, ops);
+            admittedContractTypes(app.prepared(), ops.prepared());
             validateClasses(List.of(app, ops));
             validateDistinctMembers(app.prepared(), ops.prepared());
             if (pins == null) writeLock(lockFile, application, operator, operatorProfile, app.digest(), ops.digest());
@@ -115,7 +115,9 @@ public final class PackageResolver {
         }
     }
 
-    private static void validateContracts(Product application, Product operator) {
+    /** Returns the exact contract anchors whose compile-time artifact matches the selected original. */
+    public static Set<String> admittedContractTypes(PreparedProduct application, PreparedProduct operator) {
+        Set<String> types = new LinkedHashSet<>();
         for (var entry : application.descriptor().requiresContracts().entrySet()) {
             String id = entry.getKey();
             var required = entry.getValue();
@@ -127,11 +129,13 @@ public final class PackageResolver {
                 throw new PackageVerificationException(selection + " does not offer " + id);
             if (!required.getArtifact().equals(offered.getArtifact()))
                 throw new PackageVerificationException(selection + " offers artifact " + offered.getArtifact());
-            if (!required.getSha256().equals(operator.prepared().memberDigests().get(offered.getJar())))
+            if (!required.getSha256().equals(operator.memberDigests().get(offered.getJar())))
                 throw new PackageVerificationException(selection + " supplies a different contract digest for " + offered.getJar());
             if (!offered.getTypes().containsAll(required.getTypes()))
                 throw new PackageVerificationException(selection + " does not provide every required contract anchor in " + offered.getJar());
+            types.addAll(required.getTypes());
         }
+        return Set.copyOf(types);
     }
 
     private static void validateDistinctMembers(PreparedProduct application, PreparedProduct operator) {

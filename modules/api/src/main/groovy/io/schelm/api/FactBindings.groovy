@@ -2,6 +2,9 @@
 package io.schelm.api
 
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
+import io.schelm.renderexec.RunKey
+
+import java.util.function.Predicate
 
 /** Invocation-local named selection over the original Facts of one completed Environment. */
 final class FactBindings {
@@ -10,24 +13,26 @@ final class FactBindings {
     private final FactAssignments authored
     private final Map<String, String> assignments
     private final Set<String> claimed
+    private final Predicate<Class<?>> admittedContract
     private final String scope
     private final String domainPrefix
 
     static FactBindings forPackage(Environment environment, String packageId, FactAssignments authored,
-                                   String environmentSource = null) {
+                                   String environmentSource = null, Predicate<Class<?>> admittedContract = { Class<?> type -> true }) {
         if (authored != null && authored.applicationId != packageId)
             throw new IllegalArgumentException('Fact assignments belong to a different Application')
         new FactBindings(environment, environment.factInventory(environmentSource), authored, Map.copyOf(authored?.roles ?: [:]),
-            new LinkedHashSet<String>(), '', '')
+            new LinkedHashSet<String>(), admittedContract, '', '')
     }
 
     private FactBindings(Environment environment, FactInventory inventory, FactAssignments authored, Map<String, String> assignments, Set<String> claimed,
-                         String scope, String domainPrefix) {
+                         Predicate<Class<?>> admittedContract, String scope, String domainPrefix) {
         this.environment = environment
         this.inventory = inventory
         this.authored = authored
         this.assignments = assignments
         this.claimed = claimed
+        this.admittedContract = admittedContract
         this.scope = scope
         this.domainPrefix = domainPrefix
     }
@@ -35,49 +40,67 @@ final class FactBindings {
     /** Give a Supplier its own role namespace without changing any Model's ownership. */
     FactBindings mount(String roleScope, String providerPath) {
         requireSegment(roleScope)
-        new FactBindings(environment, inventory, authored, assignments, claimed, scope + roleScope + '.', domainPrefix + providerPath + '/')
+        new FactBindings(environment, inventory, authored, assignments, claimed, admittedContract, scope + roleScope + '.', domainPrefix + providerPath + '/')
     }
 
-    public <T extends Fact> T require(String localRole, String relativePath, Domain domain, Class<T> contract,
+    public <T> T require(String localRole, String relativePath, Domain domain, Class<T> contract,
                                      String defaultKey = null, T explicit = null) {
         select(localRole, relativePath, domain, contract, defaultKey, explicit, false)
     }
 
     /** Use unique typed selection only when the caller explicitly opts into that policy. */
-    public <T extends Fact> T requireUnique(String localRole, String relativePath, Domain domain, Class<T> contract) {
+    public <T> T requireUnique(String localRole, String relativePath, Domain domain, Class<T> contract) {
         select(localRole, relativePath, domain, contract, null, null, true)
     }
 
-    private <T extends Fact> T select(String localRole, String relativePath, Domain domain, Class<T> contract,
+    private <T> T select(String localRole, String relativePath, Domain domain, Class<T> contract,
                                      String defaultKey, T explicit, boolean unique) {
         requireSegment(localRole)
         String role = scope + localRole
         String path = domainPrefix + relativePath
-        Map<String, Fact> available = inventory.facts
-        List<String> choices = available.findAll { key, fact -> contract.isInstance(fact) }.keySet().sort()
-        String key = assignments[role]
+        String assigned = assignments[role]
+        if (!admittedContract.test(contract))
+            throw failure(FactSelectionFailure.Reason.UNADMITTED_CONTRACT, role, path, domain, assigned, environment, contract, [])
+        List<FactInventory.Publication> eligible = inventory.advertising(contract)
+        List<String> choices = eligible.collect { it.handle() }.unique().sort()
         if (claimed.contains(role))
-            throw failure(FactSelectionFailure.Reason.CONFLICT, role, path, domain, key, environment, contract, choices)
+            throw failure(FactSelectionFailure.Reason.CONFLICT, role, path, domain, assigned, environment, contract, choices)
+
+        FactInventory.Publication selected
         if (explicit != null) {
-            if (!contract.isInstance(explicit) || !available.values().any { explicit.is(it) } ||
-                (key != null && !explicit.is(available[key]))) {
-                throw failure(FactSelectionFailure.Reason.CONFLICT, role, path, domain, key, explicit, contract, choices)
+            selected = eligible.find { it.fact().is(explicit) && (assigned == null || assigned == it.handle()) }
+            if (selected == null)
+                throw failure(FactSelectionFailure.Reason.CONFLICT, role, path, domain, assigned, explicit, contract, choices)
+        } else if (assigned != null) {
+            selected = eligible.find { it.handle() == assigned }
+            if (selected == null) {
+                Fact target = inventory.facts[assigned]
+                throw failure(target == null ? FactSelectionFailure.Reason.MISSING : FactSelectionFailure.Reason.WRONG_TYPE,
+                    role, path, domain, assigned, target ?: environment, contract, choices)
             }
-            claimed.add(role)
-            return explicit
-        }
-        if (key == null && unique) {
-            if (choices.size() > 1)
+        } else if (unique) {
+            def originals = new IdentityHashMap<Fact, FactInventory.Publication>()
+            eligible.each { originals.put(it.fact(), it) }
+            if (originals.size() > 1)
                 throw failure(FactSelectionFailure.Reason.AMBIGUOUS, role, path, domain, null, environment, contract, choices)
-            key = choices.find()
+            selected = originals.values().find()
+        } else if (defaultKey != null) {
+            if (!RunKey.isQualifiedName(defaultKey) && RunKey.forType(contract).name() != defaultKey)
+                throw new IllegalArgumentException("Invalid publication key for role '${role}'")
+            selected = inventory.at(new RunKey<>(defaultKey, contract))
+            if (selected == null) {
+                def sameName = inventory.named(defaultKey)
+                if (!sameName.empty) {
+                    def candidate = sameName.first()
+                    throw failure(FactSelectionFailure.Reason.WRONG_TYPE, role, path, domain, defaultKey,
+                        candidate.fact(), contract, sameName.collect { it.key().type().name }.unique().take(4), candidate.origin())
+                }
+            }
         }
-        if (key == null) key = defaultKey
-        Fact fact = key == null ? null : available[key]
-        if (fact == null) throw failure(FactSelectionFailure.Reason.MISSING, role, path, domain, key, environment, contract, choices)
-        if (!contract.isInstance(fact))
-            throw failure(FactSelectionFailure.Reason.WRONG_TYPE, role, path, domain, key, fact, contract, choices)
+        if (selected == null)
+            throw failure(FactSelectionFailure.Reason.MISSING, role, path, domain, defaultKey, environment, contract, choices)
         claimed.add(role)
-        contract.cast(fact)
+        contract.cast(selected.fact())
     }
 
     void verifyAllAssignmentsClaimed() {
@@ -90,9 +113,9 @@ final class FactBindings {
 
     private FactSelectionFailure failure(FactSelectionFailure.Reason reason, String role,
                                                 String path, Domain domain, String key, Object fact,
-                                                Class<?> contract, List<String> choices) {
+                                                Class<?> contract, List<String> choices, String factOrigin = null) {
         new FactSelectionFailure(reason, role, path, domain == null ? null : location(domain),
-            key, fact.is(inventory.facts[key]) ? inventory.origin(key) : location(fact),
+            key, factOrigin ?: (fact.is(inventory.facts[key]) ? inventory.origin(key) : fact instanceof Fact || fact instanceof Environment ? location(fact) : null),
             authored == null ? null : location(authored),
             assignments.containsKey(role) ? "/roles/$role".toString() : null,
             contract?.name, fact instanceof Fact ? fact.class.name : null, choices)

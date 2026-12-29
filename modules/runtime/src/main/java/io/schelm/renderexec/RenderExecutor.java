@@ -136,11 +136,13 @@ public final class RenderExecutor {
             var origin = invocations.get(i).origin();
             for (var key : declarations.get(i).requires()) {
                 var provider = catalog.provider(key);
-                if (provider == null)
+                if (provider == null) {
+                    var alternatives = catalog.sameNameProviders(key);
+                    if (!alternatives.isEmpty())
+                        throw declarationFailure(failure, "requires", key, origin, alternatives.getFirst().value().origin(),
+                                RunCatalog.wrongContract(alternatives));
                     throw declarationFailure(failure, "requires", key, origin, null, "Missing declared provider");
-                if (provider.key().type() != key.type())
-                    throw declarationFailure(failure, "requires", key, origin, provider.origin(),
-                        "Provider's declared class " + provider.key().type().getName() + " has a different Class identity");
+                }
                 if (provider.origin() instanceof EntryOrigin ordinary && ordinary.position() >= i)
                     throw declarationFailure(failure, "requires", key, origin, provider.origin(),
                         "Declared provider must precede its consumer");

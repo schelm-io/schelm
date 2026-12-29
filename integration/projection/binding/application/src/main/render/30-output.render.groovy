@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+import io.schelm.binding.BindingNames
 import bindingfixture.supplier.Message
 import bindingfixture.supplier.RenderView
 import io.schelm.api.Application
 import io.schelm.projection.CanvasConstructor
 import io.schelm.renderexec.RunKey
 import io.schelm.renderscript.FromBinding
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Requires
 import io.schelm.manifests.kubernetes.configuration.ConfigMap
 
 @Requires RenderView view
@@ -22,7 +23,7 @@ assert applicationJar.name == 'projection-application-0.1.0.jar'
 assert applicationJar.parentFile == supplierJar.parentFile
 assert supplierJar.parentFile.parentFile.name == System.getProperty('canvas.fixture.packageDigest')
 assert view.application.is(model)
-@Requires(Requires.DEFAULT_NAME) Message primary
+@Requires(BindingNames.DEFAULT_NAME) Message primary
 assert view.message.is(primary)
 assert view.borrowed.is(view.message)
 @Requires('fixture/alternate') Message alternate
@@ -35,13 +36,17 @@ assert RunKey.forType(Map.Entry).name() == 'type-bin/6a6176612e7574696c2e4d61702
 
 def constructor = RenderView.getConstructor(Message, Application, Message)
 assert constructor.isAnnotationPresent(CanvasConstructor)
-assert constructor.parameters.every { !it.namePresent }
-assert constructor.parameters[0].getAnnotation(Requires).value() == 'fixture/alternate'
-assert constructor.parameters[0].getAnnotation(Requires).type().is(Message)
+assert constructor.parameters*.name == ['alternate', 'application', 'message']
+def alternateField = RenderView.getDeclaredField(constructor.parameters[0].name)
+def messageField = RenderView.getDeclaredField(constructor.parameters[2].name)
+assert alternateField.type.is(constructor.parameters[0].type)
+assert messageField.type.is(constructor.parameters[2].type)
+assert alternateField.getAnnotation(Requires).value() == 'fixture/alternate'
+assert alternateField.getAnnotation(Requires).type().is(Message)
 assert constructor.parameters[1].getAnnotation(FromBinding).value() == 'model'
-assert constructor.parameters[2].getAnnotation(Requires).value() == Requires.DEFAULT_NAME
-assert RenderView.getDeclaredField('message').isAnnotationPresent(Deprecated)
-assert !constructor.parameters[2].isAnnotationPresent(Deprecated)
+assert messageField.getAnnotation(Requires).value() == BindingNames.DEFAULT_NAME
+assert messageField.isAnnotationPresent(Deprecated)
+assert constructor.parameters.every { !it.isAnnotationPresent(Requires) && !it.isAnnotationPresent(Deprecated) }
 
 render(ConfigMap) {
     metadata { name 'projected' }

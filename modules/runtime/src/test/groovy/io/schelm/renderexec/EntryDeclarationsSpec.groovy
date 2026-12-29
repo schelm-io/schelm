@@ -17,7 +17,7 @@ class EntryDeclarationsSpec extends Specification {
         def catalog = new RendererCatalog([new RendererCatalog.Registration('script', ['.render.groovy'], renderer)])
         def selections = scripts.indices.collect { int i ->
             String path = "entry-${i}.render.groovy"
-            Files.writeString(directory.resolve(path), 'import io.schelm.renderscript.*\n' + scripts[i])
+            Files.writeString(directory.resolve(path), 'import io.schelm.binding.*; import io.schelm.renderscript.*\n' + scripts[i])
             new SourceSelection(root, path)
         }
         new RenderPlanner(catalog).plan(selections).prepare()
@@ -138,8 +138,31 @@ class EntryDeclarationsSpec extends Specification {
         script                                                            | reason
         '@Requires CharSequence other'                                    | 'Missing declared provider'
         "@Requires('fixture/primary') String other"                        | 'different Class identity'
-        "@Provides('fixture/primary') Integer other = 1"                   | 'Duplicate declared provider'
+        "@Provides('fixture/primary') CharSequence other = 'duplicate'"                   | 'Duplicate declared provider'
         '@Provides Integer other = 1'                                     | 'Duplicate declared provider'
+    }
+
+    def 'prepared and ordered publications can use the same name under distinct contracts'() {
+        given:
+        def events = []
+        def values = new PreparedValues('ledger', 'LedgerPreparer', [
+            value(new RunKey('shared', String), 'primary', 'string'),
+            value(new RunKey('shared', Integer), 7, 'integer')
+        ])
+        def plan = prepare('''
+            @Provides('shared') Long third = 41L
+        ''', '''
+            @Requires('shared') String first
+            @Requires('shared') Integer second
+            @Requires('shared') Long third
+            events.addAll([first, second, third])
+        ''')
+
+        when:
+        new RenderExecutor().execute(plan, [events: events], null, values)
+
+        then:
+        events == ['primary', 7, 41L]
     }
 
     def 'prepared values reject duplicate default and invalid objects at admission'() {
@@ -160,10 +183,10 @@ class EntryDeclarationsSpec extends Specification {
         supplied                                                                        | reason
         [value(RunKey.forType(Integer), 1, 'first'), value(RunKey.forType(Integer), 2, 'second')] | 'DUPLICATE_KEY'
         [value(new RunKey('fixture/value', Integer), 1, 'first'),
-         value(new RunKey('fixture/value', String), 'different type', 'second')]         | 'DUPLICATE_KEY'
+         value(new RunKey('fixture/value', Integer), 2, 'second')]                       | 'DUPLICATE_KEY'
         [value(RunKey.forType(Integer), null, 'empty')]                                   | 'NULL_VALUE'
         [value(RunKey.forType(Integer), 'wrong', 'incompatible')]                         | 'INCOMPATIBLE_VALUE'
-        [value(new RunKey('not-qualified', String), 'value', 'bad name')]                | 'INVALID_KEY'
+        [value(new RunKey('bad name', String), 'value', 'bad name')]                | 'INVALID_KEY'
     }
 
     private static PreparedValues.Value value(RunKey<?> key, Object value, String relationship) {

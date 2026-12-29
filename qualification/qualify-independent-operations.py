@@ -18,12 +18,13 @@ from jsonschema import Draft4Validator, Draft202012Validator
 ROOT = Path(__file__).resolve().parents[1]
 GROUP = "example.records"
 API = "records.AuditFacts"
+ENDPOINT_VIEW = "records.EndpointView"
 CONTRACT = "records.audit"
 ORDERS_VERSION = "2.0.0-rc.1"
 UPGRADE_VERSION = "2.0.0-rc.1"
 HEADER = "// SPDX-License-Identifier: Apache-2.0\n"
 APP_SCRIPT = """import io.schelm.manifests.kubernetes.configuration.ConfigMap
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Requires
 import records.AuditFacts
 
 @Requires('records/primary') AuditFacts primary
@@ -119,11 +120,18 @@ schelmPackage {{
     packageVersion = '{product["version"]}'
     def schema = [kind: '{product["kind"]}', id: '{product["id"]}', roots: [{role}: [type: '{root}']]]
 """
-        shared = f"['{CONTRACT}': [artifact: '{contract}', types: ['{API}']]]"
+        anchors = quoted(product.get("anchors", [API]))
+        shared = f"['{CONTRACT}': [artifact: '{contract}', types: [{anchors}]]]"
         if app:
-            build += f"""
+            declare_contract = product.get("declareContract", True)
+            if declare_contract:
+                build += f"""
     contractRequirements = {shared}
     contractCompileClasspath(configurations.compileClasspath)
+"""
+            else:
+                build += f"    project.dependencies.add('compileOnly', '{contract}')\n"
+            build += f"""
     schema.preparation = {preparation}
     schema.renderer = [script: [:]]
     schema.scripts = [directory: 'render', entries: ['records.render.groovy']]
@@ -138,7 +146,7 @@ schelmRender {{ ideGdsl = true }}
 """
             scripts = directory / "src/main/render"
             scripts.mkdir(parents=True)
-            (scripts / "records.render.groovy").write_text(HEADER + (APP_SCRIPT if joint else '''
+            (scripts / "records.render.groovy").write_text(HEADER + (APP_SCRIPT if joint and declare_contract else '''
 import io.schelm.manifests.kubernetes.configuration.ConfigMap
 String applicationName = model.name
 render(ConfigMap) { metadata { name applicationName } }
@@ -178,20 +186,22 @@ def run(args, label, *command, expected=0, contains=(), render_failure=True, env
     return result.stdout
 
 
-def app_source(audit):
+def app_source(audit, use_supplier=True):
     check = """
         AuditFacts archive = bindings.mount('records', 'records').require('audit', 'archive', null, AuditFacts)
         assert selected.facts.values().any { it.is(archive) }
         RecordsSupplier.checkArchive(archive)
 """ if audit else ""
+    supplier_import = "import records.supplier.RecordsSupplier" if use_supplier else ""
+    supplier_witness = f"assert RecordsSupplier.release() == '{'2.0' if audit else '1.0'}'" if use_supplier else ""
     return f"""package records.apps
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.*
 import io.schelm.renderer.AppOpPreparer
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 import jakarta.validation.constraints.NotBlank
 import records.AuditFacts
-import records.supplier.RecordsSupplier
+{supplier_import}
 
 @DSL class Orders extends Application {{
     @NotBlank String name
@@ -199,13 +209,13 @@ import records.supplier.RecordsSupplier
 
 final class Preparer implements AppOpPreparer<Orders, Environment> {{
     Object prepare(PackageMetadata metadata, Orders app, Environment selected, FactBindings bindings) {{
-        AuditFacts primary = bindings.require('database', 'database', null, AuditFacts)
+        AuditFacts primary = bindings.require('database', 'database', null, AuditFacts, 'orders.database')
         assert selected.facts.values().any {{ it.is(primary) }}
         assert primary.class.packageName == selected.class.packageName
         assert primary.class.protectionDomain.codeSource.location == selected.class.protectionDomain.codeSource.location
         assert AuditFacts.is(Class.forName(AuditFacts.name, false, Thread.currentThread().contextClassLoader))
         assert new File(AuditFacts.protectionDomain.codeSource.location.toURI()).name == 'records-contract-1.0.jar'
-        assert RecordsSupplier.release() == '{'2.0' if audit else '1.0'}'
+        {supplier_witness}
         {check}
         new Checked(primary)
     }}
@@ -221,23 +231,29 @@ final class Checked {{
 
 
 def ops_source(package, root, group, attribute, member):
+    aliased = package == "a1"
+    publication = "@Provides(type = AuditFacts, from = 'keys')\n" if aliased else ""
+    keys = "    List<String> keys\n" if aliased else ""
+    entry = (f"FactEntry.model(key, fact, ['{member}', key])" if aliased
+             else f"FactEntry.named(key, fact, ['{member}', key], AuditFacts)")
     return f"""package records.ops.{package}
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Key
 import jakarta.validation.constraints.NotBlank
 import io.schelm.api.*
+import io.schelm.binding.Provides
 import records.AuditFacts
 
-@DSL class Endpoint extends AuditFacts {{
+{publication}@DSL class Endpoint extends AuditFacts {{
     @Key String inventoryKey
-    @NotBlank String {attribute}
+{keys}    @NotBlank String {attribute}
 }}
 
 @DSL class {group} implements FactProvider {{
     Map<String, Endpoint> {member}
 
     Iterable<FactEntry> factEntries() {{
-        {member}.collect {{ key, fact -> new FactEntry(key, fact, ['{member}', key]) }}
+        {member}.collect {{ key, fact -> {entry} }}
     }}
 }}
 
@@ -251,18 +267,20 @@ import records.AuditFacts
 """
 
 
-def prepare_products(args):
-    def contract(attribute):
-        return f"""package records
+def contract_source(attribute):
+    return f"""package records
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.Fact
+interface EndpointView {{ String getHost() }}
 @DSL abstract class AuditFacts extends Fact {{
     abstract String get{attribute.capitalize()}()
 }}
 """
 
-    c1 = project(args, "records-contract", "1.0", contract("host"))
-    c2 = project(args, "records-contract", "2.0", contract("address"))
+
+def prepare_products(args):
+    c1 = project(args, "records-contract", "1.0", contract_source("host"))
+    c2 = project(args, "records-contract", "2.0", contract_source("address"))
     assert digest(c1.read_bytes()) != digest(c2.read_bytes())
     for version in ("1.0", "2.0"):
         audit = """
@@ -318,8 +336,73 @@ final class RecordsSupplier {{
     application["inventory-only"] = project(args, "inventory-only", ORDERS_VERSION, app_source(False),
                 [f"{GROUP}:records-supplier:1.0", f"{GROUP}:records-contract:1.0"],
                 definition("application", "orders", ORDERS_VERSION, "records.apps.Orders"), joint=False)
+    unadmitted = definition("application", "orders", ORDERS_VERSION, "records.apps.Orders")
+    unadmitted["declareContract"] = False
+    application["unadmitted"] = project(args, "unadmitted", ORDERS_VERSION, app_source(False, use_supplier=False),
+                                        product=unadmitted)
+    with ZipFile(application["unadmitted"]) as archive:
+        descriptor = yaml.safe_load(archive.read("package.yaml"))
+        assert not descriptor.get("requiresContracts")
+        assert not any("records-contract" in name for name in descriptor["jars"])
     reject_alternate_variant(args, c1)
     return application, operators, frozen
+
+
+def exercise_contract_admission(args, archived, thin):
+    """Run the same finished Application and Operator through both Engine layouts."""
+    app_info = definition("application", "orders", ORDERS_VERSION, "records.apps.Orders")
+    ops_info = definition("operator", "admission-ops", "1.0", "records.ops.a1.StandardStage")
+    for product in (app_info, ops_info):
+        product["anchors"] = [API, ENDPOINT_VIEW]
+    contract = f"{GROUP}:records-contract:1.0"
+    application_source = app_source(False, use_supplier=False).replace("import records.AuditFacts",
+        "import records.AuditFacts\nimport records.EndpointView").replace("        new Checked(primary)", """
+        switch (app.name) {
+            case 'built-in':
+                assert bindings.require('probe', 'unrelated', null, KafkaFacts, 'unrelated').is(selected.facts.unrelated)
+                break
+            case 'matched-interface':
+                assert !Fact.isAssignableFrom(EndpointView)
+                assert EndpointView.is(Class.forName(EndpointView.name, false, Thread.currentThread().contextClassLoader))
+                assert EndpointView.protectionDomain.codeSource.location == AuditFacts.protectionDomain.codeSource.location
+                assert bindings.require('probe', 'database', null, EndpointView, 'orders.database').is(primary)
+                break
+            case 'shaded-dependency':
+                assert selected.factInventory(null).advertising(GroovyObject).any { it.fact().is(primary) }
+                bindings.require('probe', 'database', null, GroovyObject, 'orders.database')
+                break
+            case 'jdk':
+                assert selected.factInventory(null).advertising(Object).any { it.fact().is(primary) }
+                bindings.require('probe', 'database', null, Object, 'orders.database')
+                break
+        }
+        new Checked(primary)""")
+    operator_source = ops_source("a1", "StandardStage", "Databases", "host", "databases").replace(
+        "import records.AuditFacts", "import records.AuditFacts\nimport records.EndpointView").replace(
+        "@DSL class Endpoint extends AuditFacts", """@Provides(type = EndpointView, from = 'keys')
+@Provides(type = GroovyObject, from = 'keys')
+@Provides(type = Object, from = 'keys')
+@DSL class Endpoint extends AuditFacts implements EndpointView""")
+    application = project(args, "admission-app", ORDERS_VERSION, application_source, [contract], app_info)
+    operator = project(args, "admission-operator", "1.0", operator_source, [contract], ops_info)
+    for layout, launcher in (("archived", archived), ("separate", thin)):
+        checkout = checkout_for(args, f"admission-{layout}", application, (operator, ops_info, "databases"))
+        write_yaml(checkout / "assignments/orders-test.yaml", {"roles": {}})
+        selection = ("--deployment", "orders", "-e", "test")
+        run(args, f"admission-{layout}-resolve", launcher, "resolve", checkout, "--deployment", "orders")
+        for case, rejected in [("built-in", None), ("matched-interface", None),
+                               ("shaded-dependency", "groovy.lang.GroovyObject"), ("jdk", "java.lang.Object")]:
+            write_yaml(checkout / "models/orders.yaml", dict(version=ORDERS_VERSION, name=case))
+            label = f"admission-{layout}-{case}"
+            output = checkout / "published/orders"
+            if rejected is None:
+                run(args, label, launcher, "render", checkout, *selection)
+                assert yaml.safe_load((output / "application.yaml").read_text())["data"]["host"] == "primary.test.internal"
+            else:
+                before = read_tree(output)
+                run(args, label, launcher, "render", checkout, *selection, expected=5,
+                    contains=("APP_OP_PREPARATION", "UNADMITTED_CONTRACT", rejected))
+                assert read_tree(output) == before
 
 
 def reject_alternate_variant(args, original):
@@ -385,6 +468,9 @@ def install_file(checkout, artifact):
 
 def stage_document(stage, member, upgrade=False):
     facts = dict(primary=dict(host=f"primary.{stage}.internal"), audit=dict(host=f"archive.{stage}.internal"))
+    if member == "databases":
+        facts["primary"]["keys"] = ["orders.database", "billing.database"]
+        facts["audit"]["keys"] = ["orders.audit"]
     first = {"primary": facts.pop("primary")} if upgrade else facts
     result = dict(inventory={member: first}, unrelated=dict(clusterName="unrelated"))
     if upgrade:
@@ -412,7 +498,7 @@ def checkout_for(args, name, app, operator, billing=None):
         assignments = {}
         for stage in ("test", "prod"):
             assignments[stage] = f"assignments/{identity}-{stage}.yaml"
-            roles = {"database": "primary"}
+            roles = {} if member == "databases" else {"database": "primary"}
             if identity == "orders":
                 roles["records.audit"] = "audit"
             write_yaml(checkout / assignments[stage], {"roles": roles})
@@ -436,6 +522,9 @@ def build_typed_operator(args, c1):
     }
     info["overrides"] = ["registryBasePath", "archivePolicy"]
     source = ops_source("typed", "RegionStage", "RegionalServices", "host", "regional")
+    source = source.replace("@DSL class Endpoint", "@Provides(type = AuditFacts, from = 'inventoryKey')\n@DSL class Endpoint")
+    source = source.replace("FactEntry.named(key, fact, ['regional', key], AuditFacts)",
+                            "FactEntry.model(key, fact, ['regional', key])")
     source = source.replace("import com.blackbuild.klum.ast.DSL", """import com.blackbuild.klum.ast.*
 import java.security.MessageDigest""")
     source = source.replace("    KafkaFacts unrelated", """    KafkaFacts unrelated
@@ -1052,7 +1141,7 @@ def exercise(args, cli, apps, operators, frozen):
                     ("wrong", {"database": "primary", "records.audit": "unrelated"}, original, "WRONG_TYPE"),
                     ("pair-rule", {"database": "primary", "records.audit": "primary"}, original, "APP_OP_PREPARATION"),
                     ("duplicates", {"database": "primary", "records.audit": "audit"},
-                     dict(original, local={"databases": {"primary": {"host": "other.test"}}}), "Duplicate Fact key")]:
+                     dict(original, local={"databases": {"primary": {"host": "other.test", "keys": ["other"]}}}), "Duplicate Fact key")]:
                 write_yaml(assignment, {"roles": roles})
                 write_yaml(source, document)
                 origins = ("#/inventory/databases/primary", "#/local/databases/primary") if label == "duplicates" else ()
@@ -1099,6 +1188,11 @@ def exercise(args, cli, apps, operators, frozen):
     assert (old / "published/billing/application.yaml").read_bytes() == (
         args.output / "a2/published/billing/application.yaml").read_bytes()
     assert apps["orders"].read_bytes() == frozen
+    unadmitted = checkout_for(args, "unadmitted-contract", apps["unadmitted"], operators["b1"])
+    run(args, "unadmitted-contract-resolve", cli, "resolve", unadmitted, "--deployment", "orders")
+    run(args, "unadmitted-contract-render", cli, "render", unadmitted, "--deployment", "orders", "-e", "test",
+        expected=5, contains=("APP_OP_PREPARATION", "UNADMITTED_CONTRACT", API))
+    assert not list((unadmitted / "published").rglob("*.yaml"))
     zero = checkout_for(args, "zero-consumers", apps["inventory-only"], operators["b1"])
     deployment = zero / "deployments/orders/schelm.yaml"
     config = yaml.safe_load(deployment.read_text())
@@ -1181,6 +1275,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("engine")
     parser.add_argument("manifests")
+    parser.add_argument("--thin-cli", type=Path, help="Also test Operations admission with the separate-JAR CLI")
     parser.add_argument("--typed-files-from", type=Path,
                         help="Replay only the typed-files layer against a retained parent control checkout")
     args = parser.parse_args()
@@ -1194,6 +1289,8 @@ def main():
     c1 = args.repository.joinpath(*GROUP.split("."), "records-contract/1.0/records-contract-1.0.jar")
     if args.typed_files_from is None:
         apps, operators, frozen = prepare_products(args)
+        if args.thin_cli is not None:
+            exercise_contract_admission(args, launcher, args.thin_cli.resolve())
         exercise(args, launcher, apps, operators, frozen)
         equivalent = {stage: (args.output / f"a1-{stage}.yaml").read_bytes() for stage in ("test", "prod")}
     else:

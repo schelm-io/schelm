@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderscript
 
-import io.schelm.projection.CanvasConstructor
+import io.schelm.binding.Requires
+import io.schelm.binding.BindingNames
+import io.schelm.projection.Canvas
+import io.schelm.projection.From
+import io.schelm.projection.Donor
 import io.schelm.renderexec.EntryExecution
 import io.schelm.renderexec.ExecutionContext
 import io.schelm.renderexec.PreparedExecution
@@ -17,6 +21,7 @@ import io.schelm.renderplan.RendererCatalog
 import io.schelm.renderplan.SourceSelection
 import io.schelm.renderscript.fixtures.DatabaseProvider
 import io.schelm.renderscript.fixtures.DatabaseProvider.DatabaseDetails
+import io.schelm.renderscript.fixtures.MisplacedRequiresCanvas
 import java.nio.file.Files
 import java.nio.file.Path
 import org.codehaus.groovy.control.MultipleCompilationErrorsException
@@ -35,7 +40,7 @@ class ProvidesSpec extends Specification {
         def runtime = new GroovyScriptRenderer(getClass().classLoader, new TargetCatalog([]), helpers)
         def registrations = [new RendererCatalog.Registration('script', ['.render.groovy'], runtime)]
         def root = new InputRoot('selected', directory)
-        Files.writeString(directory.resolve('entry.render.groovy'), 'import io.schelm.renderscript.*; import io.schelm.projection.Project\n' + script)
+        Files.writeString(directory.resolve('entry.render.groovy'), 'import io.schelm.binding.*; import io.schelm.renderscript.*; import io.schelm.projection.Project\n' + script)
         def entries = [new SourceSelection(root, 'entry.render.groovy')]
         if (key != null) {
             FileRenderer host = { entry, preparation ->
@@ -299,7 +304,7 @@ class ProvidesSpec extends Specification {
         List events = []
         def plan = prepare("""
             import ${canvas.canonicalName}
-            @Requires(value = Requires.DEFAULT_NAME, type = ${contractName}.class) ${receiver} input
+            @Requires(value = BindingNames.DEFAULT_NAME, type = ${contractName}.class) ${receiver} input
             events.add(input)
             @Project ${canvas.simpleName} projected
             events.add(projected.value)
@@ -326,7 +331,7 @@ class ProvidesSpec extends Specification {
         given:
         List events = []
         def plan = prepare("""
-            @Provides(value = Requires.DEFAULT_NAME, type = ${contractName}.class) ${local} output = value
+            @Provides(value = BindingNames.DEFAULT_NAME, type = ${contractName}.class) ${local} output = value
         """, RunKey.forType(contract))
 
         when:
@@ -365,7 +370,26 @@ class ProvidesSpec extends Specification {
         where:
         canvas           | diagnostic
         NarrowCanvas     | 'of type java.lang.String cannot accept shared contract java.lang.CharSequence'
-        EmptyNamedCanvas | 'Expected a qualified key name'
+        EmptyNamedCanvas | 'expected a qualified key name'
+    }
+
+    def 'a Requires annotation on a Script Canvas constructor parameter fails admission'() {
+        given:
+        List<String> events = []
+        def plan = prepare("""
+            import ${MisplacedRequiresCanvas.name}
+            @Project MisplacedRequiresCanvas view
+            events << 'body'
+        """)
+
+        when:
+        new RenderExecutor().execute(plan, [source: 'from binding', events: events])
+
+        then:
+        def failure = thrown(RenderExecutionException)
+        failure.phase() == DECLARATION
+        failure.cause.message.contains('must declare @Requires on its Canvas donor field')
+        events.empty
     }
 
     def 'each reached Canvas site constructs at its declaration from current references on every invocation'() {
@@ -568,6 +592,12 @@ class ProvidesSpec extends Specification {
             this.events = events
             this.failure = failure
         }
+
+        boolean construct(boolean canFail) {
+            events << 'construct'
+            if (canFail && failure) throw failure
+            true
+        }
     }
 
     static final class DatabaseInput {
@@ -580,13 +610,9 @@ class ProvidesSpec extends Specification {
         }
     }
 
+    @Canvas
     static final class DatabaseCanvas implements DatabaseProvider {
-        final DatabaseInput source
-
-        @CanvasConstructor
-        DatabaseCanvas(@FromBinding('source') DatabaseInput source) {
-            this.source = source
-        }
+        @FromBinding('source') DatabaseInput source
 
         @Override DatabaseDetails getDatabaseDetails() {
             source.events << 'getter'
@@ -594,61 +620,51 @@ class ProvidesSpec extends Specification {
         }
     }
 
+    @Canvas
     static final class TrackedCanvas {
-        final ModelInput model
-        final String value
+        @FromBinding('model') ModelInput model
+        @Donor @Requires String value
 
-        @CanvasConstructor
-        TrackedCanvas(@FromBinding('model') ModelInput model, @Requires String value) {
-            this.model = model
-            this.value = value
-            model.events << 'construct'
-        }
+        @From({ model.construct(false) })
+        boolean constructed
     }
 
+    @Canvas
     static final class BindingCanvas {
-        final ModelInput model
+        @FromBinding('model') ModelInput model
 
-        @CanvasConstructor
-        BindingCanvas(@FromBinding('model') ModelInput model) {
-            this.model = model
-            model.events << 'construct'
-            if (model.failure) throw model.failure
-        }
+        @From({ model.construct(true) })
+        boolean constructed
     }
 
+    @Canvas
     static final class WideCanvas {
-        final CharSequence value
-        @CanvasConstructor
-        WideCanvas(@Requires(type = String) CharSequence value) { this.value = value }
+        @Donor @Requires(type = String) CharSequence value
     }
 
+    @Canvas
     static final class InterfaceCanvas {
-        final Object value
-        @CanvasConstructor
-        InterfaceCanvas(@Requires(value = Requires.DEFAULT_NAME, type = CharSequence) Object value) { this.value = value }
+        @Donor @Requires(value = BindingNames.DEFAULT_NAME, type = CharSequence) Object value
     }
 
+    @Canvas
     static final class ArrayCanvas {
-        final Object[] value
-        @CanvasConstructor
-        ArrayCanvas(@Requires(type = String[].class) Object[] value) { this.value = value }
+        @Donor @Requires(type = String[].class) Object[] value
     }
 
+    @Canvas
     static final class ObjectCanvas {
-        final Object value
-        @CanvasConstructor
-        ObjectCanvas(@Requires(type = String[].class) Object value) { this.value = value }
+        @Donor @Requires(type = String[].class) Object value
     }
 
+    @Canvas
     static final class NarrowCanvas {
-        @CanvasConstructor
-        NarrowCanvas(@Requires(type = CharSequence) String value) {}
+        @Donor @Requires(type = CharSequence) String value
     }
 
+    @Canvas
     static final class EmptyNamedCanvas {
-        @CanvasConstructor
-        EmptyNamedCanvas(@Requires('') String value) {}
+        @Donor @Requires('') String value
     }
 
     def 'an early return before the provided declaration leaves its promise unmet'() {
@@ -694,9 +710,11 @@ class ProvidesSpec extends Specification {
         'Requires loop arg'   | "for (@Requires String value in ['a']) {}"                                    | 2    | 'top-level RenderScript local'
         'manual generated API' | "super.stageProvidedValue(null, 'a')"                                      | 2    | 'instead of the Script shared-value API'
         'manual base API'     | "RenderScript.readRequiredValue(this, null)"                               | 2    | 'instead of the Script shared-value API'
+        'dynamic Requires'     | "@Requires(from = 'key') String value"                                              | 2    | 'require a static key'
+        'dynamic Provides'     | "@Provides(from = 'keys') String value = 'a'"                                      | 2    | 'require a static key'
         'empty required name' | "@Requires('') String value"                                                | 2    | 'Expected a qualified shared key name'
         'narrow provider array contract' | "@Provides(type = String[].class) Object[] value = null"            | 2    | 'is not assignable to shared contract'
-        'invalid name'         | "@Provides('short') String value = 'a'"                                      | 2    | 'Expected a qualified shared key name'
+        'invalid name'         | "@Provides('bad key') String value = 'a'"                                      | 2    | 'Expected a qualified shared key name'
         'incompatible type'    | "@Provides(type = String) CharSequence value = 'a'"                          | 2    | 'is not assignable to shared contract java.lang.String'
         'primitive'            | "@Provides int value = 2"                                                   | 2    | 'require reference types'
         'dynamic local'        | "@Provides def value = 'a'"                                                 | 2    | 'single explicitly typed local'
@@ -707,7 +725,7 @@ class ProvidesSpec extends Specification {
     def 'selected entry lowering does not rewrite a captured helper class'() {
         given:
         Files.writeString(directory.resolve('Helper.groovy'), '''
-            import io.schelm.renderscript.Provides
+            import io.schelm.binding.Provides
             import io.schelm.projection.Project
 
             class Helper {

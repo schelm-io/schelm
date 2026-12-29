@@ -4,6 +4,7 @@ import com.blackbuild.klum.ast.Field
 import com.blackbuild.klum.ast.FieldType
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import io.schelm.api.*
+import io.schelm.binding.Provides
 
 /** Separately compiled Schema author and ordinary Java consumer share the published contract. */
 class DomainConsumer {
@@ -17,6 +18,10 @@ class DomainConsumer {
         ApiRendererConsumer.verifyDomains(app, source.messaging)
         assert KlumObjectSupport.of(source.messaging).constructionPath == provenance
         assert KafkaNames.resolve(source.messaging, ConsumerEnvironment.Create.With('test') {}, selected, 'consumer') == [audit: 'consumer-audit']
+        def database = ConsumerPostgres.Create.With(host: 'pg.consumer', keys: ['consumer.database', 'alias'])
+        def inventory = FactInventory.collect('inventory/primary.database.yaml', [FactEntry.model('primary', database, [])])
+        def environment = ModelFileLoader.fromMap(ConsumerEnvironment, [:], 'stages/test.yaml', 'test', [externalFacts: inventory])
+        BindingConsumer.verify(environment, database)
         ApiRendererConsumer.main(args)
         println 'Published DomainProvider Schema/Java consumer passed'
     }
@@ -44,3 +49,10 @@ class ConsumerApplication extends Application {
 
 @DSL
 class ConsumerEnvironment extends Environment {}
+
+
+@DSL
+@Provides(type = PostgresFacts, from = 'keys')
+class ConsumerPostgres extends PostgresFacts {
+    List<String> keys
+}

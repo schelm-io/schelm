@@ -7,7 +7,7 @@ import io.schelm.renderer.AppOpPreparer
 import io.schelm.renderer.AppOpProvider
 import io.schelm.renderexec.PreparedValues
 import io.schelm.renderexec.RunKey
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 

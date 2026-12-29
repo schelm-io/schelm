@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderexec;
 
+import io.schelm.binding.BindingIndex;
 import io.schelm.renderexec.RenderExecutionException.EntryOrigin;
 import io.schelm.renderexec.RenderExecutionException.PreparationOrigin;
 import io.schelm.renderexec.RenderExecutionException.ValueOrigin;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.List;
 
 /** Owner-thread state for one traversal of the prepared plan. */
@@ -33,8 +32,8 @@ final class RunCatalog {
     record Provider(RunKey<?> key, ValueOrigin origin) {}
 
     private final Thread owner = Thread.currentThread();
-    private final Map<String, Provider> providers = new HashMap<>();
-    private final Map<String, Slot> slots = new HashMap<>();
+    private final BindingIndex<Provider> providers = new BindingIndex<>(BindingIndex.Scope.RENDER);
+    private final BindingIndex<Slot> slots = new BindingIndex<>(BindingIndex.Scope.RENDER);
     private final Deque<Slot> constructing = new ArrayDeque<>();
     private final ExecutionFailure failure;
 
@@ -46,16 +45,24 @@ final class RunCatalog {
                 declare(value.key(), origin);
                 var slot = new Slot(value.key(), origin, State.READY);
                 slot.value = value.value();
-                slots.put(value.key().name(), slot);
+                slots.putIfAbsent(value.key(), slot);
             }
         }
     }
 
     Provider declare(RunKey<?> key, ValueOrigin origin) {
-        return providers.putIfAbsent(key.name(), new Provider(key, origin));
+        return providers.putIfAbsent(key, new Provider(key, origin));
     }
 
-    Provider provider(RunKey<?> key) { return providers.get(key.name()); }
+    Provider provider(RunKey<?> key) { return providers.get(key); }
+
+    List<BindingIndex.Candidate<Provider>> sameNameProviders(RunKey<?> key) { return providers.named(key.name()); }
+
+    static String wrongContract(List<? extends BindingIndex.Candidate<?>> candidates) {
+        var contracts = candidates.stream().limit(4).map(candidate -> candidate.address().contract().getName()).toList();
+        String detail = "Provider's declared class " + contracts.getFirst() + " has a different Class identity";
+        return candidates.size() == 1 ? detail : detail + "; available contracts " + contracts;
+    }
 
     boolean onOwnerThread() { return Thread.currentThread() == owner; }
 
@@ -67,7 +74,7 @@ final class RunCatalog {
     void verifyProvided(RunValues active, List<RunKey<?>> promised) {
         failure.verifySuccess();
         for (var key : promised) {
-            if (!slots.containsKey(key.name()))
+            if (slots.get(key) == null)
                 throw active.reject("provides", key, null, active.origin(), "Promised value was not registered", null);
         }
     }
@@ -96,16 +103,13 @@ final class RunCatalog {
 
     private Slot register(RunValues active, String operation, RunKey<?> key, State state) {
         validateKey(active, operation, key);
-        var provider = providers.get(key.name());
+        var provider = providers.get(key);
         if (provider != null) {
             if (!provider.origin().equals(active.origin()))
                 throw active.reject(operation, key, null, provider.origin(), "Only the declaring provider may register this key", null);
-            if (provider.key().type() != key.type())
-                throw active.reject(operation, key, null, provider.origin(),
-                    "Declared class " + provider.key().type().getName() + " has a different Class identity", null);
         }
         var slot = new Slot(key, active.origin(), state);
-        var previous = slots.putIfAbsent(key.name(), slot);
+        var previous = slots.putIfAbsent(key, slot);
         if (previous != null)
             throw active.reject(operation, key, previous.registration, providerOrigin(key),
                 "Duplicate registration; already declared as " + previous.key.type().getName(), null);
@@ -114,11 +118,15 @@ final class RunCatalog {
 
     private Slot lookup(RunValues active, String operation, RunKey<?> key) {
         validateKey(active, operation, key);
-        var slot = slots.get(key.name());
-        if (slot == null) throw active.reject(operation, key, null, providerOrigin(key), "Value is unregistered", null);
-        if (slot.key.type() != key.type())
-            throw active.reject(operation, key, slot.registration, providerOrigin(key),
-                "Declared class " + slot.key.type().getName() + " has a different Class identity", null);
+        var slot = slots.get(key);
+        if (slot == null) {
+            ValueOrigin provider = providerOrigin(key);
+            var alternatives = provider == null ? slots.named(key.name()) : List.<BindingIndex.Candidate<Slot>>of();
+            if (!alternatives.isEmpty())
+                throw active.reject(operation, key, alternatives.getFirst().value().registration,
+                        null, wrongContract(alternatives), null);
+            throw active.reject(operation, key, null, provider, "Value is unregistered", null);
+        }
         return slot;
     }
 
@@ -129,7 +137,7 @@ final class RunCatalog {
     }
 
     private ValueOrigin providerOrigin(RunKey<?> key) {
-        var provider = providers.get(key.name());
+        var provider = providers.get(key);
         return provider == null ? null : provider.origin();
     }
 

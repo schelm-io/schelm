@@ -28,7 +28,7 @@ class RunValuesSpec extends Specification {
 
     private static RunKey<String> stringKey(String name = 'test/text') { new RunKey<>(name, String) }
 
-    def 'a shared value name requires multiple nonempty ASCII segments'() {
+    def 'a shared value name accepts bounded nonempty ASCII segments'() {
         expect:
         RunKey.isQualifiedName(name) == accepted
 
@@ -36,7 +36,7 @@ class RunValuesSpec extends Specification {
         name                       | accepted
         'Team-1/model.v2/item_3'    | true
         '1/2'                      | true
-        'Team-1'                   | false
+        'Team-1'                   | true
         '/model'                   | false
         'Team/model/'              | false
         'Team//model'              | false
@@ -114,14 +114,13 @@ class RunValuesSpec extends Specification {
                     case 'missing': s.require(key); break
                     case 'null key': s.require(null); break
                     case 'missing name': s.require(new RunKey<>(null, String)); break
-                    case 'invalid name': s.value(stringKey('noNamespace'), 'ready'); break
+                    case 'invalid name': s.value(stringKey('bad name'), 'ready'); break
                     case 'null type': s.value(new RunKey<>('test/null', null), 'ready'); break
                     case 'primitive': s.value(new RunKey<>('test/primitive', Integer.TYPE), 1); break
                     case 'null value': s.value(key, null); break
                     case 'raw value': s.value(key, 1); break
                     case 'null factory': s.lazy(key, null); break
                     case 'duplicate': s.value(key, 'ready'); s.value(key, 'again'); break
-                    case 'duplicate wrong type': s.value(key, 'ready'); s.value(wrong, 1); break
                     case 'wrong read type': s.value(key, 'ready'); s.require(wrong); break
                 }
             } catch (RenderExecutionException failure) {
@@ -151,7 +150,6 @@ class RunValuesSpec extends Specification {
         'raw value'                | 'received java.lang.Integer'
         'null factory'             | 'Factory is null'
         'duplicate'                | 'Duplicate registration'
-        'duplicate wrong type'     | 'Duplicate registration'
         'wrong read type'          | 'different Class identity'
     }
 
@@ -339,11 +337,11 @@ class RunValuesSpec extends Specification {
         def source = new InputRoot('original', directory)
         Files.writeString(directory.resolve('Adhoc.groovy'), 'class Adhoc {}')
         Files.writeString(directory.resolve('first.render.groovy'), '''
-            import io.schelm.renderscript.Provides
+            import io.schelm.binding.Provides
             @Provides('test/helper') Adhoc output = new Adhoc()
         ''')
         Files.writeString(directory.resolve('second.render.groovy'), '''
-            import io.schelm.renderscript.Requires
+            import io.schelm.binding.Requires
             @Requires('test/helper') Adhoc input
         ''')
         def renderer = new GroovyScriptRenderer(getClass().classLoader, new TargetCatalog([]), ['Adhoc.groovy'])

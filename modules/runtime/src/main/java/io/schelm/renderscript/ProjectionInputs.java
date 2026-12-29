@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderscript;
 
+import io.schelm.binding.BindingNames;
+import io.schelm.binding.ProvisionDeclarations;
+import io.schelm.binding.Requires;
+import io.schelm.projection.Donor;
 import groovy.lang.Binding;
 import io.schelm.projection.CanvasConstructor;
 import io.schelm.renderexec.RunKey;
 import io.schelm.renderexec.RunValues;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -26,7 +32,7 @@ final class ProjectionInputs {
 
     private final Constructor<?> constructor;
     private final List<Input> inputs;
-    private final List<ProvidedMethods.Provision<?>> provisions;
+    private final List<ProvisionDeclarations.Declaration> provisions;
 
     ProjectionInputs(Class<?> type) {
         var declared = type.getDeclaredConstructors();
@@ -37,9 +43,23 @@ final class ProjectionInputs {
         }
         constructor = declared[0];
         var ordered = new ArrayList<Input>();
+        var mapped = new HashSet<Field>();
         for (var parameter : constructor.getParameters()) {
-            var binding = parameter.getAnnotation(FromBinding.class);
-            var requires = parameter.getAnnotation(Requires.class);
+            if (parameter.isAnnotationPresent(Requires.class))
+                throw new IllegalArgumentException(type.getName() + " must declare @Requires on its Canvas donor field");
+            Field field;
+            try {
+                field = type.getDeclaredField(parameter.getName());
+            } catch (NoSuchFieldException failure) {
+                throw new IllegalArgumentException(type.getName() + " requires retained Canvas donor parameter names");
+            }
+            if (!parameter.isNamePresent() || field.getType() != parameter.getType()
+                    || Modifier.isStatic(field.getModifiers()) || !mapped.add(field)
+                    || !(field.isAnnotationPresent(Donor.class) || field.isAnnotationPresent(FromBinding.class))) {
+                throw new IllegalArgumentException(type.getName() + " has an invalid Canvas donor field mapping");
+            }
+            var binding = field.getAnnotation(FromBinding.class);
+            var requires = field.getAnnotation(Requires.class);
             if ((binding == null) == (requires == null)) {
                 throw new IllegalArgumentException(type.getName() + " donor argument " + (ordered.size() + 1)
                         + " requires exactly one @FromBinding or @Requires");
@@ -48,22 +68,32 @@ final class ProjectionInputs {
             if (binding != null) {
                 ordered.add(new Input(donorType, binding.value(), null));
             } else {
+                if (!requires.from().equals(BindingNames.NO_SELECTOR))
+                    throw new IllegalArgumentException(type.getName() + " Script Canvas donor requires a static key");
                 var contract = requires.type() == Void.class ? donorType : requires.type();
                 if (contract.isPrimitive() || !donorType.isAssignableFrom(contract)) {
                     throw new IllegalArgumentException(type.getName() + " donor argument " + (ordered.size() + 1)
                         + " of type " + donorType.getName() + " cannot accept shared contract " + contract.getName());
                 }
-                var key = requires.value().equals(Requires.DEFAULT_NAME)
-                        ? RunKey.forType(contract)
-                        : new RunKey<>(requires.value(), contract);
+                boolean defaultName = requires.value().equals(BindingNames.DEFAULT_NAME);
+                if (!defaultName && !RunKey.isQualifiedName(requires.value()))
+                    throw new IllegalArgumentException(type.getName() + " donor argument " + (ordered.size() + 1)
+                            + " expected a qualified key name");
+                var key = defaultName ? RunKey.forType(contract) : new RunKey<>(requires.value(), contract);
                 ordered.add(new Input(donorType, null, key));
             }
         }
+        for (var field : type.getDeclaredFields()) {
+            if ((field.isAnnotationPresent(Requires.class) || field.isAnnotationPresent(FromBinding.class)
+                    || field.isAnnotationPresent(Donor.class)) && !mapped.contains(field))
+                throw new IllegalArgumentException(type.getName() + " has an unmapped Canvas donor field: " + field.getName());
+        }
         inputs = List.copyOf(ordered);
-        provisions = ProvidedMethods.forType(type);
+        provisions = ProvisionDeclarations.getters(type);
+        provisions.forEach(ProvisionDeclarations.Declaration::staticKey);
     }
 
-    List<ProvidedMethods.Provision<?>> provisions() { return provisions; }
+    List<ProvisionDeclarations.Declaration> provisions() { return provisions; }
 
     void declare(Binding binding, Set<RunKey<?>> requires) {
         for (var input : inputs) {

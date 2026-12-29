@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderscript;
 
+import io.schelm.binding.BindingNames;
+import io.schelm.binding.Provides;
+import io.schelm.binding.Requires;
 import io.schelm.projection.Canvas;
 import io.schelm.projection.CanvasConstructor;
 import io.schelm.projection.Project;
@@ -332,6 +335,14 @@ final class RenderScriptDeclarations {
     }
 
     private static Key key(SourceUnit source, AnnotationNode annotation, ClassNode local) {
+        Expression selector = annotation.getMember("from");
+        if (selector != null) {
+            Expression folded = transformInlineConstants(selector, ClassHelper.STRING_TYPE);
+            if (!(folded instanceof ConstantExpression constant) || !BindingNames.NO_SELECTOR.equals(constant.getValue())) {
+                error(source, selector, "RenderScript declarations require a static key");
+                return null;
+            }
+        }
         String name = null;
         Expression suppliedName = annotation.getMember("value");
         if (suppliedName != null) {
@@ -340,7 +351,7 @@ final class RenderScriptDeclarations {
                 error(source, suppliedName, "Expected a qualified shared key name");
                 return null;
             }
-            if (!Requires.DEFAULT_NAME.equals(value)) {
+            if (!BindingNames.DEFAULT_NAME.equals(value)) {
                 if (!RunKey.isQualifiedName(value)) {
                     error(source, suppliedName, "Expected a qualified shared key name");
                     return null;
