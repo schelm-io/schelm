@@ -8,7 +8,10 @@ dependencyResolutionManagement {
                     url = uri(providers.gradleProperty('klumCliRepository').get())
                 }
             }
-            filter { includeGroup 'io.schelm' }
+            filter {
+                includeGroup 'io.schelm'
+                includeGroup 'example.echo'
+            }
         }
         mavenCentral()
     }

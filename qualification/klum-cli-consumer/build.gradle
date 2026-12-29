@@ -13,6 +13,7 @@ java {
 }
 
 application {
+    applicationName = 'word-tool'
     mainClass = 'example.echo.EchoCli'
 }
 
@@ -27,16 +28,24 @@ configurations.standaloneImplementation.extendsFrom(configurations.implementatio
 dependencyLocking { ignoredDependencies.add('io.schelm:klum-cli') }
 
 def candidate = providers.gradleProperty('klumCliVersion').get()
-def stagedJar = file("${providers.gradleProperty('klumCliRepository').get()}/io/schelm/klum-cli/${candidate}/klum-cli-${candidate}.jar")
+def repository = file(providers.gradleProperty('klumCliRepository').get())
+def stagedJar = new File(repository, "io/schelm/klum-cli/${candidate}/klum-cli-${candidate}.jar")
+def schemaJar = new File(repository, 'example/echo/echo-schema/1/echo-schema-1.jar')
+def launcherJar = tasks.named('jar', Jar)
+
 dependencies {
     implementation "io.schelm:klum-cli:$candidate"
+    implementation 'example.echo:echo-schema:1'
     implementation 'org.apache.groovy:groovy:5.1.3'
-    compileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-rc.1'
 
-    callableImplementation sourceSets.main.output
-    standaloneImplementation sourceSets.main.output
+    callableImplementation files(launcherJar)
+    standaloneImplementation files(launcherJar)
     standaloneImplementation 'org.slf4j:jul-to-slf4j:2.0.20'
     standaloneImplementation 'ch.qos.logback:logback-classic:1.6.8'
+}
+
+def sha256 = { File artifact ->
+    MessageDigest.getInstance('SHA-256').digest(artifact.bytes).encodeHex().toString()
 }
 
 def callableCheck = tasks.register('verifyCallable', JavaExec) {
@@ -55,7 +64,10 @@ def callableCheck = tasks.register('verifyCallable', JavaExec) {
         def picocli = runtime.find { it.id.componentIdentifier instanceof ModuleComponentIdentifier &&
                 it.id.componentIdentifier.group == 'info.picocli' && it.id.componentIdentifier.module == 'picocli' }
         assert picocli != null
-        systemProperty 'klumCli.jarSha256', MessageDigest.getInstance('SHA-256').digest(stagedJar.bytes).encodeHex().toString()
+        assert runtime.every { !it.file.name.contains('anno-docimal-global-ast') && !it.file.name.contains('klum-ast-4.') }
+        systemProperty 'klumCli.jarSha256', sha256(stagedJar)
+        systemProperty 'echoSchema.jarSha256', sha256(schemaJar)
+        systemProperty 'echoLauncher.jarSha256', sha256(launcherJar.get().archiveFile.get().asFile)
         println "Callable runtime: ${product.first().id.componentIdentifier.displayName}, ${picocli.id.componentIdentifier.displayName}"
     }
 }
@@ -69,15 +81,40 @@ def standaloneCheck = tasks.register('verifyLogging', JavaExec) {
         jvmArgs "-javaagent:${file(coverageAgent.get())}=destfile=${data},append=false,includes=com.blackbuild.klum.cli.logging.*"
     }
 }
-def launcherCheck = tasks.register('verifyLauncher', JavaExec) {
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = application.mainClass
-    args 'echo', 'finished', 'library', '-a', '-s', '!', '--suffix=?'
-    def output = new ByteArrayOutputStream()
-    standardOutput = output
-    doLast {
-        assert output.toString('UTF-8').readLines() == ['FINISHED LIBRARY!?']
-        println 'Finished KlumCLI launcher ran the ordered collection command'
+def install = tasks.named('installDist', Sync)
+def launcherCheck = tasks.register('verifyLauncher')
+[
+    [name: 'Echo', argv: ['echo', 'finished', 'library', '-a', '-s', '!', '--suffix=?'],
+     status: 0, out: ['FINISHED LIBRARY!?'], err: []],
+    [name: 'Status', argv: ['--label=', 'status'],
+     status: 7, out: ['status . false [] local'], err: []],
+    [name: 'StatusAlias', argv: ['st', '--label='],
+     status: 7, out: ['status . false [] local'], err: []],
+    [name: 'InspectAlias', argv: ['verify', '--workspace=east', '--target=jar'],
+     status: 0, out: ['inspect jar east false [default] local'], err: ['diagnostic inspect']],
+    [name: 'Audit', argv: ['audit'],
+     status: 0, out: ['audit policy . false [default] local'], err: ['diagnostic audit']]
+].each { example ->
+    def run = tasks.register("verifyLauncher${example.name}", Exec) {
+        dependsOn install
+        ignoreExitValue = true
+        def output = new ByteArrayOutputStream()
+        def diagnostic = new ByteArrayOutputStream()
+        standardOutput = output
+        errorOutput = diagnostic
+        doFirst {
+            def distribution = install.get().destinationDir
+            commandLine 'bash', new File(distribution, "bin/${application.applicationName}").absolutePath, *example.argv
+            workingDir = layout.buildDirectory.dir('launcher-working-dir').get().asFile
+            workingDir.mkdirs()
+        }
+        doLast {
+            assert executionResult.get().exitValue == example.status: diagnostic.toString('UTF-8')
+            assert output.toString('UTF-8').readLines() == example.out
+            assert diagnostic.toString('UTF-8').readLines() == example.err
+            println "Finished word-tool ${example.argv.join(' ')} returned ${example.status}"
+        }
     }
+    launcherCheck.configure { dependsOn run }
 }
 tasks.named('check') { dependsOn callableCheck, standaloneCheck, launcherCheck }

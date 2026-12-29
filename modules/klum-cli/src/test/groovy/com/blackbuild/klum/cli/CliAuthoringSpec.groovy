@@ -19,16 +19,16 @@ class CliAuthoringSpec extends Specification {
         value
     }
 
-    private static CommandLine grammar(Map<String, Class<?>> commands, Class<?> root = CliAuthoringRoot) {
-        KlumCli.grammar('notes', 'notes 1', root, commands,
-                new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()),
+    private static CommandLine grammar(Class<?> root = CliAuthoringRoot) {
+        def cli = KlumCli.forSchema('notes', 'notes 1', root, Object, { tree -> throw new AssertionError('grammar only') })
+        cli.grammar(new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()),
                 { spec -> KlumCli.addSharedOption(spec, 'bundle', 'output', OptionSpec.builder('--quiet')) },
                 CliAuthoringSpec::decode)
     }
 
     def 'supplied fields use structural input names and report their Schema members'() {
         given:
-        def command = grammar(notes: CliAuthoringFixture).subcommands.notes.commandSpec
+        def command = grammar().subcommands.notes.commandSpec
 
         expect:
         KlumCli.inputs(command).suppliedMembers([noteInput: '']).contains('note')
@@ -37,8 +37,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'subcommands inherit independent automatic policies and explicit syntax wins'() {
         given:
-        def cli = grammar(inherited: CliInheritedFixture, sibling: CliInheritedFixture,
-            explicit: CliExplicitOnlyFixture, longOnly: CliLongOnlyFixture)
+        def cli = grammar()
         def spec = { command -> cli.subcommands[command].commandSpec }
 
         expect:
@@ -48,7 +47,7 @@ class CliAuthoringSpec extends Specification {
         spec('explicit').findOption('--confirmed') == null
         spec('explicit').findOption('--custom').names().toList() == ['--custom', '-x']
         spec('explicit').findOption('--custom').description().toList() == ['Explicit terminal wording.']
-        spec('longOnly').findOption('--label').names().toList() == ['--label']
+        spec('long-only').findOption('--label').names().toList() == ['--label']
         ['--hidden', '--computed', '--arbitrary', '--received', '--metaClass'].every {
             spec('inherited').findOption(it) == null
         }
@@ -56,13 +55,13 @@ class CliAuthoringSpec extends Specification {
 
     def 'inherited bundled options retain placement and match on both sides of the verb'() {
         given:
-        def cli = grammar(notes: CliAuthoringFixture)
+        def cli = grammar()
         def parsed = cli.parseArgs(*args)
         def sources = [:]
 
         expect:
         KlumCli.inputs(parsed.commandSpec()).bind(parsed, [:], sources) == [tag: 'label', bundle: [output: 'chosen']]
-        sources == [tag: 'argv', output: 'argv']
+        sources == ['/tag': 'argv', '/bundle/output': 'argv']
         cli.subcommands.notes.usageMessage.contains('Shared inputs')
 
         where:
@@ -71,7 +70,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'compiled typed virtual setter consumes a YAML mapping through FromStruct'() {
         given:
-        def cli = grammar(notes: CliAuthoringFixture)
+        def cli = grammar()
         def parsed = cli.parseArgs('notes', '--note={text: hello}').subcommand()
         def sources = [:]
 
@@ -82,7 +81,7 @@ class CliAuthoringSpec extends Specification {
         then:
         body == [noteInput: [text: 'hello']]
         model.received == 'hello'
-        sources == [note: 'argv']
+        sources == ['/notes/noteInput': 'argv']
         cli.subcommands.notes.usageMessage.contains('Apply a nested note.')
         cli.subcommands.notes.usageMessage.contains('Note containing the text to apply.')
         !cli.subcommands.notes.usageMessage.contains('--noteInput')
@@ -90,7 +89,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'CLI-only input rejects config presence before an argv override can replace it'() {
         given:
-        def cli = grammar(notes: CliAuthoringFixture)
+        def cli = grammar()
         def parsed = cli.parseArgs('notes', *override).subcommand()
 
         when:
@@ -112,7 +111,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'an ordinary CLI-only field rejects config before matching argv'() {
         given:
-        def parsed = grammar(notes: CliAuthoringFixture).parseArgs('notes', '--localCode=chosen').subcommand()
+        def parsed = grammar().parseArgs('notes', '--localCode=chosen').subcommand()
         def inputs = KlumCli.inputs(parsed.commandSpec())
         assert inputs.bind(parsed, [:], [:]) == [localCode: 'chosen']
 
@@ -127,7 +126,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'unsupported source declarations cannot leave a config restriction unenforced'() {
         when:
-        grammar([notes: command])
+        grammar(root)
 
         then:
         def failure = thrown(IllegalStateException)
@@ -135,15 +134,15 @@ class CliAuthoringSpec extends Specification {
         failure.message.contains(command.simpleName)
 
         where:
-        command                     | reason
-        CliUnsupportedSource        | '@CliOnly requires an admitted CLI input'
-        CliBundleSource             | 'Declare @CliOnly on individual bundle inputs'
-        CliUnsupportedStructProfile | 'requires identity Struct naming'
+        root                     | command                     | reason
+        CliUnsupportedSourceRoot | CliUnsupportedSource        | '@CliOnly requires an admitted CLI input'
+        CliBundleSourceRoot      | CliBundleSource              | 'Declare @CliOnly on individual bundle inputs'
+        CliUnsupportedProfileRoot | CliUnsupportedStructProfile | 'requires identity Struct naming'
     }
 
     def 'explicit CLI syntax on an unsupported field fails during grammar creation'() {
         when:
-        grammar([notes: command])
+        grammar(root)
 
         then:
         def failure = thrown(IllegalStateException)
@@ -152,12 +151,14 @@ class CliAuthoringSpec extends Specification {
         failure.message.contains('/notes')
 
         where:
-        command << [CliUnsupportedOptionFixture, CliUnsupportedPositionalFixture]
+        root                         | command
+        CliUnsupportedOptionRoot     | CliUnsupportedOptionFixture
+        CliUnsupportedPositionalRoot | CliUnsupportedPositionalFixture
     }
 
     def 'hidden and unannotated unsupported fields are omitted from the grammar'() {
         given:
-        def cli = grammar(notes: CliUnsupportedOptOutFixture)
+        def cli = grammar(CliUnsupportedOptOutRoot)
         def spec = cli.subcommands.notes.commandSpec
 
         expect:
@@ -168,7 +169,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'config eligibility is independent of visibility, and value presence survives argv binding'() {
         given:
-        def cli = grammar(notes: CliAuthoringFixture)
+        def cli = grammar()
         def parsed = cli.parseArgs('notes', *argv).subcommand()
 
         when:
@@ -190,7 +191,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'invalid boolean and invalid mapping cannot fall back to config or schema defaults'() {
         when:
-        grammar(notes: CliAuthoringFixture).parseArgs('notes', token)
+        grammar().parseArgs('notes', token)
 
         then:
         thrown(CommandLine.ParameterException)
@@ -201,7 +202,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'inherited list occurrences replace config in argv order and retain Schema initialization'() {
         given:
-        def cli = grammar(notes: CliAuthoringFixture)
+        def cli = grammar()
         def parsed = cli.parseArgs(*args)
         def sources = [:]
         def input = KlumCli.inputs(parsed.commandSpec()).bind(parsed, config, sources)
@@ -213,7 +214,7 @@ class CliAuthoringSpec extends Specification {
 
         where:
         args                                                          | config                 | expected                                 | provenance
-        ['-f', 'first', 'notes', '--features=second', '-f', 'third']   | [features: ['config']] | [features: ['first', 'second', 'third']] | [features: 'argv']
+        ['-f', 'first', 'notes', '--features=second', '-f', 'third']   | [features: ['config']] | [features: ['first', 'second', 'third']] | ['/features': 'argv']
         ['notes']                                                     | [features: ['config']] | [features: ['config']]                   | [:]
         ['notes']                                                     | [features: []]         | [features: []]                           | [:]
         ['notes']                                                     | [:]                    | [:]                                      | [:]
@@ -221,7 +222,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'a required variadic tail can follow a fixed positional and needs at least one element'() {
         given:
-        def cli = grammar(notes: CliRequiredVariadicPosition)
+        def cli = grammar(CliRequiredVariadicRoot)
 
         when:
         def parsed = cli.parseArgs('notes', 'head', 'first', 'second').subcommand()
@@ -239,7 +240,7 @@ class CliAuthoringSpec extends Specification {
 
     def 'a variadic positional conflicts with scalars anywhere in its range'() {
         when:
-        grammar([notes: command])
+        grammar(root)
 
         then:
         def failure = thrown(IllegalStateException)
@@ -248,12 +249,12 @@ class CliAuthoringSpec extends Specification {
         failure.message.contains('second')
 
         where:
-        command << [CliVariadicPositionFirst, CliVariadicPositionLast]
+        root << [CliVariadicFirstRoot, CliVariadicLastRoot]
     }
 
     def 'conflicting grammar fails before parsing help and identifies the declarations'() {
         when:
-        grammar([conflict: command], root).parseArgs('conflict', '--help')
+        grammar(root).parseArgs('conflict', '--help')
 
         then:
         def failure = thrown(IllegalStateException)
@@ -263,11 +264,28 @@ class CliAuthoringSpec extends Specification {
         failure.message.contains('conflict')
 
         where:
-        command                 | root             | name         | first              | second
-        CliCollidingAliases     | CliAuthoringRoot | '-e'         | 'environment'      | 'endpoint'
-        CliCollidingBundle      | CliAuthoringRoot | '-o'         | 'output'           | 'other'
-        CliCollidingHelp        | CliAuthoringRoot | '--help'     | 'built-in --help'   | 'help'
-        CliCollidingDiagnostics | CliAuthoringRoot | '--quiet'    | 'CliAuthoringBundle.output'  | 'label'
-        CliCollidingProperties  | CliAuthoringRoot | 'noteInput'  | 'note'             | 'entry'
+        root                         | name          | first                      | second
+        CliCollidingAliasesRoot      | '-e'          | 'environment'              | 'endpoint'
+        CliCollidingBundleRoot       | '-o'          | 'output'                   | 'other'
+        CliCollidingHelpRoot         | '--help'      | 'built-in --help'          | 'help'
+        CliCollidingVersionRoot      | '--version'   | 'built-in --version'       | 'version'
+        CliCollidingDiagnosticsRoot  | '--quiet'     | 'CliAuthoringBundle.output'| 'label'
+        CliCollidingPropertiesRoot   | 'noteInput'   | 'note'                     | 'entry'
+    }
+
+    def 'child options cannot shadow an effective spelling added by a root hook'() {
+        given:
+        def cli = KlumCli.forSchema('notes', 'notes 1', CliAuthoringRoot, Object,
+                { tree -> throw new AssertionError('grammar only') })
+
+        when:
+        cli.grammar(new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()), { root ->
+            root.optionsCaseInsensitive(true).addOption(OptionSpec.builder('--CONFIRMED').build())
+        }, CliAuthoringSpec::decode)
+
+        then:
+        def failure = thrown(IllegalStateException)
+        failure.message.contains('CLI option --confirmed conflicts in notes notes')
+        failure.message.contains('--CONFIRMED')
     }
 }

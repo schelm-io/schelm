@@ -34,12 +34,22 @@ class CliAuthoringNote {
 
 @DSL
 @CliPolicy(shortAliases = CliSetting.ENABLED)
-class CliAuthoringRoot {
+class CliAuthoringSettings {
     String tag
     List<String> features = ['schema']
 
     @CliScope('Shared inputs')
     CliAuthoringBundle bundle
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliAuthoringRoot extends CliAuthoringSettings {
+    @CliCommand CliAuthoringFixture notes
+    @CliCommand CliInheritedFixture inherited
+    @CliCommand CliInheritedFixture sibling
+    @CliCommand CliExplicitOnlyFixture explicit
+    @CliCommand @Struct.Name('long-only') CliLongOnlyFixture longOnly
 }
 
 @DSL
@@ -156,4 +166,99 @@ class CliRequiredVariadicPosition {
     @Struct.Required
     @CliSyntax(position = 1)
     List<String> rest
+}
+
+@DSL
+class CliCollidingVersion {
+    String version
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliUnsupportedSourceRoot extends CliAuthoringSettings {
+    @CliCommand CliUnsupportedSource notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliBundleSourceRoot extends CliAuthoringSettings {
+    @CliCommand CliBundleSource notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliUnsupportedProfileRoot extends CliAuthoringSettings {
+    @CliCommand CliUnsupportedStructProfile notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliUnsupportedOptionRoot extends CliAuthoringSettings {
+    @CliCommand CliUnsupportedOptionFixture notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliUnsupportedPositionalRoot extends CliAuthoringSettings {
+    @CliCommand CliUnsupportedPositionalFixture notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliUnsupportedOptOutRoot extends CliAuthoringSettings {
+    @CliCommand CliUnsupportedOptOutFixture notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliRequiredVariadicRoot extends CliAuthoringSettings {
+    @CliCommand CliRequiredVariadicPosition notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliVariadicFirstRoot extends CliAuthoringSettings {
+    @CliCommand CliVariadicPositionFirst notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliVariadicLastRoot extends CliAuthoringSettings {
+    @CliCommand CliVariadicPositionLast notes
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliCollidingAliasesRoot extends CliAuthoringSettings {
+    @CliCommand CliCollidingAliases conflict
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliCollidingBundleRoot extends CliAuthoringSettings {
+    @CliCommand CliCollidingBundle conflict
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliCollidingHelpRoot extends CliAuthoringSettings {
+    @CliCommand CliCollidingHelp conflict
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliCollidingVersionRoot extends CliAuthoringSettings {
+    @CliCommand CliCollidingVersion conflict
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliCollidingDiagnosticsRoot extends CliAuthoringSettings {
+    @CliCommand CliCollidingDiagnostics conflict
+}
+
+@DSL
+@CliPolicy(shortAliases = CliSetting.ENABLED)
+class CliCollidingPropertiesRoot extends CliAuthoringSettings {
+    @CliCommand CliCollidingProperties conflict
 }

@@ -1,78 +1,63 @@
 // SPDX-License-Identifier: Apache-2.0
 package example.echo
 
-import com.blackbuild.klum.ast.DSL
-import com.blackbuild.klum.ast.Validate
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
-import com.blackbuild.klum.cli.CliHelp
-import com.blackbuild.klum.cli.CliOnly
-import com.blackbuild.klum.cli.CliSyntax
 import com.blackbuild.klum.cli.KlumCli
 import picocli.CommandLine
 
-import java.util.function.Function
+import java.util.function.BiFunction
 import java.util.function.Supplier
 
-@DSL
-class EchoInvocation {
-    EchoRequest echo
-}
-
-@DSL
-@CliHelp('Print messages in order.')
-class EchoRequest {
-    @CliHelp('Messages to print.')
-    @CliSyntax(position = 0)
-    List<String> messages
-
-    @CliHelp('Append one suffix.')
-    @CliSyntax(options = ['-s', '--suffix'])
-    List<String> suffixes
-
-    @CliHelp('Convert the messages to uppercase.')
-    @CliSyntax(options = ['-a', '--uppercase'])
-    boolean uppercase
-
-    @CliOnly String label
-
-    @Validate
-    void validMessages() {
-        assert !messages.empty && messages.every { !it.isBlank() }: 'Supply at least one message, with no blank messages'
-    }
-}
-
 class EchoCli {
-    static final KlumCli<EchoInvocation, EchoRequest> CLI = new KlumCli<>(
-            'word-tool', 'word-tool 1', EchoInvocation, [echo: EchoRequest],
-            { tree -> EchoInvocation.Create.FromStruct(tree) },
-            { model -> [echo: model.echo] },
-            { model -> [] })
+    static final KlumCli<EchoInvocation, EchoOperation> CLI = KlumCli.forSchema(
+            'word-tool', 'word-tool 1', EchoInvocation, EchoOperation,
+            { tree -> EchoInvocation.Create.FromStruct(tree) })
 
     static void main(String[] args) {
         def out = new PrintWriter(System.out, true)
         def err = new PrintWriter(System.err, true)
-        System.exit(run(args, out, err, { [:] }, EchoCli::handler))
+        System.exit(run(args, out, err,
+                { [defaults: [:], inspect: ['target-name': 'jar'], audit: ['target-name': 'policy']] },
+                EchoCli::handler))
     }
 
     static int run(String[] args, PrintWriter out, PrintWriter err, Supplier<Map<String, ?>> config,
-                   Function<EchoRequest, KlumCli.Handler> handlers) {
+                   BiFunction<String, EchoOperation, KlumCli.Handler> handlers) {
         def prepared
         try {
             prepared = CLI.prepare(CLI.grammar(out, err), args, config, { bound -> })
         } catch (CommandLine.ParameterException | KlumCli.InputFailure | KlumValidationException ignored) {
-            err.println('Invalid echo input; use --help')
+            err.println('Invalid word-tool input; use --help')
             err.flush()
             return 2
         }
-        if (prepared.present) CLI.dispatch(prepared.get(), out, err, handlers)
-        return 0
+        if (prepared.empty) return 0
+        def completed = prepared.get()
+        return CLI.dispatch(completed, out, err, { selected -> handlers.apply(completed.command(), selected) })
     }
 
-    static KlumCli.Handler handler(EchoRequest request) {
+    static KlumCli.Handler handler(String command, EchoOperation selected) {
         return { PrintWriter out, PrintWriter err ->
-            String messages = request.messages.join(' ')
-            if (request.uppercase) messages = messages.toUpperCase(Locale.ROOT)
-            out.println(messages + request.suffixes.join(''))
+            def root = selected.invocation
+            switch (command) {
+                case 'echo':
+                    def request = selected as EchoRequest
+                    String messages = request.messages.join(' ')
+                    if (request.uppercase) messages = messages.toUpperCase(Locale.ROOT)
+                    out.println(messages + request.suffixes.join(''))
+                    return 0
+                case 'status':
+                    out.println("status ${root.workspace} ${root.dryRun} [${root.label}] ${root.defaults.zone}")
+                    return 7
+                case 'inspect':
+                case 'audit':
+                    def request = selected as InspectRequest
+                    out.println("$command ${request.target} ${root.workspace} ${root.dryRun} [${root.label}] ${root.defaults.zone}")
+                    err.println("diagnostic $command")
+                    return 0
+                default:
+                    throw new IllegalStateException("Missing handler for $command")
+            }
         } as KlumCli.Handler
     }
 }
