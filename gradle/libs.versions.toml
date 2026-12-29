@@ -1,7 +1,7 @@
 [versions]
 jackson = "2.23.0"
 groovy = "5.1.3"
-klumast = "4.3.0-m.5"
+klumast = "4.3.0-rc.1"
 klumcast = "0.5.0"
 spock = "2.4-groovy-5.0"
 slf4j = "2.0.20"
@@ -20,6 +20,7 @@ klum-compiler = { module = "com.blackbuild.klum.ast:klum-ast", version.ref = "kl
 klum-jackson = { module = "com.blackbuild.klum.ast:klum-ast-jackson", version.ref = "klumast" }
 klum-yaml = { module = "com.blackbuild.klum.ast:klum-ast-yaml", version.ref = "klumast" }
 klum-runtime = { module = "com.blackbuild.klum.ast:klum-ast-runtime", version.ref = "klumast" }
+klum-json-schema-tool = { module = "com.blackbuild.klum.ast:klum-ast-json-schema-tool", version.ref = "klumast" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version = { strictly = "[1.6.8,1.7[" } }
 snakeyaml = { module = "org.yaml:snakeyaml", version = { strictly = "[2.5,3[" } }
 picocli = { module = "info.picocli:picocli", version = { strictly = "[4.7.7,4.8[" } }

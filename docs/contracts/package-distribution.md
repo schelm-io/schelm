@@ -10,7 +10,7 @@
 | `keycloak-package` | Keycloak Schema, preparer and class renderer | Engine runtime and exact Keycloak deployment contract |
 | `keycloak-operator-package` | Operator Schema and original Keycloak deployment contract | Engine runtime |
 
-The CLI supplies the shared Engine API, Groovy 5.1.3, KlumAST 4.3.0-m.5,
+The CLI supplies the shared Engine API, Groovy 5.1.3, KlumAST 4.3.0-rc.1,
 validation, Kubernetes helpers and target support. Application and Operator
 Packages share one selected loader. Each Operator owns its concrete Environment.
 See [independent delivery and layout](independent-operations.md).
@@ -149,8 +149,9 @@ information where feasible, while retaining exact names and defining-JAR ownersh
 in `package.yaml` and qualifying the finished result. Consumer-side discovery
 remains unchanged.
 
-The exporter's reference check is limited to the generated KlumAST 4.3.0-m.5 subset.
-The published plugin's `JsonSchemaProjection` emits a root `$ref` and `$defs`,
+The exporter's reference check is limited to the generated KlumAST 4.3.0-rc.1 subset.
+The version-matched `klum-ast-json-schema-tool`, invoked by the published plugin,
+emits a root `$ref` and `$defs`,
 object/property and map-value schemas, array `items`, and constraint `allOf`/`anyOf` entries.
 Its references are same-document JSON Pointers to one `$defs` entry, with URI
 percent encoding and JSON Pointer escaping. The packaged exports and their references are exercised by the CLI suite's
@@ -220,7 +221,7 @@ The common finished-product preflight still validates the assembled ZIP.
 
 ### Existing KlumAST/Jackson structured output
 
-The completed trusted Schema uses the existing published `klum-ast-jackson:4.3.0-m.5`
+The completed trusted Schema uses the existing published `klum-ast-jackson:4.3.0-rc.1`
 module's [ordinary POJO output](https://github.com/klum-dsl/klum-ast/blob/753fa2d0b9f3638b0d21b20c2d1d0fad0dee104e/docs/user/Jackson-Integration.md#export)
 through `JsonMapper.convertValue`. A real Order
 probe confirmed exact field selection, nested objects and sequence order without
