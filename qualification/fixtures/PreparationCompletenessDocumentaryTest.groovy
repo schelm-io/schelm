@@ -45,7 +45,8 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         def stage = 'stages/test.yaml'
         def app = ModelFileLoader.load(appType, checkout.resolve('models/orders.yaml').toFile())
         def environment = ModelFileLoader.loadKeyed(environmentType, checkout.resolve(stage).toFile(), 'test', loader)
-        def inventory = environment.factInventory(stage)
+        def runtimeInventory = environment.factInventory(stage)
+        def operationsSources = new OperationsSources(checkout.resolve(stage).toFile(), null, [], [])
         def deliveries = []
 
         when: 'the same selected declarations are inspected without Model input or constructor execution'
@@ -71,6 +72,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         deliveries.empty
 
         when: 'the two separately completed YAML Models are available'
+        def inventory = OperationsModels.inspectInventory(operator, operationsSources, checkout, 'test', loader)
         def result = plan.inspect('test', app, inventory, null)
         def rows = roles(result)
         def withoutApplication = roles(plan.inspect('test', null, inventory, null))
@@ -222,7 +224,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
 
         then:
         preboundOnly
-        constructed.view(supplierView, 'records').audit.is(inventory.facts.audit)
+        constructed.view(supplierView, 'records').audit.is(runtimeInventory.facts.audit)
         constructed.view(supplierView, 'records').source.is(app.records)
         deliveries.find { it.input() == rows.database.declaration().id() }.fact() == rows.database.resolution()
         deliveries.find { it.input() == rows['records.audit'].declaration().id() }.fact() == rows['records.audit'].resolution()
