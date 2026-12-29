@@ -11,8 +11,8 @@ import io.schelm.binding.Provides
 import io.schelm.binding.Requires
 import io.schelm.distribution.ProductDescriptor
 import io.schelm.projection.Canvas
-import io.schelm.projection.Contribute
 import io.schelm.projection.Donor
+import io.schelm.projection.From
 import io.schelm.renderer.AppOpPreparer
 import io.schelm.renderexec.RenderExecutor
 import io.schelm.renderplan.*
@@ -33,7 +33,11 @@ class SelectedPreparationSpec extends Specification {
     private static final String JAR = 'lib/example.jar'
     private static final PackageMetadata METADATA = new PackageMetadata('example', [:])
 
-    def setup() { PlainOrders.constructions = 0; RecordsView.constructions.clear() }
+    def setup() {
+        PlainOrders.constructions = 0
+        RecordsView.constructions.clear()
+        Files.createFile(directory.resolve('bad.jar'))
+    }
 
     @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/script-package-renderer.md#selected-preparation-views')
@@ -84,9 +88,35 @@ class SelectedPreparationSpec extends Specification {
         then:
         def failure = thrown(FactSelectionFailure)
         failure.role == 'archive.database'
+        failure.sourceMember == 'archive'
+        failure.domainPath == null
         failure.factName == 'absent'
         PlainOrders.constructions == 0
         RecordsView.constructions.empty
+    }
+
+    def 'a source subtype from the same directory and a different loader fails exact Class admission'() {
+        given:
+        def original = ForeignRecordsSettings.protectionDomain.codeSource.location
+        def loader = new SourceFixtureLoader(original, getClass().classLoader)
+        def foreign = loader.loadClass(ForeignRecordsSettings.name)
+        assert foreign != ForeignRecordsSettings && foreign.protectionDomain.codeSource.location == original
+        def child = ModelFileLoader.fromMap(foreign, [label: 'archive', databaseKey: 'audit'], 'sibling.yaml', null)
+        def orders = PreparationOrders.Create.With { version '1'; archive(child) }
+        def selection = admit([view(PlainOrders), view(RecordsView, 'archive', 'archive')])
+
+        when:
+        selection.construct(orders, bindings(operationsModel()))
+
+        then:
+        def failure = thrown(PreparationInputFailure)
+        failure.member() == 'archive'
+        failure.advice().contains('outside the admitted artifacts')
+        PlainOrders.constructions == 0
+        RecordsView.constructions.empty
+
+        cleanup:
+        loader?.close()
     }
 
     def 'assignment bypasses an unused selector, and never supplies a required original Model'() {
@@ -121,7 +151,8 @@ class SelectedPreparationSpec extends Specification {
         selected.mount('archive', 'archive').require('database', 'archive', null, PostgresFacts, 'audit')
 
         then:
-        thrown(FactSelectionFailure).reason == FactSelectionFailure.Reason.CONFLICT
+        def overlap = thrown(FactSelectionFailure)
+        overlap.reason == FactSelectionFailure.Reason.CONFLICT
     }
 
     def 'descriptor rejects #label'() {
@@ -225,6 +256,18 @@ class SelectedPreparationSpec extends Specification {
 }
 
 @DSL class RecordsSettings { String label; String databaseKey }
+@DSL class ForeignRecordsSettings extends RecordsSettings {}
+
+final class SourceFixtureLoader extends URLClassLoader {
+    SourceFixtureLoader(URL original, ClassLoader parent) { super([original] as URL[], parent) }
+
+    @Override protected Class<?> loadClass(String name, boolean resolve) {
+        if (!name.startsWith(ForeignRecordsSettings.name)) return super.loadClass(name, resolve)
+        def type = findLoadedClass(name) ?: findClass(name)
+        if (resolve) resolveClass(type)
+        type
+    }
+}
 
 @DSL class PreparationOperations extends Environment { PostgresFacts main; PostgresFacts audit }
 
@@ -244,8 +287,12 @@ final class PlainOrders {
     static final List<String> constructions = []
     @Donor @FromModel RecordsSettings settings
     @Donor @Requires(from = 'databaseKey') PostgresFacts database
+    @From({ RecordsView.recordConstruction(settings) }) String label
 
-    @Contribute private void recordConstruction() { constructions << settings.label }
+    private static String recordConstruction(RecordsSettings settings) {
+        constructions << settings.label
+        settings.label
+    }
 }
 
 final class SelectorOnly {
@@ -261,7 +308,7 @@ final class RecordsPreparer implements AppOpPreparer<PreparationOrders, Preparat
         def plain = bindings.view(PlainOrders)
         def archive = bindings.view(RecordsView, 'archive')
         assert plain.is(bindings.view(PlainOrders))
-        if (plain.database.is(archive.database)) throw new IllegalArgumentException('Archive and orders need distinct endpoints')
+        if (plain.database.is(archive.database)) throw new IllegalArgumentException('Archive and orders need distinct Facts')
         new CheckedRecords(plain.database, archive.database)
     }
 }

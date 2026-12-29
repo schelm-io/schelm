@@ -61,6 +61,8 @@ def main():
         "numeric-runtime": lambda d: d.update(runtime=1),
         "missing-owner": lambda d: d["roots"]["application"].pop("jar"),
         "wrong-role-shape": lambda d: d.update(renderer=[]),
+        "missing-preparation-view-owner": lambda d: d["preparation"]["views"][0].pop("jar"),
+        "preparation-source-path": lambda d: d["preparation"]["views"][0].update(sourceMember="services.kafka"),
     }
     for name, mutate in controls.items():
         invalid = copy.deepcopy(application)
@@ -84,7 +86,7 @@ def main():
         results.append({"projection-limit": name, "runtime-authoritative": True})
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(results, indent=2) + "\n")
-    print("Qualified all eight emitted Package descriptors, ten projected negatives and two documented runtime boundaries")
+    print(f"Qualified all eight emitted Package descriptors, {len(controls)} projected negatives and two documented runtime boundaries")
 
 
 if __name__ == "__main__":

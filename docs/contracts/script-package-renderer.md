@@ -112,6 +112,7 @@ Operations publishes the `main` and `audit` endpoints as `PostgresFacts`.
     RecordsSettings archive
 }
 @DSL class RecordsSettings { String label; String databaseKey }
+@DSL class PreparationOperations extends Environment { PostgresFacts main; PostgresFacts audit }
 
 final class PlainOrders {
     final PreparationOrders model
@@ -134,6 +135,12 @@ final class PlainOrders {
 version: '1'
 records: {label: records, databaseKey: main}
 archive: {label: archive, databaseKey: audit}
+```
+
+```yaml
+# Operations Environment body for the selected stage
+main: {host: primary.internal}
+audit: {host: archive.internal}
 ```
 
 ```yaml
@@ -167,7 +174,7 @@ final class RecordsPreparer implements AppOpPreparer<PreparationOrders, Preparat
         def plain = bindings.view(PlainOrders)
         def archive = bindings.view(RecordsView, 'archive')
         if (plain.database.is(archive.database))
-            throw new IllegalArgumentException('Archive and orders need distinct endpoints')
+            throw new IllegalArgumentException('Archive and orders need distinct Facts')
         new CheckedRecords(plain.database, archive.database)
     }
 }

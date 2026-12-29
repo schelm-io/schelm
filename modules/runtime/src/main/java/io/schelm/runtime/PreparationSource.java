@@ -16,24 +16,27 @@ import java.util.Arrays;
 record PreparationSource(Class<?> type, Field field, Method getter) {
     static PreparationSource admit(Class<?> application, String member) throws ClassNotFoundException {
         if (member == null) return new PreparationSource(application, null, null);
-        var failure = "Preparation source '" + member + "' must be a directly owned Schema member of " + application.getName();
+        var failure = new PreparationInputFailure(PreparationInputFailure.Site.SOURCE, member,
+                "expected a directly owned Schema member of " + application.getName());
         Method getter = BindingNames.propertyGetter(application, member);
         Field field = field(application, member);
         if (field == null || getter == null || getter.getReturnType() != field.getType()
                 || !Modifier.isPublic(getter.getDeclaringClass().getModifiers())
                 || Modifier.isStatic(field.getModifiers()) || field.isSynthetic() || !field.getType().isAnnotationPresent(DSL.class))
-            throw new IllegalArgumentException(failure);
+            throw failure;
         var klumField = field.getAnnotation(com.blackbuild.klum.ast.Field.class);
-        if (klumField != null && klumField.value() != FieldType.DEFAULT) throw new IllegalArgumentException(failure);
+        if (klumField != null && klumField.value() != FieldType.DEFAULT) throw failure;
 
         Class<?> builder = Class.forName(application.getName() + "_DSL$Builder", false, application.getClassLoader());
+        if (!java.util.Objects.equals(builder.getProtectionDomain().getCodeSource(), application.getProtectionDomain().getCodeSource()))
+            throw failure;
         var methods = Arrays.stream(builder.getMethods()).toList();
         boolean ordinaryProperty = methods.stream().map(method -> method.getAnnotation(GeneratedInput.Field.class))
                 .anyMatch(shape -> shape != null && shape.value().equals(member) && !shape.ignored() && !shape.rawData()
                         && shape.converterCount() == 0 && shape.alternativeCount() == 0);
         boolean ownedObject = methods.stream().map(method -> method.getAnnotation(GeneratedInput.Selection.class))
                 .anyMatch(selection -> selection != null && selection.field().equals(member) && selection.role().equals("OWNED_OBJECT"));
-        if (!ordinaryProperty || !ownedObject || !field.trySetAccessible()) throw new IllegalArgumentException(failure);
+        if (!ordinaryProperty || !ownedObject || !field.trySetAccessible()) throw failure;
         return new PreparationSource(field.getType(), field, getter);
     }
 
@@ -57,7 +60,7 @@ record PreparationSource(Class<?> type, Field field, Method getter) {
     }
 
     IllegalArgumentException invalid(String reason) {
-        return new IllegalArgumentException("Preparation source '" + (member() == null ? "<root>" : member()) + "': " + reason);
+        return new PreparationInputFailure(PreparationInputFailure.Site.SOURCE, member() == null ? "<root>" : member(), reason);
     }
 
     IllegalArgumentException unreadable(String reason, InvocationTargetException failure) {

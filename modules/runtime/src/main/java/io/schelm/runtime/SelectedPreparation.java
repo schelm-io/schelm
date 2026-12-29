@@ -82,6 +82,7 @@ public final class SelectedPreparation {
         if (descriptor.preparationViews().isEmpty()) return new SelectedPreparation(List.of(), ignored -> false);
         var jars = descriptor.jars().stream().map(memberPath).map(path -> path.toAbsolutePath().normalize().toUri()).toList();
         Predicate<Class<?>> sourceAdmission = type -> {
+            if (!sameClass(type, loader)) return false;
             if (admittedContract.test(type)) return true;
             var source = type.getProtectionDomain().getCodeSource();
             if (source == null || !source.getLocation().getProtocol().equals("file")) return false;
@@ -103,6 +104,14 @@ public final class SelectedPreparation {
             occurrences.add(admitOccurrence(type, view.getMount(), owner, source, sourceAdmission, admittedContract));
         }
         return new SelectedPreparation(occurrences, sourceAdmission);
+    }
+
+    private static boolean sameClass(Class<?> type, ClassLoader loader) {
+        try {
+            return Class.forName(type.getName(), false, loader) == type;
+        } catch (ClassNotFoundException failure) {
+            return false;
+        }
     }
 
     static Occurrence admitOccurrence(Class<?> type, String mount, Path owner, PreparationSource source,
@@ -137,7 +146,7 @@ public final class SelectedPreparation {
         for (int position = 0; position < parameters.length; position++) {
             var parameter = parameters[position];
             var declaration = declarations.get(position);
-            if (!parameter.isNamePresent()) throw new IllegalArgumentException(type.getName() + " requires retained input names");
+            if (!parameter.isNamePresent()) throw invalid(type.getName(), "requires retained input names");
             var input = type.getName() + "#" + parameter.getName();
             var requirement = declaration.getAnnotation(Requires.class);
             var model = declaration.isAnnotationPresent(FromModel.class);
@@ -177,7 +186,6 @@ public final class SelectedPreparation {
         var keys = new IdentityHashMap<Object, Map<String, String>>();
         var resolved = new ArrayList<Resolved>();
         for (var occurrence : occurrences) {
-            FactBindings roles = occurrence.mount() == null ? bindings : bindings.mount(occurrence.mount(), occurrence.mount());
             var source = occurrence.source();
             if (occurrence.inputs().stream().anyMatch(ModelInput.class::isInstance)) readSource(application, sources, source);
             var arguments = new ArrayList<BoundInput>();
@@ -185,7 +193,7 @@ public final class SelectedPreparation {
                 if (input instanceof ModelInput) {
                     arguments.add(new BoundModel(sources.get(source)));
                 } else if (input instanceof Requirement requirement) {
-                    var selection = roles.bindDeclared(requirement.localRole(), source.member(),
+                    var selection = bindings.bindDeclared(occurrence.mount(), requirement.localRole(), source.member(),
                             () -> source.member() == null ? application : sources.get(source), requirement.contract(), () -> {
                         if (requirement.selector() == null) return requirement.key();
                         Object receiver = readSource(application, sources, source);
@@ -232,6 +240,6 @@ public final class SelectedPreparation {
     }
 
     private static IllegalArgumentException invalid(String input, String reason) {
-        return new IllegalArgumentException("Preparation input " + input + ": " + reason);
+        return new PreparationInputFailure(PreparationInputFailure.Site.INPUT, input, reason);
     }
 }

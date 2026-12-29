@@ -8,6 +8,7 @@ import io.schelm.renderexec.RenderExecutionException;
 import io.schelm.renderplan.RenderPlanException;
 import io.schelm.postprocess.RenderPipeline;
 import io.schelm.runtime.ModelRenderFailure;
+import io.schelm.runtime.PreparationInputFailure;
 import io.schelm.distribution.PackageVerificationException;
 import java.io.PrintWriter;
 import java.util.Collections;
@@ -117,7 +118,8 @@ public final class FailureDiagnostic {
             }
             if (current instanceof io.schelm.api.FactSelectionFailure selection) {
                 err.println("schelm: Fact selection " + selection.getReason() + "; role=" + identifier(selection.getRole())
-                        + "; Domain path=" + identifier(selection.getDomainPath())
+                        + (selection.getSourceMember() == null ? "; Domain path=" + identifier(selection.getDomainPath())
+                            : "; Model member=" + identifier(selection.getSourceMember()))
                         + "; Application=" + identifier(selection.getSource()) + "; Fact=" + identifier(selection.getFactName())
                         + "; Environment=" + identifier(selection.getFactSource())
                         + "; assignment=" + identifier(selection.getAssignmentSource())
@@ -125,6 +127,10 @@ public final class FailureDiagnostic {
                         + "; expected type=" + identifier(selection.getExpectedType())
                         + "; actual type=" + identifier(selection.getActualType()) + "; candidates="
                         + selection.getCandidates().stream().limit(16).map(FailureDiagnostic::identifier).toList());
+            }
+            if (current instanceof PreparationInputFailure input) {
+                String site = input.site() == PreparationInputFailure.Site.SOURCE ? "source" : "input";
+                err.println("schelm: Preparation " + site + " " + identifier(input.member()) + ": " + identifier(input.advice(), 240));
             }
             if (failure instanceof ModelRenderFailure model && model.stage() == ModelRenderFailure.Stage.APP_OP_PREPARATION
                     && current instanceof PreparedProvisionFailure provision && provision.packageId() != null) {

@@ -207,7 +207,7 @@ def app_source(audit, use_supplier=True):
         assert selected.facts.values().any { it.is(records.audit) }
         assert primaryRecords.audit.is(primary)
         assert records.class.is(primaryRecords.class)
-        assert Checked.constructions == 1 && RecordsView.constructions == 2
+        assert Checked.constructions == 1 && records.order == 1 && primaryRecords.order == 2 && RecordsView.constructions == 2
         assert new File(records.class.protectionDomain.codeSource.location.toURI()).name == 'records-supplier-2.0.jar'
         RecordsSupplier.checkArchive(records.audit)
 """ if audit else ""
@@ -331,10 +331,12 @@ def prepare_products(args):
     @Donor @FromModel RecordsSettings source
     @Donor @Requires(from = 'publicationKey') AuditFacts audit
     static int constructions
+    @From({ RecordsView.countView(source) }) Integer order
 
-    @Contribute private void countView() {
+    private static Integer countView(RecordsSettings source) {
+        assert source != null
         assert !Boolean.getBoolean('schelm.qualify.noSelectedConstruction')
-        constructions++
+        ++constructions
     }
 }
 """ if version == "2.0" else ""
@@ -1300,9 +1302,9 @@ def exercise_selected_failures(args, cli, checkout, *selection):
     options = os.environ.get("SCHELM_OPTS", "")
     forbidden = dict(os.environ, SCHELM_OPTS=options + " -Dschelm.qualify.noSelectedConstruction=true")
 
-    def rejected(label, tokens, environment=None):
+    def rejected(label, tokens, environment=None, extra=()):
         before = read_tree(checkout)
-        run(args, label, cli, "render", checkout, *selection, "-e", "test", expected=5,
+        run(args, label, cli, "render", checkout, *selection, "-e", "test", *extra, expected=5,
             contains=("APP_OP_PREPARATION", *tokens), environment=environment)
         assert read_tree(checkout) == before
 
@@ -1316,7 +1318,7 @@ def exercise_selected_failures(args, cli, checkout, *selection):
         write_yaml(assignment, {"roles": {"database": "primary", "records.audit": "unrelated"}})
         rejected("selected-contract-mismatch", ("records.audit", "WRONG_TYPE"), forbidden)
         write_yaml(assignment, {"roles": {"database": "primary", "records.audit": "primary"}})
-        rejected("selected-joint-check", ("Archive endpoint policy",))
+        rejected("selected-joint-check", ("Archive endpoint policy",), extra=("--stacktrace",))
     finally:
         for path, content in originals.items():
             path.write_bytes(content)
@@ -1324,8 +1326,9 @@ def exercise_selected_failures(args, cli, checkout, *selection):
 
 def verify_selected_admission(args, cli, apps, operator):
     checkout = checkout_for(args, "selected-no-names", apps["no-retained-names"], operator)
-    run(args, "selected-no-names-resolve", cli, "resolve", checkout)
-    run(args, "selected-no-names-render", cli, "render", checkout, "-e", "test", expected=6,
+    selection = ("--deployment", "orders")
+    run(args, "selected-no-names-resolve", cli, "resolve", checkout, *selection)
+    run(args, "selected-no-names-render", cli, "render", checkout, *selection, "-e", "test", expected=6,
         contains=("PACKAGE_LOADING", "requires retained input names"))
     wrong = checkout_for(args, "selected-wrong-owner", apps["orders"], operator)
     package = wrong / "packages" / apps["orders"].name
@@ -1335,7 +1338,7 @@ def verify_selected_admission(args, cli, apps, operator):
         for entry in original.infolist():
             content = yaml.safe_dump(descriptor).encode() if entry.filename == "package.yaml" else original.read(entry)
             archive.writestr(entry, content)
-    run(args, "selected-wrong-owner-resolve", cli, "resolve", wrong, expected=6,
+    run(args, "selected-wrong-owner-resolve", cli, "resolve", wrong, *selection, "--stacktrace", expected=6,
         contains=("Missing preparation view in its declared defining JAR",))
 
 
