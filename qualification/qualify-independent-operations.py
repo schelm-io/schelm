@@ -1251,6 +1251,7 @@ def exercise_stock_records(args, cli):
         assert archive.read("render/records.render.groovy").decode() == product["script"]
 
     checkout = args.output / "stock-records"
+    (checkout / "published").mkdir(parents=True)
     fragments = [{"path": f"inventory/{name}.database.yaml", "key": handle}
                  for name, handle in [("primary", "pg-main"), ("archive", "pg-archive")]]
     project_model = dict(

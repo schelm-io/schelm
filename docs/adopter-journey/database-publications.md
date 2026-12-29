@@ -105,8 +105,21 @@ host: archive.test.internal
 port: 5432
 ```
 
-Point `operationsProject` in the deployment at `ops.schelm.yaml`. Declare
-`models.application: models/orders.yaml` and select the finished Orders ZIP.
+```yaml
+# schelm.yaml
+deploymentId: orders
+applicationPackage:
+  id: orders
+  version: 3.0.0-rc.1
+  location: packages/orders-package-3.0.0-rc.1.zip
+operationsProject: ops.schelm.yaml
+models:
+  application: models/orders.yaml
+render:
+  defaultNamespace: orders
+  output: published/orders
+```
+
 `pg-main` is an inventory handle and its two publication keys advertise the
 same original under `PostgresFacts`. See the [binding vocabulary](../../CONTEXT.md#binding-vocabulary).
 
@@ -128,6 +141,7 @@ roles: {primaryRecords.audit: pg-dedicated}
 schelm resolve .
 schelm schemas .
 schelm ops validate . -e test
+mkdir -p published
 schelm render . -e test
 ```
 
