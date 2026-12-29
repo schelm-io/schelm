@@ -7,7 +7,7 @@ import io.schelm.api.FactBindings
 import io.schelm.api.PackageMetadata
 import io.schelm.api.PlatformFacts
 import io.schelm.renderer.AppOpPreparer
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 
 /** Binds the neutral configuration and Kafka inputs before rendering. */
 final class NeutralAppOpPreparer implements AppOpPreparer<Application, Environment> {

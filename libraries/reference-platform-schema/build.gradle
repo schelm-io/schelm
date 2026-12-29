@@ -27,7 +27,7 @@ dependencies {
 
 // The Package owns publication of its generated input schemas.
 klumSchema.jsonSchema {
-    rootTypes.add('io.schelm.ops.OpsEnvironment')
+    rootTypes.addAll('io.schelm.ops.OpsEnvironment', 'io.schelm.ops.ReferencePostgres')
     bodyRootTypes.add('io.schelm.ops.OpsEnvironment')
 }
 tasks.named('jar') {

@@ -4,8 +4,8 @@ import bindingplayground.PlaygroundModel
 import bindingplayground.SupplierInputs
 import bindingplayground.SupplierView
 import groovy.transform.CompileStatic
-import io.schelm.renderscript.Provides
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Provides
+import io.schelm.binding.Requires
 
 @CompileStatic
 SupplierView project(SupplierInputs inputs) {

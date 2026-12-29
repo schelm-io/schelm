@@ -11,7 +11,7 @@ import io.schelm.renderexec.PreparedValues;
 import io.schelm.renderer.AppOpPreparer;
 import io.schelm.renderer.AppOpProvider;
 import io.schelm.renderer.PreparedAppOp;
-import io.schelm.renderscript.ProvidedMethods;
+import io.schelm.binding.ProvisionDeclarations;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,14 +52,18 @@ public final class AppOpPreparation {
     }
 
     private static List<PreparedValues.Value> exportedValues(Object view) throws ReflectiveOperationException {
-        var methods = ProvidedMethods.forType(view.getClass());
+        var methods = ProvisionDeclarations.getters(view.getClass());
         if (view instanceof AppOpProvider provider) {
             if (!methods.isEmpty()) throw new PreparedProvisionFailure(MIXED_DECLARATIONS, null, null);
             return provider.providedViews();
         }
         var values = new ArrayList<PreparedValues.Value>();
-        for (var method : methods)
-            values.add(new PreparedValues.Value(method.key(), method.read(view), method.relationship()));
+        var reads = new ProvisionDeclarations.Reads();
+        for (var method : methods) {
+            var keys = method.keys(view, reads);
+            Object value = method.read(view, reads);
+            for (var key : keys) values.add(new PreparedValues.Value(key, value, method.relationship()));
+        }
         return values;
     }
 

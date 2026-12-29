@@ -32,6 +32,7 @@ dependencies {
     implementation 'org.apache.commons:commons-compress:1.28.0'
     testImplementation 'org.apache.groovy:groovy-json'
     testCompileOnly libs.klum.compiler
+    testCompileOnly project(':schelm-projection-compiler')
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -93,6 +94,8 @@ def publisherConsumer = tasks.register('publisherConsumer', JavaExec) {
 tasks.named('check') { dependsOn publisherConsumer }
 
 // The forged ZIP64 count probe must fail safely in a separate bounded-heap JVM.
+tasks.named('compileTestGroovy') { groovyOptions.parameters = true }
+
 tasks.named('test') {
     doFirst { systemProperty 'schelm.test.classpath', sourceSets.test.runtimeClasspath.asPath }
 }

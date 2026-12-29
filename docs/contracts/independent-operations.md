@@ -99,13 +99,18 @@ payload for a stage whose key comes from the invocation.
 
 ## Selecting original Facts
 
+Use [YAML database publications](../adopter-journey/database-publications.md) for
+the shipped PostgreSQL route. Inventory handles identify originals for
+assignments and replacement. Publication keys select an original by exact
+advertised contract within the effective stage inventory.
+
 A typed group can expose a map of keyed Facts. Each registration carries its
 member path within the group. The Environment explicitly names the groups it
 exports.
 
 ```groovy
 Iterable<FactEntry> factEntries() {
-    endpoints.collect { key, fact -> new FactEntry(key, fact, ['endpoints', key]) }
+    endpoints.collect { key, fact -> FactEntry.named(key, fact, ['endpoints', key], InventoryEndpoint) }
 }
 ```
 

@@ -23,6 +23,7 @@ import java.nio.file.Path
 
 /** Admits compiled Operations roots, then completes the selected original documents. */
 final class OperationsModels {
+    private record Contribution(Iterable<FactEntry> entries, FactProvider group) {}
     private record Root(Class<?> type, boolean keyed, String keyMember) {}
     private static final class Overlay {
         final Map<String, Boolean> members
@@ -147,10 +148,12 @@ final class OperationsModels {
         def collector = new FactInventory.Collector()
         sources.shared().each { fragment ->
             if (!fragment.replaces().empty) throw new IllegalArgumentException('Only stage fragments can replace shared Facts')
-            collector.shared(origin(checkout, fragment.source()), entries(fragment))
+            def contribution = contribution(fragment)
+            collector.shared(origin(checkout, fragment.source()), contribution.entries(), contribution.group())
         }
         sources.stage().each { fragment ->
-            collector.stage(origin(checkout, fragment.source()), entries(fragment), fragment.replaces())
+            def contribution = contribution(fragment)
+            collector.stage(origin(checkout, fragment.source()), contribution.entries(), fragment.replaces(), contribution.group())
         }
         File baseFile = sources.environment()
         File overlayFile = sources.overlay()
@@ -201,7 +204,7 @@ final class OperationsModels {
         (path.startsWith(root) ? root.relativize(path) : path).toString().replace(File.separatorChar, '/' as char)
     }
 
-    private Iterable<FactEntry> entries(OperationsSources.Fragment fragment) {
+    private Contribution contribution(OperationsSources.Fragment fragment) {
         Root root = fragments[fragment.alias()]
         if (root == null) throw new IllegalArgumentException("Unknown Operator fragment alias: ${fragment.alias()}")
         boolean fact = roles[fragment.alias()] == 'fact'
@@ -213,7 +216,9 @@ final class OperationsModels {
             root.keyed() ? fragment.key() : null)
         if (model.getClass() != root.type())
             throw new OperationsSourceFailure(fragment.source(), null, 'Loaded fragment Class differs from its admitted root')
-        fact ? [new FactEntry(fragment.key(), model as Fact, [])] : (model as FactProvider).factEntries()
+        if (fact) return new Contribution([FactEntry.model(fragment.key(), model as Fact, [])], null)
+        def group = model as FactProvider
+        new Contribution(group.factEntries(), group)
     }
 
     private static void requireUnkeyedPayload(Root root, Map input, File file) {

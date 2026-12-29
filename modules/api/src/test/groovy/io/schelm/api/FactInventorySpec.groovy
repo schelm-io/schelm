@@ -51,7 +51,7 @@ class FactInventorySpec extends Specification {
             'inventory/main.database.yaml', 'pg-main')
         def collector = new FactInventory.Collector()
         collector.shared('inventory/databases.yaml', group.factEntries())
-        collector.stage('inventory/main.database.yaml', [new FactEntry('pg-main', replacement, [])], ['pg-main'])
+        collector.stage('inventory/main.database.yaml', [FactEntry.model('pg-main', replacement, [])], ['pg-main'])
         def inventory = collector.finish()
 
         when:
@@ -88,11 +88,11 @@ class FactInventorySpec extends Specification {
         def original = InventoryEndpoint.Create.With('first') { host 'database.test' }
         def replacement = InventoryEndpoint.Create.With('first') { host 'database.prod' }
         def collector = new FactInventory.Collector()
-        collector.shared('inventory/test#source.yaml', [new FactEntry('first', original, ['entry/~first'])])
-        collector.stage('inventory/prod.yaml', [new FactEntry('first', replacement, [])], ['first'])
+        collector.shared('inventory/test#source.yaml', [FactEntry.model('first', original, ['entry/~first'])])
+        collector.stage('inventory/prod.yaml', [FactEntry.model('first', replacement, [])], ['first'])
 
         when:
-        collector.stage('inventory/other.yaml', [new FactEntry('second', original, ['entry/~second'])], [])
+        collector.stage('inventory/other.yaml', [FactEntry.model('second', original, ['entry/~second'])], [])
 
         then:
         def failure = thrown(FactRegistrationFailure)
@@ -150,8 +150,8 @@ class FactInventorySpec extends Specification {
 
         when:
         FactInventory.collect('stages/test.yaml', [
-            new FactEntry('pg-main', instance, ['primary']),
-            new FactEntry('pg-alias', instance, ['alias'])
+            FactEntry.model('pg-main', instance, ['primary']),
+            FactEntry.model('pg-alias', instance, ['alias'])
         ])
 
         then:
@@ -193,7 +193,7 @@ class InventoryEndpoints implements FactProvider {
 
     @Override
     Iterable<FactEntry> factEntries() {
-        endpoints.collect { key, fact -> new FactEntry(key, fact, ['endpoints', key]) }
+        endpoints.collect { key, fact -> FactEntry.named(key, fact, ['endpoints', key], InventoryEndpoint) }
     }
 }
 

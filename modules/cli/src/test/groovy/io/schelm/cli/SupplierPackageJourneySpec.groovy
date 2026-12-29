@@ -271,7 +271,7 @@ class SupplierPackageJourneySpec extends Specification {
         Path inputs = copyRenderInputs(checkout)
         Path late = inputs.resolve('20-options.render.groovy')
         Files.writeString(late, Files.readString(late) + '''
-@io.schelm.renderscript.Provides('sync-service/invalid') String invalid = null
+@io.schelm.binding.Provides('sync-service/invalid') String invalid = null
 ''')
 
         when:

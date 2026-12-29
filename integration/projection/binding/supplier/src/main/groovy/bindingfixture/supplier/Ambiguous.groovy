@@ -3,7 +3,7 @@ package bindingfixture.supplier
 
 import io.schelm.projection.Canvas
 import io.schelm.renderscript.FromBinding
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Requires
 
 @Canvas
 class Ambiguous {

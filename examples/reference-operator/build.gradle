@@ -10,7 +10,13 @@ schelmPackage {
     artifactId = 'ops-package'
     packageVersion = project.version.toString()
     descriptor = [kind: 'operator', id: 'reference-ops',
-                  roots: [environment: [type: 'io.schelm.ops.OpsEnvironment']]]
+                  roots: [
+                      environment: [type: 'io.schelm.ops.OpsEnvironment'],
+                      fragments: [postgres: [
+                          role: 'fact', type: 'io.schelm.ops.ReferencePostgres',
+                          jar: "lib/schelm-reference-platform-schema-${schelmEngineVersion}.jar"
+                      ]]
+                  ]]
 }
 dependencies {
     bundled "io.schelm:schelm-reference-platform-schema:${schelmEngineVersion}"

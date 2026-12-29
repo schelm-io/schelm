@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import io.schelm.renderer.StrimziKafkaUser
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Requires
 import io.schelm.renderer.ConfigMapProjection
 import io.schelm.supplier.KafkaRenderInputs
 import supplier.render.SupplierRender

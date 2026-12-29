@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.renderscript;
 
+import io.schelm.binding.Provides;
+import io.schelm.binding.ProvisionDeclarations;
+import io.schelm.binding.Requires;
+
 import io.schelm.renderexec.ExecutionContext;
 import io.schelm.renderexec.RenderExecutionException;
 import io.schelm.renderexec.RenderExecutionException.Phase;
@@ -90,7 +94,7 @@ public abstract class RenderScript extends Script {
         if (explicit == null || projectionInputs().isEmpty()) return explicit;
         var keys = new ArrayList<RunKey<?>>(explicit);
         for (var projection : projectionInputs()) {
-            for (var provision : projection.provisions()) keys.add(provision.key());
+            for (var provision : projection.provisions()) keys.add(provision.staticKey());
         }
         return declarationKeys(keys, true);
     }
@@ -114,8 +118,9 @@ public abstract class RenderScript extends Script {
     protected static Object constructProjectedCanvas(RenderScript script, int site) throws Throwable {
         var projection = script.projectionInputs().get(site);
         Object view = projection.construct(script.getBinding(), script.sharedValues());
+        var reads = new ProvisionDeclarations.Reads();
         for (var provision : projection.provisions()) {
-            script.execution().provided().add(shared -> provision.publish(view, shared));
+            script.execution().provided().add(shared -> publish(shared, provision.staticKey(), provision.read(view, reads)));
         }
         return view;
     }
@@ -156,6 +161,10 @@ public abstract class RenderScript extends Script {
      */
     protected static <T> T readRequiredValue(RenderScript script, RunKey<T> key) {
         return script.sharedValues().require(key);
+    }
+
+    private static <T> void publish(RunValues shared, RunKey<T> key, Object value) {
+        shared.value(key, key.type().cast(value));
     }
 
     private RunValues sharedValues() {

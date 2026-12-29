@@ -37,7 +37,7 @@ class SupplierProjectionRenderingSpec extends Specification {
         when:
         def snapshot = render(selected, application, producer == 'compiled' ? '''
 import io.schelm.supplier.CompiledProjectionProducer
-@io.schelm.renderscript.Requires io.schelm.order.OrderRenderData order
+@io.schelm.binding.Requires io.schelm.order.OrderRenderData order
 def input = CompiledProjectionProducer.from(metadata, order)
 ''' : adhoc('kafkaEnabled true; topics = kafka.managedTopics.rows; user kafka.user'))
         publisher.publish(snapshot, [])
@@ -123,7 +123,7 @@ def input = CompiledProjectionProducer.from(metadata, order)
         def loader = getClass().classLoader
         Path scripts = Files.createTempDirectory(temporary, 'scripts')
         Files.writeString(scripts.resolve('projection.render.groovy'), '''
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 import io.schelm.supplier.KafkaTopicBatch
 import io.schelm.supplier.KafkaTopics
 import io.schelm.renderer.StrimziKafkaUser
@@ -162,7 +162,7 @@ import io.schelm.supplier.SupplierRenderInput
 import io.schelm.consumer.OrderConfigEntriesProjection
 import io.schelm.renderer.ConfigMapProjection
 // Only this text changes. The Adhoc author implements no class and rebuilds no Application.
-@io.schelm.renderscript.Requires io.schelm.order.OrderRenderData order
+@io.schelm.binding.Requires io.schelm.order.OrderRenderData order
 def kafka = order.messaging
 String configName = ConfigMapProjection.runtimeName(metadata.id)
 Map entries = OrderConfigEntriesProjection.from(order)

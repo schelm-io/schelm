@@ -23,7 +23,7 @@ ORDERS_VERSION = "2.0.0-rc.1"
 UPGRADE_VERSION = "2.0.0-rc.1"
 HEADER = "// SPDX-License-Identifier: Apache-2.0\n"
 APP_SCRIPT = """import io.schelm.manifests.kubernetes.configuration.ConfigMap
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Requires
 import records.AuditFacts
 
 @Requires('records/primary') AuditFacts primary
@@ -188,7 +188,7 @@ def app_source(audit):
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.*
 import io.schelm.renderer.AppOpPreparer
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 import jakarta.validation.constraints.NotBlank
 import records.AuditFacts
 import records.supplier.RecordsSupplier
@@ -199,7 +199,7 @@ import records.supplier.RecordsSupplier
 
 final class Preparer implements AppOpPreparer<Orders, Environment> {{
     Object prepare(PackageMetadata metadata, Orders app, Environment selected, FactBindings bindings) {{
-        AuditFacts primary = bindings.require('database', 'database', null, AuditFacts)
+        AuditFacts primary = bindings.require('database', 'database', null, AuditFacts, 'orders.database')
         assert selected.facts.values().any {{ it.is(primary) }}
         assert primary.class.packageName == selected.class.packageName
         assert primary.class.protectionDomain.codeSource.location == selected.class.protectionDomain.codeSource.location
@@ -221,23 +221,29 @@ final class Checked {{
 
 
 def ops_source(package, root, group, attribute, member):
+    aliased = package == "a1"
+    publication = "@Provides(type = AuditFacts, from = 'keys')\n" if aliased else ""
+    keys = "    List<String> keys\n" if aliased else ""
+    entry = (f"FactEntry.model(key, fact, ['{member}', key])" if aliased
+             else f"FactEntry.named(key, fact, ['{member}', key], AuditFacts)")
     return f"""package records.ops.{package}
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Key
 import jakarta.validation.constraints.NotBlank
 import io.schelm.api.*
+import io.schelm.binding.Provides
 import records.AuditFacts
 
-@DSL class Endpoint extends AuditFacts {{
+{publication}@DSL class Endpoint extends AuditFacts {{
     @Key String inventoryKey
-    @NotBlank String {attribute}
+{keys}    @NotBlank String {attribute}
 }}
 
 @DSL class {group} implements FactProvider {{
     Map<String, Endpoint> {member}
 
     Iterable<FactEntry> factEntries() {{
-        {member}.collect {{ key, fact -> new FactEntry(key, fact, ['{member}', key]) }}
+        {member}.collect {{ key, fact -> {entry} }}
     }}
 }}
 
@@ -385,6 +391,9 @@ def install_file(checkout, artifact):
 
 def stage_document(stage, member, upgrade=False):
     facts = dict(primary=dict(host=f"primary.{stage}.internal"), audit=dict(host=f"archive.{stage}.internal"))
+    if member == "databases":
+        facts["primary"]["keys"] = ["orders.database", "billing.database"]
+        facts["audit"]["keys"] = ["orders.audit"]
     first = {"primary": facts.pop("primary")} if upgrade else facts
     result = dict(inventory={member: first}, unrelated=dict(clusterName="unrelated"))
     if upgrade:
@@ -412,7 +421,7 @@ def checkout_for(args, name, app, operator, billing=None):
         assignments = {}
         for stage in ("test", "prod"):
             assignments[stage] = f"assignments/{identity}-{stage}.yaml"
-            roles = {"database": "primary"}
+            roles = {} if member == "databases" else {"database": "primary"}
             if identity == "orders":
                 roles["records.audit"] = "audit"
             write_yaml(checkout / assignments[stage], {"roles": roles})
@@ -436,6 +445,9 @@ def build_typed_operator(args, c1):
     }
     info["overrides"] = ["registryBasePath", "archivePolicy"]
     source = ops_source("typed", "RegionStage", "RegionalServices", "host", "regional")
+    source = source.replace("@DSL class Endpoint", "@Provides(type = AuditFacts, from = 'inventoryKey')\n@DSL class Endpoint")
+    source = source.replace("FactEntry.named(key, fact, ['regional', key], AuditFacts)",
+                            "FactEntry.model(key, fact, ['regional', key])")
     source = source.replace("import com.blackbuild.klum.ast.DSL", """import com.blackbuild.klum.ast.*
 import java.security.MessageDigest""")
     source = source.replace("    KafkaFacts unrelated", """    KafkaFacts unrelated
@@ -1052,7 +1064,7 @@ def exercise(args, cli, apps, operators, frozen):
                     ("wrong", {"database": "primary", "records.audit": "unrelated"}, original, "WRONG_TYPE"),
                     ("pair-rule", {"database": "primary", "records.audit": "primary"}, original, "APP_OP_PREPARATION"),
                     ("duplicates", {"database": "primary", "records.audit": "audit"},
-                     dict(original, local={"databases": {"primary": {"host": "other.test"}}}), "Duplicate Fact key")]:
+                     dict(original, local={"databases": {"primary": {"host": "other.test", "keys": ["other"]}}}), "Duplicate Fact key")]:
                 write_yaml(assignment, {"roles": roles})
                 write_yaml(source, document)
                 origins = ("#/inventory/databases/primary", "#/local/databases/primary") if label == "duplicates" else ()

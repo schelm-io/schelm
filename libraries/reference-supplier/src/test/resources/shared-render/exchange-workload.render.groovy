@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import example.render.SharedTargets
-import io.schelm.renderscript.Requires
+import io.schelm.binding.Requires
 import io.schelm.supplier.NeutralRenderValues
 
 @Requires('neutral/produced-text') String text

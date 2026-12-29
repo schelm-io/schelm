@@ -44,7 +44,7 @@ assert externalFacts.facts.dependency.clusterName == 'selected'
 supplier { region 'west' }
 """
         KafkaFacts original = KafkaFacts.Create.With(clusterName: 'selected')
-        FactInventory inventory = FactInventory.collect('inventory/kafka.yaml', [new FactEntry('dependency', original, [])])
+        FactInventory inventory = FactInventory.collect('inventory/kafka.yaml', [FactEntry.named('dependency', original, [], KafkaFacts)])
 
         when:
         def model = ModelFileLoader.loadKeyed(SupplierEnvironment, source, 'prod',

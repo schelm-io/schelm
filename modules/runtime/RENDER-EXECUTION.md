@@ -104,7 +104,7 @@ should run only when the resource is emitted inside the closure.
 Every call to `RenderExecutor.execute` creates a fresh catalog. A prepared plan
 can be reused with different completed Models and Environments. Selected
 RenderScripts declare shared values on explicitly typed, top-level locals
-through `io.schelm.renderscript.Provides` and `Requires`.
+through `io.schelm.binding.Provides` and `Requires`.
 
 ```groovy
 // Selected provider
@@ -116,22 +116,22 @@ NeutralRenderValues config = NeutralRenderValues.complete(metadata, environment,
 @Requires('standard-supplier/neutral-config') NeutralRenderValues config
 ```
 
-A key uses its exact contract Class and qualified name. A run allows one
-provider per qualified name. The contract defaults
+A key uses its exact contract Class and name. Each address has one provider
+in the render scope. Several contracts can use the same name. The contract defaults
 to the local type. An explicit `type` allows a narrower provider local or a
 wider consumer local. Dependencies are validated before any body runs.
 Every requirement needs a unique provider at a strictly earlier descriptor
 position. A different Class with the same binary name cannot satisfy it.
 A joint Package can contribute checked AppOp provisions as initial values.
-They share the same name namespace, are ready for the first selected entry,
+They use the render address space, are ready for the first selected entry,
 and keep their preparation origin. Prepared default keys use the same
 `RunKey.forType` rules as ordinary providers.
 An Application can select a replacement provider with the same contract.
 
-Omit the name or use `Requires.DEFAULT_NAME` to select `RunKey.forType(contractClass)`. The default key uses
+Omit the name or use `BindingNames.DEFAULT_NAME` to select `RunKey.forType(contractClass)`. The default key uses
 `type/<binary-name>` for qualified names and `type-bin/<UTF-8 hex of the binary name>`
-otherwise. Explicit names follow the qualified grammar, for example
-`app/configuration`.
+otherwise. Explicit names have one or more ASCII segments and at most 256
+characters, for example `orders.database` or `app/configuration`.
 
 `@Requires` supplies the initializer at the authored declaration. A
 `@Provides` local has an explicit initializer and its reference is final.
@@ -148,10 +148,12 @@ Shared Value operations.
 ## Experimental Canvas projections in RenderScripts
 
 Build a Canvas class with `schelm-projection-compiler` on its producer compile
-classpath. Mark each input with one donor annotation from
-`io.schelm.renderscript`. Both annotations imply `@Donor`. `@FromBinding('model')` reads the completed Model from
-that variable and checks assignability to the donor type. `@Requires('facts/replica')`
-selects a named shared value whose contract defaults to the donor type. The
+classpath and retain constructor parameter names with Groovy's
+`groovyOptions.parameters = true`. `@FromBinding('model')` reads the completed
+Model from that variable and checks assignability to the donor type.
+`@Donor @Requires('facts/replica')` selects a named shared value whose contract
+defaults to the donor type. The host reads `io.schelm.binding.Requires` on
+the corresponding declared field. The
 donor type must accept an explicitly selected `type`. Omit the name to use
 the same default key convention as a Script local. Canvas `from` selects a
 source for derived fields independently of the ScHelm keys.
@@ -160,8 +162,8 @@ source for derived fields independently of the ScHelm keys.
 @Canvas
 class SupplierView {
     @FromBinding('model') Application application
-    @Requires Endpoint primary
-    @Requires('facts/fallback') Endpoint fallback
+    @Donor @Requires Endpoint primary
+    @Donor @Requires('facts/fallback') Endpoint fallback
     @From({ application.version + '/' + primary.address + '/' + fallback.address }) String route
 }
 ```

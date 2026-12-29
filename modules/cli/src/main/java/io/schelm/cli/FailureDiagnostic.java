@@ -83,6 +83,11 @@ public final class FailureDiagnostic {
                 err.println("schelm: " + (fact.getRepeatedInstance() ? "Repeated Fact instance" : "Duplicate Fact key")
                         + " " + identifier(fact.getKey()) + " at " + identifier(fact.getFirstOrigin(), 1026)
                         + " and " + identifier(fact.getSecondOrigin(), 1026));
+            if (current instanceof io.schelm.api.FactPublicationFailure publication)
+                err.println("schelm: " + identifier(publication.getProblem(), 512)
+                        + "; source=" + identifier(publication.getOrigin(), 1026)
+                        + (publication.getConflictingOrigin() == null ? ""
+                        : "; other=" + identifier(publication.getConflictingOrigin(), 1026)));
             if (current instanceof io.schelm.api.FactReplacementFailure replacement)
                 err.println("schelm: " + identifier(replacement.getMessage(), 512) + "; key=" + identifier(replacement.getKey())
                         + "; stage=" + identifier(replacement.getOrigin(), 1026)

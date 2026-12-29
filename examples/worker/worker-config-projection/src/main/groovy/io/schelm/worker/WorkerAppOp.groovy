@@ -3,7 +3,7 @@ package io.schelm.worker
 
 import io.schelm.api.Environment
 import io.schelm.projection.*
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 import io.schelm.supplier.KafkaRenderInputs
 import io.schelm.supplier.KafkaServicesData
 

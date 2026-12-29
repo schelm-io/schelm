@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import io.schelm.renderscript.Provides
+import io.schelm.binding.Provides
 import io.schelm.supplier.NeutralRenderValues
 
 @Provides('standard-supplier/neutral-config') NeutralRenderValues config =

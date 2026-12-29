@@ -7,6 +7,14 @@ import java.util.Objects;
 public final class PreparedProvisionFailure extends IllegalArgumentException {
     public enum Reason {
         INVALID_KEY("expected a qualified key and a reference contract"),
+        CONFLICTING_KEY_SOURCES("@Provides value and from are mutually exclusive"),
+        INVALID_SELECTOR("expected one accessible JavaBean selector on the declared owner"),
+        INVALID_SELECTOR_TYPE("selector must declare String or a resolved Collection<String>"),
+        INVALID_SELECTOR_VALUE("selector returned an invalid key or empty key collection"),
+        DUPLICATE_SELECTOR_KEY("selector returned a duplicate key"),
+        UNREADABLE_SELECTOR("selector getter failed"),
+        UNREADABLE_PROVISION("provision getter failed"),
+        DYNAMIC_SCRIPT_PROVISION("Script projection provisions require a static key"),
         NULL_VALUE("provided value is null"),
         INCOMPATIBLE_VALUE("provided value does not implement its contract"),
         DUPLICATE_KEY("duplicate prepared provider"),
@@ -29,8 +37,12 @@ public final class PreparedProvisionFailure extends IllegalArgumentException {
         public static Declaration of(RunKey<?> key, String relationship) {
             String name = key == null ? null : key.name();
             Class<?> type = key == null ? null : key.type();
-            return new Declaration(RunKey.isQualifiedName(name) ? name : null,
-                    type == null ? null : type.getName(), relationship);
+            return new Declaration(key == null || RunKey.problem(key) != null ? null : bounded(name),
+                    type == null ? null : bounded(type.getName()), bounded(relationship));
+        }
+
+        private static String bounded(String text) {
+            return text == null ? null : text.substring(0, Math.min(512, text.length())).replaceAll("[\\p{Cntrl}]", "?");
         }
     }
 
