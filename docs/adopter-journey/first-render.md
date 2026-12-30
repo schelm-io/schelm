@@ -67,8 +67,8 @@ Copy the existing checkout descriptor, its Models and the published ZIPs.
 The descriptor selects `models/test.environment.groovy` and `models/prod.yaml`
 from the shared Environment project. The Worker project supplies the
 Application Model and Prod Fact assignments.
-`resolve` creates the content pins in `schelm.lock`. Keep that file for the
-test and production renders.
+Test uses local selection evidence. For Prod, the two explicit writes create
+the shared Operator pin and the Worker Application pin.
 
 ```sh
 checkout="$demo/worker"
@@ -84,6 +84,8 @@ cp "$demo/maven/io/schelm/ops-package/0.1.0-SNAPSHOT/ops-package-0.1.0-SNAPSHOT.
 
 java -jar "$cli" resolve "$checkout" -e test
 java -jar "$cli" render "$checkout" --environment test > "$demo/test.yaml"
+java -jar "$cli" resolve --checkout "$checkout" --operations default -e prod --write-lock
+java -jar "$cli" resolve "$checkout" -e prod --write-lock
 java -jar "$cli" render "$checkout" --environment prod > "$demo/prod.yaml"
 printf 'Rendered YAML is in %s\n' "$demo"
 ```

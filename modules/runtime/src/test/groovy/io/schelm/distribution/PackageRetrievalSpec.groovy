@@ -72,16 +72,17 @@ class PackageRetrievalSpec extends Specification {
 
     def 'small chunked products remain supported without Content-Length'() {
         when:
-        def selected = PackageResolver.resolve(checkout, null, application(url('/app')), operator(url('/ops')))
-        byte[] reviewed = Files.readAllBytes(lock())
+        def selected = admit(application(url('/app')), operator(url('/ops')))
+        byte[] receipt = Files.readAllBytes(checkout.resolve(".schelm/resolutions.properties"))
         server.stop(0)
-        def replay = PackageResolver.locked(checkout, null, application(url('/app')), operator(url('/ops')))
+        def replay = admit(application(url('/app')), operator(url('/ops')), PackageResolver.AdmissionAction.REPLAY)
 
         then:
         requests.toList() == ['/app', '/ops']
-        selected.application().jars().every { it.isFile() }
-        replay.application().directory() == selected.application().directory()
-        Files.readAllBytes(lock()) == reviewed
+        selected.application().product().jars().every { it.isFile() }
+        replay.application().product().directory() == selected.application().product().directory()
+        Files.readAllBytes(checkout.resolve(".schelm/resolutions.properties")) == receipt
+        !Files.exists(lock())
         noDownloads()
     }
 
@@ -91,12 +92,13 @@ class PackageRetrievalSpec extends Specification {
         new RandomAccessFile(oversized.toFile(), 'rw').withCloseable { it.setLength(ProductArchive.MAX_ARCHIVE_BYTES + 1) }
 
         when:
-        PackageResolver.resolve(checkout, null, application(oversized.toString()), operator(ops.toString()))
+        admit(application(oversized.toString()), operator(ops.toString()))
 
         then:
         def failure = thrown(IllegalArgumentException)
         failureChain(failure.cause).any { it.message?.contains('Oversized Package archive') }
         !Files.exists(lock())
+        !Files.exists(checkout.resolve('.schelm/resolutions.properties'))
         !Files.exists(checkout.resolve('.schelm/prepared'))
         noDownloads()
         Files.list(checkout.resolve('.schelm/packages')).withCloseable { it.findAny().empty }
@@ -104,19 +106,19 @@ class PackageRetrievalSpec extends Specification {
 
     def '#transfer fails without replacing the lock or promoting a partial archive/prepared tree'() {
         given:
-        def selected = PackageResolver.resolve(checkout, null, application(app.toString()), operator(ops.toString()))
-        byte[] reviewed = Files.readAllBytes(lock())
+        def selected = pinProducts()
+        Map reviewed = reviewedPins()
         String hash = digest(app)
         Path cache = checkout.resolve('.schelm/packages').resolve(hash)
-        Path prepared = selected.application().directory()
+        Path prepared = selected.application().product().directory()
         deleteTree(cache)
         deleteTree(prepared)
-        Path retainedOperator = selected.operator().jars().first().toPath()
+        Path retainedOperator = selected.operator().product().jars().first().toPath()
         byte[] operatorBytes = Files.readAllBytes(retainedOperator)
         mode = transfer
 
         when:
-        PackageResolver.locked(checkout, null, application(url('/app')), operator(ops.toString()))
+        admit(application(url('/app')), operator(ops.toString()))
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -129,7 +131,7 @@ class PackageRetrievalSpec extends Specification {
             assert failure.cause.cause instanceof IOException
         }
         requests.toList() == ['/app']
-        Files.readAllBytes(lock()) == reviewed
+        reviewedPins() == reviewed
         Files.readAllBytes(retainedOperator) == operatorBytes
         !Files.exists(cache)
         !Files.exists(prepared)
@@ -139,13 +141,13 @@ class PackageRetrievalSpec extends Specification {
         transfer           | expected
         'header oversize'   | 'Oversized Package archive'
         'chunked oversize'  | 'Oversized Package archive'
-        'truncated'         | 'Package resolution failed'
+        'truncated'         | 'Cannot verify or publish Package evidence'
     }
 
     def 'a body stalled after valid headers and a chunk reaches the complete-transfer deadline without changing reviewed state'() {
         given:
-        def selected = PackageResolver.resolve(checkout, null, application(app.toString()), operator(ops.toString()))
-        byte[] reviewed = Files.readAllBytes(lock())
+        def selected = pinProducts()
+        Map reviewed = reviewedPins()
         Map previous = preparedSnapshot()
         Path cache = checkout.resolve('.schelm/packages').resolve(digest(app))
         deleteTree(cache) // Keep both complete prepared products; only force App retrieval.
@@ -153,7 +155,7 @@ class PackageRetrievalSpec extends Specification {
         long started = System.nanoTime()
 
         when:
-        PackageResolver.locked(checkout, null, application(stalled.uri().toString()), operator(ops.toString()), Duration.ofMillis(500))
+        admit(application(stalled.uri().toString()), operator(ops.toString()), PackageResolver.AdmissionAction.RESOLVE, Duration.ofMillis(500))
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -162,7 +164,7 @@ class PackageRetrievalSpec extends Specification {
         stalled.sent.await(5, TimeUnit.SECONDS)
         stalled.disconnected.get(5, TimeUnit.SECONDS)
         Duration.ofNanos(System.nanoTime() - started).toMillis() < 5000
-        Files.readAllBytes(lock()) == reviewed
+        reviewedPins() == reviewed
         preparedSnapshot() == previous
         !Files.exists(cache)
         noDownloads()
@@ -173,8 +175,8 @@ class PackageRetrievalSpec extends Specification {
 
     def 'interrupting a stalled body cancels the transfer and preserves the interrupt and reviewed state'() {
         given:
-        PackageResolver.resolve(checkout, null, application(app.toString()), operator(ops.toString()))
-        byte[] reviewed = Files.readAllBytes(lock())
+        pinProducts()
+        Map reviewed = reviewedPins()
         Map previous = preparedSnapshot()
         Path cache = checkout.resolve('.schelm/packages').resolve(digest(app))
         deleteTree(cache)
@@ -182,7 +184,7 @@ class PackageRetrievalSpec extends Specification {
         def outcome = new CompletableFuture<Map>()
         Thread caller = new Thread({
             try {
-                PackageResolver.locked(checkout, null, application(stalled.uri().toString()), operator(ops.toString()), Duration.ofSeconds(10))
+                admit(application(stalled.uri().toString()), operator(ops.toString()), PackageResolver.AdmissionAction.RESOLVE, Duration.ofSeconds(10))
                 outcome.complete([unexpectedSuccess: true])
             } catch (Throwable failure) {
                 outcome.complete([failure: failure, interrupted: Thread.currentThread().isInterrupted()])
@@ -202,7 +204,7 @@ class PackageRetrievalSpec extends Specification {
         result.failure.cause.cause instanceof InterruptedException
         result.interrupted
         stalled.disconnected.get(5, TimeUnit.SECONDS)
-        Files.readAllBytes(lock()) == reviewed
+        reviewedPins() == reviewed
         preparedSnapshot() == previous
         !Files.exists(cache)
         noDownloads()
@@ -256,7 +258,24 @@ class PackageRetrievalSpec extends Specification {
     }
 
     private String url(String path) { "http://127.0.0.1:${server.address.port}$path" }
-    private Path lock() { checkout.resolve('schelm.lock') }
+    private Path lock() { checkout.resolve('locks/test/deployments/orders.lock') }
+    private Path operatorLock() { checkout.resolve('locks/test/operations/platform.lock') }
+    private Map reviewedPins() { [application: digest(lock()), operator: digest(operatorLock())] }
+
+    private PackageResolver.Admission admit(PackageResolver.Selection app, PackageResolver.Selection ops,
+                                            PackageResolver.AdmissionAction action = PackageResolver.AdmissionAction.RESOLVE,
+                                            Duration deadline = Duration.ofSeconds(60)) {
+        def appPin = app == null ? null : new PackageResolver.PackagePin(app, null, lock(), 'orders', null)
+        def opsPin = new PackageResolver.PackagePin(ops, null, operatorLock(),
+            'platform', 'default')
+        PackageResolver.admit(checkout, 'test', PackageResolver.LockPolicy.OPTIONAL, appPin, opsPin,
+            action, null, { } as PackageResolver.BeforeLockWrite, deadline)
+    }
+
+    private PackageResolver.Admission pinProducts() {
+        admit(null, operator(ops.toString()), PackageResolver.AdmissionAction.WRITE_LOCK)
+        admit(application(app.toString()), operator(ops.toString()), PackageResolver.AdmissionAction.WRITE_LOCK)
+    }
     private static PackageResolver.Selection application(String location) { new PackageResolver.Selection('app', '1', location) }
     private static PackageResolver.Selection operator(String location) { new PackageResolver.Selection('ops', '1', location) }
     private boolean noDownloads() {

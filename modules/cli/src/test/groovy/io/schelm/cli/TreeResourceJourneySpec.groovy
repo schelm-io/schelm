@@ -127,8 +127,8 @@ render(Scope.NAMESPACED) {
         new ZipOutputStream(Files.newOutputStream(product)).withCloseable { zip ->
             contents.each { name, bytes -> zip.putNextEntry(new ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
         }
-        Files.deleteIfExists(checkout.resolve('schelm.lock'))
-        def resolved = invoke(checkout.parent, ['resolve', checkout.toString(), '-e', 'test', '--stacktrace'])
+        Files.deleteIfExists(checkout.resolve('locks/test/deployments/neutral-sync-service.lock'))
+        def resolved = invoke(checkout.parent, ['resolve', checkout.toString(), '-e', 'test', '--write-lock', '--stacktrace'])
         assert resolved.status == 0 : resolved.err
     }
 

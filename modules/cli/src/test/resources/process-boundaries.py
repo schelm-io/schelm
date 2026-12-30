@@ -107,7 +107,7 @@ try:
         f'location: http://127.0.0.1:{server.server_port}/stalled'))
     before = digest(target)
     stop_at_signal(['resolve', target, '-e', 'test'], started.is_set, signal.SIGINT, 'retrieval-SIGINT')
-    assert not (target / 'schelm.lock').exists()
+    assert not (target / 'locks').exists()
     assert all((target / key).is_file() and hashlib.sha256((target / key).read_bytes()).hexdigest() == value
                for key, value in before.items())
     # No partial raw product becomes a trusted cache entry.

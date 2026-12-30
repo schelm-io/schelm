@@ -24,11 +24,17 @@ import java.util.jar.JarFile;
 public class RuntimeRendererConsumer {
     public static void main(String[] args) throws Exception {
         File checkout = new File(args[0]);
-        var selected = PackageResolver.resolve(checkout.toPath(), null,
-                new PackageResolver.Selection("order-service", "0.1.0-SNAPSHOT", "packages/order-package-0.1.0-SNAPSHOT.zip"),
-                new PackageResolver.Selection("reference-ops", "0.1.0-SNAPSHOT", "packages/ops-package-0.1.0-SNAPSHOT.zip"));
-        var applicationProduct = selected.application();
-        var operatorProduct = selected.operator();
+        Path root = checkout.toPath().toAbsolutePath().normalize();
+        var applicationSelection = new PackageResolver.Selection("order-service", "0.1.0-SNAPSHOT", "packages/order-package-0.1.0-SNAPSHOT.zip");
+        var operatorSelection = new PackageResolver.Selection("reference-ops", "0.1.0-SNAPSHOT", "packages/ops-package-0.1.0-SNAPSHOT.zip");
+        var applicationPin = new PackageResolver.PackagePin(applicationSelection, null,
+                root.resolve("locks/test/deployments/acme-order.lock"), "acme-order", null);
+        var operatorPin = new PackageResolver.PackagePin(operatorSelection, null,
+                root.resolve("locks/test/operations/default.lock"), "default", "default");
+        var selected = PackageResolver.admit(root, "test", PackageResolver.LockPolicy.OPTIONAL, applicationPin, operatorPin,
+                PackageResolver.AdmissionAction.RESOLVE, null, null);
+        var applicationProduct = selected.application().product();
+        var operatorProduct = selected.operator().product();
         File application = applicationProduct.role("applicationJar").toFile();
         if (applicationProduct.role("rendererJar") != null || !applicationProduct.descriptor().scriptRenderer())
             throw new AssertionError("Order must use the platform Script renderer without a renderer artifact");

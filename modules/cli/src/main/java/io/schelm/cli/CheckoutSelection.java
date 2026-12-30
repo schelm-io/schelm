@@ -2,7 +2,7 @@
 package io.schelm.cli;
 
 import io.schelm.distribution.PackageResolver;
-import io.schelm.distribution.PreparedProduct;
+import io.schelm.distribution.PackageResolver.AdmissionAction;
 import io.schelm.distribution.RepositoryAuthentication;
 
 import java.io.IOException;
@@ -42,18 +42,14 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     LockMode lockMode() { return stage.effectiveLock(); }
     Path operatorLock() { return repository.lockDirectory.resolve(stageName()).resolve("operations").resolve(context.id() + ".lock"); }
     Path applicationLock() {
-        return registration == null ? null : repository.lockDirectory.resolve(stageName()).resolve("deployments")
-                .resolve(registration.id() + ".lock");
+        return registration == null ? null : applicationLock(stageName(), registration.id());
     }
-    // Slice 1 retains the deployment pair pin until independent admission is available.
-    Path lock() { return registration == null ? operatorLock() : pairLock(registration); }
 
-    private Path pairLock(CheckoutRepository.Deployment owner) {
-        long colocated = repository.deployments.values().stream()
-                .filter(other -> other.descriptor().getParent().equals(owner.descriptor().getParent())).count();
-        return colocated > 1 ? owner.descriptor().resolveSibling(owner.id() + ".schelm.lock")
-                : owner.descriptor().resolveSibling("schelm.lock");
+    private Path applicationLock(String stage, String id) {
+        return repository.lockDirectory.resolve(stage).resolve("deployments").resolve(id + ".lock");
     }
+
+    Path ownedLock() { return registration == null ? operatorLock() : applicationLock(); }
 
     Path schemaDirectory() { return schemaDirectory(stageName(), registration.id()); }
     Path operationsSchemaDirectory() {
@@ -102,13 +98,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         return path;
     }
 
-    private void checkSelectedPaths() throws IOException {
-        repository.paths.ownPath(lock());
-        repository.paths.ownPath(operatorLock());
-        if (applicationLock() != null) repository.paths.ownPath(applicationLock());
-
-        // Only the effective stage participates in the Model input identity check.
-        var inputs = new ArrayList<>(List.of(repository.source, projectFile(), lock()));
+    private List<Path> selectedPaths() throws IOException {
+        var inputs = new ArrayList<>(List.of(repository.source, projectFile()));
         var config = project.getStages().get(stageName());
         inputs.add(operationsSource(config.getEnvironment()));
         if (config.getOverlay() != null) inputs.add(operationsSource(config.getOverlay()));
@@ -122,32 +113,49 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             var render = deployment.getRender();
             if (render != null && render.getInputs() != null) local(render.getInputs());
         }
+        return inputs;
+    }
+
+    private void checkSelectedPaths() throws IOException {
+        var inputs = selectedPaths();
         GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             OperationsFilePlan.requireDistinct(inputs);
             return null;
         });
     }
 
-    void resolve(RepositoryAuthentication authentication) throws IOException {
-        if (registration == null) {
-            PackageResolver.resolveOperator(checkout(), operatorLock(), project.getRepository(), operator,
-                    context.id(), stageName(), context.profile(), authentication);
-        } else {
-            PackageResolver.resolve(checkout(), lock(), deployment.getRepository(), application,
-                    project.getRepository(), operator, context.profile(), authentication);
+    PackageResolver.PackagePin operatorPin() {
+        return new PackageResolver.PackagePin(operator, project.getRepository(), operatorLock(), context.id(), context.profile());
+    }
+
+    PackageResolver.PackagePin applicationPin() {
+        return registration == null ? null
+                : new PackageResolver.PackagePin(application, deployment.getRepository(), applicationLock(), registration.id(), null);
+    }
+
+    PackageResolver.Admission admit(boolean paired, AdmissionAction action, RepositoryAuthentication authentication,
+                                    PackageResolver.BeforeLockWrite beforeWrite) throws IOException {
+        var ops = operatorPin();
+        var app = paired ? applicationPin() : null;
+        var selected = selectedPaths();
+        repository.paths.ownPath(ops.path());
+        selected.add(ops.path());
+        if (paired) {
+            repository.paths.ownPath(app.path());
+            selected.add(app.path());
         }
+        OperationsFilePlan.requireDistinct(selected);
+        return PackageResolver.admit(checkout(), stageName(), lockMode() == LockMode.REQUIRED
+                        ? PackageResolver.LockPolicy.REQUIRED : PackageResolver.LockPolicy.OPTIONAL,
+                app, ops, action, authentication, beforeWrite);
     }
 
-    PackageResolver.Resolved cached() {
-        return PackageResolver.cached(checkout(), lock(), deployment.getRepository(), application,
-                project.getRepository(), operator, context.profile());
+    PackageResolver.Admission cached() throws IOException {
+        return admit(true, AdmissionAction.REPLAY, null, null);
     }
 
-    PreparedProduct cachedOperator() {
-        if (registration == null)
-            return PackageResolver.cachedOperator(checkout(), operatorLock(), project.getRepository(), operator,
-                    context.id(), stageName(), context.profile());
-        return PackageResolver.cachedOperator(checkout(), lock(), application, project.getRepository(), operator, context.profile());
+    PackageResolver.Admission cachedOperator() throws IOException {
+        return admit(false, AdmissionAction.REPLAY, null, null);
     }
 
     /** Inputs and publication footprints from the explicit catalog, including other stages and scopes. */
@@ -159,7 +167,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         var paths = new ArrayList<>(List.of(repository.source, checkout().resolve(".git"), checkout().resolve(".schelm"),
                 checkout().resolve(".idea"), checkout().resolve(".vscode")));
         // The resolver is the only publisher allowed to write its selected lock.
-        if (!lockWrite || registration != null) paths.add(repository.lockDirectory);
+        if (!lockWrite) paths.add(repository.lockDirectory);
         if (publication != Publication.SCHEMAS) paths.add(checkout().resolve("schemas"));
         if (publication != Publication.OPERATIONS_SCHEMAS) paths.add(checkout().resolve("ops-schemas"));
         for (var registered : repository.deployments.values()) {
@@ -167,11 +175,10 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             try {
                 paths.add(descriptor);
                 Path owner = descriptor.getParent();
-                boolean contextTemplate = template != null && registration == null && registered.context().equals(context.id());
-                if (!lockWrite && !contextTemplate && !registered.equals(registration) && foreignDirectory(owner, destination))
+                boolean contextWrite = (template != null || lockWrite) && registration == null
+                        && registered.context().equals(context.id());
+                if (!contextWrite && !registered.equals(registration) && foreignDirectory(owner, destination))
                     paths.add(owner);
-                var paired = pairLock(registered);
-                if (!lockWrite || !registered.equals(registration)) paths.add(paired);
                 var model = registered.equals(registration) ? deployment : repository.readDeployment(descriptor);
                 addDeploymentPaths(paths, registered, model, destination, publication);
             } catch (Exception | LinkageError | AssertionError failure) {
@@ -191,8 +198,10 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             }
         }
         for (String name : repository.policy.getStages().keySet())
-            for (var deployed : repository.deployments.values())
-                paths.add(repository.lockDirectory.resolve(name).resolve("deployments").resolve(deployed.id() + ".lock"));
+            for (var deployed : repository.deployments.values()) {
+                Path pin = applicationLock(name, deployed.id());
+                if (!lockWrite || !pin.equals(destination)) paths.add(pin);
+            }
         return paths;
     }
 

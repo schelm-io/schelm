@@ -230,8 +230,9 @@ the application before testing the cluster deployment.
 The **Application Package** defines the application's inputs and rendering.
 The **Operator Package** defines the concrete Environment Schema and carries
 any custom shared Fact contracts the deployment uses. The CLI admits those
-contracts by exact artifact and records both ZIP digests in `schelm.lock`.
-Review that lock alongside the deployment's authored Models and assignments.
+contracts by exact artifact. Production reviews the Application pin for the
+deployment and the Operator pin shared by its Operations context alongside the
+authored Models and assignments.
 `ops validate` checks the selected Operations Model and inventory in isolation.
 When you render, ScHelm completes both Models and runs any Fact binding and
 joint checks required by the Application before generating output. Inspect that

@@ -27,7 +27,8 @@ class LocalPackageResolutionSpec extends Specification {
         copyTree(new File(fixture, 'models'), new File(baseline, 'models'))
         copyTree(new File(fixture, 'packages'), new File(baseline, 'packages'))
         ResolvedFixture.copyConfig(fixture.toPath(), baseline.toPath())
-        def resolved = invoke(baseline, 'resolve')
+        assert invoke(baseline, 'resolve', ['--operations', 'default', '--write-lock']).exit == 0
+        def resolved = invoke(baseline, 'resolve', ['--write-lock'])
         assert resolved.exit == 0 : resolved.stderr
     }
 
@@ -144,14 +145,14 @@ class LocalPackageResolutionSpec extends Specification {
         [type, flags] << [[java.io.FileNotFoundException, java.nio.file.FileSystemException], [[], ['-st']]].combinations()
     }
 
-    def 'changed #role at the same #locator fails resolve while render replays pins and lock-only reset selects B'() {
+    def 'changed #role at the same #locator fails resolve while render replays pins and explicit write preserves the reviewed digest'() {
         given:
         File source = product(role)
         if (locator == 'file URL') {
-            File descriptor = new File(checkout, 'schelm.yaml')
+            File descriptor = new File(checkout, role == 'application' ? 'schelm.yaml' : 'ops.schelm.yaml')
             descriptor.text = descriptor.text.replace('packages/' + source.name, source.toURI().toString())
         }
-        byte[] reviewed = lock().bytes
+        byte[] reviewed = lock(role).bytes
         byte[] original = source.bytes
         String expected = sha256(original)
         File output = new File(directory, 'rendered')
@@ -167,12 +168,14 @@ class LocalPackageResolutionSpec extends Specification {
 
         when:
         def conflict = invoke(checkout, 'resolve')
+        def write = invoke(checkout, 'resolve', writeOptions(role))
 
         then:
         digestFailure(conflict, role, expected, actual, '[RESOLUTION]')
         conflict.stderr.contains(source.toString())
-        conflict.stderr.contains('remove only schelm.lock')
-        lock().bytes == reviewed
+        conflict.stderr.contains('publish and select a new Package version')
+        digestFailure(write, role, expected, actual, '[RESOLUTION]')
+        lock(role).bytes == reviewed
         new File(output, 'application.yaml').bytes == previousOutput
         !new File(checkout, '.schelm/prepared/' + actual).exists()
         !conflict.stderr.contains('REPLACEMENT_SCRIPT_EXECUTED')
@@ -185,7 +188,7 @@ class LocalPackageResolutionSpec extends Specification {
         replay.exit == 0
         schemas.exit == 0
         schemas.stdout.empty
-        lock().bytes == reviewed
+        lock(role).bytes == reviewed
         replay.stdout.bytes == previousOutput
         !replay.stdout.contains('LOCAL_REBUILD_B')
         !replay.stderr.contains('REPLACEMENT_SCRIPT_EXECUTED')
@@ -202,36 +205,28 @@ class LocalPackageResolutionSpec extends Specification {
         digestFailure(coldResolve, role, expected, actual, '[RESOLUTION]')
         coldRender.exit == 6
         coldRender.stdout.empty
-        coldRender.stderr.contains('run resolve and review the lock')
+        coldRender.stderr.contains('Missing locally resolved Package archive')
         !coldResolve.stderr.contains('MODEL_MUST_NOT_EXECUTE')
         !coldRender.stderr.contains('MODEL_MUST_NOT_EXECUTE')
         !coldRender.stderr.contains('REPLACEMENT_SCRIPT_EXECUTED')
-        lock().bytes == reviewed
+        lock(role).bytes == reviewed
         new File(output, 'application.yaml').bytes == previousOutput
         !new File(checkout, '.schelm/prepared/' + actual).exists()
 
         when:
         model.text = originalModel
-        // Restore A's archive after the cold-cache controls, then remove only the lock.
-        File previousCache = new File(checkout, '.schelm/packages/' + expected + '/product.zip')
-        previousCache.parentFile.mkdirs()
-        previousCache.bytes = original
-        // Recreate only the lock. Old prepared/cache state is deliberately retained.
-        assert lock().delete()
-        def repinned = invoke(checkout, 'resolve')
+        // Restore the original reviewed source, then recover the selected cache.
+        source.bytes = original
+        def recovered = invoke(checkout, 'resolve')
         def selected = invoke(checkout, 'render', ['-e', 'test'])
 
         then:
-        repinned.exit == 0
-        repinned.stdout.empty
+        recovered.exit == 0
         selected.exit == 0
-        lock().text.contains(role + '.sha256=' + actual)
-        previousCache.bytes == original
-        role == 'application' ? selected.stdout.contains('LOCAL_REBUILD_B') : selected.stdout.bytes == previousOutput
-        role == 'application' ? selected.stderr.contains('REPLACEMENT_SCRIPT_EXECUTED') : true
+        lock(role).bytes == reviewed
+        selected.stdout.bytes == previousOutput
 
         when:
-        byte[] updatedLock = lock().bytes
         assert source.delete()
         def unavailable = invoke(checkout, 'resolve')
         def offline = invoke(checkout, 'render', ['-e', 'test'])
@@ -241,12 +236,12 @@ class LocalPackageResolutionSpec extends Specification {
         unavailable.exit == 4
         unavailable.stdout.empty
         unavailable.stderr.contains('Cannot read local source for ' + role + ' Package')
-        unavailable.stderr.contains('verified pinned cache replay')
+        unavailable.stderr.contains('complete verified ZIP')
         offline.exit == 0
         offlineSchemas.exit == 0
         offlineSchemas.stdout.empty
         offline.stdout == selected.stdout
-        lock().bytes == updatedLock
+        lock(role).bytes == reviewed
 
         where:
         role          | locator
@@ -261,7 +256,7 @@ class LocalPackageResolutionSpec extends Specification {
         new File(output, 'old.txt').text = 'complete previous destination'
         File model = new File(checkout, 'models/test.environment.groovy')
         model.text += "\nprintln 'MODEL_MUST_NOT_EXECUTE'\n"
-        byte[] reviewed = lock().bytes
+        byte[] reviewed = lock(role).bytes
         String expected = sha256(product(role).bytes)
         File target = input == 'cache' ? new File(checkout, '.schelm/packages/' + expected + '/product.zip') :
             new File(checkout, '.schelm/prepared/' + expected + '/package.yaml')
@@ -278,7 +273,7 @@ class LocalPackageResolutionSpec extends Specification {
         rejected.stderr.contains('[LOCK]')
         resolved.exit == 6
         resolved.stdout.empty
-        lock().bytes == reviewed
+        lock(role).bytes == reviewed
         new File(output, 'old.txt').text == 'complete previous destination'
         output.list().toList() == ['old.txt']
         target.text == 'tampered bytes'
@@ -289,7 +284,12 @@ class LocalPackageResolutionSpec extends Specification {
         [role, input] << [['application', 'operator'], ['cache', 'prepared']].combinations()
     }
 
-    private File lock() { new File(checkout, 'schelm.lock') }
+    private File lock(String role = 'application') {
+        new File(checkout, role == 'application' ? 'locks/test/deployments/acme-order.lock' : 'locks/test/operations/default.lock')
+    }
+    private static List<String> writeOptions(String role) {
+        role == 'application' ? ['--write-lock'] : ['--operations', 'default', '--write-lock']
+    }
     private File product(String role) {
         new File(checkout, 'packages/' + (role == 'application' ? 'order' : 'ops') + '-package-0.1.0-SNAPSHOT.zip')
     }
@@ -350,7 +350,7 @@ println 'REPLACEMENT_SCRIPT_EXECUTED'""").getBytes('UTF-8')
         File stdout = new File(checkout.parentFile, UUID.randomUUID().toString() + '.out')
         File stderr = new File(checkout.parentFile, UUID.randomUUID().toString() + '.err')
         Process process = new ProcessBuilder(JourneyJava.command() + ['-jar', System.getProperty('schelm.cli.jar'),
-            verb, checkout.absolutePath] + (verb in ['resolve', 'schemas'] ? ['-e', 'test'] : []) + options).directory(checkout.parentFile).redirectOutput(stdout).redirectError(stderr).start()
+            verb] + (options.contains('--operations') ? ['--checkout', checkout.absolutePath] : [checkout.absolutePath]) + (verb in ['resolve', 'schemas'] ? ['-e', 'test'] : []) + options).directory(checkout.parentFile).redirectOutput(stdout).redirectError(stderr).start()
         try {
             assert process.waitFor(45, TimeUnit.SECONDS): 'CLI did not exit'
             [exit: process.exitValue(), stdout: stdout.getText('UTF-8'), stderr: stderr.getText('UTF-8')]

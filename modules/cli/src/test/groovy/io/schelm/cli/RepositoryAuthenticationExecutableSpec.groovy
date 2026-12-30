@@ -71,7 +71,8 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         result.stdout.empty
         peer.requests*.path.toSet() == ['/repository/schelm/' + mavenPath('order-package'), '/repository/schelm/' + mavenPath('ops-package')] as Set
         peer.requests*.authorization == [header(PASS), header(PASS)]
-        new File(checkout, 'schelm.lock').file
+        !new File(checkout, 'locks').exists()
+        new File(checkout, '.schelm/resolutions.properties').file
 
         where:
         channels << ['env/env', 'file/file', 'env/file', 'file/env']
@@ -94,7 +95,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         peer.requests.every { it.authorization() == null }
 
         when:
-        byte[] reviewed = new File(checkout, 'schelm.lock').bytes
+        def reviewed = treeDigests(new File(checkout, '.schelm'))
         peer.requests.clear()
         peer.close()
         def rendered = invoke('render', ['-e', 'test'])
@@ -106,7 +107,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         schemas.exit == 0
         schemas.stdout.empty
         peer.requests.empty
-        new File(checkout, 'schelm.lock').bytes == reviewed
+        treeDigests(new File(checkout, '.schelm')) == reviewed
 
         when:
         removeApplicationArchive()
@@ -119,7 +120,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         missingRender.stdout.empty
         missingSchemas.stdout.empty
         peer.requests.empty
-        new File(checkout, 'schelm.lock').bytes == reviewed
+        !new File(checkout, 'locks').exists()
     }
 
     def 'an active credential binding rejects percent-encoded original artifact or Maven-base syntax before requests'() {
@@ -159,7 +160,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         assertNoWireDebug(result.stderr)
         !peer.requests.empty
         peer.requests.every { it.authorization() == header(PASS) }
-        !new File(checkout, 'schelm.lock').exists()
+        !new File(checkout, 'locks').exists()
     }
 
     def 'help and version bypass orphan references without credentials requests or checkout access'() {
@@ -179,7 +180,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
     def 'binding configuration and missing credential input fail before network and preserve reviewed state'() {
         given:
         seedWarm()
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
+        Map lock = treeDigests(new File(checkout, 'locks'))
         removeApplicationArchive()
         Map<String, String> cacheBefore = treeDigests(new File(checkout, '.schelm'))
         List<String> flags = switch (problem) {
@@ -209,7 +210,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         result.exit == (problem in ['missing username', 'missing password', 'empty password', 'malformed file', 'symlink file'] ? 4 : 3)
         result.stdout.empty
         peer.requests.empty
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
         treeDigests(new File(checkout, '.schelm')) == cacheBefore
 
         where:
@@ -219,7 +220,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
     def 'warm resolve never reads missing mounted inputs and render schemas remain offline'() {
         given:
         seedWarm()
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
+        Map lock = treeDigests(new File(checkout, 'locks'))
         def flags = ['--repository-auth-scope', peer.scope(), '--repository-username-file', new File(directory, 'absent-user').absolutePath,
                      '--repository-password-file', new File(directory, 'absent-password').absolutePath]
 
@@ -236,7 +237,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         !render.stdout.empty
         schemas.stdout.empty
         peer.requests.empty
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
     }
 
     def 'unrelated selected #other Package receives no credential header'() {
@@ -284,7 +285,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         result.exit == 7
         result.stdout.empty
         peer.requests.empty
-        !new File(checkout, 'schelm.lock').exists()
+        !new File(checkout, 'locks').exists()
 
         where:
         rejection << ['chain', 'hostname']
@@ -311,7 +312,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
     def 'typed authenticated response #status preserves status catalog and lock cache output guarantees'() {
         given:
         seedWarm()
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
+        Map lock = treeDigests(new File(checkout, 'locks'))
         removeApplicationArchive()
         Map<String, String> cacheBefore = treeDigests(new File(checkout, '.schelm'))
         File output = new File(directory, 'output')
@@ -328,7 +329,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         result.stdout.empty
         result.stderr.contains('HTTP status=' + status)
         peer.requests.size() == 1
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
         output.list().toList() == ['old']
         new File(output, 'old').text == 'previous complete output'
         treeDigests(new File(checkout, '.schelm')) == cacheBefore
@@ -346,7 +347,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
     def 'credential rotation changes headers while reviewed pins reject changed remote bytes'() {
         given:
         seedWarm()
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
+        Map lock = treeDigests(new File(checkout, 'locks'))
         new File(checkout, '.schelm').deleteDir()
 
         when:
@@ -355,7 +356,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         then:
         rotated.exit == 0
         peer.requests*.authorization == [header(ROTATED), header(ROTATED)]
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
 
         when:
         new File(checkout, '.schelm').deleteDir()
@@ -369,7 +370,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         then:
         rejected.exit == 6
         rejected.stdout.empty
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
         peer.requests.size() == 1
         !new File(checkout, '.schelm/packages').list().any { it.startsWith('.download-') }
     }
@@ -398,7 +399,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         peer.requests.size() >= 1
         assertNoWireDebug(result.stderr)
         detail in ['default', 'quiet'] || result.stderr.contains('bounded credential technical details')
-        !new File(checkout, 'schelm.lock').exists()
+        !new File(checkout, 'locks').exists()
 
         where:
         [response, detail] << [['status', 'length'], ['default', 'quiet', 'verbose', 'debug', 'trace', 'stacktrace']].combinations()
@@ -459,9 +460,13 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
                 { name -> name == 'USER_111' ? USER : PASS } as Function)
 
         when:
-        PackageResolver.resolve(checkout.toPath(), peer.scope(),
-                new PackageResolver.Selection('app', '1', peer.scope() + 'app.zip'),
-                new PackageResolver.Selection('ops', '1', peer.scope() + 'ops.zip'), auth)
+        Path root = checkout.toPath()
+        def app = new PackageResolver.PackagePin(new PackageResolver.Selection('app', '1', peer.scope() + 'app.zip'),
+            null, root.resolve('locks/test/deployments/acme-order.lock'), 'acme-order', null)
+        def ops = new PackageResolver.PackagePin(new PackageResolver.Selection('ops', '1', peer.scope() + 'ops.zip'),
+            null, root.resolve('locks/test/operations/default.lock'), 'default', 'default')
+        PackageResolver.admit(root, 'test', PackageResolver.LockPolicy.OPTIONAL, app, ops,
+            PackageResolver.AdmissionAction.RESOLVE, auth, null)
 
         then:
         def failure = thrown(CredentialFailure)
@@ -633,9 +638,8 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
     }
 
     private void removeApplicationArchive() {
-        Properties pins = new Properties()
-        new File(checkout, 'schelm.lock').withInputStream { pins.load(it) }
-        assert new File(checkout, '.schelm/packages/' + pins.getProperty('application.sha256') + '/product.zip').delete()
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(product('order-package').bytes))
+        assert new File(checkout, '.schelm/packages/' + digest + '/product.zip').delete()
     }
 
     private static Map<String, String> treeDigests(File root) {
@@ -648,8 +652,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
     }
 
     private void seedWarm() {
-        new File(checkout, 'schelm.lock').bytes = new File(fixture, 'schelm.lock').bytes
-        copyTree(new File(fixture, '.schelm'), new File(checkout, '.schelm'))
+        ResolvedFixture.copyState(fixture.toPath(), checkout.toPath())
     }
 
     private File product(String name) { new File(fixture, 'packages/' + name + '-0.1.0-SNAPSHOT.zip') }

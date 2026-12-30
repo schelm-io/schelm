@@ -177,16 +177,17 @@ class SchemaExportSpec extends Specification {
     @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#operations-workbench')
     @Issue('https://github.com/schelm-io/schelm/issues/116')
-    def 'author and validate Operations from a reviewed deployment lock without Application bytes'() {
+    def 'author and validate Operations with a shared Operator pin and no Application archive'() {
         given:
         prepare()
-        resolve()
+        assert command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock']).status == 0
+        assert command('resolve', ['-e', 'prod', '--write-lock']).status == 0
         def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
         Path environment = checkout.resolve(project().stages.prod.environment)
         def original = Files.readAllBytes(environment)
         Files.delete(checkout.resolve(descriptor.models.application))
         Files.delete(checkout.resolve(descriptor.applicationPackage.location))
-        def appHash = Files.readAllLines(checkout.resolve('schelm.lock'))
+        def appHash = Files.readAllLines(checkout.resolve('locks/prod/deployments/acme-order.lock'))
             .find { it.startsWith('application.sha256=') }.split('=')[1]
         Files.delete(checkout.resolve(".schelm/packages/${appHash}/product.zip"))
         Path settings = Files.createDirectories(checkout.resolve('.vscode')).resolve('settings.json')
@@ -251,8 +252,10 @@ class SchemaExportSpec extends Specification {
         given:
         prepare()
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), 'order')
-        Path pairLock = Files.copy(source.resolve('schelm.lock'), checkout.resolve('schelm.lock'))
-        byte[] reviewed = Files.readAllBytes(pairLock)
+        Path appPin = checkout.resolve('locks/prod/deployments/acme-order.lock')
+        Files.createDirectories(appPin.parent)
+        Files.copy(source.resolve('locks/prod/deployments/acme-order.lock'), appPin)
+        byte[] reviewed = Files.readAllBytes(appPin)
         Path deployment = checkout.resolve('schelm.yaml')
         def descriptor = new YamlSlurper().parse(deployment.toFile())
         Files.delete(checkout.resolve(descriptor.applicationPackage.location))
@@ -268,11 +271,14 @@ class SchemaExportSpec extends Specification {
 
         when:
         def missing = invoke(['ops', 'validate'] + context)
-        def resolved = invoke(['resolve'] + context)
+        def refused = invoke(['resolve'] + context)
+        def resolved = invoke(['resolve', '--write-lock'] + context)
 
         then:
         missing.status == 6
         missing.err.contains('locks/prod/operations/default.lock')
+        refused.status == 6
+        refused.err.contains('locks/prod/operations/default.lock')
         resolved.status == 0
         resolved.err.contains('locks/prod/operations/default.lock')
         def properties = new Properties()
@@ -284,7 +290,7 @@ class SchemaExportSpec extends Specification {
         properties['operator.profile'] == 'default'
         properties['operator.id'] == 'reference-ops'
         properties['operator.sha256'] == HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(archive)))
-        Files.readAllBytes(pairLock) == reviewed
+        Files.readAllBytes(appPin) == reviewed
 
         when:
         Files.delete(archive)
@@ -310,7 +316,7 @@ class SchemaExportSpec extends Specification {
         rejected.err.contains('operator.profile')
         rejected.err.contains('locks/prod/operations/default.lock')
         digests(checkout) == before
-        Files.readAllBytes(pairLock) == reviewed
+        Files.readAllBytes(appPin) == reviewed
     }
 
     def 'template rejects #shape without creating an authored file'() {
@@ -335,7 +341,7 @@ class SchemaExportSpec extends Specification {
             product[owner] = zip(entries)
         }
         Files.write(archive, zip(product))
-        resolve()
+        assert command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock']).status == 0
         Files.delete(checkout.resolve(project().stages.prod.environment))
         def before = digests(checkout)
 
@@ -390,6 +396,231 @@ class SchemaExportSpec extends Specification {
         references > resources.size()
     }
 
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#package-pins-and-stage-policy')
+    @Issue('https://github.com/schelm-io/schelm/issues/144')
+    def 'test resolves with local evidence while production uses two reviewed pins'() {
+        given:
+        prepare()
+
+        when:
+        def test = command('resolve')
+        def staging = command('schemas')
+        def required = command('resolve', ['-e', 'prod'])
+
+        then:
+        [test.status, staging.status, required.status] == [0, 0, 6]
+        test.err.count('local selection') == 2
+        staging.out.empty
+        required.err.contains('locks/prod/deployments/acme-order.lock')
+        !Files.exists(checkout.resolve('locks'))
+
+        when:
+        def operator = command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock'])
+        def pin = checkout.resolve('locks/prod/operations/default.lock')
+        byte[] reviewed = Files.readAllBytes(pin)
+        def application = command('resolve', ['-e', 'prod', '--write-lock'])
+        def replay = command('schemas', ['-e', 'prod'])
+
+        then:
+        [operator.status, application.status, replay.status] == [0, 0, 0]
+        operator.err.contains('lock locks/prod/operations/default.lock')
+        !operator.err.contains('Verified application')
+        application.err.contains('lock locks/prod/deployments/acme-order.lock')
+        application.err.contains('lock locks/prod/operations/default.lock')
+        Files.readAllBytes(pin) == reviewed
+        !Files.exists(checkout.resolve('locks/test'))
+        Files.isRegularFile(schemaOutput('acme-order', 'prod').resolve('associations.yaml'))
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/independent-operations.md#upgrade-a-shared-operator')
+    @Issue('https://github.com/schelm-io/schelm/issues/144')
+    def 'upgrade one shared Operator pin and admit each deployment independently'() {
+        given:
+        prepare('api-service')
+        String api = 'neutral-api-service', sync = 'neutral-sync-service'
+        Path source = Path.of(System.getProperty('schelm.cli.fixtures'), 'sync-service')
+        Path syncArchive = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
+        Files.copy(source.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip'), syncArchive)
+        Path marker = temporary.resolve('sync-model-executed')
+        Files.writeString(checkout.resolve('models/sync-trap.groovy'),
+            "new File('${marker}').text = 'executed'\nthrow new AssertionError('SYNC_MODEL_EXECUTED')\n")
+        Map syncDescriptor = new YamlSlurper().parse(source.resolve('schelm.yaml').toFile())
+        syncDescriptor.models.application = 'models/sync-trap.groovy'
+        syncDescriptor.render.output = 'published/sync'
+        writeYaml(checkout.resolve('sync.schelm.yaml'), syncDescriptor)
+        writeYaml(checkout.resolve('schelm-repo.yaml'), [
+            deployments: [(api): [descriptor: 'schelm.yaml', operationsContext: 'platform'],
+                          (sync): [descriptor: 'sync.schelm.yaml', operationsContext: 'platform']],
+            operationsProjects: [platform: [project: 'ops.schelm.yaml']],
+            stages: [test: [production: false, lock: 'required']]
+        ])
+        Map core = compileContract('CoreFacts', 'String')
+        Map extra = compileContract('SyncFacts', 'String')
+        Path apiArchive = checkout.resolve('packages/api-service-package-0.1.0-SNAPSHOT.zip')
+        requireContracts(apiArchive, [core])
+        requireContracts(syncArchive, [core, extra])
+        List applicationDigests = [apiArchive, syncArchive].collect { sha256(Files.readAllBytes(it)) }
+        selectOperator('1.8.0', [core, extra])
+        def initialOperator = command('resolve', ['--operations', 'platform', '--write-lock', '--stacktrace'])
+        assert initialOperator.status == 0 : initialOperator.err
+        [api, sync].each { id ->
+            def initialApplication = command('resolve', ['--deployment', id, '--write-lock', '--stacktrace'])
+            assert initialApplication.status == 0 : initialApplication.err
+        }
+        Path lockRoot = checkout.resolve('locks/test')
+        Map originals = digests(lockRoot)
+        Map apps = originals.findAll { path, sha -> path.startsWith('deployments/') }
+        Path apiDescriptor = checkout.resolve('schelm.yaml')
+        Path syncPath = checkout.resolve('sync.schelm.yaml')
+        Map selections = [api: Files.readAllBytes(apiDescriptor), sync: Files.readAllBytes(syncPath)]
+
+        when:
+        String upgraded = selectOperator('1.8.1', [core, extra])
+        def stale = [api, sync].collect { id -> command('resolve', ['--deployment', id]) }
+
+        then:
+        stale.every {
+            it.status == 6 && it.err.contains('locks/test/operations/platform.lock') && it.err.contains('operator.version')
+        }
+        digests(lockRoot) == originals
+
+        when:
+        def update = command('resolve', ['--operations', 'platform', '--write-lock'])
+        Map changed = digests(lockRoot)
+        def admissions = [api, sync].collect { id ->
+            assert command('resolve', ['--deployment', id]).status == 0
+            def target = new GitOpsTarget(checkout, null, null, id, null, 'test')
+            CheckoutRepository.select(target, false).cached()
+        }
+
+        then:
+        update.status == 0
+        update.err.contains("SHA-256 ${upgraded}")
+        changed.keySet() == originals.keySet()
+        changed.findAll { path, sha -> sha != originals[path] }.keySet() == ['operations/platform.lock'] as Set
+        admissions.every {
+            def admitted = it.operator().product()
+            admitted.descriptor().version() == '1.8.1' && admitted.archiveSha256() == upgraded &&
+                admitted.memberDigests()[core.member] == core.sha256 && admitted.memberDigests()[extra.member] == extra.sha256
+        }
+        admissions*.application().collect { it.lock().toString() } ==
+            ["locks/test/deployments/${api}.lock".toString(), "locks/test/deployments/${sync}.lock".toString()]
+        def admittedApplications = admissions*.application()*.product()
+        admittedApplications*.archiveSha256() == applicationDigests
+        admittedApplications.every { it.descriptor().requiresContracts()[core.id].sha256 == core.sha256 }
+        admittedApplications[1].descriptor().requiresContracts()[extra.id].sha256 == extra.sha256
+
+        when:
+        String incompatibleOperator = selectOperator('1.8.2', [core, compileContract('SyncFacts', 'int')])
+        def written = command('resolve', ['--operations', 'platform', '--write-lock'])
+        def compatible = command('resolve', ['--deployment', api])
+        def incompatible = command('resolve', ['--deployment', sync])
+        Path output = Files.createDirectories(checkout.resolve('published/sync/test')).resolve('application.yaml')
+        Files.writeString(output, 'prior: complete\n')
+        Map previousOutput = digests(output.parent)
+        def render = command('render', ['--deployment', sync])
+
+        then:
+        written.status == 0
+        written.err.contains("SHA-256 ${incompatibleOperator}")
+        compatible.status == 0
+        incompatible.status == 6
+        incompatible.err.contains('different contract digest')
+        render.status == 6
+        render.err.contains('[LOCK]')
+        render.err.contains('different contract digest')
+        render.out.empty
+        !Files.exists(marker)
+        digests(output.parent) == previousOutput
+        digests(lockRoot).findAll { path, sha -> path.startsWith('deployments/') } == apps
+        Files.readAllBytes(apiDescriptor) == selections.api
+        Files.readAllBytes(syncPath) == selections.sync
+    }
+
+    private Map compileContract(String name, String returnType) {
+        Path directory = Files.createTempDirectory(temporary, 'original-contract-')
+        Path source = Files.writeString(directory.resolve(name + '.java'),
+            "package documentary; public interface ${name} { ${returnType} endpoint(); }")
+        assert javax.tools.ToolProvider.systemJavaCompiler.run(null, null, null, '-g:none',
+            '-d', directory.toString(), source.toString()) == 0
+        String entry = "documentary/${name}.class"
+        byte[] bytes = zip([(entry): Files.readAllBytes(directory.resolve(entry))])
+        [id: name, type: "documentary.${name}".toString(), artifact: "documentary:${name}:1.0".toString(),
+         member: "lib/${name}-1.0.jar".toString(), bytes: bytes, sha256: sha256(bytes)]
+    }
+
+    private void requireContracts(Path archive, List<Map> contracts) {
+        def entries = unzip(Files.readAllBytes(archive))
+        Map descriptor = new YamlSlurper().parseText(new String(entries['package.yaml'], 'UTF-8'))
+        Map required = contracts.collectEntries { [(it.id): [artifact: it.artifact, types: [it.type], sha256: it.sha256]] }
+        descriptor.requiresContracts = (descriptor.requiresContracts ?: [:]) + required
+        entries['package.yaml'] = ManifestYaml.dump(descriptor).getBytes('UTF-8')
+        entries.remove('metadata/sbom.cdx.json')
+        Files.write(archive, zip(entries))
+    }
+
+    private String selectOperator(String version, List<Map> contracts) {
+        Path packageDir = checkout.resolve('packages')
+        def entries = unzip(Files.readAllBytes(packageDir.resolve('ops-package-0.1.0-SNAPSHOT.zip')))
+        Map descriptor = new YamlSlurper().parseText(new String(entries['package.yaml'], 'UTF-8'))
+        descriptor.version = version
+        descriptor.jars.addAll(contracts*.member)
+        Map offered = contracts.collectEntries { [(it.id): [artifact: it.artifact, types: [it.type], jar: it.member]] }
+        descriptor.providesContracts = (descriptor.providesContracts ?: [:]) + offered
+        contracts.each { entries[it.member] = it.bytes }
+        entries['package.yaml'] = ManifestYaml.dump(descriptor).getBytes('UTF-8')
+        entries.remove('metadata/sbom.cdx.json')
+        String archive = "ops-${version}.zip"
+        byte[] sealed = zip(entries)
+        Files.write(packageDir.resolve(archive), sealed)
+        Path projectPath = checkout.resolve('ops.schelm.yaml')
+        Map updated = project()
+        updated.operatorProfiles.default.package.version = version
+        updated.operatorProfiles.default.package.location = "packages/${archive}".toString()
+        writeYaml(projectPath, updated)
+        sha256(sealed)
+    }
+
+    private static String sha256(byte[] bytes) {
+        HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(bytes))
+    }
+
+    def 'a shared Operator pin may sit under a related deployment but cannot enter a foreign deployment'() {
+        given:
+        prepare()
+        deploymentDescriptor('orders')
+        deploymentDescriptor('billing')
+        Path catalog = checkout.resolve('schelm-repo.yaml')
+        Map config = new YamlSlurper().parse(catalog.toFile())
+        config.operationsProjects.billing = [project: 'ops.schelm.yaml']
+        config.deployments.billing.operationsContext = 'billing'
+        config.lockDirectory = 'deployments/orders/pins'
+        writeYaml(catalog, config)
+        def options = ['--operations', 'default', '--write-lock']
+
+        when:
+        def written = command('resolve', options)
+
+        then:
+        written.status == 0
+        Path pin = checkout.resolve('deployments/orders/pins/test/operations/default.lock')
+        Files.isRegularFile(pin)
+
+        when:
+        byte[] reviewed = Files.readAllBytes(pin)
+        config.lockDirectory = 'deployments/billing/pins'
+        writeYaml(catalog, config)
+        def blocked = command('resolve', options)
+
+        then:
+        blocked.status == 3
+        blocked.err.contains('[OUTPUT_PROTECTION]')
+        Files.readAllBytes(pin) == reviewed
+        !Files.exists(checkout.resolve('deployments/billing/pins'))
+    }
+
     def 'schemas requires explicit resolve and cannot fetch missing local pinned products'() {
         given:
         prepare()
@@ -401,7 +632,7 @@ class SchemaExportSpec extends Specification {
         missingLock.status == 6
         missingLock.out.empty
         missingLock.err.contains('[LOCK]')
-        !Files.exists(checkout.resolve('schelm.lock'))
+        !Files.exists(checkout.resolve('locks'))
         !Files.exists(checkout.resolve('schemas'))
 
         when:

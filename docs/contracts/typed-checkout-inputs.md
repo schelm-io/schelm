@@ -186,7 +186,7 @@ example stays within that boundary and makes no cross-Domain aggregation claim.
 
 ## Loading and ownership lifecycle
 
-1. Verify both finished Packages and existing `schelm.lock` pins as today. Admit
+1. Verify both finished Packages using the effective stage lock policy. Admit
    declarations against the trusted Application class and exact JAR sources.
 2. Validate all checkout selections before Application construction. Enumerate
    explicit dependency identities: declaration name, Package identity/archive
@@ -339,7 +339,7 @@ Failure after semantic validation should retain available semantic paths and
 adapter input context honestly. No RawData, YAML-specific KlumAST API or universal
 source-map service is assumed on public 4.2.1.
 
-`schelm.lock` continues to pin **only finished Application/Operator archives**.
+Stage locks pin the finished Application and Operator archives independently.
 Models/generated files are reviewed Git content; the external generator and its
 upstream materialization remain surrounding-workflow inputs. This design records
 declared dependency identity before Application construction; it implements no

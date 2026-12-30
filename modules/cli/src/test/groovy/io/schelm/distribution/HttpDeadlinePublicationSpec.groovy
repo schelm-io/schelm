@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution
 
+import io.schelm.cli.HttpDeadlineFailureLauncher
 import io.schelm.cli.SchelmCli
 import io.schelm.cli.invocation.ResolveHandler
 import com.sun.net.httpserver.HttpServer
@@ -30,11 +31,9 @@ class HttpDeadlinePublicationSpec extends Specification {
         Path models = Files.createDirectory(checkout.resolve('models'))
         Files.writeString(models.resolve('application.groovy'), 'throw new AssertionError("MODEL_EXECUTED")\n')
         Path app = product('application'), ops = product('operator')
-        def application = new PackageResolver.Selection('app', '1', app.toString())
-        def operator = new PackageResolver.Selection('ops', '1', ops.toString())
-        def prepared = PackageResolver.resolve(checkout, null, application, operator)
+        def prepared = pinProducts(checkout, app, ops)
         // Keep BOTH prepared products intact; only a missing raw archive forces HTTP retrieval.
-        String hash = prepared.application().directory().fileName.toString()
+        String hash = prepared.application().product().directory().fileName.toString()
         Files.delete(checkout.resolve(".schelm/packages/$hash/product.zip"))
         Path output = Files.createDirectory(temporary.resolve('output'))
         Files.createDirectory(output.resolve('nested'))
@@ -54,7 +53,7 @@ class HttpDeadlinePublicationSpec extends Specification {
             } finally { exchange.close() }
         }
         server.start()
-        def remote = new PackageResolver.Selection('app', '1', "http://127.0.0.1:${server.address.port}/app")
+        String remote = "http://127.0.0.1:${server.address.port}/app"
         def stdout = new ByteArrayOutputStream(), stderr = new ByteArrayOutputStream()
         boolean reachedModelPhase = false
         long started = System.nanoTime()
@@ -64,7 +63,8 @@ class HttpDeadlinePublicationSpec extends Specification {
         try {
             code = SchelmCli.run(['resolve', checkout.toString()] as String[],
                 new PrintStream(stdout), new PrintStream(stderr), [:], { selected -> new ResolveHandler(selected, { target ->
-                    PackageResolver.locked(target.cwd().resolve(target.target()), null, remote, operator, Duration.ofSeconds(1))
+                    HttpDeadlineFailureLauncher.admit(target.cwd().resolve(target.target()), remote, ops.toString(),
+                        PackageResolver.AdmissionAction.RESOLVE, Duration.ofSeconds(1))
                     reachedModelPhase = true
                     throw new IllegalStateException('MODEL_EXECUTED')
                 }) })
@@ -91,9 +91,8 @@ class HttpDeadlinePublicationSpec extends Specification {
         given:
         Path checkout = Files.createDirectory(temporary.resolve('checkout'))
         Path app = product('application'), ops = product('operator')
-        def prepared = PackageResolver.resolve(checkout, null,
-                new PackageResolver.Selection('app', '1', app.toString()), new PackageResolver.Selection('ops', '1', ops.toString()))
-        Files.delete(checkout.resolve('.schelm/packages/' + prepared.application().directory().fileName + '/product.zip'))
+        def prepared = pinProducts(checkout, app, ops)
+        Files.delete(checkout.resolve('.schelm/packages/' + prepared.application().product().directory().fileName + '/product.zip'))
         Path output = Files.createDirectory(temporary.resolve('output'))
         Files.writeString(output.resolve('old'), 'previous complete publication')
         def beforeCheckout = snapshot(checkout), beforeOutput = snapshot(output)
@@ -108,7 +107,7 @@ class HttpDeadlinePublicationSpec extends Specification {
             } catch (IOException ignored) { } finally { exchange.close() }
         }
         server.start()
-        def launcher = io.schelm.cli.HttpDeadlineFailureLauncher
+        def launcher = HttpDeadlineFailureLauncher
         String classpath = [System.getProperty('schelm.cli.jar'), launcher.protectionDomain.codeSource.location.toURI().path].join(File.pathSeparator)
         File stdout = temporary.resolve('stdout').toFile(), stderr = temporary.resolve('stderr').toFile()
 
@@ -135,6 +134,12 @@ class HttpDeadlinePublicationSpec extends Specification {
         cleanup:
         finish.countDown()
         server?.stop(0)
+    }
+
+    private static PackageResolver.Admission pinProducts(Path checkout, Path application, Path operator) {
+        HttpDeadlineFailureLauncher.admit(checkout, null, operator.toString(), PackageResolver.AdmissionAction.WRITE_LOCK)
+        HttpDeadlineFailureLauncher.admit(checkout, application.toString(), operator.toString(),
+            PackageResolver.AdmissionAction.WRITE_LOCK)
     }
 
     private static Map<String, String> snapshot(Path directory) {

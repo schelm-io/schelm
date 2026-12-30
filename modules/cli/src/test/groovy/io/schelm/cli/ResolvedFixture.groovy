@@ -13,8 +13,12 @@ final class ResolvedFixture {
     }
 
     static void copyState(Path source, Path checkout) {
-        Files.copy(source.resolve('schelm.lock'), checkout.resolve('schelm.lock'))
+        copyPins(source, checkout)
         copyTree(source.resolve('.schelm'), checkout.resolve('.schelm'))
+    }
+
+    static void copyPins(Path source, Path checkout) {
+        copyTree(source.resolve('locks'), checkout.resolve('locks'))
     }
 
     static void copyTree(Path source, Path target) {

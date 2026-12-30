@@ -50,10 +50,12 @@ class HttpPackageJourneySpec extends Specification {
             bom.components.find { it['bom-ref'] == entry }.hashes = [[alg: 'SHA-256', content: scriptHash]]
             groovy.json.JsonOutput.toJson(bom)
         }])
-        assert !new File(verifiedCheckout, 'schelm.lock').exists()
+        assert !new File(verifiedCheckout, 'locks').exists()
         assert !new File(verifiedCheckout, '.schelm').exists()
-        def resolved = invokeIn(baselineDirectory, verifiedCheckout, 'resolve')
-        assert resolved.exit == 0 : resolved.stderr
+        ['test', 'prod'].each { stage ->
+            assert invokeIn(baselineDirectory, verifiedCheckout, 'resolve', ['--operations', 'default', '--write-lock'], stage).exit == 0
+            assert invokeIn(baselineDirectory, verifiedCheckout, 'resolve', ['--write-lock'], stage).exit == 0
+        }
     }
 
     def setup() {
@@ -125,7 +127,7 @@ class HttpPackageJourneySpec extends Specification {
     }
     def cleanup() { finishOversizedResponse.countDown(); server?.stop(0) }
 
-    def 'fresh #command requires a reviewed lock before retrieval or Model evaluation'() {
+    def 'fresh #command requires prior admission before retrieval or Model evaluation'() {
         given:
         File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "println 'MODEL_EXECUTED'\n" + model.text
@@ -139,7 +141,7 @@ class HttpPackageJourneySpec extends Specification {
         then:
         result.exit == 6
         result.stdout.empty
-        result.stderr.contains('schelm.lock')
+        result.stderr.contains('Missing local Package selection')
         !result.stderr.contains('MODEL_EXECUTED')
         !result.stderr.contains('PACKAGE_SCRIPT_EXECUTED')
         requests.empty
@@ -153,7 +155,7 @@ class HttpPackageJourneySpec extends Specification {
 
     def '#command with #missing and #locator sources is cache-only before evaluated code or publication'() {
         given:
-        new File(checkout, 'schelm.lock').bytes = new File(verifiedCheckout, 'schelm.lock').bytes
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
         copyTree(new File(verifiedCheckout, '.schelm'), new File(checkout, '.schelm'))
         if (locator == 'local') {
             File descriptor = new File(checkout, 'schelm.yaml')
@@ -164,15 +166,15 @@ class HttpPackageJourneySpec extends Specification {
         }
         if (missing in ['application', 'operator']) assert cacheProduct(missing).delete()
         else {
-            Properties lock = pins()
+            Properties lock = readPin('operator')
             lock.remove('operator.sha256')
-            writePins(lock)
+            writePin('operator', lock)
         }
         // Keep all prepared trees and original sources: neither substitutes for the required archive/pin.
         File marker = new File(directory, 'model-executed')
         File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "new File('${marker.absolutePath}').text = 'executed'\nthrow new AssertionError('MODEL_EXECUTED')\n"
-        byte[] reviewed = new File(checkout, 'schelm.lock').bytes
+        Map reviewed = treeDigests(new File(checkout, 'locks'))
         Map evidence = treeDigests(new File(checkout, '.schelm'))
         File output = new File(directory, 'output')
         output.mkdirs()
@@ -188,12 +190,12 @@ class HttpPackageJourneySpec extends Specification {
         then:
         result.exit == 6
         result.stdout.empty
-        result.stderr.contains('run resolve and review the lock')
+        (missing == 'pin' ? result.stderr.contains('Invalid fields in Operator lock') : result.stderr.contains('Missing locally resolved Package archive'))
         requests.empty
         !marker.exists()
         !result.stderr.contains('MODEL_EXECUTED')
         !result.stderr.contains('PACKAGE_SCRIPT_EXECUTED')
-        new File(checkout, 'schelm.lock').bytes == reviewed
+        treeDigests(new File(checkout, 'locks')) == reviewed
         treeDigests(new File(checkout, '.schelm')) == evidence
         output.list().toList() == ['application.yaml']
         new File(output, 'application.yaml').bytes == previous
@@ -208,11 +210,11 @@ class HttpPackageJourneySpec extends Specification {
 
     def 'warm schemas uses verified archives with zero requests and works after source shutdown'() {
         given:
-        new File(checkout, 'schelm.lock').bytes = new File(verifiedCheckout, 'schelm.lock').bytes
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
         copyTree(new File(verifiedCheckout, '.schelm'), new File(checkout, '.schelm'))
         File model = new File(checkout, 'models/test.environment.groovy')
         model.text = "throw new AssertionError('MODEL_EXECUTED')\n"
-        byte[] reviewed = new File(checkout, 'schelm.lock').bytes
+        Map reviewed = treeDigests(new File(checkout, 'locks'))
 
         when:
         def online = invoke('schemas')
@@ -227,7 +229,7 @@ class HttpPackageJourneySpec extends Specification {
         offline.stdout.empty
         requests.empty
         treeDigests(new File(checkout, 'schemas')) == schemas
-        new File(checkout, 'schelm.lock').bytes == reviewed
+        treeDigests(new File(checkout, 'locks')) == reviewed
         !online.stderr.contains('MODEL_EXECUTED')
         !offline.stderr.contains('MODEL_EXECUTED')
         !online.stderr.contains('PACKAGE_SCRIPT_EXECUTED')
@@ -252,7 +254,6 @@ class HttpPackageJourneySpec extends Specification {
         when:
         def resolved = invoke('resolve')
         assert resolved.exit == 0 : resolved.stderr
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
 
         then:
         assert resolved.exit == 0 : resolved.stderr
@@ -260,6 +261,20 @@ class HttpPackageJourneySpec extends Specification {
         requests.size() == 2
         requests*.tokenize('/')*.last().toSet() == [
             'order-package-0.1.0-SNAPSHOT.zip', 'ops-package-0.1.0-SNAPSHOT.zip'].toSet()
+        !new File(checkout, 'locks').exists()
+
+        when:
+        def warmResolve = invoke('resolve')
+        def opsPin = invoke('resolve', ['--operations', 'default', '--write-lock'])
+        def appPin = invoke('resolve', ['--write-lock'])
+        def prodPinDir = new File(verifiedCheckout, 'locks/prod')
+        copyTree(prodPinDir, new File(checkout, 'locks/prod'))
+        Map lock = treeDigests(new File(checkout, 'locks'))
+
+        then:
+        [warmResolve, opsPin, appPin]*.exit == [0, 0, 0]
+        warmResolve.stderr.contains('local selection')
+        requests.size() == 2
         pins().stringPropertyNames().findAll { it.endsWith('.sha256') }.toSet() == ['application.sha256', 'operator.sha256'].toSet()
         new File(checkout, '.schelm/packages').listFiles().every { it.name ==~ /[a-f0-9]{64}/ }
 
@@ -272,7 +287,7 @@ class HttpPackageJourneySpec extends Specification {
         then:
         assert replay.exit == 0 : replay.stderr
         requests.size() == 2
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
 
         when:
         requests.clear()
@@ -312,7 +327,7 @@ class HttpPackageJourneySpec extends Specification {
     def '#problem fails before Model evaluation and preserves the complete previous output'() {
         given:
         // Setup is shared; each failure still runs its own real CLI against independent HTTP inputs.
-        new File(checkout, 'schelm.lock').bytes = new File(verifiedCheckout, 'schelm.lock').bytes
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
         copyTree(new File(verifiedCheckout, '.schelm'), new File(checkout, '.schelm'))
         File output = new File(directory, 'output')
         output.mkdirs()
@@ -374,9 +389,9 @@ class HttpPackageJourneySpec extends Specification {
 
     def 'explicit resolve cold HTTP digest conflict shows safe origin and pins without a secret-bearing retrieval path'() {
         given:
-        File lock = new File(checkout, 'schelm.lock')
-        lock.bytes = new File(verifiedCheckout, 'schelm.lock').bytes
-        byte[] reviewed = lock.bytes
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
+        Map lock = treeDigests(new File(checkout, 'locks'))
+        Map reviewed = lock
         String expected = pins().getProperty('application.sha256')
         File replacement = new File(repository, 'SECRET_RETRIEVAL_TOKEN.zip')
         replacement.text = 'replacement bytes must fail before ZIP interpretation'
@@ -399,15 +414,15 @@ class HttpPackageJourneySpec extends Specification {
         !rejected.stderr.contains('SECRET_RETRIEVAL_TOKEN')
         !rejected.stderr.contains('at com.blackbuild.')
         !rejected.stderr.contains('at io.schelm.')
-        lock.bytes == reviewed
+        treeDigests(new File(checkout, 'locks')) == reviewed
         noDownloadLeftovers()
     }
 
     def 'explicit resolve accepts actual pinned ZIP bytes over chunked HTTP without Content-Length'() {
         given:
-        new File(checkout, 'schelm.lock').bytes = new File(verifiedCheckout, 'schelm.lock').bytes
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
         copyTree(new File(verifiedCheckout, '.schelm'), new File(checkout, '.schelm'))
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
+        Map lock = treeDigests(new File(checkout, 'locks'))
         String applicationHash = pins().getProperty('application.sha256')
         removeApplicationCache(applicationHash)
         applicationResponse = 'chunked'
@@ -419,7 +434,7 @@ class HttpPackageJourneySpec extends Specification {
         assert result.exit == 0 : result.stderr
         result.stdout.empty
         cacheProduct('application').bytes == remoteProduct('order-package').bytes
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
         new File(checkout, '.schelm/prepared/' + applicationHash).directory
         requests.any { it.endsWith('/order-package-0.1.0-SNAPSHOT.zip') }
         noDownloadLeftovers()
@@ -427,9 +442,9 @@ class HttpPackageJourneySpec extends Specification {
 
     def '#response HTTP retrieval fails before Model evaluation without publishing or retaining partial products'() {
         given:
-        new File(checkout, 'schelm.lock').bytes = new File(verifiedCheckout, 'schelm.lock').bytes
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
         copyTree(new File(verifiedCheckout, '.schelm'), new File(checkout, '.schelm'))
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
+        Map lock = treeDigests(new File(checkout, 'locks'))
         String applicationHash = pins().getProperty('application.sha256')
         String operatorHash = pins().getProperty('operator.sha256')
         removeApplicationCache(applicationHash)
@@ -457,7 +472,7 @@ class HttpPackageJourneySpec extends Specification {
         !result.stderr.contains('Checksum mismatch')
         !result.stderr.contains('MODEL_EXECUTED')
         !result.stderr.contains('PACKAGE_SCRIPT_EXECUTED')
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
         output.list().toList() == ['application.yaml']
         new File(output, 'application.yaml').bytes == previous
         !new File(checkout, '.schelm/prepared/' + applicationHash).exists()
@@ -477,8 +492,8 @@ class HttpPackageJourneySpec extends Specification {
 
     def 'retained HTTP #status maps to OS #expected and preserves reviewed lock and old output'() {
         given:
-        new File(checkout, 'schelm.lock').bytes = new File(verifiedCheckout, 'schelm.lock').bytes
-        byte[] reviewed = new File(checkout, 'schelm.lock').bytes
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
+        Map reviewed = treeDigests(new File(checkout, 'locks'))
         File output = new File(directory, 'output')
         output.mkdir()
         new File(output, 'old').text = 'complete old output'
@@ -492,7 +507,7 @@ class HttpPackageJourneySpec extends Specification {
         result.stdout.empty
         result.stderr.contains('Package retrieval HTTP status=' + status)
         !result.stderr.contains('http://127.0.0.1')
-        new File(checkout, 'schelm.lock').bytes == reviewed
+        treeDigests(new File(checkout, 'locks')) == reviewed
         new File(output, 'old').text == 'complete old output'
         !new File(directory, '.output.schelm-backup').exists()
         !new File(directory, '.output.schelm-staging').exists()
@@ -532,7 +547,7 @@ class HttpPackageJourneySpec extends Specification {
         result.exit == 7
         result.stdout.empty
         !result.stderr.contains('https://127.0.0.1')
-        !new File(checkout, 'schelm.lock').exists()
+        !new File(checkout, 'locks').exists()
         new File(output, 'old').text == 'complete old output'
         noDownloadLeftovers()
 
@@ -553,10 +568,13 @@ class HttpPackageJourneySpec extends Specification {
     }
 
     def 'pinned product bytes keep their identity across HTTP Maven direct URL and local file locations'() {
+        given:
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
+
         when:
         def resolution = invoke('resolve')
         assert resolution.exit == 0 : resolution.stderr
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
+        Map lock = treeDigests(new File(checkout, 'locks'))
         new File(checkout, '.schelm').deleteDir()
         File descriptor = new File(checkout, 'schelm.yaml')
         descriptor.text = descriptor.text.replace('maven:io.schelm:order-package:0.1.0-SNAPSHOT',
@@ -576,12 +594,13 @@ class HttpPackageJourneySpec extends Specification {
         assert direct.exit == 0 : direct.stderr
         assert local.exit == 0 : local.stderr
         assert rendered.exit == 0 : rendered.stderr
-        new File(checkout, 'schelm.lock').bytes == lock
+        treeDigests(new File(checkout, 'locks')) == lock
         documents(rendered.stdout) == documents(getClass().getResource('/order/test.yaml').text)
     }
 
     def 'changed authoritative outer Script and helper bytes affect execution without inner-JAR copies'() {
         given:
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
         def resolution = invoke('resolve')
         assert resolution.exit == 0 : resolution.stderr
         File root = remoteProduct('order-package')
@@ -631,11 +650,12 @@ SupplierRender.renderConfig(this, view)""")
             return
         }
         if (problem in ['missing pin', 'extra pin', 'inconsistent selection']) {
-            Properties lock = pins()
+            String role = problem == 'missing pin' ? 'operator' : 'application'
+            Properties lock = readPin(role)
             if (problem == 'missing pin') lock.remove('operator.sha256')
             if (problem == 'extra pin') lock.setProperty('supplier.sha256', 'a' * 64)
             if (problem == 'inconsistent selection') lock.setProperty('application.version', '99')
-            writePins(lock)
+            writePin(role, lock)
             return
         }
         File root = remoteProduct('order-package')
@@ -697,17 +717,25 @@ SupplierRender.renderConfig(this, view)""")
         archive.bytes = source.bytes
     }
     private void repin(File artifact, String role) {
-        Properties lock = pins()
+        Properties lock = readPin(role)
         lock.setProperty(role + '.sha256', HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(artifact.bytes)))
-        writePins(lock)
+        writePin(role, lock)
     }
     private Properties pins() {
+        Properties all = readPin('application')
+        all.putAll(readPin('operator'))
+        all
+    }
+    private Properties readPin(String role) {
         Properties lock = new Properties()
-        new File(checkout, 'schelm.lock').withReader('UTF-8') { lock.load(it) }
+        pin(role).withReader('UTF-8') { lock.load(it) }
         lock
     }
-    private void writePins(Properties lock) {
-        new File(checkout, 'schelm.lock').withWriter('UTF-8') { lock.store(it, null) }
+    private void writePin(String role, Properties lock) {
+        pin(role).withWriter('UTF-8') { lock.store(it, null) }
+    }
+    private File pin(String role) {
+        new File(checkout, role == 'application' ? 'locks/test/deployments/acme-order.lock' : 'locks/test/operations/default.lock')
     }
     private File remoteProduct(String module) {
         new File(repository, "io/schelm/$module/0.1.0-SNAPSHOT/$module-0.1.0-SNAPSHOT.zip")
@@ -784,11 +812,11 @@ SupplierRender.renderConfig(this, view)""")
     private Map invoke(String command, List<String> options = []) {
         invokeIn(directory, checkout, command, options)
     }
-    private static Map invokeIn(File directory, File checkout, String command, List<String> options = []) {
+    private static Map invokeIn(File directory, File checkout, String command, List<String> options = [], String stage = 'test') {
         File out = new File(directory, 'stdout')
         File err = new File(directory, 'stderr')
         Process process = new ProcessBuilder(JourneyJava.command() + ['-jar',
-            System.getProperty('schelm.cli.jar'), command, checkout.absolutePath] + (command in ['resolve', 'schemas'] ? ['-e', 'test'] : []) + options)
+            System.getProperty('schelm.cli.jar'), command] + (options.contains('--operations') ? ['--checkout', checkout.absolutePath] : [checkout.absolutePath]) + (command in ['resolve', 'schemas'] ? ['-e', stage] : []) + options)
             .directory(directory).redirectOutput(out).redirectError(err).start()
         try {
             assert process.waitFor(45, TimeUnit.SECONDS)

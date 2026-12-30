@@ -97,7 +97,7 @@ requires.
    `applicationPackage.version` and `location` in `schelm.yaml`. Replace the old
    lock selection/pin deliberately using the normal resolve/review workflow;
    promotion does not modify either file. Review the exact new full-ZIP digest
-   in `schelm.lock` against the command result and run ordinary `render`.
+   in the selected role’s stage pin against the command result and run ordinary `render`.
    Renaming a candidate ZIP to a Final filename fails intrinsic version checks;
    retaining a candidate's digest for promoted bytes fails content verification.
 

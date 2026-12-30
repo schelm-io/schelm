@@ -15,6 +15,8 @@ cp "$project/application-package/build/distributions/neutral-source-package-0.1.
 cp "$project/../../../examples/reference-operator/build/distributions/ops-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
 java="${JAVA_HOME:?Select Java 21}/bin/java"
 "$java" -jar "$cli" resolve "$checkout" -e test
+"$java" -jar "$cli" resolve --checkout "$checkout" --operations default -e prod --write-lock
+"$java" -jar "$cli" resolve "$checkout" -e prod --write-lock
 "$java" -jar "$cli" schemas "$checkout" -e test
 for environment in test prod; do
     "$java" -jar "$cli" render "$checkout" --environment "$environment" > "$output/$environment.yaml"

@@ -109,6 +109,10 @@ abstract class TargetOperation extends CheckoutOperation {
 /** Resolve and verify Package products for a checkout. Optional credential references apply to admitted retrieval. */
 @DSL
 class ResolveInvocation extends TargetOperation {
+    /** Write the selected deployment's Application pin or the selected Operations context's Operator pin. */
+    @CliSyntax(options = ['--write-lock'])
+    boolean writeLock = false
+
     /** One HTTPS repository boundary; admits final expanded artifact URIs. */
     @CliSyntax(options = ['--repository-auth-scope'])
     String authScope

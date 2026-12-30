@@ -26,6 +26,7 @@ class CliContractExecutableSpec extends Specification {
                 else { Files.createDirectories(destination.parent); Files.copy(path, destination) }
             } }
         }
+        ResolvedFixture.copyTree(source.toPath().resolve('locks/prod'), checkout.toPath().resolve('locks/prod'))
         def result = invoke(['resolve', checkout.name, '-e', 'test'])
         assert result.code == 0 : result.err
         assert result.out.empty
@@ -74,7 +75,7 @@ class CliContractExecutableSpec extends Specification {
         result.err.empty
         !result.out.contains('\u001b[')
         !new File(cwd, 'missing checkout/.schelm').exists()
-        !new File(cwd, 'missing checkout/schelm.lock').exists()
+        !new File(cwd, 'missing checkout/locks').exists()
 
         where:
         args                                                    | expected
@@ -122,8 +123,8 @@ class CliContractExecutableSpec extends Specification {
         (result.err =~ /(?m)^DEBUG .+ProcessLogging - Starting selected operation$/).find() == (detail != null)
         (result.err =~ /(?m)^TRACE .+ProcessLogging - Invocation model validated$/).find() == (detail == 'trace')
         if (quiet) assert result.err.empty
-        else if (detail != null) assert (result.err =~ /(?m)^INFO .+ResolveHandler - Verified Package products and schelm.lock; local sources checked, HTTP sources may use pinned cache$/).find()
-        else assert result.err.contains('INFO Verified Package products and schelm.lock; local sources checked, HTTP sources may use pinned cache\n')
+        else if (detail != null) assert (result.err =~ /(?m)^INFO .+ResolveHandler - Verified Package products for stage test \(optional locks\); local sources checked, HTTP sources may use verified cache$/).find()
+        else assert result.err.contains('INFO Verified Package products for stage test (optional locks); local sources checked, HTTP sources may use verified cache\n')
         assert !result.err.contains('diagnostic level=')
 
         where:

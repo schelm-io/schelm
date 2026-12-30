@@ -331,7 +331,7 @@ class ExecutableJarSpec extends Specification {
         then:
         unresolved.every { it.exitCode == 3 && it.stdout.empty && it.stderr.contains('Output directory must not replace') }
         new File(checkout, 'schelm.yaml').bytes == descriptor
-        !new File(checkout, 'schelm.lock').exists()
+        !new File(checkout, 'locks').exists()
         !new File(checkout, '.schelm').exists()
         !new File(checkout, '.SCHELM').exists()
         new File(checkout, 'rendered/application.yaml').text == 'previous complete output'

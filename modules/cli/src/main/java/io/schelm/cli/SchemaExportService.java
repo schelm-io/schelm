@@ -28,9 +28,9 @@ public final class SchemaExportService {
             return null;
         });
         var resolved = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cached);
-        var application = resolved.application().descriptor();
+        var application = resolved.application().product().descriptor();
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
-                () -> new OperationsFilePlan(deployment, resolved.operator().descriptor()));
+                () -> new OperationsFilePlan(deployment, resolved.operator().product().descriptor()));
         var files = new TreeMap<String, String>();
         var physical = new LinkedHashMap<Path, String>();
         var models = deployment.deployment().getModels();
@@ -45,7 +45,7 @@ public final class SchemaExportService {
         if (assignment != null) associate(deployment, files, physical, relative(deployment, assignment), assignmentBody);
         associateHostDocuments(deployment, files, physical);
         boolean overlays = associateOperations(deployment, plan, files, physical);
-        if (overlays) OperationsModels.verifyOverlay(resolved.operator());
+        if (overlays) OperationsModels.verifyOverlay(resolved.operator().product());
         publish(output, PackagedSchemas.extract(resolved, hostSchemas(), overlays), files, false);
     }
 

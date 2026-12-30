@@ -62,14 +62,15 @@ schelmPackage.descriptor.put('inputs', [catalog:[type:'example.app.CheckoutCatal
     shutil.copy2(product, checkout / 'packages' / product.name)
     operator = qualified / 'operator/build/distributions/example-operator-package-3.2.0.zip'
     shutil.copy2(operator, checkout / 'packages' / operator.name)
-    (checkout / 'schelm.lock').unlink(missing_ok=True)
+    app_pin = checkout / 'locks/test/deployments/external-gradle-example.lock'
+    app_pin.unlink(missing_ok=True)
     descriptor_path = checkout / 'schelm.yaml'
     descriptor_path.write_text(descriptor_path.read_text().replace('models:\n', 'models:\n  inputs: {catalog: generated/catalog.json}\n'))
     (checkout / 'generated').mkdir(exist_ok=True)
     source = checkout / 'generated/catalog.json'
     source.write_text(json.dumps(dict(label='generated-neutral')))
-    run('resolve', [java, '-jar', cli, 'resolve', checkout])
-    lock = (checkout / 'schelm.lock').read_bytes()
+    run('resolve', [java, '-jar', cli, 'resolve', checkout, '--write-lock'])
+    lock = app_pin.read_bytes()
     rendered = run('render-json', [java, '-jar', cli, 'render', checkout, '-e', 'test'])
     assert yaml.safe_load(rendered)['data']['label'] == 'generated-neutral'
     yaml_source = source.with_suffix('.yaml')
@@ -90,7 +91,7 @@ schelmPackage.descriptor.put('inputs', [catalog:[type:'example.app.CheckoutCatal
     yaml_source.write_text('unknown: invalid\n')
     run('invalid', render_command, success=False)
     assert (destination / 'application.yaml').read_bytes() == previous
-    assert (checkout / 'schelm.lock').read_bytes() == lock
+    assert app_pin.read_bytes() == lock
     (output / 'result.json').write_text(json.dumps(dict(public_producer=True, configuration_cache=True,
         typed_yaml_json=True, packaged_schema=True, input_invalidation=True, archive_lock_unchanged=True,
         failure_preserves_output=True), indent=2) + '\n')

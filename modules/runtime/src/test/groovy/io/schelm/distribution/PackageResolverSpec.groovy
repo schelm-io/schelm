@@ -109,23 +109,206 @@ class PackageResolverSpec extends Specification {
     PackageResolver.Selection operator(String location = ops.toString()) {
         new PackageResolver.Selection('sample-ops', '1.0', location)
     }
-    def resolve() { PackageResolver.resolve(checkout, null, application(), operator()) }
-    def locked() { PackageResolver.locked(checkout, null, application(), operator()) }
-    Path lock() { checkout.resolve('schelm.lock') }
-    Properties pins() {
+    def resolve() { resolveSelection(application(), operator()) }
+
+    def replay() {
+        admit('test', PackageResolver.LockPolicy.OPTIONAL, appPin('orders'), operatorPin(), PackageResolver.AdmissionAction.REPLAY)
+    }
+
+    private PackageResolver.Admission resolveSelection(PackageResolver.Selection app, PackageResolver.Selection ops,
+                                                        String repository = null, Path root = checkout) {
+        PackageResolver.admit(root, 'test', PackageResolver.LockPolicy.OPTIONAL,
+            new PackageResolver.PackagePin(app, repository, root.resolve('locks/test/deployments/orders.lock'), 'orders', null),
+            new PackageResolver.PackagePin(ops, repository, root.resolve('locks/test/operations/platform.lock'), 'platform', 'default'),
+            PackageResolver.AdmissionAction.RESOLVE, null, null)
+    }
+
+    private PackageResolver.Admission pinPair(PackageResolver.Selection app = application(), PackageResolver.Selection ops = operator(),
+                                               String repository = null) {
+        def appPin = new PackageResolver.PackagePin(app, repository, lock(), 'orders', null)
+        def opsPin = new PackageResolver.PackagePin(ops, repository, lock('operator'), 'platform', 'default')
+        admit('test', PackageResolver.LockPolicy.REQUIRED, null, opsPin, PackageResolver.AdmissionAction.WRITE_LOCK)
+        admit('test', PackageResolver.LockPolicy.REQUIRED, appPin, opsPin, PackageResolver.AdmissionAction.WRITE_LOCK)
+    }
+
+    Path lock(String role = 'application') {
+        role == 'application' ? appPin('orders').path() : operatorPin().path()
+    }
+
+    Path selectionIndex() { checkout.resolve('.schelm/resolutions.properties') }
+
+    private Map reviewedPins() { [application: digest(lock()), operator: digest(lock('operator'))] }
+
+    Properties pins(String role) {
         def p = new Properties()
-        Files.newInputStream(lock()).withCloseable { p.load(it) }
+        Files.newInputStream(lock(role)).withCloseable { p.load(it) }
         p
     }
-    void alterPin(String key, String value) {
-        def p = pins()
+
+    void alterPin(String role, String key, String value) {
+        def p = pins(role)
         if (value == null) p.remove(key); else p[key] = value
-        Files.newOutputStream(lock()).withCloseable { p.store(it, null) }
+        Files.newOutputStream(lock(role)).withCloseable { p.store(it, null) }
     }
     static String digest(Path path) { HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(path))) }
     static void deleteTree(Path root) {
         if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return
         Files.walk(root).withCloseable { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
+    }
+
+    def 'optional admission keeps #lockedRole proof binding and regenerates preparation from the verified ZIPs'() {
+        given:
+        def application = appPin('orders')
+        def operator = operatorPin()
+        def resolved = admit('test', PackageResolver.LockPolicy.OPTIONAL, application, operator)
+        def owned = lockedRole == 'application' ? application : operator
+        admit('test', PackageResolver.LockPolicy.OPTIONAL, lockedRole == 'application' ? application : null,
+                operator, PackageResolver.AdmissionAction.WRITE_LOCK)
+        byte[] reviewed = Files.readAllBytes(owned.path())
+        deleteTree(checkout.resolve('.schelm/prepared'))
+        Files.delete(app)
+        Files.delete(ops)
+
+        when:
+        def replay = admit('test', PackageResolver.LockPolicy.OPTIONAL, application, operator, PackageResolver.AdmissionAction.REPLAY)
+
+        then:
+        resolved.application().proof() == PackageResolver.Proof.VERIFIED_LOCAL_SELECTION
+        resolved.operator().proof() == PackageResolver.Proof.VERIFIED_LOCAL_SELECTION
+        replay.lockPolicy() == PackageResolver.LockPolicy.OPTIONAL
+        replay.stage() == 'test'
+        [replay.application(), replay.operator()].each { proof ->
+            assert Files.isDirectory(proof.product().directory())
+            assert proof.descriptorSha256() == digest(proof.product().directory().resolve('package.yaml'))
+            assert proof.product().memberDigests().keySet().contains('package.yaml')
+            assert proof.lock() == (proof.product().descriptor().kind() == lockedRole ? checkout.relativize(owned.path()) : null)
+        }
+        replay.application().product().archiveSha256() == resolved.application().product().archiveSha256()
+        replay.operator().product().archiveSha256() == resolved.operator().product().archiveSha256()
+
+        when:
+        String missing = replay.operator().product().archiveSha256()
+        Files.delete(checkout.resolve('.schelm/packages/' + missing + '/product.zip'))
+        admit('test', PackageResolver.LockPolicy.OPTIONAL, application, operator, PackageResolver.AdmissionAction.REPLAY)
+
+        then:
+        def failure = thrown(PackageVerificationException)
+        failure.message.contains('Missing locally resolved Package archive for operator')
+        Files.readAllBytes(owned.path()) == reviewed
+        Files.isDirectory(replay.operator().product().directory())
+
+        where:
+        lockedRole << ['application', 'operator']
+    }
+
+    def 'required stage uses one shared Operator pin while upgrading only one Application pin'() {
+        given:
+        def policy = PackageResolver.LockPolicy.REQUIRED
+        def write = PackageResolver.AdmissionAction.WRITE_LOCK
+        def application = appPin('orders', 'prod')
+        def billing = appPin('billing', 'prod')
+        def operator = operatorPin('prod')
+
+        when:
+        admit('prod', policy, application, operator, write)
+
+        then:
+        def missingOperator = thrown(PackageVerificationException)
+        missingOperator.message.contains('Missing required Operator lock locks/prod/operations/platform.lock')
+        !Files.exists(application.path())
+
+        when:
+        admit('prod', policy, null, operator, write)
+        admit('prod', policy, application, operator, write)
+        admit('prod', policy, billing, operator, write)
+        byte[] shared = Files.readAllBytes(operator.path())
+        byte[] sibling = Files.readAllBytes(billing.path())
+        Path newer = product('application', [version: '1.1'])
+        def upgrade = appPin('orders', 'prod', this.application(newer.toString(), 'sample-app', '1.1'))
+        admit('prod', policy, upgrade, operator)
+
+        then:
+        def stale = thrown(PackageVerificationException)
+        stale.message.contains('Application lock locks/prod/deployments/orders.lock')
+        stale.message.contains('application.version')
+
+        when:
+        def resolved = admit('prod', policy, upgrade, operator, write)
+
+        then:
+        resolved.application().product().descriptor().version() == '1.1'
+        resolved.application().product().archiveSha256() == digest(newer)
+        resolved.application().lock() == checkout.relativize(application.path())
+        resolved.operator().lock() == checkout.relativize(operator.path())
+        Files.readAllBytes(operator.path()) == shared
+        Files.readAllBytes(billing.path()) == sibling
+        admit('prod', policy, billing, operator, PackageResolver.AdmissionAction.REPLAY)
+            .application().product().descriptor().version() == '1.0'
+    }
+
+    def 'an inaccessible optional Operator pin cannot fall back to a known local selection'() {
+        given:
+        def policy = PackageResolver.LockPolicy.OPTIONAL
+        def operator = operatorPin()
+        admit('test', policy, null, operator)
+        admit('test', policy, null, operator, PackageResolver.AdmissionAction.WRITE_LOCK)
+        Path directory = operator.path().parent
+        def original = Files.getPosixFilePermissions(directory)
+        Files.setPosixFilePermissions(directory, [] as Set)
+
+        when:
+        admit('test', policy, null, operator, PackageResolver.AdmissionAction.REPLAY)
+
+        then:
+        def inaccessible = thrown(PackageVerificationException)
+        inaccessible.cause instanceof java.nio.file.AccessDeniedException
+
+        cleanup:
+        Files.setPosixFilePermissions(directory, original)
+    }
+
+    def 'a rejected pair publishes neither a local selection receipt nor a changed Application pin'() {
+        given:
+        def policy = PackageResolver.LockPolicy.OPTIONAL
+        def write = PackageResolver.AdmissionAction.WRITE_LOCK
+        def operator = operatorPin()
+        def initial = appPin('orders')
+        admit('test', policy, null, operator, write)
+        admit('test', policy, initial, operator, write)
+        byte[] prior = Files.readAllBytes(initial.path())
+        Path rejected = product('application', [version: '1.1'], [
+            'lib/private.jar': jar(['example/Ops.class': [0, 1] as byte[]])
+        ])
+        def next = application(rejected.toString(), 'sample-app', '1.1')
+
+        when:
+        admit('test', policy, appPin('unlocked', 'test', next), operator)
+
+        then:
+        def collision = thrown(IllegalArgumentException)
+        collision.message.contains('Colliding class example/Ops.class')
+        !Files.exists(checkout.resolve('.schelm/resolutions.properties'))
+
+        when:
+        admit('test', policy, appPin('orders', 'test', next), operator, write)
+
+        then:
+        thrown(IllegalArgumentException)
+        Files.readAllBytes(initial.path()) == prior
+        !Files.exists(checkout.resolve('.schelm/resolutions.properties'))
+    }
+
+    private PackageResolver.PackagePin appPin(String target, String stage = 'test', PackageResolver.Selection selected = application()) {
+        new PackageResolver.PackagePin(selected, null, checkout.resolve("locks/$stage/deployments/${target}.lock"), target, null)
+    }
+
+    private PackageResolver.PackagePin operatorPin(String stage = 'test') {
+        new PackageResolver.PackagePin(operator(), null, checkout.resolve("locks/$stage/operations/platform.lock"), 'platform', 'default')
+    }
+
+    private PackageResolver.Admission admit(String stage, PackageResolver.LockPolicy policy, PackageResolver.PackagePin application,
+                                             PackageResolver.PackagePin operator, PackageResolver.AdmissionAction action = PackageResolver.AdmissionAction.RESOLVE) {
+        PackageResolver.admit(checkout, stage, policy, application, operator, action, null, { } as PackageResolver.BeforeLockWrite)
     }
 
     def 'portable Maven build-metadata characters in member JAR names are preserved'() {
@@ -134,7 +317,7 @@ class PackageResolverSpec extends Specification {
             ['lib/private.jar': null, 'lib/private+build.jar': members('application')['lib/private.jar']])
 
         when:
-        def selected = resolve().application()
+        def selected = resolve().application().product()
 
         then:
         selected.jars()*.name == ['app.jar', 'renderer.jar', 'private+build.jar']
@@ -160,17 +343,16 @@ class PackageResolverSpec extends Specification {
         def candidate = Files.createDirectory(temporary.resolve('candidate'))
 
         when:
-        def first = PackageResolver.resolve(checkout, null, application(), operator(standard.toString()))
-        def second = PackageResolver.resolve(candidate, null, application(),
-            new PackageResolver.Selection('team-ops', '1.0', custom.toString()))
+        def first = resolveSelection(application(), operator(standard.toString()))
+        def second = resolveSelection(application(), new PackageResolver.Selection('team-ops', '1.0', custom.toString()), null, candidate)
 
         then:
-        first.operator().descriptor().environmentType() == 'example.Ops'
-        second.operator().descriptor().environmentType() == 'example.TeamOps'
-        Files.mismatch(first.application().directory().resolve('package.yaml'),
-            second.application().directory().resolve('package.yaml')) == -1
+        first.operator().product().descriptor().environmentType() == 'example.Ops'
+        second.operator().product().descriptor().environmentType() == 'example.TeamOps'
+        Files.mismatch(first.application().product().directory().resolve('package.yaml'),
+            second.application().product().directory().resolve('package.yaml')) == -1
         [first, second].every {
-            Files.readAllBytes(it.operator().directory().resolve(member)) == contract
+            Files.readAllBytes(it.operator().product().directory().resolve(member)) == contract
         }
     }
 
@@ -195,6 +377,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failureChain(failure)*.message.join(' ').toLowerCase(Locale.ROOT).contains(expected)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
 
         where:
         mismatch     | expected
@@ -209,8 +392,8 @@ class PackageResolverSpec extends Specification {
 
     def 'preparation preserves inner JAR bytes and uses outer descriptor authority without evaluating code'() {
         when:
-        def result = resolve()
-        def prepared = result.application()
+        def result = pinPair()
+        def prepared = result.application().product()
 
         then:
         prepared.jars()*.toPath() == ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar'].collect { prepared.directory().resolve(it) }
@@ -225,30 +408,33 @@ class PackageResolverSpec extends Specification {
         ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar'].every {
             Files.readAllBytes(prepared.directory().resolve(it)) == members('application')[it]
         }
-        pins() == [format: '2', runtime: '2', 'application.id': 'sample-app', 'application.version': '1.0',
-            'application.sha256': digest(app), 'operator.id': 'sample-ops', 'operator.profile': 'default',
+        pins('application') == [format: '2', runtime: '2', lockFormat: '1', scope: 'application', target: 'orders',
+            stage: 'test', 'application.id': 'sample-app', 'application.version': '1.0', 'application.sha256': digest(app)]
+        pins('operator') == [format: '2', runtime: '2', lockFormat: '1', scope: 'operator', target: 'platform',
+            stage: 'test', 'operator.id': 'sample-ops', 'operator.profile': 'default',
             'operator.version': '1.0', 'operator.sha256': digest(ops)]
 
         when:
-        byte[] reviewed = Files.readAllBytes(lock())
+        Map reviewed = reviewedPins()
         Files.delete(app)
         Files.delete(ops)
-        def replay = locked()
+        def replay = this.replay()
 
         then:
-        replay.application().directory() == prepared.directory()
-        Files.readAllBytes(lock()) == reviewed
+        replay.application().product().directory() == prepared.directory()
+        reviewedPins() == reviewed
     }
 
     def 'locked consumption requires reviewed pins before touching product locations'() {
         when:
-        PackageResolver.locked(checkout, null, application('missing-app.zip'), operator('missing-ops.zip'))
+        admit('test', PackageResolver.LockPolicy.REQUIRED, appPin('orders', 'test', application('missing-app.zip')),
+            operatorPin(), PackageResolver.AdmissionAction.RESOLVE)
 
         then:
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('Missing')
-        failure.message.contains('schelm.lock')
-        !Files.exists(checkout.resolve('.schelm'))
+        failure.message.contains('locks/test/deployments/orders.lock')
+        !Files.exists(checkout.resolve('.schelm/packages'))
     }
 
     def 'Maven layout and file locations retrieve identical product bytes under location-independent pins'() {
@@ -261,23 +447,23 @@ class PackageResolverSpec extends Specification {
         }
 
         when:
-        def first = PackageResolver.resolve(checkout, repo.toUri().toString(), application('maven:org.example:app:1.0'), operator('maven:org.example:ops:1.0'))
-        byte[] reviewed = Files.readAllBytes(lock())
+        def first = pinPair(application('maven:org.example:app:1.0'), operator('maven:org.example:ops:1.0'), repo.toUri().toString())
+        Map reviewed = reviewedPins()
         deleteTree(checkout.resolve('.schelm'))
         Files.copy(app, checkout.resolve('app.zip'))
         Files.copy(ops, checkout.resolve('ops.zip'))
-        def next = PackageResolver.locked(checkout, null, application('app.zip'), operator(checkout.resolve('ops.zip').toUri().toString()))
+        def next = resolveSelection(application('app.zip'), operator(checkout.resolve('ops.zip').toUri().toString()))
 
         then:
-        next.application().jars()*.toPath() == first.application().jars()*.toPath()
-        Files.readAllBytes(lock()) == reviewed
+        next.application().product().jars()*.toPath() == first.application().product().jars()*.toPath()
+        reviewedPins() == reviewed
     }
 
     def 'missing extra inconsistent or malformed lock fields are rejected: #key=#value'() {
         given:
-        resolve()
-        alterPin(key, value)
-        byte[] existing = Files.readAllBytes(lock())
+        pinPair()
+        alterPin(role, key, value)
+        byte[] existing = Files.readAllBytes(lock(role))
 
         when:
         resolve()
@@ -285,24 +471,24 @@ class PackageResolverSpec extends Specification {
         then:
         def failure = thrown(IllegalArgumentException)
         failureChain(failure).any { it.message?.contains(expected) }
-        Files.readAllBytes(lock()) == existing
+        Files.readAllBytes(lock(role)) == existing
 
         where:
-        key                  | value        | expected
-        'application.sha256' | null         | 'exactly the two'
-        'operator.sha256'    | null         | 'exactly the two'
-        'supplier.sha256'    | '0' * 64     | 'exactly the two'
-        'application.id'     | 'other'      | 'application.id'
-        'operator.version'   | '2.0'        | 'operator.version'
-        'format'             | '1'          | 'format'
-        'runtime'            | '1'          | 'runtime'
-        'application.sha256' | 'A' * 64     | 'Invalid SHA-256'
-        'operator.sha256'    | 'short'      | 'Invalid SHA-256'
+        role          | key                  | value        | expected
+        'application' | 'application.sha256' | null         | 'Invalid fields'
+        'operator'    | 'operator.sha256'    | null         | 'Invalid fields'
+        'application' | 'supplier.sha256'    | '0' * 64     | 'Invalid fields'
+        'application' | 'application.id'     | 'other'      | 'application.id'
+        'operator'    | 'operator.version'   | '2.0'        | 'operator.version'
+        'application' | 'format'             | '1'          | 'format'
+        'application' | 'runtime'            | '1'          | 'runtime'
+        'application' | 'application.sha256' | 'A' * 64     | 'Invalid SHA-256'
+        'operator'    | 'operator.sha256'    | 'short'      | 'Invalid SHA-256'
     }
 
     def 'duplicate lock keys fail without refreshing reviewed pins'() {
         given:
-        resolve()
+        pinPair()
         Files.writeString(lock(), '\napplication.id=sample-app\n', java.nio.file.StandardOpenOption.APPEND)
         byte[] existing = Files.readAllBytes(lock())
 
@@ -311,7 +497,7 @@ class PackageResolverSpec extends Specification {
 
         then:
         def failure = thrown(IllegalArgumentException)
-        failure.message.contains("Duplicate property 'application.id'")
+        failure.cause.message.contains("Duplicate property 'application.id'")
         Files.readAllBytes(lock()) == existing
     }
 
@@ -321,15 +507,15 @@ class PackageResolverSpec extends Specification {
         String location = locator == 'file URL' ? source.toUri().toString() : source.toString()
         def appSelection = application(role == 'application' ? location : app.toString())
         def opsSelection = operator(role == 'operator' ? location : ops.toString())
-        PackageResolver.resolve(checkout, null, appSelection, opsSelection)
-        byte[] reviewed = Files.readAllBytes(lock())
+        pinPair(appSelection, opsSelection)
+        Map reviewed = reviewedPins()
         String expected = digest(source)
         Path replacement = product(role, [:], [:], '\n# rebuilt B\n')
         Files.copy(replacement, source, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         if (cache == 'cold') deleteTree(checkout.resolve('.schelm/packages'))
 
         when:
-        PackageResolver.resolve(checkout, null, appSelection, opsSelection)
+        resolveSelection(appSelection, opsSelection)
 
         then:
         def failure = thrown(PackageVerificationException)
@@ -337,8 +523,8 @@ class PackageResolverSpec extends Specification {
         failure.message.contains(source.toString())
         failure.message.contains('expected SHA-256 ' + expected)
         failure.message.contains('actual SHA-256 ' + digest(replacement))
-        failure.message.contains('remove only schelm.lock')
-        Files.readAllBytes(lock()) == reviewed
+        failure.message.contains('publish and select a new Package version')
+        reviewedPins() == reviewed
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(replacement)))
         Files.list(checkout.resolve('.schelm/packages')).withCloseable { paths ->
             paths.noneMatch { it.fileName.toString().startsWith('.') }
@@ -348,32 +534,33 @@ class PackageResolverSpec extends Specification {
         [role, locator, cache] << [['application', 'operator'], ['path', 'file URL'], ['warm', 'cold']].combinations()
     }
 
-    def 'lock-only recreation selects rebuilt #role and preserves earlier verified cache'() {
+    def 'the explicit write preserves the reviewed #role and verified cache at the same version'() {
         given:
-        resolve()
+        pinPair()
         Path source = role == 'application' ? app : ops
         String previous = digest(source)
+        byte[] reviewed = Files.readAllBytes(lock(role))
         Path replacement = product(role, [:], [:], '\n# rebuilt B\n')
         Files.copy(replacement, source, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
 
         when:
-        def replay = locked()
-        def cached = PackageResolver.cached(checkout, null, application(), operator())
+        def cached = replay()
 
         then:
-        cached.application().directory() == replay.application().directory()
-        cached.operator().directory() == replay.operator().directory()
-        replay.application().directory().fileName.toString() == pins()['application.sha256']
-        replay.operator().directory().fileName.toString() == pins()['operator.sha256']
+        cached.application().product().archiveSha256() == pins('application')['application.sha256']
+        cached.operator().product().archiveSha256() == pins('operator')['operator.sha256']
 
         when:
-        Files.delete(lock())
-        resolve()
+        admit('test', PackageResolver.LockPolicy.REQUIRED, role == 'application' ? appPin('orders') : null, operatorPin(),
+            PackageResolver.AdmissionAction.WRITE_LOCK)
 
         then:
-        pins()[role + '.sha256'] == digest(replacement)
+        def failure = thrown(PackageVerificationException)
+        failure.message.contains('expected SHA-256 ' + previous)
+        failure.message.contains('actual SHA-256 ' + digest(replacement))
+        Files.readAllBytes(lock(role)) == reviewed
         Files.isRegularFile(checkout.resolve('.schelm/packages').resolve(previous).resolve('product.zip'))
-        Files.isRegularFile(checkout.resolve('.schelm/packages').resolve(digest(replacement)).resolve('product.zip'))
+        !Files.exists(checkout.resolve('.schelm/packages').resolve(digest(replacement)).resolve('product.zip'))
 
         where:
         role << ['application', 'operator']
@@ -381,12 +568,12 @@ class PackageResolverSpec extends Specification {
 
     def 'repeat resolve verifies unchanged sources but missing #role source requires explicit pinned replay'() {
         given:
-        def original = resolve()
-        byte[] reviewed = Files.readAllBytes(lock())
+        def original = pinPair()
+        Map reviewed = reviewedPins()
 
         expect:
-        resolve().application().directory() == original.application().directory()
-        Files.readAllBytes(lock()) == reviewed
+        resolve().application().product().directory() == original.application().product().directory()
+        reviewedPins() == reviewed
 
         when:
         Files.delete(role == 'application' ? app : ops)
@@ -395,36 +582,33 @@ class PackageResolverSpec extends Specification {
         then:
         def failure = thrown(PackageVerificationException)
         failure.message.contains('Cannot read local source for ' + role)
-        failure.message.contains('schelm render <checkout>')
-        Files.readAllBytes(lock()) == reviewed
+        failure.message.contains('complete verified ZIP')
+        reviewedPins() == reviewed
 
         when:
-        def replay = locked()
+        def replay = this.replay()
 
         then:
-        replay.application().directory() == original.application().directory()
-        replay.operator().directory() == original.operator().directory()
-        PackageResolver.cached(checkout, null, application(), operator()).application().directory() == original.application().directory()
-        Files.readAllBytes(lock()) == reviewed
+        replay.application().product().directory() == original.application().product().directory()
+        replay.operator().product().directory() == original.operator().product().directory()
+        reviewedPins() == reviewed
 
         where:
         role << ['application', 'operator']
     }
 
-    def 'lock-only recreation validates both finished products before publishing a lock'() {
+    def 'a paired pin write validates both finished products before publishing the Application lock'() {
         given:
-        resolve()
-        Files.delete(lock())
-        app = product('application', [:], [:], '\n# rebuilt B\n')
         ops = product('operator', [id: 'wrong-ops'])
 
         when:
-        resolve()
+        admit('test', PackageResolver.LockPolicy.OPTIONAL, appPin('orders'), operatorPin(), PackageResolver.AdmissionAction.WRITE_LOCK)
 
         then:
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('operatorPackage expected')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'cached whole-product bytes are hashed before preparation'() {
@@ -434,21 +618,21 @@ class PackageResolverSpec extends Specification {
         Files.writeString(cached, 'not even a ZIP')
 
         when:
-        locked()
+        replay()
 
         then:
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('Checksum mismatch')
     }
 
-    def 'replay rejects changed source bytes before interpreting replacement metadata'() {
+    def 'cold resolution rejects changed source bytes before interpreting replacement metadata'() {
         given:
         resolve()
         deleteTree(checkout.resolve('.schelm/packages'))
         Files.writeString(app, 'not even a ZIP')
 
         when:
-        locked()
+        resolve()
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -458,10 +642,10 @@ class PackageResolverSpec extends Specification {
     def 'modified prepared inputs fail reuse instead of trusting an earlier successful extraction: #target'() {
         given:
         def selected = resolve()
-        Files.writeString(selected.application().directory().resolve(target), 'modified after verification')
+        Files.writeString(selected.application().product().directory().resolve(target), 'modified after verification')
 
         when:
-        locked()
+        replay()
 
         then:
         thrown(IllegalArgumentException)
@@ -473,12 +657,12 @@ class PackageResolverSpec extends Specification {
     def 'extra prepared files and directories are not silently loaded or accepted: #target'() {
         given:
         def selected = resolve()
-        Path unexpected = selected.application().directory().resolve(target)
+        Path unexpected = selected.application().product().directory().resolve(target)
         if (directory) Files.createDirectory(unexpected)
         else Files.writeString(unexpected, 'untracked')
 
         when:
-        locked()
+        replay()
 
         then:
         thrown(IllegalArgumentException)
@@ -493,7 +677,7 @@ class PackageResolverSpec extends Specification {
     def 'prepared symlink replacement is rejected without following its target: #target'() {
         given:
         def selected = resolve()
-        Path original = selected.application().directory().resolve(target)
+        Path original = selected.application().product().directory().resolve(target)
         Path external = temporary.resolve('external')
         if (directory) Files.createDirectory(external)
         else Files.write(external, Files.readAllBytes(original))
@@ -501,7 +685,7 @@ class PackageResolverSpec extends Specification {
         Files.createSymbolicLink(original, external)
 
         when:
-        locked()
+        replay()
 
         then:
         thrown(IllegalArgumentException)
@@ -516,13 +700,13 @@ class PackageResolverSpec extends Specification {
     def 'whole prepared-root symlink is rejected'() {
         given:
         def selected = resolve()
-        Path original = selected.application().directory()
+        Path original = selected.application().product().directory()
         Path external = temporary.resolve('external-prepared')
         Files.move(original, external)
         Files.createSymbolicLink(original, external)
 
         when:
-        locked()
+        replay()
 
         then:
         thrown(IllegalArgumentException)
@@ -540,6 +724,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failureChain(failure).any { it.message?.contains(expected) }
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
 
         where:
         changes                                              | expected
@@ -566,12 +751,13 @@ class PackageResolverSpec extends Specification {
 
     def 'logical role is independent from a valid descriptor'() {
         when:
-        PackageResolver.resolve(checkout, null, new PackageResolver.Selection('sample-ops', '1.0', ops.toString()), operator())
+        resolveSelection(new PackageResolver.Selection('sample-ops', '1.0', ops.toString()), operator())
 
         then:
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('applicationPackage expected')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'duplicate descriptor keys fail before preparation is exposed'() {
@@ -585,6 +771,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failureChain(failure).any { it.message?.contains('Duplicate YAML mapping key') }
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'a thin component JAR alone is not a complete Package'() {
@@ -598,6 +785,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'target types must be present in the exact declared target member before Package execution'() {
@@ -609,7 +797,7 @@ class PackageResolverSpec extends Specification {
         def resolved = resolve()
 
         then:
-        resolved.application().targetOwners()['example.Target'].fileName.toString() == 'private.jar'
+        resolved.application().product().targetOwners()['example.Target'].fileName.toString() == 'private.jar'
     }
 
     def 'a declared target member cannot borrow a type from a different product member'() {
@@ -623,6 +811,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'large inner manifests are bounded even with an understated inner ZIP size: #understate'() {
@@ -644,6 +833,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
 
         where:
         understate << [false, true]
@@ -660,6 +850,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failureChain(failure).any { it.message?.contains(expected) }
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
 
         where:
         duplicate                                                   | expected
@@ -687,6 +878,7 @@ class PackageResolverSpec extends Specification {
         failure.message == 'Invalid inner JAR manifest'
         failure.cause instanceof IOException
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'unsupported inner-JAR loading features fail before classloading: #expected'() {
@@ -700,6 +892,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failureChain(failure).any { it.message?.contains(expected) }
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
 
         where:
         extra                                                        | classPath   | sealed | expected
@@ -723,6 +916,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'oversized descriptors are rejected before exposing a prepared product'() {
@@ -736,6 +930,7 @@ class PackageResolverSpec extends Specification {
         thrown(IllegalArgumentException)
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'outer archive entry-count limit is enforced before exposing a prepared product'() {
@@ -751,6 +946,7 @@ class PackageResolverSpec extends Specification {
         thrown(IllegalArgumentException)
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'declared excessive expansion is rejected before extraction: #total'() {
@@ -767,6 +963,7 @@ class PackageResolverSpec extends Specification {
         thrown(IllegalArgumentException)
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
 
         where:
         total << [false, true]
@@ -784,6 +981,7 @@ class PackageResolverSpec extends Specification {
         thrown(IllegalArgumentException)
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'oversized whole archives are rejected before opening or extracting them'() {
@@ -798,6 +996,7 @@ class PackageResolverSpec extends Specification {
         thrown(IllegalArgumentException)
         !Files.exists(checkout.resolve('.schelm/prepared')) || Files.list(checkout.resolve('.schelm/prepared')).withCloseable { it.findAny().empty }
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     private static void patchDeclaredSize(Path archive, String name, long size) {
@@ -824,6 +1023,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(temporary.resolve('escaped'))
         !Files.exists(checkout.resolve('.schelm/prepared/escaped'))
 
@@ -838,7 +1038,7 @@ class PackageResolverSpec extends Specification {
         app = product('application', [:], ['LICENSE': license])
 
         expect:
-        Files.readAllBytes(resolve().application().directory().resolve('LICENSE')) == license
+        Files.readAllBytes(resolve().application().product().directory().resolve('LICENSE')) == license
     }
 
     def 'only the exact root license member is admitted: #path'() {
@@ -866,6 +1066,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'duplicate physical outer entries are rejected rather than selected by ZIP order'() {
@@ -885,6 +1086,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'the selected central filename must belong to declared membership regardless of the local filename'() {
@@ -909,6 +1111,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'irrelevant local size and CRC fields cannot change centrally selected verified bytes'() {
@@ -933,8 +1136,9 @@ class PackageResolverSpec extends Specification {
         def selected = resolve()
 
         then:
-        Files.readAllBytes(selected.application().directory().resolve('lib/private.jar')) == members('application')['lib/private.jar']
-        Files.exists(lock())
+        Files.readAllBytes(selected.application().product().directory().resolve('lib/private.jar')) == members('application')['lib/private.jar']
+        Files.isRegularFile(selectionIndex())
+        !Files.exists(lock())
     }
 
     def 'local-only names never select an extraction destination'() {
@@ -949,8 +1153,8 @@ class PackageResolverSpec extends Specification {
         def selected = resolve()
 
         then:
-        Files.readAllBytes(selected.application().directory().resolve('lib/app.jar')) == members('application')['lib/app.jar']
-        !Files.exists(selected.application().directory().parent.resolve('evil.jar'))
+        Files.readAllBytes(selected.application().product().directory().resolve('lib/app.jar')) == members('application')['lib/app.jar']
+        !Files.exists(selected.application().product().directory().parent.resolve('evil.jar'))
         !Files.exists(temporary.resolve('evil.jar'))
     }
 
@@ -972,6 +1176,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
     }
 
     def 'ordinary inert metadata is delegated to the maintained ZIP reader'() {
@@ -984,7 +1189,7 @@ class PackageResolverSpec extends Specification {
         def selected = resolve()
 
         then:
-        Files.readAllBytes(selected.application().directory().resolve('render/Helpers.groovy')) == content['render/Helpers.groovy']
+        Files.readAllBytes(selected.application().product().directory().resolve('render/Helpers.groovy')) == content['render/Helpers.groovy']
     }
 
     def 'a valid Unicode-path extra field cannot supply an alternative member name'() {
@@ -1006,6 +1211,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('Unsupported path/ZIP64 extra field')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
     }
 
@@ -1021,6 +1227,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('Links/nonregular')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
 
         where:
         attributes        | platform
@@ -1070,6 +1277,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('Excessive ZIP entries')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
     }
 
@@ -1086,6 +1294,7 @@ class PackageResolverSpec extends Specification {
         result.output.contains('Rejected malformed archive before unbounded allocation')
         !result.output.contains('OutOfMemoryError')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
 
         where:
@@ -1103,6 +1312,7 @@ class PackageResolverSpec extends Specification {
         result.exit == 0
         result.output.contains('Rejected malformed archive before unbounded allocation')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
 
         where:
@@ -1161,6 +1371,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('size/CRC differs')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
 
         where:
@@ -1177,6 +1388,7 @@ class PackageResolverSpec extends Specification {
         then:
         thrown(IllegalArgumentException)
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
 
         where:
@@ -1217,6 +1429,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('combined inner JAR expansion')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(ops)))
     }
 
@@ -1238,6 +1451,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('combined inner JAR entries')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(ops)))
     }
 
@@ -1252,6 +1466,7 @@ class PackageResolverSpec extends Specification {
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('Executable owns logging')
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(app)))
 
         where:
@@ -1265,12 +1480,13 @@ class PackageResolverSpec extends Specification {
 
     def 'unsupported or credential-bearing locators fail before retrieval: #location'() {
         when:
-        PackageResolver.resolve(checkout, null, application(location), operator())
+        resolveSelection(application(location), operator())
 
         then:
         def failure = thrown(IllegalArgumentException)
         !failureChain(failure).any { it.message?.contains('SECRET_') }
         !Files.exists(lock())
+        !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm'))
 
         where:

@@ -227,7 +227,10 @@ def qualify_yaml_databases(run, work, repository):
     (inventory / "dedicated.database.yaml").write_text(yaml.safe_dump(
         {"keys": ["production.dedicated"], "host": "pg-dedicated.prod.internal", "port": 6432}))
     run("database-resolve", "resolve", relative, "-e", "test")
-    lock = (checkout / "schelm.lock").read_bytes()
+    index = checkout / ".schelm/resolutions.properties"
+    evidence = index.read_bytes()
+    run("database-prod-operator", "resolve", "--checkout", relative, "--operations", "default", "-e", "prod", "--write-lock")
+    run("database-prod-application", "resolve", relative, "-e", "prod", "--write-lock")
     run("database-schemas", "schemas", relative, "-e", "test")
     schemas = checkout / "schemas/test/deployments/acme-order"
     associations = yaml.safe_load((schemas / "associations.yaml").read_text())["files"]
@@ -263,7 +266,7 @@ def qualify_yaml_databases(run, work, repository):
     assigned = render_endpoint("database-render-assignment", "prod")
     assert assigned == {"host": "pg-dedicated.prod.internal", "port": 6432}
     assert render_endpoint("database-render-test-replay", "test") == test
-    assert (checkout / "schelm.lock").read_bytes() == lock
+    assert index.read_bytes() == evidence
     published = work / "published-database"
     neighbor = work / "database-neighbor.yaml"
     neighbor.write_text("neighbor: preserved\n")
@@ -348,7 +351,8 @@ def qualify(archive, jar, repository, output):
                            ),
                        })
         assert not resolved.stdout and b"archive-fixture-pass" not in resolved.stderr
-    lock = (checkout / "schelm.lock").read_bytes()
+    index = checkout / ".schelm/resolutions.properties"
+    evidence = index.read_bytes()
     (checkout / "packages").rename(work / "unavailable sources")
     result = run("offline-render", *render, options={
         "JAVA_OPTS": '-Dschelm.distribution.first="java opts"',
@@ -386,7 +390,7 @@ def qualify(archive, jar, repository, output):
 
     assert not run("offline-schemas", "schemas", "-e", "test", "--", relative).stdout
     assert (checkout / "schemas/test/deployments/acme-order" / schema_name).read_bytes() == application_schema
-    assert (checkout / "schelm.lock").read_bytes() == lock
+    assert index.read_bytes() == evidence and not (checkout / "locks").exists()
     assert not run("cooperative-cancellation", *render, status=12,
                    options={"SCHELM_TEST_CANCEL": "true"}).stdout
     for sig in (signal.SIGINT, signal.SIGTERM):

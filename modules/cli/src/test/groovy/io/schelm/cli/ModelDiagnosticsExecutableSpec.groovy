@@ -60,7 +60,7 @@ render(ConfigMap) {
         new ZipOutputStream(Files.newOutputStream(product)).withCloseable { zip ->
             entries.each { name, bytes -> zip.putNextEntry(new ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
         }
-        Files.deleteIfExists(checkout.resolve('schelm.lock'))
+        Files.delete(checkout.resolve('locks/test/deployments/neutral-sync-service.lock'))
         descriptorTemplate = Files.readString(checkout.resolve('schelm.yaml'))
         model(validModel())
         def resolved = invokeAt(fixtureRoot, ['resolve', checkout.toString()])

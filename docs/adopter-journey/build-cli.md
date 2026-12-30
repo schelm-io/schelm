@@ -100,29 +100,16 @@ java -jar "$schelm_cli" resolve "$schelm_gitops" -e test
 java -jar "$schelm_cli" render "$schelm_gitops" -e test -o "$schelm_gitops/rendered"
 ```
 
-Review the generated `schelm.lock` before treating it as the selected product
-baseline. `resolve` with an existing lock compares local path/file-URL Packages
-to their reviewed pins, even if `.schelm` already contains a valid cache. Rebuilding
-under the same path/id/version therefore produces a clear digest conflict.
-To deliberately adopt the new bytes, keep the old lock in version control and run:
+Test resolves exact versions using local cache evidence by default.
+Production requires the Operator context's shared pin and the deployment's
+Application pin. Review both with the selected inputs. After selecting a newer
+Package version, update an existing pin with the role's explicit
+`resolve --write-lock` command. See the [CLI stage policy and commands](../../modules/cli/README.md#package-pins-and-stage-policy).
 
-```bash
-rm "$schelm_gitops/schelm.lock"
-java -jar "$schelm_cli" resolve "$schelm_gitops" -e test
-git -C "$schelm_gitops" diff -- schelm.lock
-# Review and commit the new pins before rendering the new baseline.
-```
-
-Keep `.schelm`; deleting the whole cache is unnecessary. Do not edit content
-digests to hide a mismatch. Both selected products must validate before the new
-lock is created. On failure, restore the reviewed lock from version control.
-`render` verifies consumed cache/prepared bytes against the lock and does not
-check the source for newer bytes. It remains the pinned offline replay operation
-when a local source has changed or is unavailable and the cache is valid.
-`resolve` fails on missing/unreadable local sources with replay advice; with a cold
-cache, render also needs the original pinned bytes. HTTP(S) locations may reuse a
-verified cache in either command; source freshness is local-only. See the full
-[resolution contract](../contracts/package-distribution.md).
+For a local path, `resolve` checks the source bytes even when the cache is warm.
+Publish and select a new Package version when those bytes change. Render can
+still use a complete verified cache offline. See the full
+[resolution contract](../contracts/package-distribution.md#stage-aware-archive-admission).
 
 Directory output replaces the entire selected generated directory. Keep Models,
 Chart inputs, baseline manifests and feedback outside it. The output parent must
@@ -132,17 +119,15 @@ options, error codes and publication behavior.
 
 ## Editor schemas
 
-After resolving and reviewing the lock, export the selected packaged authoring
+After resolving the selected Packages, export the selected packaged authoring
 resources into `schemas/test/deployments/<id>/`:
 
 ```bash
 java -jar "$schelm_cli" schemas "$schelm_gitops" -e test
 ```
 
-This operation uses only the verified pinned cache, without retrieving sources or
-evaluating Models. Changed or unavailable local sources do not select newer
-schemas; deliberately re-pin through `resolve` first when adopting a rebuilt
-Package. Keep authored inputs outside the generated directory, which the command
+Schema export uses the verified local cache. To adopt a newer Package, update
+the selection and resolve it before exporting its schemas. Keep authored inputs outside the generated directory, which the command
 replaces in full. See the [CLI reference](../../modules/cli/README.md)
 for declared schema selection and Model modelines. Generated input schemas aid
 authoring; ordinary Model validation still runs when ScHelm loads the input.

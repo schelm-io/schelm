@@ -86,27 +86,11 @@ java -jar /path/to/schelm-cli.jar resolve /path/to/gitops/order -e test
 java -jar /path/to/schelm-cli.jar render /path/to/gitops/order --environment test
 ```
 
-The checkout selects exactly one completed Application product and one Operator
-product by `id`, `version` and `location`. Locations support local paths, file or
-direct HTTP(S) URLs, and `maven:group:artifact:version` with an optional top-level
-`repository`. Run `resolve`, review/commit `schelm.lock`, then render. Existing locks
-are verified, never refreshed; resolve also hashes selected local paths/file URLs
-even with a warm cache. Changed local bytes fail with expected/actual digests;
-missing/unreadable local sources fail with replay advice. `render` requires a lock
-and replays verified cached bytes without source-freshness checks, including offline.
-`render` and `schemas` never retrieve local/HTTP source bytes or read credentials.
-Missing locks, pins or required cached archives return PACKAGE (6), with guidance
-to run `resolve` and review the lock first. Local preparation from verified archive
-bytes is allowed; a previously extracted tree is not required and cannot replace
-a missing archive. HTTP(S) resolve may use a verified cache and does not establish
-remote freshness. This separates ScHelm-owned retrieval; trusted Groovy still has
-host access.
-
-To intentionally use rebuilt products, remove only `schelm.lock`, keep `.schelm`,
-run `resolve`, then review and commit the new lock diff. Both products are fully
-validated before lock creation. Preserve the old lock in version control; do not
-edit digests to suppress integrity errors. The same pinned bytes can move
-between locations without a new Package format or lock. Private dependencies,
+The checkout selects exact Application and Operator Packages by `id`, `version`
+and `location`. Locations support checkout-relative paths, file URLs, direct
+HTTP(S) URLs and `maven:group:artifact:version` with a repository URL. See
+[Package pins and stage policy](#package-pins-and-stage-policy) for reviewed
+locks and local selection evidence. Private dependencies,
 Schemas, renderers and concrete targets are assembled by the producer into a
 transparent ZIP with unchanged member JARs. The trusted Klum-backed root `package.yaml` names
 every JAR and its exact role. Schelm verifies the whole archive digest before
@@ -180,13 +164,51 @@ Authored relative paths use the checkout root. Positional paths and explicit
 inputs must stay inside the checkout and within the selected scope, including
 through filesystem aliases.
 
-The repository classifies production stages and sets effective lock policy.
-Production requires locks. Other stages default to `optional` and may set
-`lock: required`. During Foundation Slice 1, all paired commands still verify
-the deployment's `schelm.lock`. A standalone Operator uses its context/stage
-pin. Explicit resolve creates a missing pin and verifies an existing one.
-Execution replays verified local ZIPs. Optional unlocked replay and independent
-Application pins arrive with the next admission slice.
+### Package pins and stage policy
+
+Production requires a reviewed pin for each Package used by the command.
+Other stages default to `optional` and can set `lock: required`. An applicable
+lock is binding whenever present. The default `lockDirectory` is `locks`.
+
+| Package | Checkout-relative pin |
+| --- | --- |
+| Application | `locks/<stage>/deployments/<deployment>.lock` |
+| Operator | `locks/<stage>/operations/<context>.lock`, shared by deployments using that context |
+
+In the Order checkout, Test can resolve both exact selections and export schemas
+using local evidence. Prod first needs the shared Operator pin and then the
+`acme-order` Application pin.
+
+```sh
+schelm resolve ./gitops -e test
+schelm schemas ./gitops -e test
+
+schelm resolve --checkout ./gitops --operations default -e prod --write-lock
+schelm resolve ./gitops -e prod --write-lock
+schelm schemas ./gitops -e prod
+```
+
+The Prod writes create `locks/prod/operations/default.lock` and
+`locks/prod/deployments/acme-order.lock`. The Application write verifies the
+Operator pin and the pair. Review and commit the pins with the selected inputs.
+The [executable specification](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
+covers “test resolves with local evidence while production uses two reviewed
+pins,” including the failure before the first required write.
+
+Ordinary `resolve` leaves reviewed files alone and records missing optional
+evidence in the generated cache. Its stderr summary reports the effective
+policy, each admitted archive digest and its proof. For a version upgrade with
+an existing pin, run the role's explicit write after editing the selection.
+`--write-lock` preserves the digest for an unchanged Package kind, ID and
+version. Changed bytes at the same selection fail with the expected and actual
+digests. Publish and select a new version for new bytes.
+
+`render`, `schemas` and `ops` replay verified local ZIPs. They can rebuild
+prepared trees and require the complete ZIP for each consumed Package.
+Explicit `resolve` owns retrieval and checks selected local source bytes even
+with a warm cache. Warm HTTP(S) resolution can reuse a verified archive.
+Missing or invalid Package evidence returns PACKAGE (6). See the
+[Package distribution contract](../../docs/contracts/package-distribution.md#stage-aware-archive-admission).
 
 `schemas` reads the verified local archives and exports the selected stage's
 authoring resources and `associations.yaml` to
@@ -395,8 +417,7 @@ The Application Schema owns semantic adaptation through normal Builder helpers
 or lifecycle hooks. Preparation uses the completed Application and the selected
 stage Environment. An invariant catalog import needs no extra Operations command.
 `schemas` exports declared input authoring resources from their exact owner JARs.
-Data and Model versions remain Git-owned. The deployment's `schelm.lock`
-records its Operator profile and the two finished Package archive pins.
+Git owns Data and Model versions. Archive pins cover the two finished Packages independently.
 
 See the [full contract](../../docs/contracts/typed-checkout-inputs.md) and
 implementation evidence.
@@ -496,9 +517,9 @@ selection boundary used by the callable facade.
 
 ## Operations workbench
 
-Select a deployment to use its reviewed pair lock and local Operator cache, or
-select an Operations context to use its standalone pin. For a deployment with a
-reviewed pair lock, the workbench can run with only the cached Operator ZIP.
+Select a deployment to use its registered Operations plan, or select the
+Operations context directly. Either selection uses the same Operator proof and
+only the cached Operator ZIP.
 
 With Prod registered, these commands use only the Operator ZIP. The validation
 report identifies stage `prod` and profile `default`. The Reference Operator
@@ -507,14 +528,13 @@ fixture reports `auditDatabase`, `database`, `messaging`, `network` and
 finished Operator archive” verifies this replay and the pin.
 
 ```sh
-schelm resolve --checkout ./gitops --operations default -e prod
+schelm resolve --checkout ./gitops --operations default -e prod --write-lock
 schelm ops validate --checkout ./gitops --operations default -e prod
 schelm ops schemas --checkout ./gitops --operations default -e prod
 ```
 
-The test “author and validate Operations from a reviewed deployment lock
-without Application bytes” uses the existing pair lock with a deployment
-selected. Run `template` when the selected Environment YAML is missing.
+The test “author and validate Operations with a shared Operator pin and no
+Application archive” uses that Operator pin with a deployment selected. Run `template` when the selected Environment YAML is missing.
 Populate the generated outline before validation.
 
 ```sh
