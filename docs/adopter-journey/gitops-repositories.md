@@ -300,7 +300,8 @@ stages:
 ```
 
 Use the root example bodies with an empty Test Environment. From outside
-the checkout, the two commands below illustrate the two target kinds.
+the checkout, use a descriptor path for the deployment and a named selector
+for the Operations context.
 
 ```sh
 schelm resolve /path/to/checkout/teams/commerce/deployment.yaml

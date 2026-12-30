@@ -442,9 +442,12 @@ repository policy, descriptors, Models, assignments and reviewed pins.
   Existing reviewed pins still enforce their digest. An unlocked selection
   loses its prior digest expectation when its index entry disappears, even
   if the old ZIP is still cached. Compare the newly admitted digest against
-  the retained receipt before using that selection. If it differs, recover
-  the expected source or deliberately review a new version. Resolve the
-  other needed scopes individually.
+  the retained receipt before using that selection. If it differs, stop
+  and restore the trusted source for the expected bytes. Move the newly
+  rebuilt index aside too, since it recorded the unexpected digest.
+  Resolve again and confirm the digest before replay. A deliberate upgrade
+  instead needs a new, reviewed version selection. Resolve the other
+  needed scopes individually.
 
 Retrieval limits each product to 64 MiB while copying local files or receiving HTTP
 body bytes, including chunked responses without Content-Length. An excessive

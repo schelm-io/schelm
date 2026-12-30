@@ -1448,19 +1448,20 @@ def exercise_database_cutover(args, cli, application, operator):
                                                       location=operator.as_uri())}},
         stages={"test": {"environment": "ops/platform/test.yaml"}},
         shared=[
-            dict(path="ops/platform/legacy.database.yaml", key="pg-legacy"),
-            dict(path="ops/platform/new.database.yaml", key="pg-new"),
-            dict(path="ops/platform/archive.database.yaml", key="pg-archive"),
+            dict(path="ops/platform/databases/primary.database.yaml", key="pg-main"),
+            dict(path="ops/platform/databases/new.database.yaml", key="pg-new"),
+            dict(path="ops/platform/databases/archive.database.yaml", key="pg-archive"),
         ],
     )
     write_yaml(checkout / "ops/platform/project.yaml", project_model)
     write_yaml(checkout / "ops/platform/test.yaml", {})
     for name, key, host in [
-            ("legacy", "platform.database", "legacy.test.internal"),
+            ("primary", "platform.database", "primary.test.internal"),
             ("new", "platform.database.next", "new.test.internal"),
             ("archive", "orders.audit", "archive.test.internal"),
     ]:
-        write_yaml(checkout / f"ops/platform/{name}.database.yaml", dict(keys=[key], host=host, port=5432))
+        write_yaml(checkout / f"ops/platform/databases/{name}.database.yaml",
+                   dict(keys=[key], host=host, port=5432))
     for name in ("orders", "billing"):
         descriptor = f"workloads/{name}/deployment.yaml"
         model = f"workloads/{name}/application.yaml"
@@ -1490,18 +1491,18 @@ def exercise_database_cutover(args, cli, application, operator):
 
     invoke("resolve-operations", "resolve", target=("--operations", context))
     inventory = yaml.safe_load(invoke("validate-operations", "ops", "validate", target=("--operations", context)))
-    assert set(inventory["factKeys"]) == {"pg-legacy", "pg-new", "pg-archive"}
+    assert set(inventory["factKeys"]) == {"pg-main", "pg-new", "pg-archive"}
     for deployment in deployments:
         invoke(f"resolve-{deployment}", "resolve", target=("--deployment", deployment))
-    render("before", "orders", "legacy.test.internal")
-    billing_before = render("before", "billing", "legacy.test.internal")
+    render("before", "orders", "primary.test.internal")
+    billing_before = render("before", "billing", "primary.test.internal")
 
     assignment = "assignments/orders-test.yaml"
     deployments["orders"]["assignments"] = {"test": assignment}
     write_yaml(policy_path, policy)
     write_yaml(checkout / assignment, {"roles": {"primaryRecords.audit": "pg-new"}})
     render("after", "orders", "new.test.internal")
-    assert render("after", "billing", "legacy.test.internal") == billing_before
+    assert render("after", "billing", "primary.test.internal") == billing_before
 
 
 def verify_resolve_proof(stderr, role, identity, expected_digest, expected_proof):

@@ -361,7 +361,9 @@ renders both endpoints and exercises denied requests and custom Operator roots.
 
 ## Promoting one Application patch through stage branches
 
-Prepare Test, Staging and Prod branches from a common baseline. Set
+Prepare Test, Staging and Prod branches from a common baseline. Start
+`release-line` with reviewed pins for its current Orders and shared Operator
+ZIPs. Set
 `activeStage: test`, `staging` or `prod` in each branch's `schelm-repo.yaml`.
 Keep each stage's Operations Environment, Facts and role assignments in its
 own explicit plan. Give Orders a `render.output` of `published/orders`.
@@ -433,6 +435,7 @@ git diff -- locks/prod/deployments/orders.lock
 check_orders_candidate prod
 git add locks/prod/deployments/orders.lock
 git commit -m "Review Orders patch Application pin"
+tested_prod_commit=$(git rev-parse HEAD)
 schelm render --deployment orders -e prod
 ```
 
@@ -442,7 +445,8 @@ against the actual destination before promoting it.
 
 ```sh
 git switch release-line
-git merge --ff-only candidate/orders-production
+git merge --ff-only "$tested_prod_commit"
+test "$(git rev-parse HEAD)" = "$tested_prod_commit"
 ```
 
 The same finished ZIP and Model produce

@@ -97,9 +97,10 @@ a Prod override and Test replay. The Application teams can keep using the
 same finished ZIPs through that Operations change.
 
 An ordinary Orders Application patch follows the reverse ownership path.
-Update Orders' descriptor and any necessary Model fields, resolve and render
-Orders, and update just the Orders Application pin where needed. Billing and
-the shared Operator pin stay on their selected artifacts. The
+Update Orders' descriptor and any necessary Model fields. If the stage
+requires an Application pin or one already exists, update and review just
+that pin before ordinary resolve and render. Billing and the shared Operator
+pin stay on their selected artifacts. The
 [stage-branch walkthrough](../contracts/independent-operations.md#promoting-one-application-patch-through-stage-branches)
 shows that patch through Prod.
 
