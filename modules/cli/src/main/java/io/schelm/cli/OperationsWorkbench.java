@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
+import com.blackbuild.klum.cli.KlumCli;
+import io.schelm.cli.invocation.OpsAction;
+import io.schelm.cli.invocation.OpsFormat;
 import io.schelm.cli.invocation.OpsInvocation;
 import io.schelm.distribution.PackagedSchemas;
 import io.schelm.distribution.PreparedProduct;
+import io.schelm.runtime.OperationsInspection;
 import io.schelm.runtime.OperationsModels;
 import io.schelm.targets.yaml.ManifestYaml;
 
@@ -15,8 +19,11 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 
 final class OperationsWorkbench {
-    void execute(OpsInvocation request, PrintWriter out) throws IOException {
-        var deployment = CheckoutRepository.select(GitOpsTarget.from(request), true);
+    ExitStatus execute(OpsInvocation request, PrintWriter out) throws IOException {
+        KlumCli.checkCancellation();
+        boolean inspect = request.getAction() == OpsAction.INSPECT;
+        var deployment = CheckoutRepository.select(GitOpsTarget.from(request), !inspect);
+        if (inspect) return inspect(deployment, request.getFormat(), out);
         Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> deployment.local(request.getFile()));
         var proof = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cachedOperator);
@@ -47,7 +54,27 @@ final class OperationsWorkbench {
                 out.print(GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                         () -> OperationsEditorAssociations.format(deployment, export, request.getEditor())));
             }
+            case INSPECT -> throw new IllegalStateException("Inspection requires paired admission");
         }
+        return ExitStatus.SUCCESS;
+    }
+
+    private static ExitStatus inspect(CheckoutSelection selection, OpsFormat format, PrintWriter out) {
+        var admission = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, selection::cached);
+        var application = admission.application().product();
+        var operator = admission.operator().product();
+        var files = GitOpsRenderer.modelFiles(selection, operator.descriptor());
+        var report = OperationsInspection.inspect(application, operator, files.operations(), files.assignments(),
+                files.application(), selection.checkout(), selection.deployment().getModels().getInputs(),
+                selection.stageName());
+        var presentation = new OperationsInspectionReport(selection, admission, files, report);
+        return GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT, () -> {
+            String content = format == OpsFormat.JSON ? presentation.json() : presentation.text();
+            KlumCli.checkCancellation();
+            out.print(content);
+            if (out.checkError()) throw new IOException("Cannot write the Operations inspection report");
+            return presentation.status();
+        });
     }
 
     private static void template(Path file, CheckoutSelection deployment, PreparedProduct operator,

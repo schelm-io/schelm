@@ -192,8 +192,15 @@ def publishedPackageSpecs = [
     'TreeResourceJourneySpec'
 ].collect { "io/schelm/cli/${it}.class" }
 
+// Package the same original fixture classes as the runtime test, outside the host classpath.
+def inspectionFixtureClasses = files(project(':schelm-runtime').layout.buildDirectory.dir('classes/inspection-fixtures'))
+    .builtBy(':schelm-runtime:compileInspectionFixtures')
 tasks.named('test', Test) {
     exclude publishedPackageSpecs
+    inputs.files inspectionFixtureClasses
+    doFirst {
+        systemProperty 'schelm.inspection.fixtures', inspectionFixtureClasses.singleFile.absolutePath
+    }
 }
 
 def publishedPackageTest = tasks.register('publishedPackageTest', Test) {

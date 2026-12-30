@@ -50,10 +50,11 @@ public final class SchelmCli {
             exitCode = run(args, output, System.err, env, selected -> {
                 var handler = factory == null ? handler(selected, env::get) : factory.apply(selected);
                 if (handler == null) return null;
-                return context -> {
+                return (InvocationCli.StatusHandler) context -> {
                     logger.debug("Starting selected operation");
-                    handler.execute(context);
+                    var status = handler.executeWithStatus(context);
                     logger.debug("Selected operation completed");
+                    return status;
                 };
             }, level -> {
                 logging.select(level.name());
@@ -130,7 +131,8 @@ public final class SchelmCli {
                         request.getPasswordEnv(), request.getPasswordFile(), environment);
                 return GitOpsRenderer.resolve(target, authentication, request.isWriteLock());
             });
-            case OpsInvocation request -> context -> GitOpsRenderer.operations(request, context.out());
+            case OpsInvocation request -> (InvocationCli.StatusHandler) context ->
+                    GitOpsRenderer.operationsWithStatus(request, context.out());
             case SchemasInvocation request -> new SchemasHandler(request, GitOpsRenderer::schemas);
             case RenderInvocation request -> new RenderHandler(request, GitOpsRenderer::renderTo, new RenderOutputPolicy());
             default -> throw new IllegalStateException("No explicitly bound handler");

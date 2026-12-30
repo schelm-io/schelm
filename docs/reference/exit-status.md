@@ -4,7 +4,7 @@ This is ScHelm's authoritative numeric process API for `resolve`, `render`,
 `schemas`, `promote` and `ops`. `ExitStatus` centralizes the constants;
 `ExitClassification` applies them at the CLI boundary. Diagnostics on stderr
 retain finer distinctions. stdout carries only the command result (or requested
-help/version), never an error report.
+help/version). Failure diagnostics go to stderr.
 
 | Code | Symbol | Concrete triggers and examples | Output state and retry interpretation |
 | --- | --- | --- | --- |
@@ -21,6 +21,8 @@ help/version), never an error report.
 | 10 | CHECK | Finished artifact check reports VIOLATION or UNCHECKABLE | No directory commit; fix artifacts or supply the requested validation context. No new validation engine is implied. |
 | 11 | OUTPUT | Filesystem/cache/output preparation, staging/encoding or producer workspace cleanup/pre-publication I/O failure; existing promotion destination; retained backup blocks a new command | No directory commit by this invocation; partial staging/cache may remain. Inspect existing destination/staging/backup before retrying. |
 | 12 | INTERRUPTED | Cooperative cancellation or interruption observed by the callable operation/HTTP transfer before directory commit | No directory commit at the supported cancellation checks. Inspect state before retrying; OS termination is separate below. |
+| 13 | INCOMPLETE | `ops inspect` completed with a known declared binding or inventory blocker | Complete report on stdout. Inspect the blocking row or typed problem. |
+| 14 | PARTIAL | `ops inspect` completed with pending or unverified evidence and no known blocker | Complete report on stdout. Inspect the pending evidence and use the owning validation or execution phase as appropriate. |
 | 20 | PUBLICATION | Failed retirement of destination or promotion of complete staging | Fatal: destination may be absent; staging/old backup may remain. Inspect all three paths manually before retrying. No rollback attempted. |
 | 21 | COMMITTED_CLEANUP | Backup deletion fails after staging successfully becomes destination | Fatal: NEW destination is complete and committed; old backup remains. Inspect/clean backup; do not treat the command as an uncommitted render or blindly rerun. |
 
@@ -35,6 +37,20 @@ resolve/review guidance. Producer `promote` only publishes a new ZIP at the fina
 replacement/backup phase, and performs fallible workspace cleanup before that move.
 The existing exclusive-writer and filesystem assumptions still apply; see
 [publication contract](../../modules/runtime/PUBLICATION.md).
+
+## Operations inspection results
+
+`ops inspect` returns the assessment of one admitted deployment and stage.
+Exit `0` means the declared scope is satisfied. A known blocker takes
+precedence over pending evidence and returns `13`. Pending or unverified
+evidence without a known blocker returns `14`. All three statuses carry one
+complete text or JSON report on stdout. The report marks joint preparation
+and checks, imperative demand and rendering as unassessed.
+
+An invocation that aborts during selection, source access, Model completion
+or Package admission retains its owning phase status and leaves report
+stdout empty. Read the [Operations inspection guide](../../modules/cli/README.md#inspect-a-deployments-declared-operations)
+for the report fields and an executable example.
 
 ## Meaning of a phase status
 

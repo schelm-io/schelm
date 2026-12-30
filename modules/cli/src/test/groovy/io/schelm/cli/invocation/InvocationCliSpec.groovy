@@ -6,6 +6,7 @@ import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import com.blackbuild.klum.ast.runtime.validation.KlumValidationException
 import com.blackbuild.klum.cli.KlumCli.InputFailure
 import groovy.json.JsonOutput
+import io.schelm.cli.ExitStatus
 import io.schelm.cli.GitOpsDescriptor
 import spock.lang.Specification
 import spock.lang.Unroll
@@ -78,8 +79,10 @@ class InvocationCliSpec extends Specification {
         ['--version']                             | 'schelm '
         ['render', '--help']                       | '--environment'
         ['resolve', '--help']                      | '[<target>]'
-        ['ops', '--help']                           | 'Validate or author Operations'
+        ['ops', '--help']                          | 'Inspect declared bindings'
         ['ops', '--version']                        | 'schelm '
+        ['ops', 'inspect', '--help']               | '--format'
+        ['ops', 'inspect', '--version']            | 'schelm '
         ['schemas', '--help']                      | 'checkout schemas directory'
         ['schemas', '--version']                   | 'schelm '
         ['render', '--version']                    | 'schelm '
@@ -109,6 +112,13 @@ class InvocationCliSpec extends Specification {
             deployment == 'orders'
             environment == 'test'
         }
+        run(['ops', 'inspect', 'checkout/schelm.yaml', '-e', 'test', '--format', 'json']) == 0
+        with(handled.last() as OpsInvocation) {
+            action == OpsAction.INSPECT
+            target == 'checkout/schelm.yaml'
+            environment == 'test'
+            format == OpsFormat.JSON
+        }
 
         when:
         def before = dependencies.size()
@@ -117,18 +127,21 @@ class InvocationCliSpec extends Specification {
         run(['ops', 'validate', 'checkout', '--operations', 'central']) == 3
         run(['ops', 'template', '--deployment', 'orders', '--operations', 'central']) == 3
         run(['ops', 'ide', 'checkout']) == 3
+        run(['ops', 'validate', 'checkout', '--format', 'text']) == 3
+        run(['ops', 'inspect', 'checkout', '--format']) == 2
+        run(['ops', 'inspect', 'checkout', '--format', 'yaml']) != 0
         run(['ops', 'schemas', 'checkout', '--unknown']) == 2
         run(['ops', 'unknown', 'checkout']) != 0
         dependencies.size() == before
     }
 
-    def 'the workbench help lists intrinsic commands and init is rejected without dispatch'() {
+    def 'the workbench help lists inspection and init is rejected without dispatch'() {
         when:
         int help = run(['ops', '--help'])
 
         then:
         help == 0
-        output.toString().contains('Select validate, template, schemas or ide.')
+        output.toString().contains('Select inspect, validate, template, schemas or ide.')
         !output.toString().contains('validate, init')
         handled.empty
 
@@ -138,6 +151,24 @@ class InvocationCliSpec extends Specification {
         then:
         removed != 0
         handled.empty
+    }
+
+    def 'an assessment status passes through dispatch with its report'() {
+        given:
+        def invocation = new InvocationCli({ selected ->
+            { context ->
+                context.out().println('assessment report')
+                status
+            } as InvocationCli.StatusHandler
+        })
+
+        expect:
+        invocation.run(['ops', 'inspect'] as String[], [:], out, err) == status.code()
+        output.toString().readLines() == ['assessment report']
+        diagnostic.toString().empty
+
+        where:
+        status << [ExitStatus.SUCCESS, ExitStatus.INCOMPLETE, ExitStatus.PARTIAL]
     }
 
     def 'compiled documentation and semantic defaults and enum tokens feed help consistently'() {

@@ -154,8 +154,38 @@ roles: {primaryRecords.audit: pg-dedicated}
 schelm resolve . -e test
 schelm schemas . -e test
 schelm ops validate . -e test
+schelm ops inspect ./schelm.yaml -e test
 schelm render . -e test
 ```
+
+The text report shows `records.audit → pg-archive` and
+`primaryRecords.audit → pg-main`. Exit `0` means both mounted roles and
+their Model inputs are satisfied for the admitted Test selection. Change
+only the archive alias to `another.audit` and inspection returns `13`,
+with the missing `records.audit` row and the original `pg-archive` still
+in the inventory. If the optional `primaryRecords` child is absent and no
+known blocker exists, inspection returns `14` with pending source and
+selector evidence. Joint preparation, imperative demand and rendering
+remain unassessed in each report.
+
+For Prod, write and review the Operator pin first and the Application pin
+second. Pass `--format json` to retain the role proofs and exact Package,
+declaration and occurrence identities.
+
+```sh
+schelm resolve --operations default -e prod --write-lock
+schelm resolve --deployment orders -e prod --write-lock
+schelm ops inspect --deployment orders -e prod --format json
+```
+
+To check a missing pin, start with this admitted Prod pair. Remove one of
+the pins, invoke inspection and restore that pin before checking the other.
+Each missing role pin produces a `LOCK` diagnostic and exit `6` with empty
+report stdout. An applicable stale pin also fails admission. Optional stages
+can use verified local evidence for either role without a pin.
+
+See the [workbench report guide](../../modules/cli/README.md#inspect-a-deployments-declared-operations)
+for the versioned format and its executable example.
 
 With the approved Packages and selected files, the callable host can inspect
 the declarations and independently completed Models before constructing the

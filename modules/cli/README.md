@@ -551,9 +551,10 @@ selection boundary used by the callable facade.
 
 ## Operations workbench
 
-Select a deployment to use its registered Operations plan, or select the
-Operations context directly. Either selection uses the same Operator proof and
-only the cached Operator ZIP.
+For intrinsic validation and authoring, select a deployment to use its
+registered Operations plan, or select the Operations context directly. Either
+selection uses the cached Operator ZIP. Use `ops inspect` with a deployment to
+assess Application bindings against its selected Operations inventory.
 
 With Prod registered, these commands use only the Operator ZIP. The validation
 report identifies stage `prod` and profile `default`. The Reference Operator
@@ -624,3 +625,75 @@ archive” covers the deployment-scoped commands. Intrinsic Operations uses
 the applicable Operator pin or, in an optional stage without that pin,
 verified local Operator evidence. Use paired `resolve` and `render` to
 verify the selected Application's compatibility and exercise its bindings.
+
+### Inspect a deployment's declared Operations
+
+Run `schelm ops inspect [DEPLOYMENT_TARGET] [--checkout DIR] [--deployment NAME]
+[-e STAGE] [--format text|json]` after resolving the Application and Operator
+Packages. Select the deployment by its registered path or by name. With no
+target, the checkout's default or sole deployment applies. An explicit stage
+must agree with `activeStage` when configured. Inspection uses the selected
+stage's grant, assignment and lock policy for one independent deployment.
+
+In this optional Test stage, pin the Operator and resolve the Application to
+use a verified local selection. Run these commands from the example checkout.
+
+```sh
+schelm resolve --operations default -e test --write-lock
+schelm resolve --deployment orders -e test
+schelm ops inspect ./schelm.yaml -e test
+schelm ops inspect --deployment orders -e test --format json
+```
+
+In the Orders example, the declared checkout data selects `inventory.alias`
+for `database`. The report shows the original inventory handle `primary`,
+three satisfied mounted roles and two satisfied Model inputs. Both formats
+return exit `0`. The text format includes these lines.
+
+```text
+Declared scope  satisfied · 3/3 mounted roles · 2/2 Model inputs · 0 unverified assignments
+  satisfied  database  inspection.contract.Endpoint
+    models/orders.yaml · databaseKey = inventory.alias → primary
+Joint preparation and checks  unassessed
+Imperative demand  unassessed
+Rendering  unassessed
+```
+
+The [executable Orders example](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
+“inspect admitted Orders from a finished pair and keep mixed proof and exact binding identity”
+asserts these results, the paired Package digests and the mixed verification
+evidence. The [Records journey](../../docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage)
+shows the operator workflow with stock Operations YAML.
+
+The default text report shows declared roles, selected originals and their
+aliases, and pending or conflicting evidence. Use the
+[process exit status](../../docs/reference/exit-status.md#operations-inspection-results)
+to distinguish a satisfied declared scope (`0`), a known blocker (`13`), and
+partial evidence without a known blocker (`14`). All three carry a report on
+stdout. A hard selection, Package or Model failure reports its phase on stderr
+and leaves report stdout empty. Quiet mode still emits the report.
+
+`--format json` emits one object with `schemaVersion: 1`. Read
+`declaredSelection.status` for `satisfied`, `incomplete` or `partial`. The
+`scope` records the checkout-relative selection and both Package IDs, versions,
+archive and descriptor digests, including when there are zero declarations.
+Each Package's `proof.source` is `verified-lock` or
+`verified-local-selection`. The related `lockPath` is checkout-relative for a
+verified lock and `null` for verified local evidence.
+
+`bindings` and `sources` refer to entries in `occurrences` and carry the
+exact compiled declaration and available member digests. Join
+`resolution.handle` to `inventory.originals[].handle` within this report
+to find the original, origins and aliases. `unverifiedAssignments` records
+authored assignments that inspection could not check against selected
+declarations. `problems` carries typed codes and context. A missing value is
+`null` and an empty collection is an array. Treat unfamiliar statuses
+conservatively and allow additive fields. Compare declaration and source
+evidence across reports using their identity fields. Occurrence numbers are
+local to each report.
+
+Inspection completes the selected Models and checks the declared evidence
+available to the inspection collector. Some publications may be pending. Use
+`ops validate` for strict intrinsic publication validation, or run `render`
+to exercise actual joint preparation, checks and rendering. A satisfied
+declared scope gives no deployment-readiness result.

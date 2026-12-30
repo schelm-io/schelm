@@ -28,6 +28,23 @@ public final class InvocationCli {
     @FunctionalInterface
     public interface Handler {
         void execute(Context context) throws Exception;
+
+        default ExitStatus executeWithStatus(Context context) throws Exception {
+            execute(context);
+            return ExitStatus.SUCCESS;
+        }
+    }
+
+    /** Handler for commands whose completed result can have a nonzero status. */
+    @FunctionalInterface
+    public interface StatusHandler extends Handler {
+        @Override
+        ExitStatus executeWithStatus(Context context) throws Exception;
+
+        @Override
+        default void execute(Context context) throws Exception {
+            executeWithStatus(context);
+        }
     }
 
     /**
@@ -169,10 +186,8 @@ public final class InvocationCli {
             var handler = handlers.apply(selected);
             if (handler == null) return null;
             var scope = selected.getInvocation().getTool();
-            return (output, diagnostic) -> {
-                handler.execute(new Context(scope.getLevel(), output, diagnostic, scope.showStacktraces()));
-                return ExitStatus.SUCCESS.code();
-            };
+            return (output, diagnostic) -> handler.executeWithStatus(
+                    new Context(scope.getLevel(), output, diagnostic, scope.showStacktraces())).code();
         });
     }
 
@@ -189,7 +204,7 @@ public final class InvocationCli {
      * @param env caller-supplied environment
      * @param out stream for command output and help
      * @param err stream for diagnostics
-     * @return the exit code for success or a reported input failure
+     * @return the selected command's exit code or a reported input failure
      * @throws Exception if a handler or host callback fails
      */
     public int run(String[] argv, Map<String, String> env, PrintWriter out, PrintWriter err) throws Exception {
