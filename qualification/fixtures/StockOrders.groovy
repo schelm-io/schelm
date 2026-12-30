@@ -2,6 +2,11 @@
 package records.apps
 
 import com.blackbuild.klum.ast.DSL
+import com.blackbuild.klum.ast.Field
+import com.blackbuild.klum.ast.FieldType
+import com.blackbuild.klum.ast.PostTree
+import com.blackbuild.klum.ast.Struct
+import com.blackbuild.klum.ast.Validate
 import io.schelm.api.Application
 import io.schelm.api.Environment
 import io.schelm.api.FactBindings
@@ -18,10 +23,30 @@ import records.supplier.RecordsView
     @NotBlank String name
     RecordsSettings records
     RecordsSettings primaryRecords
+    @Field(FieldType.LINK) RecordsCatalog catalog
+
+    @PostTree void applyCatalog() {
+        if (catalog == null) return
+        String key = catalog.publicationKey
+        primaryRecords { publicationKey key }
+    }
+
+    @Validate void verifyCatalogLink() {
+        if (catalog != null) assert catalog.is(RecordsCatalog.constructed.get())
+    }
+}
+
+@DSL class RecordsCatalog {
+    static final ThreadLocal<RecordsCatalog> constructed = new ThreadLocal<>()
+    @Struct.Required @NotBlank String publicationKey
+
+    @Validate void rememberConstructedValue() { constructed.set(this) }
 }
 
 final class Preparer implements AppOpPreparer<Orders, Environment> {
     Checked prepare(PackageMetadata metadata, Orders app, Environment environment, FactBindings bindings) {
+        if (Boolean.getBoolean('schelm.qualify.noImperativePreparation'))
+            throw new IllegalStateException('Archived imperative preparer tripwire')
         def records = bindings.view(RecordsView, 'records')
         def primary = bindings.view(RecordsView, 'primaryRecords')
         assert records.source.is(app.records)

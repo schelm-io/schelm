@@ -663,8 +663,8 @@ Rendering  unassessed
 ```
 
 The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
-uses the same finished Packages and Models in `exercise_stock_records`, where
-the context is named `default`.
+runs these commands with the finished Stock Records Packages and the
+registered `platform` context in `exercise_stock_records`.
 [“Bind two Records occurrences to stock Operations YAML”](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy)
 asserts these two role resolutions at the callable boundary. The separate
 [focused CLI test](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
