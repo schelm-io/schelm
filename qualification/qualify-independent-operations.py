@@ -1657,7 +1657,7 @@ def exercise_mixed_stock(args, cli, control):
     restricted_grant["assignments"] = False
     denied("assignment-denied", restricted, "assignment denied", "/operationsChanges/test/assignments")
     moved = copy.deepcopy(policy)
-    moved["operationsProjects"]["alternate"] = moved["operationsProjects"]["shared"]
+    moved["operationsProjects"]["alternate"] = dict(moved["operationsProjects"]["shared"])
     moved["deployments"]["orders"]["operationsContext"] = "alternate"
     denied("context-denied", moved, "addition of orders-dedicated denied", "applicationOperations.alternate.orders.test")
     write_yaml(policy_path, policy)
