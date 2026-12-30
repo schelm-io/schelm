@@ -330,6 +330,204 @@ class RepositorySelectionSpec extends Specification {
         failure.cause.message.contains('outside the registered sourceRoot')
     }
 
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/independent-operations.md#granting-application-operations-changes')
+    @Issue('https://github.com/schelm-io/schelm/issues/144')
+    def 'a deployment uses its repository grant and standalone Operations uses the shared plan'() {
+        given:
+        mixed([additions: true, replacements: true, replaceHandles: ['pg-archive'], assignments: true])
+        def fragment = [path: 'workloads/orders/ops-inputs/dedicated.database.yaml', key: 'orders-dedicated']
+        def replacement = [path: 'workloads/orders/ops-inputs/faster-archive.database.yaml',
+                           key: 'pg-archive', replaces: ['pg-archive']]
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: [
+                fragments: [fragment, replacement], assignments: 'workloads/orders/ops-inputs/assignments.yaml'
+        ]]])
+
+        expect:
+        select().applicationOperations().fragments()*.key() == ['orders-dedicated', 'pg-archive']
+        select().applicationOperations().fragments().last().replacementSource().members() ==
+                ['operationsChanges', 'test', 'fragments', '1', 'replaces']
+        root.relativize(select().assignment()).toString() == 'workloads/orders/ops-inputs/assignments.yaml'
+        select(operations: 'central').applicationOperations().fragments().empty
+        select(operations: 'central').assignment() == null
+    }
+
+    def 'selected contribution requests fail before resolving a Package'() {
+        given:
+        mixed(grant, context, repositoryAssignment, stageClaims)
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: changes]])
+        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+
+        when:
+        GitOpsRenderer.resolve(request, null)
+
+        then:
+        def rejected = thrown(OperationFailure)
+        rejected.stage() == OperationFailure.Stage.DESCRIPTOR
+        rejected.cause.message.contains(reason)
+        Files.notExists(root.resolve('.schelm'))
+        select(operations: context).applicationOperations().fragments().empty
+
+        where:
+        grant                                            | context   | repositoryAssignment | stageClaims | changes                                      | reason
+        [:]                                              | 'central' | null                 | []          | [fragments: [mixedFragment()]]               | 'addition of pg-archive denied'
+        [additions: true]                                | 'east'    | null                 | []          | [fragments: [mixedFragment()]]               | 'applicationOperations.east.orders.test'
+        [replacements: true, replaceHandles: []]         | 'central' | null                 | []          | [fragments: [mixedFragment(true)]]           | 'replacement of pg-archive denied'
+        [replacements: true]                             | 'central' | null                 | ['pg-archive'] | [fragments: [mixedFragment(true)]]        | 'reserved by an Operations stage replacement'
+        [:]                                              | 'central' | null                 | []          | [assignments: 'workloads/orders/ops-inputs/assignments.yaml'] | 'assignment denied'
+        [assignments: true]                              | 'central' | 'team/roles.yaml'    | []          | [assignments: 'workloads/orders/ops-inputs/assignments.yaml'] | 'conflicts with schelm-repo.yaml'
+        [additions: true]                                | 'central' | null                 | []          | [fragments: [mixedFragment() + [path: 'team/other.database.yaml']]] | 'below granted sourceRoot'
+    }
+
+    def 'a mixed source cannot cross a nested checkout or alias a shared input'() {
+        given:
+        mixed([additions: true])
+        Path payload = root.resolve('workloads/orders/ops-inputs/extra.database.yaml')
+        Files.createDirectories(payload.parent)
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: [
+                fragments: [[path: root.relativize(payload).toString(), key: 'another']]
+        ]]])
+        file('ops/central/test.yaml', [:])
+        Files.createLink(payload, root.resolve('ops/central/test.yaml'))
+
+        when:
+        select()
+
+        then:
+        def alias = thrown(OperationFailure)
+        alias.cause.message.contains('select the same file')
+
+        when:
+        Files.delete(payload)
+        Files.createDirectory(payload.parent.resolve('.git'))
+        select()
+
+        then:
+        def nested = thrown(OperationFailure)
+        nested.cause.cause.message.contains('crosses a nested Git checkout')
+    }
+
+    def 'a selected grant input cannot share physical identity with a foreign registered input'() {
+        given:
+        catalog(['orders', 'billing'], ['central'], [
+                activeStage: 'test',
+                stages: [test: [production: false], staging: [production: false]],
+                applicationOperations: [central: [orders: [test: [
+                        sourceRoot: 'workloads/orders/ops-inputs', additions: true, assignments: true
+                ]]]]
+        ])
+        project('ops/central/project.yaml', ['test', 'staging'], ['default'], [
+                routes: [[suffix: '.database.yaml', root: 'postgres']],
+                stages: [
+                        test: [environment: 'ops/central/test.yaml'],
+                        staging: [environment: 'ops/central/staging.yaml', fragments: [
+                                [path: 'ops/central/staging.database.yaml', key: 'staging-db']
+                        ]]
+                ]
+        ])
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: request]])
+        Path granted = root.resolve(grantedPath)
+        Path foreign = Files.createFile(root.resolve(foreignPath))
+        Files.createDirectories(granted.parent)
+        Files.createLink(granted, foreign)
+
+        when:
+        select(deployment: 'orders')
+
+        then:
+        def alias = thrown(OperationFailure)
+        alias.stage() == OperationFailure.Stage.MODEL_SOURCES
+        alias.cause.message.contains('select the same file')
+        alias.cause.source().path == grantedPath
+        alias.cause.relatedSource().path == foreignPath
+        Files.notExists(root.resolve('.schelm'))
+
+        when:
+        Files.delete(granted)
+
+        then:
+        select(deployment: 'orders').registration().id() == 'orders'
+
+        when:
+        Files.copy(foreign, granted)
+
+        then:
+        select(deployment: 'orders').registration().id() == 'orders'
+        select(deployment: 'billing').registration().id() == 'billing'
+        select(operations: 'central').registration() == null
+
+        where:
+        grantedPath                                        | foreignPath                         | request
+        'workloads/orders/ops-inputs/extra.database.yaml'   | 'ops/central/staging.database.yaml' | [fragments: [[path: grantedPath, key: 'extra']]]
+        'workloads/orders/ops-inputs/assignment.yaml'       | 'workloads/billing/app.yaml'        | [assignments: grantedPath]
+    }
+
+    def 'a grant root cannot overlap Operations inputs or another deployment grant'() {
+        given:
+        catalog(['orders', 'billing'], ['central'], [applicationOperations: [central: [
+                orders: [test: [sourceRoot: ordersRoot]], billing: [test: [sourceRoot: 'workloads/orders/grant/child']]
+        ]]])
+
+        when:
+        select(deployment: 'orders')
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.cause.message.contains(reason)
+
+        where:
+        ordersRoot                  | reason
+        'ops/central/contributions' | 'overlaps protected checkout path ops/central'
+        'workloads/orders/grant'    | 'overlaps applicationOperations.central.'
+    }
+
+    def 'a deployment cannot publish over its mixed input directory'() {
+        given:
+        mixed([additions: true])
+        def input = 'workloads/orders/ops-inputs/reviewed.database.yaml'
+        file(input, [host: 'reviewed'])
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: [
+                fragments: [[path: input, key: 'reviewed']]
+        ]]])
+        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+
+        when:
+        GitOpsRenderer.renderTo(request, 'workloads/orders/ops-inputs', new PrintWriter(new StringWriter()),
+                new RenderOutputPolicy())
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        Files.readString(root.resolve(input)).contains('reviewed')
+        Files.notExists(root.resolve('.schelm'))
+    }
+
+    private static Map mixedFragment(boolean replacement = false) {
+        [path: 'workloads/orders/ops-inputs/archive.database.yaml', key: 'pg-archive'] +
+                (replacement ? [replaces: ['pg-archive']] : [:])
+    }
+
+    private void mixed(Map grant, String context = 'central', String assignment = null, List<String> claims = []) {
+        def registration = [descriptor: 'workloads/orders/descriptor.yaml', operationsContext: context]
+        if (assignment) registration.assignments = [test: assignment]
+        file('schelm-repo.yaml', [
+                deployments: [orders: registration],
+                operationsProjects: [central: [project: 'ops/central/project.yaml'], east: [project: 'ops/east/project.yaml']],
+                stages: [test: [production: false]],
+                applicationOperations: [central: [orders: [test: [sourceRoot: 'workloads/orders/ops-inputs'] + grant]]]
+        ])
+        project('ops/east/project.yaml')
+        project('ops/central/project.yaml', ['test'], ['default'], [
+                routes: [[suffix: '.database.yaml', root: 'postgres']],
+                stages: [test: [environment: 'ops/central/test.yaml', fragments: claims.collect {
+                    [path: 'ops/central/override.database.yaml', key: it, replaces: [it]]
+                }]]
+        ])
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/independent-operations.md#promoting-one-application-patch-through-stage-branches')
+    @Issue('https://github.com/schelm-io/schelm/issues/144')
     def 'one stage assertion governs all targets and resolves production lock policy'() {
         given:
         catalog(['orders'], ['central'], [

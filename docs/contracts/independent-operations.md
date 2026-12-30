@@ -292,6 +292,134 @@ The [executable specification](../../modules/cli/src/test/groovy/io/schelm/cli/S
 covers “upgrade one shared Operator pin and admit each deployment
 independently,” including both compatible pairs and the rejected Sync pair.
 
+## Granting Application Operations changes
+
+The repository binds a deployment to one Operations context and grants
+Application changes by context, deployment ID and stage. Each grant names a
+checkout-relative contribution directory. It must be disjoint from Operations
+source roots, other deployments' grant roots and reserved checkout paths.
+Adjacent files still need explicit selection.
+
+```yaml
+# schelm-repo.yaml (excerpt)
+deployments:
+  orders: {descriptor: workloads/orders/descriptor.yaml, operationsContext: central}
+operationsProjects:
+  central: {project: ops/central/project.yaml}
+stages:
+  test: {production: false}
+applicationOperations:
+  central:
+    orders:
+      test:
+        sourceRoot: workloads/orders/ops-inputs
+        additions: true
+        replacements: true
+        replaceHandles: [pg-archive]
+        assignments: true
+```
+
+```yaml
+# workloads/orders/descriptor.yaml (in addition to the usual Package and Model selection)
+operationsChanges:
+  test:
+    fragments:
+      - {path: workloads/orders/ops-inputs/dedicated.database.yaml, key: orders-dedicated}
+      - {path: workloads/orders/ops-inputs/faster-archive.database.yaml, key: pg-archive, replaces: [pg-archive]}
+    assignments: workloads/orders/ops-inputs/assignments.yaml
+```
+
+In the Operations project, declare the `.database.yaml` suffix route to the
+Operator's `postgres` Fact root, and list the original `pg-archive` under
+`shared`. Author the dedicated and replacement YAML bodies with the Operator's
+PostgreSQL fields, such as `keys: [orders.dedicated]` and `keys: [orders.audit]`
+respectively. The assignment body `roles: {primaryRecords.audit: orders-dedicated}`
+redirects the Orders role to the new Fact. For example, render supplies
+`dedicated.test.internal` for primary and `archive.fast.test.internal` for archive
+when the two bodies use those hosts.
+
+An omitted switch denies its operation. An omitted `replaceHandles` allows
+any eligible shared handle when replacement is enabled. An empty list allows
+none. The replacement key must match its sole declared handle. The new Fact
+must have the original's exact concrete Class and supplies the whole new
+publication set. An Operations stage replacement reserves its handle.
+An Application assignment conflicts with a repository assignment for the same
+deployment and stage.
+
+`schelm ops validate --deployment orders` includes the granted fragments in
+the Operator inventory, and `schelm ops schemas --deployment orders` exports
+their payload associations and the selected assignment schema association.
+`schelm ops validate --operations central` reports the shared inventory,
+including the original archive Fact. Role binding runs during paired rendering.
+The [documentary selection test](../../modules/cli/src/test/groovy/io/schelm/cli/RepositorySelectionSpec.groovy),
+“a deployment uses its repository grant and standalone Operations uses the
+shared plan,” exercises these scopes and the selected origins. The
+[finished-Package qualification](../../qualification/qualify-independent-operations.py)
+renders both endpoints and exercises denied requests and custom Operator roots.
+
+## Promoting one Application patch through stage branches
+
+Prepare Test, Staging and Prod branches from a common baseline. Set
+`activeStage: test`, `staging` or `prod` in each branch's `schelm-repo.yaml`.
+Keep each stage's Operations Environment, Facts and role assignments in its
+own explicit plan. Give Orders a `render.output` of `published/orders`.
+A branch can use any name. The optional `-e` selector asserts the checkout's
+active stage.
+
+Build the new Application ZIP once. Record its SHA-256 from the producer
+artifact. Make a topic from the common baseline changing just
+`workloads/orders/deployment.yaml` to select the exact new Package and
+`workloads/orders/application.yaml` to select the intended workload version.
+Leave the logical database selector `orders.database` in the Application Model.
+Record the topic's Model blob with
+`git rev-parse promote/orders-patch:workloads/orders/application.yaml`.
+
+```sh
+git switch verify-candidate
+git merge --no-ff promote/orders-patch
+schelm resolve --deployment orders -e test
+schelm ops validate --deployment orders -e test
+schelm render --deployment orders -e test
+
+git switch acceptance-line
+git merge --no-ff promote/orders-patch
+schelm resolve --deployment orders -e staging
+schelm render --deployment orders -e staging
+
+git switch -c candidate/orders-production release-line
+git merge --no-ff promote/orders-patch
+schelm resolve --deployment orders -e prod
+# The previous Application pin is stale. Review the deliberate update.
+schelm resolve --deployment orders -e prod --write-lock
+git diff -- locks/prod/deployments/orders.lock
+schelm render --deployment orders -e prod
+```
+
+Compare the final descriptor and Model blobs with the topic before rendering
+each candidate. The same finished ZIP and Model produce
+`primary.test.internal`, `primary.staging.internal` and
+`primary.prod.internal` under `published/orders/<stage>/`. The stage's
+assignment selects the concrete Fact. Resolve once per optional-stage
+selection and replay from the verified cache. For Prod, keep the reviewed
+shared Operator pin and review the new Application pin with the promotion.
+If the Operator pin is missing, write it explicitly with
+`schelm resolve --operations shared -e prod --write-lock` before updating the
+Application pin. A missing or stale required pin leaves the previous render
+in place.
+
+Regenerate schemas in each stage with `schelm schemas --deployment orders`
+and `schelm ops schemas --deployment orders`. Generate the Operations YAML
+modelines with `schelm ops ide --deployment orders --editor vscode`. Keep
+stage-specific modelines with the stage-owned input files so the promoted
+Application Model can keep the same blob. The
+[stage selection test](../../modules/cli/src/test/groovy/io/schelm/cli/RepositorySelectionSpec.groovy),
+“one stage assertion governs all targets and resolves production lock policy,”
+checks the policy and assertion. The
+[independent Operations qualification](../../qualification/qualify-independent-operations.py),
+`exercise_stage_branches`, merges the topic locally, compares both Git blobs
+and the archive digest, follows the generated modelines to their schemas,
+replays with the patch source absent and verifies the three published endpoints.
+
 ## Operations-only authoring
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)

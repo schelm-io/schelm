@@ -237,7 +237,7 @@ final class OperationsModels {
         } as Environment
     }
 
-    private static String origin(Path checkout, File source) {
+    static String origin(Path checkout, File source) {
         Path root = checkout.toAbsolutePath().normalize()
         Path path = source.toPath().toAbsolutePath().normalize()
         (path.startsWith(root) ? root.relativize(path) : path).toString().replace(File.separatorChar, '/' as char)

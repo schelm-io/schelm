@@ -24,6 +24,7 @@ ENDPOINT_VIEW = "records.EndpointView"
 CONTRACT = "records.audit"
 ORDERS_VERSION = "2.0.0-rc.1"
 STOCK_ORDERS_VERSION = "3.0.0-rc.1"
+STOCK_ORDERS_PATCH = "3.0.1-rc.1"
 REFERENCE_OPS_VERSION = "0.1.0-SNAPSHOT"
 UPGRADE_VERSION = "2.0.0-rc.1"
 HEADER = "// SPDX-License-Identifier: Apache-2.0\n"
@@ -239,6 +240,8 @@ def run(args, label, *command, expected=0, contains=(), render_failure=True, env
                             timeout=360, env=environment)
     (args.output / f"{label}.stdout").write_bytes(result.stdout)
     (args.output / f"{label}.stderr").write_bytes(result.stderr)
+    with (args.output / "commands.jsonl").open("a") as log:
+        log.write(json.dumps(dict(label=label, command=list(map(str, command)), status=result.returncode)) + "\n")
     assert result.returncode == expected, (label, result.returncode, result.stderr.decode(errors="replace")[-2000:])
     if expected and render_failure:
         assert not result.stdout
@@ -722,7 +725,14 @@ import java.security.MessageDigest""")
         }
         assert externalFacts != null
         assert externalFacts.facts.primary.class.is(Endpoint)
-        assert externalFacts.origin('primary').startsWith('inventory/')
+        if (Boolean.getBoolean('schelm.qualify.mixedOperations')) {
+            assert externalFacts.origin('primary') == 'contributions/primary.database.yaml#/'
+            assert externalFacts.replacedOrigin('primary') == 'inventory/databases.yaml#/regional/primary'
+            assert externalFacts.replacementDeclaration('primary') ==
+                'deployments/orders/schelm.yaml#/operationsChanges/test/fragments/0/replaces/0'
+        } else {
+            assert externalFacts.origin('primary').startsWith('inventory/')
+        }
         assert Endpoint.protectionDomain.codeSource.location == RegionStage.protectionDomain.codeSource.location
         assert AuditFacts.is(Endpoint.superclass)
         assert hashOf(AuditFacts) == 'CONTRACT_DIGEST'
@@ -1011,6 +1021,61 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
         "records.ops.typed.Endpoint.extra.schema.json"), schema=True)
     negative_fragment_declaration("unsupported-overlay-member", lambda roots: roots["environment"].update(
         stageOverrideMembers=["local", "registryBasePath", "archivePolicy"]), schema=True, overlay=True)
+    exercise_mixed_custom_operator(args, cli, checkout, render_environment)
+
+
+def exercise_mixed_custom_operator(args, cli, control, render_environment):
+    checkout = args.output / "mixed-custom-operator"
+    shutil.copytree(control, checkout, ignore=shutil.ignore_patterns("inventory-alias", "schemas", "ops-schemas"))
+    policy_path = checkout / "schelm-repo.yaml"
+    policy = yaml.safe_load(policy_path.read_text())
+    policy["operationsProjects"]["platform"]["sourceRoot"] = "inventory"
+    policy["applicationOperations"] = {"platform": {"orders": {stage: dict(sourceRoot="contributions", replacements=True)
+                                                               for stage in ("test", "prod")}}}
+    write_yaml(policy_path, policy)
+    project_path = checkout / "ops.schelm.yaml"
+    project_model = yaml.safe_load(project_path.read_text())
+    shutil.move(checkout / "stages", checkout / "inventory/stages")
+    for selected in project_model["stages"].values():
+        for field in ("environment", "overlay"):
+            if field in selected:
+                selected[field] = "inventory/" + selected[field]
+    project_model["routes"].append(dict(suffix=".alternate.yaml", root="otherEndpoint"))
+    write_yaml(project_path, project_model)
+    path = checkout / "deployments/orders/schelm.yaml"
+    descriptor = yaml.safe_load(path.read_text())
+    replacement = dict(path="contributions/primary.database.yaml", key="primary", replaces=["primary"])
+    descriptor["operationsChanges"] = {stage: dict(fragments=[copy.deepcopy(replacement)]) for stage in ("test", "prod")}
+    write_yaml(path, descriptor)
+    write_yaml(checkout / replacement["path"], dict(host="primary.mixed.internal"))
+    orders = ["--checkout", checkout, "--deployment", "orders"]
+    environment = dict(render_environment, SCHELM_OPTS=render_environment["SCHELM_OPTS"] + " -Dschelm.qualify.mixedOperations=true")
+    run(args, "mixed-custom-origin", cli, "render", *orders, "-e", "test", environment=environment)
+    published = checkout / "published/orders"
+    manifest = yaml.safe_load((published / "test/application.yaml").read_text())
+    assert manifest["data"]["host"] == "primary.mixed.internal"
+    prior = read_tree(published)
+    run(args, "mixed-custom-competing", cli, "resolve", *orders, "-e", "prod", expected=3,
+        contains=("primary is reserved by an Operations stage replacement",))
+    for file, status, tokens in [
+            ("contributions/wrong.alternate.yaml", 5, ("Replacement must have the same Class", "inventory/databases.yaml#/regional/primary")),
+            ("contributions/databases.yaml", 4, ("single Fact root", "databaseGroup"))]:
+        descriptor["operationsChanges"]["test"]["fragments"][0]["path"] = file
+        write_yaml(checkout / file, dict(host="wrong.internal"))
+        write_yaml(path, descriptor)
+        if status == 4:
+            pin = checkout / "locks/test/deployments/orders.lock"
+            original = pin.read_bytes()
+            pin.unlink()
+            try:
+                run(args, "mixed-custom-group-pin", cli, "resolve", *orders, "-e", "test", "--write-lock",
+                    expected=status, contains=tokens)
+                assert not pin.exists()
+            finally:
+                pin.write_bytes(original)
+        run(args, "mixed-custom-" + Path(file).stem, cli, "render", *orders, "-e", "test", expected=status,
+            contains=tokens, environment=environment)
+        assert read_tree(published) == prior
 
 
 def exercise_workbench(args, cli, control, test_associations, prod_associations, environment):
@@ -1366,7 +1431,289 @@ def exercise_stock_records(args, cli):
         assert read_tree(checkout) == before
     finally:
         archive_path.write_bytes(original)
+    patch = project(args, "orders", STOCK_ORDERS_PATCH, source, [f"{GROUP}:records-supplier:3.0"],
+                    dict(product, version=STOCK_ORDERS_PATCH), contract_version=None)
+    exercise_stage_branches(args, cli, application, patch, operator)
     return checkout
+
+
+def exercise_stage_branches(args, cli, application, patch, operator):
+    """Execute docs/contracts/independent-operations.md#promoting-one-application-patch-through-stage-branches."""
+    checkout = args.output / "stage-checkout"
+    checkout.mkdir()
+    app_descriptor = "workloads/orders/deployment.yaml"
+    app_model = "workloads/orders/application.yaml"
+    policy_path = checkout / "schelm-repo.yaml"
+    out = checkout / "published/orders"
+    stage_branches = {"test": "verify-candidate", "staging": "acceptance-line", "prod": "release-line"}
+    repo = dict(deployments={"orders": dict(descriptor=app_descriptor, operationsContext="shared", assignments={})},
+                operationsProjects={"shared": {"project": "ops/shared/project.yaml"}},
+                stages={stage: {"production": stage == "prod"} for stage in stage_branches})
+    project_model = dict(operatorProfiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
+                                                                       location=operator.as_uri())}},
+                         routes=[dict(suffix=".database.yaml", root="postgres")],
+                         shared=[dict(path="ops/shared/archive.database.yaml", key="pg-archive")],
+                         stages={})
+    write_yaml(checkout / "ops/shared/archive.database.yaml", dict(keys=["orders.audit"], host="archive.internal", port=5432))
+    for stage in stage_branches:
+        environment = f"ops/shared/{stage}/environment.yaml"
+        database = f"ops/shared/{stage}/primary.database.yaml"
+        assignment = f"ops/shared/{stage}/assignments.yaml"
+        alternate = f"ops/shared/{stage}/preferred.database.yaml"
+        project_model["stages"][stage] = dict(environment=environment, fragments=[
+            dict(path=database, key=f"pg-{stage}"), dict(path=alternate, key=f"preferred-{stage}")])
+        repo["deployments"]["orders"]["assignments"][stage] = assignment
+        write_yaml(checkout / environment, {})
+        write_yaml(checkout / database, dict(keys=["orders.database"], host=f"default.{stage}.internal", port=5432))
+        write_yaml(checkout / alternate, dict(keys=[f"orders.{stage}"], host=f"primary.{stage}.internal", port=5432))
+        write_yaml(checkout / assignment, {"roles": {"primaryRecords.audit": f"preferred-{stage}"}})
+    write_yaml(checkout / "ops/shared/project.yaml", project_model)
+    write_yaml(policy_path, repo)
+    (checkout / ".gitignore").write_text("/.schelm/\n/published/\n/schemas/\n/ops-schemas/\n")
+    release_source = args.output / patch.name
+    shutil.copyfile(patch, release_source)
+    archive_digest = digest(patch.read_bytes())
+    with ZipFile(patch) as archive:
+        assert yaml.safe_load(archive.read("package.yaml"))["version"] == STOCK_ORDERS_PATCH
+
+    def select_archive(version, source):
+        write_yaml(checkout / app_descriptor, dict(
+            deploymentId="orders", applicationPackage=dict(id="orders", version=version, location=source.as_uri()),
+            models=dict(application=app_model), render=dict(defaultNamespace="orders", output="published/orders")))
+        write_yaml(checkout / app_model, dict(name="orders", version=version,
+                                            records={"publicationKey": "orders.audit"},
+                                            primaryRecords={"publicationKey": "orders.database"}))
+
+    def git(label, *command):
+        return run(args, "stage-git-" + label, "git", "-C", checkout, *command).decode().strip()
+
+    def invoke(label, *command, stage=None, **options):
+        return run(args, "stage-" + label, cli, *command, "--checkout", checkout, "--deployment", "orders",
+                   *(("-e", stage) if stage else ()), **options)
+
+    def render(label, output_stage, version, **options):
+        invoke(label, "render", **options)
+        manifest = yaml.safe_load((out / output_stage / "application.yaml").read_text())
+        assert manifest["metadata"]["annotations"]["schelm.io/package-version"] == version
+        assert manifest["data"] == dict(archiveHost="archive.internal", primaryHost=f"primary.{output_stage}.internal")
+        return manifest["data"]["primaryHost"]
+
+    select_archive(STOCK_ORDERS_VERSION, application)
+    git("init", "init", "-b", "common")
+    git("user", "config", "user.name", "ScHelm qualification")
+    git("email", "config", "user.email", "qualification@example.invalid")
+    git("signing", "config", "commit.gpgsign", "false")
+    git("common-add", "add", ".")
+    git("common-commit", "commit", "-m", "Register stage-owned Operations and Orders")
+    for stage, branch in stage_branches.items():
+        git(stage + "-branch", "switch", "-c", branch, "common")
+        write_yaml(policy_path, dict(repo, activeStage=stage))
+        database = checkout / f"ops/shared/{stage}/primary.database.yaml"
+        editor_schema = f"../../../ops-schemas/{stage}/deployments/orders/io.schelm.ops.ReferencePostgres.schema.json"
+        database.write_text(f"# yaml-language-server: $schema={editor_schema}\n" + database.read_text())
+        git(stage + "-policy", "commit", "-am", f"Select {stage} in the repository policy")
+    write_pins(args, "stage-old-production", cli, checkout, "prod", "shared", "--deployment", "orders")
+    render("old-production", "prod", STOCK_ORDERS_VERSION, stage="prod")
+    git("old-pins-add", "add", "locks/prod")
+    git("old-pins", "commit", "-m", "Pin current production archives")
+    git("topic", "switch", "-c", "promote/orders-patch", "common")
+    select_archive(STOCK_ORDERS_PATCH, release_source)
+    git("patch", "commit", "-am", "Select the finished Orders patch")
+    assert set(git("topic-files", "diff", "--name-only", "common").splitlines()) == {app_descriptor, app_model}
+    promoted = {name: git(f"topic-{Path(name).stem}", "rev-parse", f"HEAD:{name}") for name in (app_descriptor, app_model)}
+    receipts = {}
+    for stage, branch in stage_branches.items():
+        git(f"{stage}-switch", "switch", branch)
+        if stage == "prod":
+            branch = "candidate/orders-production"
+            git("production-candidate", "switch", "-c", branch)
+        git(f"{stage}-merge", "merge", "--no-ff", "--no-edit", "promote/orders-patch")
+        assert all(git(f"{stage}-{Path(name).stem}", "rev-parse", f"HEAD:{name}") == blob for name, blob in promoted.items())
+        assert not git(f"{stage}-policy-diff", "diff", "HEAD^1", "HEAD", "--", "schelm-repo.yaml", "ops")
+        if stage == "prod":
+            app_lock = checkout / "locks/prod/deployments/orders.lock"
+            ops_lock = checkout / "locks/prod/operations/shared.lock"
+            previous, old_app_pin, operator_pin = read_tree(out), app_lock.read_bytes(), ops_lock.read_bytes()
+            invoke("production-stale-resolve", "resolve", stage=stage, expected=6, contains=("RESOLUTION", "application.version"))
+            invoke("production-stale-render", "render", stage=stage, expected=6, contains=("LOCK", "application.version"))
+            app_lock.unlink()
+            invoke("production-missing-pin", "render", stage=stage, expected=6, contains=("LOCK", "orders.lock"))
+            assert read_tree(out) == previous
+            app_lock.write_bytes(old_app_pin)
+            invoke("production-update-pin", "resolve", "--write-lock", stage=stage)
+            assert ops_lock.read_bytes() == operator_pin
+            assert f"application.sha256={archive_digest}" in app_lock.read_text()
+            assert git("production-pin-diff", "diff", "--name-only") == "locks/prod/deployments/orders.lock"
+            git("production-pin-commit", "commit", "-am", "Review Orders patch Application pin")
+        else:
+            invoke(stage + "-wrong-assertion", "resolve", stage="prod", expected=3, contains=("conflicts with activeStage",))
+            invoke(stage + "-resolve", "resolve", stage=stage)
+            assert not (checkout / "locks" / stage).exists()
+        if stage in ("test", "prod"):
+            validated = yaml.safe_load(invoke(stage + "-validate", "ops", "validate", stage=stage))
+            assert validated["stage"] == stage and f"preferred-{stage}" in validated["factKeys"]
+        invoke(stage + "-ops-schemas", "ops", "schemas", stage=stage)
+        invoke(stage + "-schemas", "schemas", stage=stage)
+        editor = invoke(stage + "-editor", "ops", "ide", "--editor", "vscode", stage=stage).decode()
+        database = checkout / f"ops/shared/{stage}/primary.database.yaml"
+        modeline = database.read_text().splitlines()[0]
+        assert f"File: {database.relative_to(checkout)}\n{modeline}\n" in editor
+        assert (database.parent / modeline.split("$schema=", 1)[1]).resolve().is_file()
+        schema_path = checkout / f"schemas/{stage}/deployments/orders/associations.yaml"
+        associations = yaml.safe_load(schema_path.read_text())["files"]
+        assert (schema_path.parent / associations[app_model]).is_file()
+        # Replay against the admitted cache while the patch source is unavailable.
+        parked = release_source.with_suffix(".offline")
+        release_source.rename(parked)
+        try:
+            endpoint = render(stage + "-cache-replay", stage, STOCK_ORDERS_PATCH, stage=stage)
+            assert render(stage + "-implicit-stage", stage, STOCK_ORDERS_PATCH) == endpoint
+        finally:
+            parked.rename(release_source)
+        cached = checkout / ".schelm/packages" / archive_digest / "product.zip"
+        assert digest(cached.read_bytes()) == digest(release_source.read_bytes()) == archive_digest
+        receipts[stage] = dict(branch=branch, commit=git(stage + "-head", "rev-parse", "HEAD"), endpoint=endpoint)
+    (args.output / "stage-promotion.json").write_text(json.dumps(dict(
+        application=f"{GROUP}:orders-package:{STOCK_ORDERS_PATCH}", archiveSha256=archive_digest,
+        blobs=promoted, stages=receipts), indent=2) + "\n")
+    exercise_mixed_stock(args, cli, checkout)
+
+
+def exercise_mixed_stock(args, cli, control):
+    """Execute docs/contracts/independent-operations.md#granting-application-operations-changes."""
+    checkout = args.output / "mixed-operations"
+    shutil.copytree(control, checkout, ignore=shutil.ignore_patterns(".git", ".schelm", "locks", "published", "schemas", "ops-schemas"))
+    policy_path = checkout / "schelm-repo.yaml"
+    policy = yaml.safe_load(policy_path.read_text())
+    policy["activeStage"] = "test"
+    del policy["deployments"]["orders"]["assignments"]["test"]
+    grant_root = "workloads/orders/ops-inputs"
+    grant = dict(sourceRoot=grant_root, additions=True, replacements=True, assignments=True, replaceHandles=["pg-archive"])
+    policy["applicationOperations"] = {"shared": {"orders": {"test": grant}}}
+    write_yaml(policy_path, policy)
+    deployment_path = checkout / "workloads/orders/deployment.yaml"
+    deployment = yaml.safe_load(deployment_path.read_text())
+    file = f"{grant_root}/dedicated.database.yaml"
+    write_yaml(checkout / file, dict(keys=["orders.dedicated"], host="dedicated.test.internal", port=5432))
+    changes = dict(fragments=[dict(path=file, key="orders-dedicated")])
+    deployment["operationsChanges"] = {"test": changes}
+    write_yaml(deployment_path, deployment)
+
+    def invoke(label, *command, target=("--deployment", "orders"), **options):
+        return run(args, "mixed-" + label, cli, *command, "--checkout", checkout, *target, **options)
+
+    sentinel = "UNADMITTED-GRANT-KEY"
+    for label, claims, member, expected in [
+            ("context", {sentinel: {}}, "applicationOperations[1]", "registered Operations context"),
+            ("deployment", {"shared": {sentinel: {}}}, "applicationOperations.shared[1]", "registered deployment"),
+            ("stage", {"shared": {"orders": {sentinel: grant}}}, "applicationOperations.shared.orders[1]", "configured repository stage")]:
+        write_yaml(policy_path, dict(policy, applicationOperations=claims))
+        invoke("unknown-" + label, "resolve", expected=3, contains=(member, expected))
+        assert sentinel not in (args.output / f"mixed-unknown-{label}.stderr").read_text()
+        assert not (checkout / ".schelm").exists()
+    write_yaml(policy_path, policy)
+
+    invoke("new-addition", "resolve")
+    report = yaml.safe_load(invoke("new-addition-validate", "ops", "validate"))
+    assert "orders-dedicated" in report["factKeys"]
+
+    replacement = f"{grant_root}/faster-archive.database.yaml"
+    assignments = f"{grant_root}/assignments.yaml"
+    write_yaml(checkout / replacement, dict(keys=["orders.audit"], host="archive.fast.test.internal", port=5432))
+    write_yaml(checkout / assignments, {"roles": {"primaryRecords.audit": "orders-dedicated"}})
+    changes["fragments"].append(dict(path=replacement, key="pg-archive", replaces=["pg-archive"]))
+    changes["assignments"] = assignments
+    write_yaml(deployment_path, deployment)
+    invoke("render", "render")
+    rendered = yaml.safe_load((checkout / "published/orders/test/application.yaml").read_text())
+    assert rendered["data"] == dict(archiveHost="archive.fast.test.internal", primaryHost="dedicated.test.internal")
+    run(args, "mixed-standalone-resolve", cli, "resolve", "--checkout", checkout, "--operations", "shared")
+    standalone = yaml.safe_load(invoke("standalone-validate", "ops", "validate", target=("--operations", "shared")))
+    assert "orders-dedicated" not in standalone["factKeys"] and "pg-archive" in standalone["factKeys"]
+    invoke("schemas", "ops", "schemas")
+    output = checkout / "ops-schemas/test/deployments/orders"
+    files = yaml.safe_load((output / "associations.yaml").read_text())["files"]
+    assert files[file] == files[replacement] == "io.schelm.ops.ReferencePostgres.schema.json"
+    assert files[assignments] == "io.schelm.api.FactAssignments.builder-body.schema.json"
+    payload = checkout / file
+    authored = payload.read_bytes()
+    payload.unlink()
+    try:
+        before = read_tree(checkout)
+        invoke("template", "ops", "template", "--file", file)
+        after = read_tree(checkout)
+        relative = Path(file)
+        assert after.keys() == before.keys() | {relative}
+        assert {path: content for path, content in after.items() if path != relative} == before
+        assert files[file] in payload.read_text()
+
+        editor = invoke("ide", "ops", "ide", "--editor", "vscode").decode().splitlines()
+        modeline = editor[editor.index(f"File: {file}") + 1]
+        prefix = "# yaml-language-server: $schema="
+        assert modeline.startswith(prefix)
+        schema = (payload.parent / modeline.removeprefix(prefix)).resolve()
+        assert schema == (output / files[file]).resolve()
+        assert schema.is_file()
+        assert read_tree(checkout) == after
+    finally:
+        payload.write_bytes(authored)
+
+    validator = Draft202012Validator(json.loads((output / files["schelm-repo.yaml"]).read_text()))
+    validator.validate(policy)
+    assert not validator.is_valid(policy | {
+        "applicationOperations": {"shared": {"orders": {"test": dict(grant, additions="yes")}}},
+    })
+    Draft202012Validator(json.loads((output / files["workloads/orders/deployment.yaml"]).read_text())).validate(deployment)
+
+    def denied(label, changed, *tokens):
+        write_yaml(policy_path, changed)
+        before = read_tree(checkout)
+        invoke(label, "resolve", expected=3, contains=tokens)
+        assert read_tree(checkout) == before
+
+    restricted = copy.deepcopy(policy)
+    restricted_grant = restricted["applicationOperations"]["shared"]["orders"]["test"]
+    del restricted_grant["replaceHandles"]
+    restricted_grant["replacements"] = False
+    denied("replacement-denied", restricted, "replacement of pg-archive denied", "/operationsChanges/test/fragments/1/replaces")
+    restricted_grant["replacements"] = True
+    restricted_grant["assignments"] = False
+    denied("assignment-denied", restricted, "assignment denied", "/operationsChanges/test/assignments")
+    moved = copy.deepcopy(policy)
+    moved["operationsProjects"]["alternate"] = dict(moved["operationsProjects"]["shared"])
+    moved["deployments"]["orders"]["operationsContext"] = "alternate"
+    denied("context-denied", moved, "addition of orders-dedicated denied", "applicationOperations.alternate.orders.test")
+    write_yaml(policy_path, policy)
+    invalid = copy.deepcopy(deployment)
+    invalid["operationsChanges"]["test"]["fragments"][0]["path"] = "../invalid.database.yaml"
+    write_yaml(deployment_path, invalid)
+    invoke("standalone-schema-publication", "ops", "schemas", target=("--operations", "shared"))
+    standalone_output = checkout / "ops-schemas/test/operations/shared/associations.yaml"
+    assert file not in yaml.safe_load(standalone_output.read_text())["files"]
+    invoke("standalone-pin-write", "resolve", "--write-lock", target=("--operations", "shared"))
+    write_yaml(deployment_path, deployment)
+
+    metadata_package = project(args, "tenant-metadata", "1.0", """package records.apps
+import com.blackbuild.klum.ast.DSL
+import io.schelm.api.Application
+@DSL class Tenant extends Application { String name }
+""", product=dict(definition("application", "tenant-metadata", "1.0", "records.apps.Tenant"), script=HEADER + """
+import io.schelm.manifests.kubernetes.configuration.ConfigMap
+String tenant = model.name
+render(ConfigMap) { metadata { name tenant } }
+"""), contract_version=None, joint=False)
+    policy["deployments"]["tenant"] = dict(descriptor="workloads/tenant/deployment.yaml", operationsContext="shared")
+    write_yaml(policy_path, policy)
+    write_yaml(checkout / "workloads/tenant/deployment.yaml", dict(
+        deploymentId="tenant", applicationPackage=dict(id="tenant-metadata", version="1.0", location=metadata_package.as_uri()),
+        models=dict(application="workloads/tenant/application.yaml"), render=dict(defaultNamespace="orders", output="published/tenant")))
+    write_yaml(checkout / "workloads/tenant/application.yaml", dict(name="orders", version="1.0"))
+    prior = read_tree(checkout / "published/orders")
+    invoke("tenant-resolve", "resolve", target=("--deployment", "tenant"))
+    invoke("tenant-render", "render", target=("--deployment", "tenant"))
+    manifest = yaml.safe_load((checkout / "published/tenant/test/application.yaml").read_text())
+    assert manifest["kind"] == "ConfigMap" and manifest["metadata"]["name"] == "orders"
+    assert read_tree(checkout / "published/orders") == prior
 
 
 def exercise(args, cli, apps, operators, frozen):

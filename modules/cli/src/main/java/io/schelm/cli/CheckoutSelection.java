@@ -10,13 +10,16 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Checked GitOps plan, independent of artifact acquisition and Model completion. */
 record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deployment registration,
                          GitOpsDescriptor deployment, CheckoutRepository.Operations context,
                          OperationsProject project, boolean explicitRoutes, RepositoryStage stage,
-                         PackageResolver.Selection application, PackageResolver.Selection operator) {
+                         PackageResolver.Selection application, PackageResolver.Selection operator,
+                         ApplicationOperationsPlan applicationOperations) {
     static CheckoutSelection create(CheckoutRepository repository, CheckoutRepository.Deployment registration,
                                     GitOpsDescriptor deployment, CheckoutRepository.Operations context,
                                     CheckoutRepository.Authored<OperationsProject> project,
@@ -24,7 +27,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         var selection = new CheckoutSelection(repository, registration, deployment, context, project.model(),
                 project.input().containsKey("routes"), stage,
                 deployment == null ? null : selection(repository.paths, deployment.getApplicationPackage()),
-                selection(repository.paths, operator));
+                selection(repository.paths, operator),
+                ApplicationOperationsPlan.select(repository, registration, deployment, project.model(), stage.getName()));
         selection.checkSelectedPaths();
         return selection;
     }
@@ -77,11 +81,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         return base.resolve(stage);
     }
 
-    Path assignment() throws IOException {
-        if (registration == null) return null;
-        String path = registration.assignments().get(stageName());
-        return path == null ? null : local(path);
-    }
+    Path assignment() { return applicationOperations.assignment(); }
 
     Path local(String value) throws IOException { return repository.paths.local(value); }
 
@@ -105,6 +105,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         if (config.getOverlay() != null) inputs.add(operationsSource(config.getOverlay()));
         for (var fragment : project.getShared()) inputs.add(operationsSource(fragment.getPath()));
         for (var fragment : config.getFragments()) inputs.add(operationsSource(fragment.getPath()));
+        applicationOperations.fragments().forEach(fragment -> inputs.add(fragment.source().toPath()));
         if (deployment != null) {
             inputs.add(descriptor());
             inputs.add(local(deployment.getModels().getApplication()));
@@ -120,8 +121,77 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         var inputs = selectedPaths();
         GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             OperationsFilePlan.requireDistinct(inputs);
+            checkGrantInputIdentities();
             return null;
         });
+    }
+
+    private void checkGrantInputIdentities() throws IOException {
+        var granted = new ArrayList<Path>();
+        applicationOperations.fragments().forEach(fragment -> granted.add(fragment.source().toPath()));
+        if (assignment() != null && !registration.assignments().containsKey(stageName())) granted.add(assignment());
+        granted.removeIf(file -> !Files.isRegularFile(file));
+        if (granted.isEmpty()) return;
+
+        var registeredInputs = new LinkedHashSet<Path>();
+        for (var registered : repository.operations.values()) {
+            registeredInputs.add(registered.project());
+            try {
+                var model = registered.equals(context) ? project : repository.readProject(registered).model();
+                for (String value : operationsInputs(model))
+                    addKnownInput(registeredInputs, () -> operationsSource(registered, value));
+            } catch (IOException | CheckoutProblem | DescriptorProblem ignored) {
+                // Unavailable configuration in another scope has no known sources to compare here.
+            }
+        }
+        for (var registered : repository.deployments.values()) {
+            registeredInputs.add(registered.descriptor());
+            for (String value : registered.assignments().values()) addKnownInput(registeredInputs, () -> local(value));
+            try {
+                var model = registered.equals(registration) ? deployment : repository.readDeployment(registered.descriptor());
+                addKnownInput(registeredInputs, () -> local(model.getModels().getApplication()));
+                for (String value : model.getModels().getInputs().values()) addKnownInput(registeredInputs, () -> local(value));
+                if (!registered.equals(registration)) addKnownGrantInputs(registeredInputs, registered, model);
+            } catch (IOException | CheckoutProblem | DescriptorProblem ignored) {
+                // Selection keeps descriptor errors in their owning scope.
+            }
+        }
+        OperationsFilePlan.requireSeparateInputs(checkout(), granted, registeredInputs);
+    }
+
+    private void addKnownGrantInputs(Set<Path> inputs, CheckoutRepository.Deployment registered, GitOpsDescriptor model) {
+        for (var changes : model.getOperationsChanges().values()) {
+            var scope = new ApplicationOperationsPolicy.Scope(registered.context(), registered.id(), changes.getStage());
+            var grant = repository.grants.get(scope);
+            if (grant == null) continue;
+            for (var fragment : changes.getFragments()) {
+                String handle = fragment.getKey();
+                if (handle == null) continue;
+                List<String> replaced = fragment.getReplaces();
+                boolean permitted = replaced.isEmpty() ? grant.additions()
+                        : replaced.equals(List.of(handle)) && grant.permitsReplacement(handle);
+                if (permitted) addKnownInput(inputs, () -> ApplicationOperationsPlan.source(repository.paths,
+                        grant.root(), fragment.getPath(), scope.member()));
+            }
+            if (grant.assignments() && changes.getAssignments() != null
+                    && !registered.assignments().containsKey(changes.getStage()))
+                addKnownInput(inputs, () -> ApplicationOperationsPlan.source(repository.paths,
+                        grant.root(), changes.getAssignments(), scope.member()));
+        }
+    }
+
+    private static void addKnownInput(Set<Path> paths, InputPath location) {
+        try {
+            Path file = location.read();
+            if (Files.isRegularFile(file)) paths.add(file);
+        } catch (IOException | IllegalArgumentException ignored) {
+            // An unselected invalid path is diagnosed when its own target is selected.
+        }
+    }
+
+    @FunctionalInterface
+    private interface InputPath {
+        Path read() throws IOException;
     }
 
     PackageResolver.PackagePin operatorPin() {
@@ -147,7 +217,12 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         OperationsFilePlan.requireDistinct(selected);
         return PackageResolver.admit(checkout(), stageName(), lockMode() == LockMode.REQUIRED
                         ? PackageResolver.LockPolicy.REQUIRED : PackageResolver.LockPolicy.OPTIONAL,
-                app, ops, action, authentication, beforeWrite);
+                app, ops, action, authentication, beforeWrite,
+                applicationOperations.fragments().isEmpty() ? null : operator -> GitOpsRenderer.stage(
+                        OperationFailure.Stage.MODEL_SOURCES, () -> {
+                            applicationOperations.verifyRoots(checkout(), operator);
+                            return null;
+                        }));
     }
 
     PackageResolver.Admission cached() throws IOException {
@@ -170,6 +245,12 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         if (!lockWrite) paths.add(repository.lockDirectory);
         if (publication != Publication.SCHEMAS) paths.add(checkout().resolve("schemas"));
         if (publication != Publication.OPERATIONS_SCHEMAS) paths.add(checkout().resolve("ops-schemas"));
+        for (var grant : repository.grants.entrySet()) {
+            // A selected template can create a single file inside its grant.
+            if (template == null || registration == null || !grant.getKey().deployment().equals(registration.id())
+                    || !template.startsWith(grant.getValue().root()))
+                paths.add(grant.getValue().root());
+        }
         for (var registered : repository.deployments.values()) {
             Path descriptor = registered.descriptor();
             try {
@@ -218,6 +299,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         paths.add(local(models.getApplication()));
         for (var value : models.getInputs().values()) paths.add(local(value));
         for (var value : registered.assignments().values()) paths.add(local(value));
+        if (publication == Publication.TEMPLATE && registered.equals(registration))
+            protectMixedAssignments(paths, registered, model);
         addPackageSource(paths, model.getApplicationPackage(), model.getRepository());
         if (model.getRender() != null && model.getRender().getInputs() != null)
             paths.add(local(model.getRender().getInputs()));
@@ -231,14 +314,25 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         }
     }
 
+    private void protectMixedAssignments(List<Path> paths, CheckoutRepository.Deployment registered,
+                                         GitOpsDescriptor model) {
+        // All other publications already reserve the entire grant directory.
+        for (var changes : model.getOperationsChanges().values()) {
+            var scope = new ApplicationOperationsPolicy.Scope(registered.context(), registered.id(), changes.getStage());
+            var grant = repository.grants.get(scope);
+            if (grant == null || !grant.assignments() || changes.getAssignments() == null) continue;
+            try {
+                Path file = local(changes.getAssignments());
+                if (file.startsWith(grant.root())) paths.add(file);
+            } catch (IOException | IllegalArgumentException ignored) {
+                // This other stage cannot admit the path.
+            }
+        }
+    }
+
     private void addOperationsPaths(List<Path> paths, CheckoutRepository.Operations registered, OperationsProject model,
                                     Path destination, Path template, Publication publication) throws IOException {
-        for (var fragment : model.getShared()) addModelPath(paths, registered, fragment.getPath(), template);
-        for (var config : model.getStages().values()) {
-            addModelPath(paths, registered, config.getEnvironment(), template);
-            if (config.getOverlay() != null) addModelPath(paths, registered, config.getOverlay(), template);
-            for (var fragment : config.getFragments()) addModelPath(paths, registered, fragment.getPath(), template);
-        }
+        for (String value : operationsInputs(model)) addModelPath(paths, registered, value, template);
         for (var profile : model.getOperatorProfiles().values())
             addPackageSource(paths, profile.getSelection(), model.getRepository());
         for (String name : repository.policy.getStages().keySet()) {
@@ -248,6 +342,17 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             if (publication != Publication.LOCK || !pin.equals(destination)) paths.add(pin);
         }
 
+    }
+
+    private static List<String> operationsInputs(OperationsProject model) {
+        var inputs = new ArrayList<String>();
+        model.getShared().forEach(fragment -> inputs.add(fragment.getPath()));
+        for (var config : model.getStages().values()) {
+            inputs.add(config.getEnvironment());
+            if (config.getOverlay() != null) inputs.add(config.getOverlay());
+            config.getFragments().forEach(fragment -> inputs.add(fragment.getPath()));
+        }
+        return inputs;
     }
 
     private void addModelPath(List<Path> paths, CheckoutRepository.Operations owner, String value, Path template) throws IOException {
