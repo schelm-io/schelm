@@ -600,6 +600,7 @@ class HttpPackageJourneySpec extends Specification {
 
     def 'changed authoritative outer Script and helper bytes affect execution without inner-JAR copies'() {
         given:
+        ResolvedFixture.copyPins(verifiedCheckout.toPath(), checkout.toPath())
         def resolution = invoke('resolve')
         assert resolution.exit == 0 : resolution.stderr
         File root = remoteProduct('order-package')

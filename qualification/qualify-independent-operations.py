@@ -976,6 +976,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
             expected=6 if reject_resolve else 0, contains=("RESOLUTION",) if reject_resolve else ())
         if reject_resolve:
             assert not (candidate / "locks/test/deployments/orders.lock").exists()
+            assert not (candidate / ".schelm/resolutions.properties").exists()
             return
         if overlay:
             candidate_plan = candidate / "ops.schelm.yaml"
@@ -1539,6 +1540,7 @@ def exercise(args, cli, apps, operators, frozen):
     rejected = checkout_for(args, "contract-2", apps["orders"], operators["c2"])
     run(args, "contract-2-no-lock", cli, "resolve", "-e", "test", "--checkout", rejected, "--deployment", "orders", expected=6, contains=("RESOLUTION",))
     assert not (rejected / "locks/test/deployments/orders.lock").exists()
+    assert not (rejected / ".schelm/resolutions.properties").exists()
     old = checkout_for(args, "billing-a1", apps["orders"], operators["a1"], apps["billing"])
     run(args, "a1-billing-resolve", cli, "resolve", "-e", "test", "--checkout", old, "--deployment", "billing")
     run(args, "a1-billing-render", cli, "render", "--checkout", old, "--deployment", "billing", "-e", "test")

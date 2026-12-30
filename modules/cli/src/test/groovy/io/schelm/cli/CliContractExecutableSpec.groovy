@@ -26,6 +26,7 @@ class CliContractExecutableSpec extends Specification {
                 else { Files.createDirectories(destination.parent); Files.copy(path, destination) }
             } }
         }
+        ResolvedFixture.copyTree(source.toPath().resolve('locks/prod'), checkout.toPath().resolve('locks/prod'))
         def result = invoke(['resolve', checkout.name, '-e', 'test'])
         assert result.code == 0 : result.err
         assert result.out.empty

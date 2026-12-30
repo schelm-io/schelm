@@ -102,35 +102,36 @@ public final class PackageResolver {
                 || application != null && (application.profile() != null || application.path().equals(operator.path())))
             throw new IllegalArgumentException("Admission requires distinct Package pins and an Operator profile");
         if (action == AdmissionAction.WRITE_LOCK) Objects.requireNonNull(beforeWrite);
+        if (action == AdmissionAction.REPLAY && authentication != null)
+            throw new IllegalArgumentException("Replay cannot use repository credentials");
         Path root = checkout.toAbsolutePath().normalize();
+        var appSource = application == null ? null : locate(root, application, authentication);
+        var opsSource = locate(root, operator, authentication);
+        if (authentication != null)
+            authentication.requireSelected(appSource == null ? new URI[]{opsSource.source()} : new URI[]{appSource.source(), opsSource.source()});
         try {
-            if (action == AdmissionAction.REPLAY) {
-                if (authentication != null) throw new IllegalArgumentException("Replay cannot use repository credentials");
-                return admitScope(root, stage, policy, application, operator, action, null, null);
-            }
+            if (action == AdmissionAction.REPLAY)
+                return admitScope(root, stage, policy, appSource, opsSource, action, null, null);
             return PackageAdmissionFiles.withWriter(root,
-                    () -> admitScope(root, stage, policy, application, operator, action, authentication, beforeWrite));
+                    () -> admitScope(root, stage, policy, appSource, opsSource, action, authentication, beforeWrite));
         } catch (IOException failure) {
             throw new PackageVerificationException("Cannot verify or publish Package evidence for stage " + safe(stage), failure);
         }
     }
 
-    private static Admission admitScope(Path root, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
+    private record LocatedPin(PackagePin pin, URI source) {}
+
+    private static Admission admitScope(Path root, String stage, LockPolicy policy, LocatedPin application, LocatedPin operator,
                                         AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite) throws IOException {
         boolean paired = application != null;
         boolean write = action == AdmissionAction.WRITE_LOCK;
         boolean retrieve = action != AdmissionAction.REPLAY;
-        var app = paired ? PackageAdmissionFiles.pin(root, "application", stage, policy, application, write) : null;
-        var ops = PackageAdmissionFiles.pin(root, "operator", stage, policy, operator, write && !paired);
-        URI appSource = paired ? admissionSource(root, application, authentication) : null;
-        URI opsSource = admissionSource(root, operator, authentication);
-        if (authentication != null)
-            authentication.requireSelected(paired ? new URI[]{appSource, opsSource} : new URI[]{opsSource});
-
+        var app = paired ? PackageAdmissionFiles.pin(root, "application", stage, policy, application.pin(), write) : null;
+        var ops = PackageAdmissionFiles.pin(root, "operator", stage, policy, operator.pin(), write && !paired);
         var index = new PackageAdmissionFiles.Index(root);
         var budget = new ProductArchive.Budget();
-        Product appProduct = paired ? admitProduct(root, app, appSource, index, budget, retrieve, authentication) : null;
-        Product opsProduct = admitProduct(root, ops, opsSource, index, budget, retrieve, authentication);
+        Product appProduct = paired ? admitProduct(root, app, application.source(), index, budget, retrieve, authentication) : null;
+        Product opsProduct = admitProduct(root, ops, operator.source(), index, budget, retrieve, authentication);
         validateScope(appProduct, opsProduct);
 
         if (retrieve && Thread.currentThread().isInterrupted())
@@ -147,9 +148,9 @@ public final class PackageResolver {
                 ops.proof(root, opsProduct.prepared()));
     }
 
-    private static URI admissionSource(Path root, PackagePin pin, RepositoryAuthentication authentication) {
+    private static LocatedPin locate(Path root, PackagePin pin, RepositoryAuthentication authentication) {
         try {
-            return source(root, pin.repository(), pin.selection(), authentication != null);
+            return new LocatedPin(pin, source(root, pin.repository(), pin.selection(), authentication != null));
         } catch (CredentialFailure failure) {
             throw failure;
         } catch (RuntimeException failure) {
