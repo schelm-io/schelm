@@ -293,7 +293,11 @@ finished Records Application. Both Application Models select
 `primaryRecords: {publicationKey: platform.database}`. Keep `pg-main`
 and `pg-archive` from the central inventory. Add a second primary database
 to the shared project before changing any assignments. The existing Prod
-replacement of `pg-main` still applies in Prod.
+replacement of `pg-main` still applies in Prod. A Fact under `shared` is
+available across the project's stages, subject to explicit replacements.
+Model selectors and stage assignments determine which original supplies each
+role. To make `pg-new` available only in Test, list its file under
+`stages.test.fragments` instead.
 
 ```yaml
 # ops/platform/project.yaml (shared inventory)
@@ -333,6 +337,23 @@ schelm resolve --deployment billing -e test
 schelm render --deployment billing -e test
 ```
 
+Establish the Prod outputs too. If the central checkout already has its
+reviewed Prod pins, start at validation. Otherwise write and review the
+shared Operator pin and the two Application pins first.
+
+```sh
+schelm resolve --operations platform -e prod --write-lock
+schelm resolve --deployment orders -e prod --write-lock
+schelm resolve --deployment billing -e prod --write-lock
+schelm ops validate --operations platform -e prod
+schelm render --deployment orders -e prod
+schelm render --deployment billing -e prod
+```
+
+The Prod inventory includes `pg-new` in this shared example. Both Prod
+ConfigMaps still use `primary.prod.internal` through the replacement at
+`pg-main`. Retain the rendered ConfigMaps from both stages for comparison.
+
 In `schelm-repo.yaml`, select one assignment file for Orders in Test.
 Billing keeps its existing registration.
 
@@ -350,13 +371,25 @@ deployments:
 roles: {primaryRecords.audit: pg-new}
 ```
 
-Render both deployments again. Check `published/orders/test/application.yaml`
+Render both deployments in both stages again.
+
+```sh
+schelm render --deployment orders -e test
+schelm render --deployment billing -e test
+schelm render --deployment orders -e prod
+schelm render --deployment billing -e prod
+```
+
+Check `published/orders/test/application.yaml`
 for `primaryHost: new.test.internal` and
 `published/billing/test/application.yaml` for
-`primaryHost: primary.test.internal`. Both retain the archive endpoint.
+`primaryHost: primary.test.internal`. Check that both Prod ConfigMaps
+still report `primaryHost: primary.prod.internal`. All four ConfigMaps
+retain the archive endpoint.
 The [archived CLI example](../../qualification/qualify-independent-operations.py)
-`exercise_database_cutover` asserts these endpoints before and after the
-assignment and checks that Billing's generated ConfigMap is byte-identical.
+`exercise_database_cutover` checks the endpoints before and after the
+assignment. It compares Billing's Test ConfigMap, both Prod ConfigMaps
+and all three Prod pins byte-for-byte.
 
 The assignment redirects just the declared Orders role. A stage replacement
 changes the entire original at a handle and supplies its complete publication

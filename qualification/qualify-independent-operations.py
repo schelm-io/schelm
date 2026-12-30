@@ -1446,7 +1446,12 @@ def exercise_database_cutover(args, cli, application, operator):
     project_model = dict(
         operatorProfiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
                                                       location=operator.as_uri())}},
-        stages={"test": {"environment": "ops/platform/test.yaml"}},
+        stages={
+            "test": {"environment": "ops/platform/test.yaml"},
+            "prod": {"environment": "ops/platform/prod.yaml", "fragments": [
+                dict(path="ops/platform/databases/primary-prod.database.yaml", key="pg-main", replaces=["pg-main"]),
+            ]},
+        },
         shared=[
             dict(path="ops/platform/databases/primary.database.yaml", key="pg-main"),
             dict(path="ops/platform/databases/new.database.yaml", key="pg-new"),
@@ -1455,8 +1460,10 @@ def exercise_database_cutover(args, cli, application, operator):
     )
     write_yaml(checkout / "ops/platform/project.yaml", project_model)
     write_yaml(checkout / "ops/platform/test.yaml", {})
+    write_yaml(checkout / "ops/platform/prod.yaml", {})
     for name, key, host in [
             ("primary", "platform.database", "primary.test.internal"),
+            ("primary-prod", "platform.database", "primary.prod.internal"),
             ("new", "platform.database.next", "new.test.internal"),
             ("archive", "orders.audit", "archive.test.internal"),
     ]:
@@ -1475,18 +1482,19 @@ def exercise_database_cutover(args, cli, application, operator):
                                           primaryRecords={"publicationKey": "platform.database"}))
     policy_path = checkout / "schelm-repo.yaml"
     policy = dict(deployments=deployments, operationsProjects={context: {"project": "ops/platform/project.yaml"}},
-                  stages={"test": {"production": False}})
+                  stages={"test": {"production": False}, "prod": {"production": True}})
     write_yaml(policy_path, policy)
 
-    def invoke(label, *command, target):
-        return run(args, f"database-cutover-{label}", cli, *command, "--checkout", checkout, "-e", "test", *target)
+    def invoke(label, *command, target, stage="test"):
+        return run(args, f"database-cutover-{stage}-{label}", cli, *command, "--checkout", checkout, "-e", stage, *target)
 
-    def render(phase, deployment, expected_host):
-        invoke(f"{phase}-{deployment}", "render", target=("--deployment", deployment))
-        manifest_path = checkout / f"published/{deployment}/test/application.yaml"
+    def render(phase, deployment, expected_host, *, stage="test"):
+        invoke(f"{phase}-{deployment}", "render", target=("--deployment", deployment), stage=stage)
+        manifest_path = checkout / f"published/{deployment}/{stage}/application.yaml"
         manifest = yaml.safe_load(manifest_path.read_text())
         assert manifest["metadata"]["name"] == deployment
-        assert manifest["data"] == dict(archiveHost="archive.test.internal", primaryHost=expected_host)
+        assert manifest["data"] == dict(archiveHost="archive.test.internal", primaryHost=expected_host), (
+            phase, deployment, stage, manifest["data"])
         return manifest_path.read_bytes()
 
     invoke("resolve-operations", "resolve", target=("--operations", context))
@@ -1497,12 +1505,27 @@ def exercise_database_cutover(args, cli, application, operator):
     render("before", "orders", "primary.test.internal")
     billing_before = render("before", "billing", "primary.test.internal")
 
+    write_pins(args, "database-cutover-prod", cli, checkout, "prod", context, "--deployment", "orders")
+    invoke("billing-pin", "resolve", "--write-lock", target=("--deployment", "billing"), stage="prod")
+    inventory = yaml.safe_load(invoke("validate-operations", "ops", "validate",
+                                      target=("--operations", context), stage="prod"))
+    assert inventory["stage"] == "prod" and set(inventory["factKeys"]) == {"pg-main", "pg-new", "pg-archive"}
+    prod_locks = checkout / "locks/prod"
+    reviewed_pins = read_tree(prod_locks)
+    assert set(reviewed_pins) == {Path(path) for path in (
+        "operations/platform.lock", "deployments/orders.lock", "deployments/billing.lock")}
+    prod_before = {deployment: render("before", deployment, "primary.prod.internal", stage="prod")
+                   for deployment in deployments}
+
     assignment = "assignments/orders-test.yaml"
     deployments["orders"]["assignments"] = {"test": assignment}
     write_yaml(policy_path, policy)
     write_yaml(checkout / assignment, {"roles": {"primaryRecords.audit": "pg-new"}})
     render("after", "orders", "new.test.internal")
     assert render("after", "billing", "primary.test.internal") == billing_before
+    for deployment, before in prod_before.items():
+        assert render("after", deployment, "primary.prod.internal", stage="prod") == before
+    assert read_tree(prod_locks) == reviewed_pins
 
 
 def verify_resolve_proof(stderr, role, identity, expected_digest, expected_proof):
