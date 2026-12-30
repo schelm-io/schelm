@@ -12,8 +12,11 @@ import java.net.URI;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -48,7 +51,8 @@ final class PackageAdmissionFiles {
         Path cache = root.resolve(".schelm");
         PackageResolver.cacheDirectory(cache);
         Path writer = cache.resolve("resolution-writer");
-        if (Files.exists(writer, NOFOLLOW_LINKS) && !Files.isRegularFile(writer, NOFOLLOW_LINKS))
+        var writerEntry = entry(writer);
+        if (writerEntry != null && !writerEntry.isRegularFile())
             throw new PackageVerificationException("Package cache writer path must be a regular file");
         try (var channel = FileChannel.open(writer, WRITE, CREATE, NOFOLLOW_LINKS);
              var acquired = channel.tryLock()) {
@@ -71,17 +75,18 @@ final class PackageAdmissionFiles {
         }
 
         void checkUnchanged(Path root) throws IOException {
-            checkPinPath(root, input.path());
+            checkPinPath(root, input.path(), false);
             if (!Arrays.equals(original, read(input.path(), MAX_PIN_BYTES)))
                 throw new PackageVerificationException("Lock changed during resolution: " + safe(root.relativize(input.path()).toString()));
         }
 
         void publish(Path root, String hash) throws IOException {
             Path path = input.path();
-            Files.createDirectories(path.getParent());
             checkUnchanged(root);
             // A successful no-op leaves the reviewed file byte-for-byte intact.
             if (matches) return;
+            checkPinPath(root, path, true);
+            checkUnchanged(root);
             var entries = new TreeMap<>(headers);
             entries.put(role + ".sha256", hash);
             publishProperties(path, entries, "Schelm finished Package lock; review and commit with schelm-repo.yaml.", original == null, MAX_PIN_BYTES);
@@ -91,7 +96,7 @@ final class PackageAdmissionFiles {
 
     static Pin pin(Path root, String role, String stage, LockPolicy policy, PackagePin input, boolean write) throws IOException {
         Path path = input.path();
-        checkPinPath(root, path);
+        checkPinPath(root, path, false);
         String owner = label(role) + " " + safe(root.relativize(path).toString()) + " for stage " + safe(stage);
         var headers = new TreeMap<>(Map.of(
                 "format", ProductDescriptor.FORMAT, "runtime", ProductDescriptor.RUNTIME, "lockFormat", "1",
@@ -133,17 +138,25 @@ final class PackageAdmissionFiles {
         return role.equals("operator") ? "Operator lock" : "Application lock";
     }
 
-    private static void checkPinPath(Path root, Path path) throws IOException {
+    private static void checkPinPath(Path root, Path path, boolean createParents) throws IOException {
         if (!path.isAbsolute() || !path.equals(path.normalize()) || !path.startsWith(root) || path.equals(root))
             throw new PackageVerificationException("Package lock must be inside the checkout");
         Path current = root;
         for (Path directory : root.relativize(path.getParent())) {
             current = current.resolve(directory);
-            if (Files.exists(current, NOFOLLOW_LINKS) && (!Files.isDirectory(current, NOFOLLOW_LINKS)
-                    || Files.exists(current.resolve(".git"), NOFOLLOW_LINKS)))
+            var directoryEntry = entry(current);
+            if (directoryEntry == null && createParents) {
+                try { Files.createDirectory(current); }
+                catch (FileAlreadyExistsException concurrentCreation) {
+                    // Verify the resulting directory before proceeding to its child.
+                }
+                directoryEntry = entry(current);
+            }
+            if (directoryEntry != null && (!directoryEntry.isDirectory() || entry(current.resolve(".git")) != null))
                 throw new PackageVerificationException("Package lock directory must be an ordinary checkout directory: " + safe(current.toString()));
         }
-        if (Files.exists(path, NOFOLLOW_LINKS) && !Files.isRegularFile(path, NOFOLLOW_LINKS))
+        var pinEntry = entry(path);
+        if (pinEntry != null && !pinEntry.isRegularFile())
             throw new PackageVerificationException("Package lock must be a regular file: " + safe(path.toString()));
     }
 
@@ -175,7 +188,8 @@ final class PackageAdmissionFiles {
         String find(String key) throws IOException {
             if (entries == null) {
                 Path cache = path.getParent();
-                if (Files.exists(cache, NOFOLLOW_LINKS) && !Files.isDirectory(cache, NOFOLLOW_LINKS))
+                var cacheEntry = entry(cache);
+                if (cacheEntry != null && !cacheEntry.isDirectory())
                     throw new PackageVerificationException("Package cache must be an ordinary checkout directory");
                 byte[] data = read(path, MAX_INDEX_BYTES);
                 entries = new TreeMap<>();
@@ -209,14 +223,23 @@ final class PackageAdmissionFiles {
     private static boolean isDigest(String value) { return value.matches("[0-9a-f]{64}"); }
 
     private static byte[] read(Path path, int limit) throws IOException {
-        if (!Files.exists(path, NOFOLLOW_LINKS)) return null;
-        if (!Files.isRegularFile(path, NOFOLLOW_LINKS))
+        var attributes = entry(path);
+        if (attributes == null) return null;
+        if (!attributes.isRegularFile())
             throw new PackageVerificationException("Package evidence must be a regular file: " + safe(path.toString()));
         try (var stream = Files.newInputStream(path, NOFOLLOW_LINKS)) {
             byte[] data = stream.readNBytes(limit + 1);
             if (data.length > limit)
                 throw new PackageVerificationException("Package evidence exceeds its size limit: " + safe(path.toString()));
             return data;
+        }
+    }
+
+    private static BasicFileAttributes entry(Path path) throws IOException {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
+        } catch (NoSuchFileException absent) {
+            return null;
         }
     }
 

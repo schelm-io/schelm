@@ -433,6 +433,40 @@ class SchemaExportSpec extends Specification {
         Files.isRegularFile(schemaOutput('acme-order', 'prod').resolve('associations.yaml'))
     }
 
+    def 'a shared Operator pin may sit under a related deployment but cannot enter a foreign deployment'() {
+        given:
+        prepare()
+        deploymentDescriptor('orders')
+        deploymentDescriptor('billing')
+        Path catalog = checkout.resolve('schelm-repo.yaml')
+        Map config = new YamlSlurper().parse(catalog.toFile())
+        config.operationsProjects.billing = [project: 'ops.schelm.yaml']
+        config.deployments.billing.operationsContext = 'billing'
+        config.lockDirectory = 'deployments/orders/pins'
+        writeYaml(catalog, config)
+        def options = ['--operations', 'default', '--write-lock']
+
+        when:
+        def written = command('resolve', options)
+
+        then:
+        written.status == 0
+        Path pin = checkout.resolve('deployments/orders/pins/test/operations/default.lock')
+        Files.isRegularFile(pin)
+
+        when:
+        byte[] reviewed = Files.readAllBytes(pin)
+        config.lockDirectory = 'deployments/billing/pins'
+        writeYaml(catalog, config)
+        def blocked = command('resolve', options)
+
+        then:
+        blocked.status == 3
+        blocked.err.contains('[OUTPUT_PROTECTION]')
+        Files.readAllBytes(pin) == reviewed
+        !Files.exists(checkout.resolve('deployments/billing/pins'))
+    }
+
     def 'schemas requires explicit resolve and cannot fetch missing local pinned products'() {
         given:
         prepare()
@@ -542,7 +576,7 @@ class SchemaExportSpec extends Specification {
         entries.remove(prefix + missing)
         product[owner] = zip(entries)
         Files.write(archive, zip(product))
-        assert command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock']).status == 0
+        resolve()
         Files.createDirectories(schemaOutput())
         Files.writeString(schemaOutput().resolve('old.schema.json'), '{}')
         def before = digests(checkout)

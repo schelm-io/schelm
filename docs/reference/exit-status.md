@@ -127,7 +127,8 @@ claim that temporary failure guarantees retry success.
 
 ## Shell/CI/GitOps example
 
-Run explicit `resolve` and review the lock before this cache-only rendering step.
+For this Prod render, first [write and review both role pins](../../modules/cli/README.md#package-pins-and-stage-policy).
+Use explicit `resolve` to restore a missing verified archive before cache-only rendering.
 Capture status without losing it to `!` and keep payload separate. Retrieval status
 8 belongs to `resolve`; any retry there should use bounded attempts and delay
 according to the caller's own policy:

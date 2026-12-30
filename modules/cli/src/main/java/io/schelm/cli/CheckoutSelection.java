@@ -175,8 +175,9 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             try {
                 paths.add(descriptor);
                 Path owner = descriptor.getParent();
-                boolean contextTemplate = template != null && registration == null && registered.context().equals(context.id());
-                if (!contextTemplate && !registered.equals(registration) && foreignDirectory(owner, destination))
+                boolean contextWrite = (template != null || lockWrite) && registration == null
+                        && registered.context().equals(context.id());
+                if (!contextWrite && !registered.equals(registration) && foreignDirectory(owner, destination))
                     paths.add(owner);
                 var model = registered.equals(registration) ? deployment : repository.readDeployment(descriptor);
                 addDeploymentPaths(paths, registered, model, destination, publication);

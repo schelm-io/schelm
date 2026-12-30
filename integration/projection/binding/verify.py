@@ -138,15 +138,19 @@ def main():
         packages.mkdir()
         shutil.copy2(app_product, packages / APPLICATION)
         shutil.copy2(ops_zip, packages / OPERATOR)
-        invoke(f'{label}-resolve', [java, '-jar', cli, 'resolve', checkout])
-        lock = (checkout / 'schelm.lock').read_bytes()
+        invoke(f'{label}-operator-pin', [java, '-jar', cli, 'resolve', '--checkout', checkout,
+                                         '--operations', 'default', '--write-lock'])
+        invoke(f'{label}-resolve', [java, '-jar', cli, 'resolve', checkout, '--write-lock'])
+        app_pin = checkout / 'locks/test/deployments/projection-fixture.lock'
+        ops_pin = checkout / 'locks/test/operations/default.lock'
+        reviewed = {path: path.read_bytes() for path in (app_pin, ops_pin)}
         app_digest = digest(app_product.read_bytes())
-        assert f'application.sha256={app_digest}'.encode() in lock
-        assert f'operator.sha256={digest(ops_zip.read_bytes())}'.encode() in lock
+        assert f'application.sha256={app_digest}'.encode() in reviewed[app_pin]
+        assert f'operator.sha256={digest(ops_zip.read_bytes())}'.encode() in reviewed[ops_pin]
         result = invoke(f'{label}-render', [java, f'-Dcanvas.fixture.packageDigest={app_digest}',
                                            '-jar', cli, '--stacktrace', 'render', checkout,
                                            '--environment', 'test'], expected, evidence / f'{label}.yaml')
-        assert (checkout / 'schelm.lock').read_bytes() == lock
+        assert {path: path.read_bytes() for path in reviewed} == reviewed
         for original in (FIXTURE / 'gitops/models').iterdir():
             assert (checkout / 'models' / original.name).read_bytes() == original.read_bytes()
         for original, filename in [(app_product, APPLICATION), (ops_zip, OPERATOR)]:

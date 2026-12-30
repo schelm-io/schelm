@@ -1346,9 +1346,9 @@ def exercise_stock_records(args, cli):
     render("stock-records-test", "test", "primary.test.internal")
     render("stock-records-replacement", "prod", "primary.prod.internal")
     assignment = "assignments/orders-prod.yaml"
-    policy["deployments"] = {"orders": dict(descriptor="schelm.yaml", operationsContext="platform",
+    policy["deployments"] = {"orders": dict(descriptor="schelm.yaml", operationsContext="default",
                                             assignments={"prod": assignment})}
-    policy["operationsProjects"] = {"platform": {"project": "ops.schelm.yaml"}}
+    policy["operationsProjects"] = {"default": {"project": "ops.schelm.yaml"}}
     write_yaml(policy_path, policy)
     write_yaml(checkout / assignment, {"roles": {"primaryRecords.audit": "pg-dedicated"}})
     render("stock-records-assignment", "prod", "dedicated.prod.internal")

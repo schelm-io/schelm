@@ -218,6 +218,27 @@ class PackageResolverSpec extends Specification {
             .application().product().descriptor().version() == '1.0'
     }
 
+    def 'an inaccessible optional Operator pin cannot fall back to a known local selection'() {
+        given:
+        def policy = PackageResolver.LockPolicy.OPTIONAL
+        def operator = operatorPin()
+        admit('test', policy, null, operator)
+        admit('test', policy, null, operator, PackageResolver.AdmissionAction.WRITE_LOCK)
+        Path directory = operator.path().parent
+        def original = Files.getPosixFilePermissions(directory)
+        Files.setPosixFilePermissions(directory, [] as Set)
+
+        when:
+        admit('test', policy, null, operator, PackageResolver.AdmissionAction.REPLAY)
+
+        then:
+        def inaccessible = thrown(PackageVerificationException)
+        inaccessible.cause instanceof java.nio.file.AccessDeniedException
+
+        cleanup:
+        Files.setPosixFilePermissions(directory, original)
+    }
+
     def 'a rejected pair publishes neither a local selection receipt nor a changed Application pin'() {
         given:
         def policy = PackageResolver.LockPolicy.OPTIONAL
