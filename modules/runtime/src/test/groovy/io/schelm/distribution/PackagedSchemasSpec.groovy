@@ -24,7 +24,7 @@ class PackagedSchemasSpec extends Specification {
         checkout = Files.createDirectory(temporary.resolve('checkout'))
     }
 
-    PackageResolver.Resolved products(Map<String, byte[]> appResources = [:], Map<String, byte[]> opsResources = [:], Map changes = [:], boolean privateCopy = false) {
+    PackageResolver.Admission products(Map<String, byte[]> appResources = [:], Map<String, byte[]> opsResources = [:], Map changes = [:], boolean privateCopy = false) {
         def appEntries = ['example/App.class': [0, 1] as byte[], 'example/Inputs.class': [0, 1] as byte[], (prefix + root): rootBytes, (prefix + override): overrideBytes]
         appResources.each { key, value -> if (value == null) appEntries.remove(prefix + key); else appEntries[prefix + key] = value }
         def opsEntries = ['example/Ops.class': [0, 1] as byte[], (prefix + ops): '{}'.bytes, (prefix + body): '{}'.bytes]
@@ -34,14 +34,14 @@ class PackagedSchemasSpec extends Specification {
         if (privateCopy) appMembers['lib/private.jar'] = PackageResolverSpec.jar(['private/library/Implementation.class': [0, 1] as byte[], (prefix + override): overrideBytes])
         def application = fixture.product('application', appChanges, appMembers)
         def operator = fixture.product('operator', ['roots.environment.schemas': [ops, body]], ['lib/ops.jar': PackageResolverSpec.jar(opsEntries)])
-        PackageResolver.resolve(checkout, null, new PackageResolver.Selection('sample-app', '1.0', application.toString()),
-                new PackageResolver.Selection('sample-ops', '1.0', operator.toString()))
+        admit(new PackageResolver.Selection('sample-app', '1.0', application.toString()),
+              new PackageResolver.Selection('sample-ops', '1.0', operator.toString()), PackageResolver.AdmissionAction.RESOLVE)
     }
 
     def 'export reads declared resources byte for byte without loading invalid Package classes or render Scripts'() {
         when:
         def products = products()
-        def before = products.application().jars().collectEntries { [(it.name): it.bytes] }
+        def before = products.application().product().jars().collectEntries { [(it.name): it.bytes] }
         def snapshot = PackagedSchemas.extract(products, [:])
         def exported = snapshot.artifacts().collectEntries { [(it.path()): it.content().getBytes('UTF-8')] }
 
@@ -50,7 +50,7 @@ class PackagedSchemasSpec extends Specification {
         exported[override] == overrideBytes
         exported.keySet().containsAll([ops, body, 'io.schelm.api.FactAssignments.builder-body.schema.json',
             'io.schelm.api.KafkaDeploymentInput.builder-body.schema.json'])
-        products.application().jars().every { it.bytes == before[it.name] }
+        products.application().product().jars().every { it.bytes == before[it.name] }
     }
 
     def 'the Application declares its complete authoring root'() {
@@ -142,7 +142,6 @@ class PackagedSchemasSpec extends Specification {
         PackagedSchemas.extract(products([(override): valid]), [:]).artifacts().find { it.path() == override }.content().bytes == valid
 
         when:
-        Files.delete(checkout.resolve('schelm.lock'))
         PackagedSchemas.extract(products([(override): dangling]), [:])
 
         then:
@@ -181,31 +180,50 @@ class PackagedSchemasSpec extends Specification {
         PackagedSchemas.extract(products([(override): bytes]), [:]).artifacts().find { it.path() == override }.content().bytes == bytes
     }
 
-    def 'cached selection requires a lock and local archives and never retrieves them'() {
+    def 'required replay needs each reviewed pin and its local archive'() {
         given:
-        def selected = products()
+        def localApp = new PackageResolver.Selection('sample-app', '1.0', fixture.product('application').toString())
+        def localOps = new PackageResolver.Selection('sample-ops', '1.0', fixture.product('operator').toString())
+        admit(null, localOps, PackageResolver.AdmissionAction.WRITE_LOCK, PackageResolver.LockPolicy.REQUIRED)
+        admit(localApp, localOps, PackageResolver.AdmissionAction.WRITE_LOCK, PackageResolver.LockPolicy.REQUIRED)
         def app = new PackageResolver.Selection('sample-app', '1.0', 'https://127.0.0.1:1/app.zip')
         def operator = new PackageResolver.Selection('sample-ops', '1.0', 'https://127.0.0.1:1/ops.zip')
 
         expect:
-        PackageResolver.cached(checkout, null, app, operator).application().descriptor().id() == 'sample-app'
+        replay(app, operator).application().product().descriptor().id() == 'sample-app'
 
         when:
         Files.walk(checkout.resolve('.schelm/packages')).withCloseable { paths -> paths.filter { it.fileName.toString() == 'product.zip' }.forEach { Files.delete(it) } }
-        PackageResolver.cached(checkout, null, app, operator)
+        replay(app, operator)
 
         then:
         def failure = thrown(IllegalArgumentException)
         failure.message.contains('Missing locally resolved')
-        Files.exists(checkout.resolve('schelm.lock'))
+        Files.exists(appLock())
 
         when:
-        Files.delete(checkout.resolve('schelm.lock'))
-        PackageResolver.cached(checkout, null, app, operator)
+        Files.delete(appLock())
+        replay(app, operator)
 
         then:
         def missing = thrown(IllegalArgumentException)
-        missing.message.contains('run')
-        !Files.exists(checkout.resolve('schelm.lock'))
+        missing.message.contains('Missing required Application lock')
+        !Files.exists(appLock())
+    }
+
+    private Path appLock() { checkout.resolve('locks/test/deployments/orders.lock') }
+
+    private PackageResolver.Admission replay(PackageResolver.Selection app, PackageResolver.Selection ops) {
+        admit(app, ops, PackageResolver.AdmissionAction.REPLAY, PackageResolver.LockPolicy.REQUIRED)
+    }
+
+    private PackageResolver.Admission admit(PackageResolver.Selection app, PackageResolver.Selection ops,
+                                             PackageResolver.AdmissionAction action,
+                                             PackageResolver.LockPolicy policy = PackageResolver.LockPolicy.OPTIONAL) {
+        def appPin = app == null ? null : new PackageResolver.PackagePin(app, null, appLock(), 'orders', null)
+        def opsPin = new PackageResolver.PackagePin(ops, null, checkout.resolve('locks/test/operations/platform.lock'),
+            'platform', 'default')
+        PackageResolver.admit(checkout, 'test', policy, appPin, opsPin, action, null,
+            { } as PackageResolver.BeforeLockWrite)
     }
 }

@@ -8,6 +8,8 @@ import io.schelm.distribution.PackageResolver.Selection;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
@@ -245,7 +247,7 @@ final class PackageAdmissionFiles {
 
     private static Properties properties(byte[] data, String owner) {
         try {
-            return PackageResolver.readProperties(new ByteArrayInputStream(data), owner);
+            return readProperties(new ByteArrayInputStream(data), owner);
         } catch (IOException | IllegalArgumentException failure) {
             throw new PackageVerificationException("Malformed " + owner, failure);
         }
@@ -253,8 +255,8 @@ final class PackageAdmissionFiles {
 
     private static void publishProperties(Path path, Map<String, String> entries, String comment, boolean create, int limit) throws IOException {
         StringBuilder text = new StringBuilder("# ").append(comment).append('\n');
-        entries.forEach((key, value) -> text.append(PackageResolver.escape(key)).append('=')
-                .append(PackageResolver.escape(value)).append('\n'));
+        entries.forEach((key, value) -> text.append(escape(key)).append('=')
+                .append(escape(value)).append('\n'));
         byte[] bytes = text.toString().getBytes(StandardCharsets.UTF_8);
         if (bytes.length > limit) throw new PackageVerificationException("Package evidence exceeds its size limit: " + safe(path.toString()));
         Path temporary = Files.createTempFile(path.getParent(), ".evidence-", ".tmp");
@@ -265,5 +267,19 @@ final class PackageAdmissionFiles {
         } finally {
             Files.deleteIfExists(temporary);
         }
+    }
+    private static Properties readProperties(InputStream stream, String source) throws IOException {
+        Properties result = new Properties() {
+            @Override public synchronized Object put(Object key, Object value) {
+                if (containsKey(key)) throw new IllegalArgumentException("Duplicate property '" + key + "' in " + source);
+                return super.put(key, value);
+            }
+        };
+        result.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        return result;
+    }
+    private static String escape(String value) {
+        return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+                .replace("=", "\\=").replace(":", "\\:").replace(" ", "\\ ").replace("#", "\\#").replace("!", "\\!");
     }
 }

@@ -103,9 +103,7 @@ class RepositoryAuthenticationSpec extends Specification {
         RepositoryAuthentication.binding(null, null, null, null, null, environment) == null
 
         when:
-        PackageResolver.resolve(directory, null,
-                new PackageResolver.Selection('app', '1', 'https://other.invalid/r/app.zip'),
-                new PackageResolver.Selection('ops', '1', 'local.zip'), binding('https://repo.invalid/r/'))
+        admit('https://other.invalid/r/app.zip', null, binding('https://repo.invalid/r/'))
 
         then:
         def failure = thrown(CredentialFailure)
@@ -116,9 +114,7 @@ class RepositoryAuthenticationSpec extends Specification {
 
     def 'Maven repository evidence is checked before expansion can erase dot segments'() {
         when:
-        PackageResolver.resolve(directory, 'https://repo.invalid/r/../r/',
-                new PackageResolver.Selection('app', '1', 'maven:group:app:1'),
-                new PackageResolver.Selection('ops', '1', 'local.zip'), binding('https://repo.invalid/r/'))
+        admit('maven:group:app:1', 'https://repo.invalid/r/../r/', binding('https://repo.invalid/r/'))
 
         then:
         def failure = thrown(CredentialFailure)
@@ -306,4 +302,13 @@ class RepositoryAuthenticationSpec extends Specification {
     private RepositoryAuthentication binding(String scope) {
         RepositoryAuthentication.binding(scope, 'USER', null, 'PASS', null, environment)
     }
+    private void admit(String application, String repository, RepositoryAuthentication authentication) {
+        def app = new PackageResolver.PackagePin(new PackageResolver.Selection('app', '1', application), repository,
+            directory.resolve('locks/test/deployments/orders.lock'), 'orders', null)
+        def ops = new PackageResolver.PackagePin(new PackageResolver.Selection('ops', '1', 'local.zip'), null,
+            directory.resolve('locks/test/operations/platform.lock'), 'platform', 'default')
+        PackageResolver.admit(directory, 'test', PackageResolver.LockPolicy.OPTIONAL, app, ops,
+            PackageResolver.AdmissionAction.RESOLVE, authentication, null)
+    }
+
 }

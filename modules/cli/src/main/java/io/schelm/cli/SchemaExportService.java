@@ -5,7 +5,6 @@ import io.schelm.targets.yaml.ManifestYaml;
 import io.schelm.artifact.Artifact;
 import io.schelm.artifact.ArtifactPublisher;
 import io.schelm.artifact.ArtifactSnapshot;
-import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackagedSchemas;
 import io.schelm.distribution.PreparedProduct;
 import io.schelm.runtime.OperationsModels;
@@ -28,11 +27,10 @@ public final class SchemaExportService {
             deployment.protectPublication(output, deployment.protectedPaths(output, CheckoutSelection.Publication.SCHEMAS));
             return null;
         });
-        var admission = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cached);
-        var resolved = new PackageResolver.Resolved(admission.application().product(), admission.operator().product());
-        var application = resolved.application().descriptor();
+        var resolved = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cached);
+        var application = resolved.application().product().descriptor();
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
-                () -> new OperationsFilePlan(deployment, resolved.operator().descriptor()));
+                () -> new OperationsFilePlan(deployment, resolved.operator().product().descriptor()));
         var files = new TreeMap<String, String>();
         var physical = new LinkedHashMap<Path, String>();
         var models = deployment.deployment().getModels();
@@ -47,7 +45,7 @@ public final class SchemaExportService {
         if (assignment != null) associate(deployment, files, physical, relative(deployment, assignment), assignmentBody);
         associateHostDocuments(deployment, files, physical);
         boolean overlays = associateOperations(deployment, plan, files, physical);
-        if (overlays) OperationsModels.verifyOverlay(resolved.operator());
+        if (overlays) OperationsModels.verifyOverlay(resolved.operator().product());
         publish(output, PackagedSchemas.extract(resolved, hostSchemas(), overlays), files, false);
     }
 

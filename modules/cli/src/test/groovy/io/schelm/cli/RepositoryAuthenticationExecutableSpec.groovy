@@ -460,9 +460,13 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
                 { name -> name == 'USER_111' ? USER : PASS } as Function)
 
         when:
-        PackageResolver.resolve(checkout.toPath(), peer.scope(),
-                new PackageResolver.Selection('app', '1', peer.scope() + 'app.zip'),
-                new PackageResolver.Selection('ops', '1', peer.scope() + 'ops.zip'), auth)
+        Path root = checkout.toPath()
+        def app = new PackageResolver.PackagePin(new PackageResolver.Selection('app', '1', peer.scope() + 'app.zip'),
+            null, root.resolve('locks/test/deployments/acme-order.lock'), 'acme-order', null)
+        def ops = new PackageResolver.PackagePin(new PackageResolver.Selection('ops', '1', peer.scope() + 'ops.zip'),
+            null, root.resolve('locks/test/operations/default.lock'), 'default', 'default')
+        PackageResolver.admit(root, 'test', PackageResolver.LockPolicy.OPTIONAL, app, ops,
+            PackageResolver.AdmissionAction.RESOLVE, auth, null)
 
         then:
         def failure = thrown(CredentialFailure)

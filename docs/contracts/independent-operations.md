@@ -261,6 +261,37 @@ loader checks cross-document rules such as child absence in the base.
 Use complete Environment documents for other shapes. Unlisted fragments
 are ignored.
 
+## Upgrade a shared Operator
+
+Two deployments can use the same Operations context and keep their own reviewed
+Application pins. For example, `neutral-api-service` and `neutral-sync-service`
+share `platform` in a Test stage configured with `lock: required`.
+
+Change the selected Operator version in the existing context from `1.8.0` to
+`1.8.1`. Until Operations updates the shared pin, ordinary resolve rejects
+both deployments because the pin still selects `1.8.0`.
+
+```sh
+schelm resolve --operations platform -e test --write-lock
+schelm resolve --deployment neutral-api-service -e test
+schelm resolve --deployment neutral-sync-service -e test
+```
+
+The first command updates `locks/test/operations/platform.lock`. Both
+Application selections and their reviewed pins stay byte-for-byte identical.
+Each deployment then admits the new Operator archive separately and checks
+the exact original contract JARs it needs.
+
+If a later Operator update changes a contract used only by Sync, writing the
+Operator pin can succeed and the API deployment can still admit the pair.
+Sync's paired resolve and render reject the changed contract before Models or
+Scripts run, preserving its previous output and Application pin. Run each
+affected deployment's joint render and checks before promoting the update.
+
+The [executable specification](../../modules/cli/src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
+covers “upgrade one shared Operator pin and admit each deployment
+independently,” including both compatible pairs and the rejected Sync pair.
+
 ## Operations-only authoring
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
