@@ -113,7 +113,7 @@ public final class SchelmCli {
     private static InvocationCli.Handler handler(Operation selected, Function<String, String> environment) {
         return switch (selected) {
             case PromoteInvocation request -> new PromoteHandler(request, new PromotionService());
-            case ResolveInvocation request -> ResolveHandler.selectedTarget(request, target -> {
+            case ResolveInvocation request -> new ResolveHandler(request, target -> {
                 var authentication = RepositoryAuthentication.binding(request.getAuthScope(),
                         request.getUsernameEnv(), request.getUsernameFile(),
                         request.getPasswordEnv(), request.getPasswordFile(), environment);
@@ -121,7 +121,7 @@ public final class SchelmCli {
             });
             case OpsInvocation request -> context -> GitOpsRenderer.operations(request, context.out());
             case SchemasInvocation request -> new SchemasHandler(request, GitOpsRenderer::schemas);
-            case RenderInvocation request -> RenderHandler.selectedTarget(request, GitOpsRenderer::renderTo, new RenderOutputPolicy());
+            case RenderInvocation request -> new RenderHandler(request, GitOpsRenderer::renderTo, new RenderOutputPolicy());
             default -> throw new IllegalStateException("No explicitly bound handler");
         };
     }

@@ -3,6 +3,7 @@ package io.schelm.cli;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -74,6 +75,17 @@ record CheckoutPaths(Path root, Path invocationRoot) {
         for (Path dir = path; !dir.equals(root); dir = dir.getParent())
             if (Files.exists(dir.resolve(".git"), LinkOption.NOFOLLOW_LINKS))
                 throw new CheckoutProblem("Path crosses a nested Git checkout: " + path);
+    }
+
+    static void protectNestedCheckout(Path directory) throws IOException {
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var entries = Files.walk(directory)) {
+            var git = entries.filter(path -> path.getFileName().toString().equalsIgnoreCase(".git")).findFirst();
+            if (git.isPresent())
+                throw new CheckoutProblem("Output publication would replace a Git checkout: " + git.get().getParent());
+        } catch (UncheckedIOException failure) {
+            throw failure.getCause();
+        }
     }
 
     static File requireInput(Path path) throws IOException {

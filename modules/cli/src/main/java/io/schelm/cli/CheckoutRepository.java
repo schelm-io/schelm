@@ -166,7 +166,9 @@ final class CheckoutRepository {
     }
 
     private static Path absolute(Path cwd, String value) {
-        return value == null ? null : cwd.resolve(value).normalize();
+        if (value == null) return null;
+        if (value.isBlank()) throw new CheckoutProblem("An explicit checkout or target path must not be blank");
+        return cwd.resolve(value).normalize();
     }
 
     private static boolean matches(Path target, Path registered) {

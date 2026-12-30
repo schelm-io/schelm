@@ -1395,7 +1395,7 @@ def exercise(args, cli, apps, operators, frozen):
             before = read_tree(checkout)
             exercise_selected_failures(args, cli, checkout, *selection)
             assert read_tree(checkout) == before
-            for i, destination in enumerate([alias / "billing", checkout / "deployments/billing",
+            for i, destination in enumerate([alias / "test", checkout / "deployments/billing",
                                              checkout / "stages", checkout / "published/orders/../billing"]):
                 run(args, f"neighbor-protection-{i}", cli, "render", "--checkout", checkout, *selection, "-e", "test", "-o",
                     destination, expected=3, contains=("OUTPUT_PROTECTION",))

@@ -146,7 +146,7 @@ stages:
 
 `schelm resolve` and `schelm resolve .` select the Orders deployment and the
 sole eligible stage, `test`. `schelm resolve --operations default` selects
-only its Operator context and verifies the pin at
+only its Operator context and selects the pin path
 `locks/test/operations/default.lock`. See the executable [repository selection
 example](src/test/groovy/io/schelm/cli/RepositorySelectionSpec.groovy),
 “a small repository selects its deployment and can explicitly select its
@@ -500,20 +500,34 @@ Select a deployment to use its reviewed pair lock and local Operator cache, or
 select an Operations context to use its standalone pin. For a deployment with a
 reviewed pair lock, the workbench can run with only the cached Operator ZIP.
 
+With Prod registered, these commands use only the Operator ZIP. The validation
+report identifies stage `prod` and profile `default`. The Reference Operator
+fixture reports `auditDatabase`, `database`, `messaging`, `network` and
+`vault`. The test “a standalone context resolves and validates with only the
+finished Operator archive” verifies this replay and the pin.
+
 ```sh
 schelm resolve --checkout ./gitops --operations default -e prod
-schelm ops template --checkout ./gitops --operations default -e prod
 schelm ops validate --checkout ./gitops --operations default -e prod
 schelm ops schemas --checkout ./gitops --operations default -e prod
-schelm ops ide --checkout ./gitops --operations default -e prod --editor vscode
 ```
 
-Run `template` when the selected Environment YAML is missing. Populate the
-generated outline before validation. An explicit deployment selection supports
-the same intrinsic checks. The [executable workbench
-example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy) exercises the
-reviewed pair lock without Application bytes and standalone Operators with an
-independent pin.
+The test “author and validate Operations from a reviewed deployment lock
+without Application bytes” uses the existing pair lock with a deployment
+selected. Run `template` when the selected Environment YAML is missing.
+Populate the generated outline before validation.
+
+```sh
+schelm ops init ./gitops -e prod
+schelm ops template ./gitops -e prod
+schelm ops validate ./gitops -e prod
+schelm ops schemas ./gitops -e prod
+schelm ops ide ./gitops -e prod --editor vscode
+schelm ops ide ./gitops -e prod --editor intellij
+```
+
+Both examples are in the [executable workbench
+specification](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy).
 
 - **Validate** completes the selected Environment and its listed shared and
   stage fragments, applies its optional overlay, and verifies the effective Fact

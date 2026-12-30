@@ -179,6 +179,116 @@ class RepositorySelectionSpec extends Specification {
         Files.notExists(root.resolve('.schelm'))
     }
 
+    def 'an explicit output in a shared or nested deployment directory needs a declared output base'() {
+        given:
+        deployment('orders', 'team/orders.yaml')
+        deployment('billing', neighbor)
+        project('ops.schelm.yaml')
+        file('schelm-repo.yaml', [
+            deployments: [
+                orders: [descriptor: 'team/orders.yaml', operationsContext: 'central'],
+                billing: [descriptor: neighbor, operationsContext: 'central']
+            ],
+            operationsProjects: [central: [project: 'ops.schelm.yaml']],
+            stages: [test: [production: false]]
+        ])
+        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+
+        when:
+        GitOpsRenderer.renderTo(request, destination, new PrintWriter(new StringWriter()), new RenderOutputPolicy())
+
+        then:
+        def rejected = thrown(OperationFailure)
+        rejected.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        Files.notExists(root.resolve(destination))
+
+        where:
+        neighbor                     | destination
+        'team/billing.yaml'          | 'team/rendered'
+        'team/billing/billing.yaml'  | 'team/billing/rendered'
+    }
+
+    def 'configured output cannot replace a neighbor’s undeclared publication'() {
+        given:
+        catalog(['orders', 'billing'], ['central'])
+        deployment('orders', 'workloads/orders/descriptor.yaml', [render: [output: 'workloads/billing/legacy']])
+        Path prior = root.resolve('workloads/billing/legacy/test/application.yaml')
+        Files.createDirectories(prior.parent)
+        Files.writeString(prior, 'reviewed billing output')
+        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+
+        when:
+        GitOpsRenderer.renderTo(request, null, new PrintWriter(new StringWriter()), new RenderOutputPolicy())
+
+        then:
+        def rejected = thrown(OperationFailure)
+        rejected.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        Files.readString(prior) == 'reviewed billing output'
+    }
+
+    def 'each publication footprint preserves a nested Git checkout'() {
+        given:
+        catalog(['orders'], ['central'])
+        Path marker = root.resolve("workloads/orders/${directory}/nested/.git")
+        Files.createDirectories(marker.parent)
+        Files.writeString(marker, 'gitdir: /test/fixture/worktrees/nested')
+        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+
+        when:
+        GitOpsRenderer.renderTo(request, 'workloads/orders/output', new PrintWriter(new StringWriter()),
+                new RenderOutputPolicy())
+
+        then:
+        def rejected = thrown(OperationFailure)
+        rejected.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        rejected.cause.message.contains('would replace a Git checkout')
+        Files.isRegularFile(marker)
+
+        where:
+        directory << ['output', '.output.schelm-staging', '.output.schelm-backup']
+    }
+
+    def 'the callable host rejects an explicitly blank path'() {
+        given:
+        catalog(['orders'], ['central'])
+        def request = new GitOpsTarget(temp, root.toString(), null, 'orders', null, 'test')
+
+        when:
+        select(checkout: ' ')
+
+        then:
+        def checkoutFailure = thrown(OperationFailure)
+        checkoutFailure.stage() == OperationFailure.Stage.DESCRIPTOR
+
+        when:
+        GitOpsRenderer.renderTo(request, ' ', new PrintWriter(new StringWriter()), new RenderOutputPolicy())
+
+        then:
+        def outputFailure = thrown(OperationFailure)
+        outputFailure.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        outputFailure.cause.message.contains('output path must not be blank')
+        Files.notExists(root.resolve('.schelm'))
+    }
+
+    def 'a standalone template can author a registered context under its deployment directory'() {
+        given:
+        deployment('orders', 'team/orders.yaml')
+        project('team/ops/project.yaml')
+        file('schelm-repo.yaml', [
+            deployments: [orders: [descriptor: 'team/orders.yaml', operationsContext: 'central']],
+            operationsProjects: [central: [project: 'team/ops/project.yaml']],
+            stages: [test: [production: false]]
+        ])
+        def plan = select(operations: 'central')
+        Path template = root.resolve('team/ops/test.yaml')
+
+        when:
+        RenderOutputPolicy.protectPath(template, plan.protectedPaths(template, CheckoutSelection.Publication.TEMPLATE))
+
+        then:
+        noExceptionThrown()
+    }
+
     def 'repository configuration rejects incomplete catalogs and unknown or duplicate members'() {
         when:
         file('schelm-repo.yaml', [deployments: [:], stages: [test: [production: false]]])

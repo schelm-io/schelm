@@ -34,7 +34,7 @@ def checkout(name):
     target = area / name
     source = Path(fixtures) / 'order'
     target.mkdir()
-    for part in ['schelm.yaml', 'models', 'packages']:
+    for part in ['schelm-repo.yaml', 'schelm.yaml', 'ops.schelm.yaml', 'models', 'packages']:
         if (source / part).is_dir():
             shutil.copytree(source / part, target / part)
         else:
@@ -139,7 +139,7 @@ for sig in [signal.SIGINT, signal.SIGTERM]:
 
 # Real PTY, no typed input. Help and missing required arguments must terminate without prompts/colors.
 for args, expected_code, expected_text in [(['render', '--help'], 0, b'--environment'),
-                                           (['render'], 2, b'Invalid command arguments')]:
+                                           (['render', '-e'], 2, b'Invalid command arguments')]:
     master, slave = pty.openpty()
     process = subprocess.Popen(command + args, cwd=area, env=env, stdin=slave, stdout=slave, stderr=slave)
     os.close(slave)

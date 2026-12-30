@@ -279,7 +279,7 @@ class SchemaExportSpec extends Specification {
         resolved.status == 0
         resolved.err.contains('locks/prod/operations/default.lock')
         def properties = new Properties()
-        pin.toFile().withReader('UTF-8') { properties.load(it) }
+        pin.toFile().withReader('UTF-8') { properties.load(it); true }
         properties['lockFormat'] == '1'
         properties['scope'] == 'operator'
         properties['target'] == 'default'

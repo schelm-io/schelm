@@ -281,7 +281,7 @@ advertises `PostgresFacts`. That assignment redirects only the role. The
 other original and its publication keys are still available to other roles.
 
 ```yaml
-# assignments/orders-prod.yaml, selected by models.factAssignments.prod
+# assignments/orders-prod.yaml, selected by deployments.orders.assignments.prod in schelm-repo.yaml
 roles: {database: pg-dedicated}
 ```
 

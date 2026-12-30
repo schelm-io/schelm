@@ -65,8 +65,11 @@ public final class GitOpsRenderer {
     public static void renderTo(GitOpsTarget request, String output, PrintWriter out,
                          RenderOutputPolicy publisher) throws IOException {
         var input = CheckoutRepository.select(request, false);
-        Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> output == null
-                ? input.configuredOutput() : input.repository().paths.invocationPath(request.cwd().resolve(output).normalize()));
+        Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
+            if (output == null) return input.configuredOutput();
+            if (output.isBlank()) throw new CheckoutProblem("An explicit output path must not be blank");
+            return input.repository().paths.invocationPath(request.cwd().resolve(output).normalize());
+        });
         List<Path> protectedInputs = destination == null ? List.of() : stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
             input.requireOwnedOutput(destination);
             var exclusions = input.protectedPaths(destination, CheckoutSelection.Publication.RENDER);

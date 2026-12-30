@@ -167,7 +167,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             try {
                 paths.add(descriptor);
                 Path owner = descriptor.getParent();
-                if (publication == Publication.TEMPLATE && !registered.equals(registration) && !owner.equals(checkout()))
+                boolean contextTemplate = template != null && registration == null && registered.context().equals(context.id());
+                if (!lockWrite && !contextTemplate && !registered.equals(registration) && foreignDirectory(owner, destination))
                     paths.add(owner);
                 var paired = pairLock(registered);
                 if (!lockWrite || !registered.equals(registration)) paths.add(paired);
@@ -193,6 +194,13 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             for (var deployed : repository.deployments.values())
                 paths.add(repository.lockDirectory.resolve(name).resolve("deployments").resolve(deployed.id() + ".lock"));
         return paths;
+    }
+
+    private boolean foreignDirectory(Path neighbor, Path destination) {
+        if (neighbor.equals(checkout())) return false;
+        if (registration == null) return true;
+        Path owner = descriptor().getParent();
+        return !neighbor.equals(owner) && !(owner.startsWith(neighbor) && destination.startsWith(owner));
     }
 
     private void addDeploymentPaths(List<Path> paths, CheckoutRepository.Deployment registered,
@@ -256,12 +264,13 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     }
 
     void protectPublication(Path destination, List<Path> protectedPaths) throws IOException {
+        RenderOutputPolicy.protectPaths(checkout(), destination, protectedPaths);
         for (Path affected : RenderOutputPolicy.publicationFootprint(destination)) {
             if (affected.startsWith(checkout())) repository.paths.ownPath(affected);
             else if (RenderOutputPolicy.resolvedPath(affected).startsWith(checkout()))
                 throw new CheckoutProblem("Output publication cannot enter the checkout through an alias: " + affected);
+            CheckoutPaths.protectNestedCheckout(affected);
         }
-        RenderOutputPolicy.protectPaths(checkout(), destination, protectedPaths);
     }
 
     void requireOwnedOutput(Path destination) throws IOException {
@@ -272,8 +281,14 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             RenderOutputPolicy.protectPath(base, protectedPaths(base, Publication.RENDER_BASE));
             return;
         }
-        if (!descriptor().getParent().equals(checkout()) && selected.startsWith(descriptor().getParent())) return;
-        if (descriptor().getParent().equals(checkout()) && repository.deployments.size() == 1) return;
+        Path owner = descriptor().getParent();
+        if (owner.equals(checkout()) && repository.deployments.size() == 1) return;
+        if (!owner.equals(checkout()) && selected.startsWith(owner)) {
+            boolean shared = repository.deployments.values().stream().filter(other -> !other.equals(registration))
+                    .map(other -> other.descriptor().getParent())
+                    .anyMatch(neighbor -> neighbor.startsWith(owner) && selected.startsWith(neighbor));
+            if (!shared) return;
+        }
         throw new CheckoutProblem("Publish within the deployment directory or at its declared render.output for this stage");
     }
 

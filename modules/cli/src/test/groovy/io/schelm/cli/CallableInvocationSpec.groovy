@@ -22,8 +22,8 @@ class CallableInvocationSpec extends Specification {
         List<InvocationCli.Handler> handlers = []
         def parser = new InvocationCli({ selected ->
             requests << selected
-            def handler = selected instanceof ResolveInvocation ? ResolveHandler.selectedTarget(selected, { target -> GitOpsRenderer.resolve(target, null) })
-                    : new RenderHandler(selected, GitOpsRenderer::render, new RenderOutputPolicy())
+            def handler = selected instanceof ResolveInvocation ? new ResolveHandler(selected, { target -> GitOpsRenderer.resolve(target, null) })
+                    : new RenderHandler(selected, GitOpsRenderer::renderTo, new RenderOutputPolicy())
             handlers << handler
             handler
         }, { models << it })
@@ -38,7 +38,7 @@ class CallableInvocationSpec extends Specification {
         int test = parser.run(['-v', 'render', checkout.path, '-e', 'test'] as String[], [:], out, err)
         String testYaml = stdout.toString()
         stdout.buffer.setLength(0)
-        int prod = parser.run(['render', checkout.path, '-e', 'prod'] as String[], [:], out, err)
+        int prod = parser.run(['render', '--checkout', checkout.path, '--deployment', 'acme-worker', '-e', 'prod'] as String[], [:], out, err)
         String prodYaml = stdout.toString()
 
         then:
@@ -79,7 +79,7 @@ class CallableInvocationSpec extends Specification {
         when:
         def codes = [['-q'], ['-vv']].withIndex().collect { flags, index ->
             SchelmCli.run((flags + ['resolve', temporary.path]) as String[], new PrintStream(new ByteArrayOutputStream()),
-                    new PrintStream(sinks[index]), [:], { selected -> new ResolveHandler(selected, { file -> seen << selected.invocation.tool.level }) })
+                    new PrintStream(sinks[index]), [:], { selected -> new ResolveHandler(selected, { target -> seen << selected.invocation.tool.level; null }) })
         }
 
         then:

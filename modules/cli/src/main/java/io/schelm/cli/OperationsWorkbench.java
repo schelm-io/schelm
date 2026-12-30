@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 final class OperationsWorkbench {
     void execute(OpsInvocation request, PrintWriter out) throws IOException {
         var deployment = CheckoutRepository.select(GitOpsTarget.from(request), request.getAction() != OpsAction.INIT);
+        Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
+                () -> deployment.local(request.getFile()));
         var operator = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cachedOperator);
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> new OperationsFilePlan(deployment, operator.descriptor()));
@@ -42,7 +44,7 @@ final class OperationsWorkbench {
                 schemas.operations(deployment, operator, plan);
                 out.println("Selected Operations project " + SchemaExportService.relative(deployment, deployment.projectFile()));
             }
-            case TEMPLATE -> template(request, deployment, operator, plan, out);
+            case TEMPLATE -> template(file, deployment, operator, plan, out);
             case SCHEMAS -> schemas.publishOperations(deployment, schemas.operations(deployment, operator, plan));
             case IDE -> {
                 var export = schemas.operations(deployment, operator, plan);
@@ -52,11 +54,11 @@ final class OperationsWorkbench {
         }
     }
 
-    private static void template(OpsInvocation request, CheckoutSelection deployment, PreparedProduct operator,
+    private static void template(Path file, CheckoutSelection deployment, PreparedProduct operator,
                                  OperationsFilePlan plan, PrintWriter out) throws IOException {
         var selection = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             var stage = plan.select(deployment.stageName());
-            var target = request.getFile() == null ? stage.sources().environment().toPath() : deployment.local(request.getFile());
+            var target = file == null ? stage.sources().environment().toPath() : file;
             var payload = stage.payloads().get(target);
             if (payload == null) throw new WorkbenchProblem("Template path must be a YAML file selected by the stage plan");
             SchemaExportService.requireCompatibleTemplate(plan, target, payload.schema());

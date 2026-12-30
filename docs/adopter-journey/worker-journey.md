@@ -47,9 +47,9 @@ files at that export. The checkout descriptor already points to this
 directory.
 
 ```sh
-java -jar "$cli" schemas "$checkout"
+java -jar "$cli" schemas "$checkout" -e test
 for model in "$checkout"/models/*.yaml; do
-  sed 's|[.][.]/build/generated/schelm-json-schema/|../schemas/|' "$model" > "$demo/model-with-schema.yaml"
+  sed 's|[.][.]/build/generated/schelm-json-schema/|../schemas/test/deployments/acme-worker/|' "$model" > "$demo/model-with-schema.yaml"
   mv "$demo/model-with-schema.yaml" "$model"
 done
 ```

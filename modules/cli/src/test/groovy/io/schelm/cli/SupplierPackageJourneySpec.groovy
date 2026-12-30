@@ -146,9 +146,10 @@ class SupplierPackageJourneySpec extends Specification {
     }
 ''')
         Files.writeString(checkout.resolve('models/application.groovy'), "version '1'\nconfig MESSAGE: 'neutral'\n")
-        Files.writeString(checkout.resolve('ops.schelm.yaml'), Files.readString(checkout.resolve('ops.schelm.yaml'))
-            .replace('models/environment.yaml', 'models/environment.groovy')
-            .replace('models/application.yaml', 'models/application.groovy'))
+        Path project = checkout.resolve('ops.schelm.yaml')
+        Files.writeString(project, Files.readString(project).replace('models/environment.yaml', 'models/environment.groovy'))
+        Path descriptor = checkout.resolve('schelm.yaml')
+        Files.writeString(descriptor, Files.readString(descriptor).replace('models/application.yaml', 'models/application.groovy'))
 
         when:
         def groovy = invoke(checkout, 'render', ['--environment', 'test'])
@@ -345,9 +346,13 @@ render(ConfigMap) {
             input.messaging.credentialManagement = 'OPERATOR_PROVIDED'
         } else {
             Files.writeString(checkout.resolve('assignments.yaml'), 'roles: {unknown.role: messaging}\n')
-            def deployment = checkout.resolve('schelm.yaml')
-            Files.writeString(deployment, Files.readString(deployment)
-                .replace('models:\n', 'models:\n  factAssignments: {test: assignments.yaml}\n'))
+            def id = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile()).deploymentId
+            Files.writeString(checkout.resolve('schelm-repo.yaml'), yaml([
+                deployments: [(id): [descriptor: 'schelm.yaml', operationsContext: 'default',
+                                     assignments: [test: 'assignments.yaml']]],
+                operationsProjects: [default: [project: 'ops.schelm.yaml']],
+                stages: [test: [production: false]]
+            ]))
         }
         Files.writeString(model, yaml(input))
 
