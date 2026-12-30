@@ -643,9 +643,12 @@ assert topic.metadata.class.is(ObjectMeta)
     }
 
     def resolve_candidate(label):
-        shutil.copy2(candidate, gitops / 'packages' / candidate.name)
-        (gitops / 'schelm.yaml').write_text(definition.replace('1.2.0', '1.2.0-rc.1'))
-        (gitops / 'schelm.lock').unlink()
+        selected = gitops / 'packages' / label / candidate.name
+        selected.parent.mkdir()
+        shutil.copy2(candidate, selected)
+        descriptor = definition.replace('1.2.0', '1.2.0-rc.1').replace(
+            f'packages/{candidate.name}', selected.relative_to(gitops).as_posix())
+        (gitops / 'schelm.yaml').write_text(descriptor)
         run(label, [java, '-jar', cli, 'resolve', gitops])
 
     project_text = project_source.read_text()

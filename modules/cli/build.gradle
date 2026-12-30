@@ -150,13 +150,18 @@ def fixtures = tasks.register('prepareGitOpsFixtures', Sync) {
             def checkout = gitOpsCheckouts.get().dir(name).asFile
             // The generated checkout lives under this build's Git worktree.
             providers.exec { commandLine 'git', 'init', '--quiet', checkout }.result.get().assertNormalExitValue()
-            ['resolve', 'schemas'].each { command ->
+            def stages = name in ['order', 'worker'] ? ['test', 'prod'] : ['test']
+            def execute = { List<String> args ->
                 providers.exec {
-                    commandLine fixtureJava.get().executablePath.asFile, '-jar',
-                            tasks.named('shadowJar').get().archiveFile.get().asFile,
-                            command, checkout, '-e', 'test'
+                    commandLine([fixtureJava.get().executablePath.asFile, '-jar',
+                            tasks.named('shadowJar').get().archiveFile.get().asFile] + args)
                 }.result.get().assertNormalExitValue()
             }
+            stages.each { stage ->
+                execute(['resolve', '--checkout', checkout.absolutePath, '--operations', 'default', '-e', stage, '--write-lock'])
+                execute(['resolve', checkout.absolutePath, '-e', stage, '--write-lock'])
+            }
+            execute(['schemas', checkout.absolutePath, '-e', 'test'])
         }
     }
 }

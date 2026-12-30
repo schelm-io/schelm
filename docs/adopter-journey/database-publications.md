@@ -161,7 +161,7 @@ With the approved Packages and selected files, the callable host can inspect
 the declarations and independently completed Models before constructing the
 views. [“Bind two Records occurrences to stock Operations YAML”](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy)
 shows the real setup. It obtains the verified Packages via
-`PackageResolver.cached` with the deployment's lock, creates one loader over
+`PackageResolver.admit` with the selected stage and its role-specific proof, creates one loader over
 their original JARs, completes the Application with `ModelFileLoader` and
 supplies `OperationsSources` for the stage and its two default-routed fragments.
 The CLI gets this selection from the Operations plan.

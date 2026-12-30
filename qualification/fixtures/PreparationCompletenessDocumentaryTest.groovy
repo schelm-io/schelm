@@ -33,11 +33,11 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         given: 'the locked, independently sealed Application, Supplier, contract and Operator artifacts'
         def checkout = Path.of(System.getProperty('schelm.checkout'))
         def version = System.getProperty('schelm.ordersVersion')
-        def products = PackageResolver.cached(checkout, null,
+        def products = admit(checkout, 'platform',
             new PackageResolver.Selection('orders', version, "packages/orders-package-${version}.zip"),
             new PackageResolver.Selection('standard-ops', '1.0', 'packages/a1-package-1.0.zip'))
-        def appPackage = products.application()
-        def operator = products.operator()
+        def appPackage = products.application().product()
+        def operator = products.operator().product()
         def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
             PreparationCompleteness.class.classLoader)
         def appType = appPackage.metadata().rootType('application', Application, loader)
@@ -72,7 +72,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         declarations['recordsSelection.auxiliary'].declaration().prose() == null
         def packageSha = declarations.database.declaration().id().occurrence().application().archiveSha256()
         packageSha ==~ /[0-9a-f]{64}/
-        checkout.resolve('schelm.lock').toFile().text.readLines().contains("application.sha256=$packageSha".toString())
+        checkout.resolve(products.application().lock()).toFile().text.readLines().contains("application.sha256=$packageSha".toString())
         declarations.values()*.status().toSet() == [PENDING] as Set
         deliveries.empty
 
@@ -280,11 +280,11 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         given: 'the locked stock reference Operator and the independently built Orders Package'
         def checkout = Path.of(System.getProperty('schelm.stockCheckout'))
         def version = System.getProperty('schelm.stockOrdersVersion')
-        def products = PackageResolver.cached(checkout, null,
+        def products = admit(checkout, 'default',
             new PackageResolver.Selection('orders', version, "packages/orders-package-${version}.zip"),
             new PackageResolver.Selection('reference-ops', '0.1.0-SNAPSHOT', 'packages/ops-package-0.1.0-SNAPSHOT.zip'))
-        def appPackage = products.application()
-        def operator = products.operator()
+        def appPackage = products.application().product()
+        def operator = products.operator().product()
         def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
             PreparationCompleteness.class.classLoader)
         def appType = appPackage.metadata().rootType('application', Application, loader)
@@ -339,11 +339,11 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         given:
         def checkout = Path.of(System.getProperty('schelm.checkout')).resolveSibling('zero-consumers')
         def version = System.getProperty('schelm.ordersVersion')
-        def products = PackageResolver.cached(checkout, checkout.resolve('deployments/orders/schelm.lock'), null,
+        def products = admit(checkout, 'platform',
             new PackageResolver.Selection('orders', version, "packages/inventory-only-package-${version}.zip"),
-            null, new PackageResolver.Selection('team-ops', '1.0', 'packages/b1-package-1.0.zip'), 'default')
-        def appPackage = products.application()
-        def operator = products.operator()
+            new PackageResolver.Selection('team-ops', '1.0', 'packages/b1-package-1.0.zip'))
+        def appPackage = products.application().product()
+        def operator = products.operator().product()
         def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
             PreparationCompleteness.class.classLoader)
         def path = 'assignments/orders-test.yaml'
@@ -364,4 +364,12 @@ class PreparationCompletenessDocumentaryTest extends Specification {
     private static Map roles(PreparationCompleteness.Report result) {
         result.bindings().collectEntries { [(it.declaration().role()): it] }
     }
+    private static PackageResolver.Admission admit(Path checkout, String context, PackageResolver.Selection application,
+                                                    PackageResolver.Selection operator) {
+        def app = new PackageResolver.PackagePin(application, null, checkout.resolve('locks/test/deployments/orders.lock'), 'orders', null)
+        def ops = new PackageResolver.PackagePin(operator, null, checkout.resolve("locks/test/operations/${context}.lock"), context, 'default')
+        PackageResolver.admit(checkout, 'test', PackageResolver.LockPolicy.OPTIONAL, app, ops,
+            PackageResolver.AdmissionAction.REPLAY, null, null)
+    }
+
 }

@@ -128,6 +128,140 @@ class PackageResolverSpec extends Specification {
         Files.walk(root).withCloseable { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
     }
 
+    def 'optional admission keeps #lockedRole proof binding and regenerates preparation from the verified ZIPs'() {
+        given:
+        def application = appPin('orders')
+        def operator = operatorPin()
+        def resolved = admit('test', PackageResolver.LockPolicy.OPTIONAL, application, operator)
+        def owned = lockedRole == 'application' ? application : operator
+        admit('test', PackageResolver.LockPolicy.OPTIONAL, lockedRole == 'application' ? application : null,
+                operator, PackageResolver.AdmissionAction.WRITE_LOCK)
+        byte[] reviewed = Files.readAllBytes(owned.path())
+        deleteTree(checkout.resolve('.schelm/prepared'))
+        Files.delete(app)
+        Files.delete(ops)
+
+        when:
+        def replay = admit('test', PackageResolver.LockPolicy.OPTIONAL, application, operator, PackageResolver.AdmissionAction.REPLAY)
+
+        then:
+        resolved.application().proof() == PackageResolver.Proof.VERIFIED_LOCAL_SELECTION
+        resolved.operator().proof() == PackageResolver.Proof.VERIFIED_LOCAL_SELECTION
+        replay.lockPolicy() == PackageResolver.LockPolicy.OPTIONAL
+        replay.stage() == 'test'
+        [replay.application(), replay.operator()].each { proof ->
+            assert Files.isDirectory(proof.product().directory())
+            assert proof.descriptorSha256() == digest(proof.product().directory().resolve('package.yaml'))
+            assert proof.product().memberDigests().keySet().contains('package.yaml')
+            assert proof.lock() == (proof.product().descriptor().kind() == lockedRole ? checkout.relativize(owned.path()) : null)
+        }
+        replay.application().product().archiveSha256() == resolved.application().product().archiveSha256()
+        replay.operator().product().archiveSha256() == resolved.operator().product().archiveSha256()
+
+        when:
+        String missing = replay.operator().product().archiveSha256()
+        Files.delete(checkout.resolve('.schelm/packages/' + missing + '/product.zip'))
+        admit('test', PackageResolver.LockPolicy.OPTIONAL, application, operator, PackageResolver.AdmissionAction.REPLAY)
+
+        then:
+        def failure = thrown(PackageVerificationException)
+        failure.message.contains('Missing locally resolved Package archive for operator')
+        Files.readAllBytes(owned.path()) == reviewed
+        Files.isDirectory(replay.operator().product().directory())
+
+        where:
+        lockedRole << ['application', 'operator']
+    }
+
+    def 'required stage uses one shared Operator pin while upgrading only one Application pin'() {
+        given:
+        def policy = PackageResolver.LockPolicy.REQUIRED
+        def write = PackageResolver.AdmissionAction.WRITE_LOCK
+        def application = appPin('orders', 'prod')
+        def billing = appPin('billing', 'prod')
+        def operator = operatorPin('prod')
+
+        when:
+        admit('prod', policy, application, operator, write)
+
+        then:
+        def missingOperator = thrown(PackageVerificationException)
+        missingOperator.message.contains('Missing required Operator lock locks/prod/operations/platform.lock')
+        !Files.exists(application.path())
+
+        when:
+        admit('prod', policy, null, operator, write)
+        admit('prod', policy, application, operator, write)
+        admit('prod', policy, billing, operator, write)
+        byte[] shared = Files.readAllBytes(operator.path())
+        byte[] sibling = Files.readAllBytes(billing.path())
+        Path newer = product('application', [version: '1.1'])
+        def upgrade = appPin('orders', 'prod', this.application(newer.toString(), 'sample-app', '1.1'))
+        admit('prod', policy, upgrade, operator)
+
+        then:
+        def stale = thrown(PackageVerificationException)
+        stale.message.contains('Application lock locks/prod/deployments/orders.lock')
+        stale.message.contains('application.version')
+
+        when:
+        def resolved = admit('prod', policy, upgrade, operator, write)
+
+        then:
+        resolved.application().product().descriptor().version() == '1.1'
+        resolved.application().product().archiveSha256() == digest(newer)
+        resolved.application().lock() == checkout.relativize(application.path())
+        resolved.operator().lock() == checkout.relativize(operator.path())
+        Files.readAllBytes(operator.path()) == shared
+        Files.readAllBytes(billing.path()) == sibling
+        admit('prod', policy, billing, operator, PackageResolver.AdmissionAction.REPLAY)
+            .application().product().descriptor().version() == '1.0'
+    }
+
+    def 'a rejected pair publishes neither a local selection receipt nor a changed Application pin'() {
+        given:
+        def policy = PackageResolver.LockPolicy.OPTIONAL
+        def write = PackageResolver.AdmissionAction.WRITE_LOCK
+        def operator = operatorPin()
+        def initial = appPin('orders')
+        admit('test', policy, null, operator, write)
+        admit('test', policy, initial, operator, write)
+        byte[] prior = Files.readAllBytes(initial.path())
+        Path rejected = product('application', [version: '1.1'], [
+            'lib/private.jar': jar(['example/Ops.class': [0, 1] as byte[]])
+        ])
+        def next = application(rejected.toString(), 'sample-app', '1.1')
+
+        when:
+        admit('test', policy, appPin('unlocked', 'test', next), operator)
+
+        then:
+        def collision = thrown(IllegalArgumentException)
+        collision.message.contains('Colliding class example/Ops.class')
+        !Files.exists(checkout.resolve('.schelm/resolutions.properties'))
+
+        when:
+        admit('test', policy, appPin('orders', 'test', next), operator, write)
+
+        then:
+        thrown(IllegalArgumentException)
+        Files.readAllBytes(initial.path()) == prior
+        !Files.exists(checkout.resolve('.schelm/resolutions.properties'))
+    }
+
+    private PackageResolver.PackagePin appPin(String target, String stage = 'test', PackageResolver.Selection selected = application()) {
+        new PackageResolver.PackagePin(selected, null, checkout.resolve("locks/$stage/deployments/${target}.lock"), target, null)
+    }
+
+    private PackageResolver.PackagePin operatorPin(String stage = 'test') {
+        new PackageResolver.PackagePin(operator(), null, checkout.resolve("locks/$stage/operations/platform.lock"), 'platform', 'default')
+    }
+
+    private PackageResolver.Admission admit(String stage, PackageResolver.LockPolicy policy, PackageResolver.PackagePin application,
+                                             PackageResolver.PackagePin operator, PackageResolver.AdmissionAction action = PackageResolver.AdmissionAction.RESOLVE) {
+        PackageResolver.admit(checkout, stage, policy, application, operator, action, null, { } as PackageResolver.BeforeLockWrite)
+    }
+
     def 'portable Maven build-metadata characters in member JAR names are preserved'() {
         given:
         app = product('application', [jars: ['lib/app.jar', 'lib/renderer.jar', 'lib/private+build.jar']],
@@ -337,7 +471,7 @@ class PackageResolverSpec extends Specification {
         failure.message.contains(source.toString())
         failure.message.contains('expected SHA-256 ' + expected)
         failure.message.contains('actual SHA-256 ' + digest(replacement))
-        failure.message.contains('remove only schelm.lock')
+        failure.message.contains('publish and select a new Package version')
         Files.readAllBytes(lock()) == reviewed
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(replacement)))
         Files.list(checkout.resolve('.schelm/packages')).withCloseable { paths ->
@@ -395,7 +529,7 @@ class PackageResolverSpec extends Specification {
         then:
         def failure = thrown(PackageVerificationException)
         failure.message.contains('Cannot read local source for ' + role)
-        failure.message.contains('schelm render <checkout>')
+        failure.message.contains('complete verified ZIP')
         Files.readAllBytes(lock()) == reviewed
 
         when:

@@ -17,6 +17,7 @@ class CallableInvocationSpec extends Specification {
             ResolvedFixture.copyTree(new File(fixture, name).toPath(), new File(checkout, name).toPath())
         }
         ResolvedFixture.copyConfig(fixture.toPath(), checkout.toPath())
+        ResolvedFixture.copyPins(fixture.toPath(), checkout.toPath())
         List<Invocation> models = []
         List<Operation> requests = []
         List<InvocationCli.Handler> handlers = []
@@ -34,7 +35,7 @@ class CallableInvocationSpec extends Specification {
         when:
         int resolved = parser.run(['resolve', checkout.path, '-e', 'test'] as String[], [:], out, err)
         String resolvedOutput = stdout.toString()
-        byte[] lock = new File(checkout, 'schelm.lock').bytes
+        byte[] lock = new File(checkout, 'locks/test/deployments/acme-worker.lock').bytes
         int test = parser.run(['-v', 'render', checkout.path, '-e', 'test'] as String[], [:], out, err)
         String testYaml = stdout.toString()
         stdout.buffer.setLength(0)
@@ -53,7 +54,7 @@ class CallableInvocationSpec extends Specification {
         requests[2].is(models[2].render)
         !requests[1].is(requests[2])
         handlers.collect { System.identityHashCode(it) }.toSet().size() == 3
-        new File(checkout, 'schelm.lock').bytes == lock
+        new File(checkout, 'locks/test/deployments/acme-worker.lock').bytes == lock
         System.out.is(originalOut)
         System.err.is(originalErr)
     }

@@ -335,52 +335,55 @@ handling is supplied. Resolve can use [one explicit HTTPS Basic repository
 binding](repository-authentication.md) with named env/file references outside the
 descriptor; it does not change pins or Package trust. A literal SNAPSHOT name works with reviewed immutable content pins.
 
+## Stage-aware archive admission
+
 ```sh
-java -jar /path/to/schelm-cli.jar resolve /path/to/gitops
-# Review and commit schelm.lock, descriptor, Models and configuration.
-java -jar /path/to/schelm-cli.jar render /path/to/gitops \
-  --environment test --output /path/to/rendered
+schelm resolve /path/to/gitops -e test
+schelm render /path/to/gitops -e test -o /path/to/rendered
 ```
 
-Resolve creates a lock once; an existing lock is verified without refreshing.
-With an existing lock, `resolve` also reads and hashes each selected local path or
-file-URL source, including Maven locators backed by a file repository. A valid old
-cache does not establish that a local development source is unchanged. Different
-bytes at the same path/id/version fail with the selected Package role, safe
-location and expected/actual SHA-256, leaving the reviewed lock intact. A missing
-or unreadable local source fails with advice to restore it or use pinned replay.
-The bounded source read uses the same archive byte limit as retrieval and does
-not interpret or execute rejected replacement content.
+Production requires a reviewed lock for each Package used by the command.
+Other stages default to optional; a repository can require locks there too.
+Any present applicable lock is binding. A pair may use a lock for one Package
+and an exact local selection receipt for the other. Intrinsic Operations
+consumes the Operator only.
 
-`render` is pinned replay: it verifies consumed cached archives and prepared inputs
-without checking source freshness. It can use a verified warm cache while local
-sources are changed or unavailable. Like `schemas`, it never retrieves from local
-or HTTP sources or reads credentials. Missing reviewed locks, pins or required
-Application/Operator archives return PACKAGE (6), with guidance to run `resolve`
-and review the lock first. Prepared trees cannot replace missing archives; verified
-cached archive bytes can be prepared locally without a previous extracted tree.
-This is ScHelm-owned retrieval separation, not a sandbox against trusted Groovy
-host access. Explicit `resolve` owns retrieval and preparation, including cold-cache
-replay under existing pins. HTTP(S) resolve (including HTTP-backed Maven locators)
-may use verified cache bytes and does not claim remote freshness. No remote
-mutable-version or dependency-resolution policy is introduced.
+Ordinary `resolve` verifies any applicable locks and updates generated local
+receipts after the selected artifacts pass admission together. A local receipt
+identifies the exact role, Package ID and version, archive format, runtime and
+normalized locator. The bounded `.schelm/resolutions.properties` index stores
+only hashes of selection keys and the matching archive digests. It supplies
+local replay evidence. Reviewed locks make the chosen digest available on
+other machines.
 
-To deliberately select rebuilt products, preserve the old lock in version control,
-remove **only `schelm.lock`**, then run `schelm resolve <checkout>`. Keep `.schelm`;
-no full cache purge or manual digest editing is needed. Initial resolution reads
-both selected sources even when old cached pins exist, validates both complete
-products, their identities and shared contract, then creates the new lock. Review
-and commit its diff before rendering the new baseline. A failed validation creates
-no lock; restore the reviewed lock from version control to return to its pins.
-The existing generated output remains intact on resolution/integrity failure.
+```sh
+schelm resolve --checkout /path/to/gitops --operations default -e prod --write-lock
+schelm resolve /path/to/gitops -e prod --write-lock
+```
 
-The lock has exactly `format`, `runtime`, `application.id`,
-`application.version`, `application.sha256`, `operator.id`, `operator.version` and
-`operator.sha256`. The hashes cover each entire archive including its outer
-contract and text. Missing/extra/inconsistent pins fail. Locations are hints, so
-identical bytes can move among file/HTTP/Maven without changing the lock or layout.
-Initial resolution trusts the selected source; hashes supply integrity after
-review, not publisher authentication.
+The default lock paths are `locks/<stage>/operations/<context>.lock` for the
+shared Operator and `locks/<stage>/deployments/<deployment>.lock` for the
+Application. Each file records `lockFormat`, archive `format`, `runtime`,
+`scope`, `target`, `stage`, and the applicable role's `.id`, `.version` and
+`.sha256`. The Operator additionally records `operator.profile`. Hashes cover
+the complete ZIP. `--write-lock` updates one owned pin after role or pair
+admission. Application writes enforce the Operator's ordinary stage policy.
+For an unchanged intrinsic role, ID and version, a write retains the reviewed
+digest even if the locator changes. Publish and select a new version for
+different bytes. Review changed pins alongside the authored selections.
+
+Explicit `resolve` checks selected local paths and file URLs, including Maven
+locators backed by a file repository, even when the expected archive is cached.
+Different bytes at the same selection produce expected and actual digests.
+Warm HTTP(S) resolve can reuse a verified archive. A cold retrieval must match
+any existing digest expectation. Locations alone supply no publisher
+authentication.
+
+Render, schemas and intrinsic Operations use verified local archives and can
+prepare them again if the generated trees were removed. Replay performs no
+Package source retrieval, credential reads or lock writes. Missing evidence or
+an unavailable expected ZIP fails before Model completion. Trusted authored
+Groovy executes with its ordinary host access.
 
 ## Verified bounded preparation
 

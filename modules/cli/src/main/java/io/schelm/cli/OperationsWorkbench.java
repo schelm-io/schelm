@@ -19,7 +19,8 @@ final class OperationsWorkbench {
         var deployment = CheckoutRepository.select(GitOpsTarget.from(request), true);
         Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> deployment.local(request.getFile()));
-        var operator = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cachedOperator);
+        var proof = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cachedOperator);
+        var operator = proof.operator().product();
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> new OperationsFilePlan(deployment, operator.descriptor()));
         var schemas = new SchemaExportService();

@@ -2,6 +2,8 @@
 package io.schelm.cli;
 
 import io.schelm.artifact.ArtifactSnapshot;
+import io.schelm.distribution.PackageResolver;
+import io.schelm.distribution.PackageResolver.AdmissionAction;
 import io.schelm.distribution.RepositoryAuthentication;
 import io.schelm.cli.invocation.OpsInvocation;
 import io.schelm.runtime.RenderRuntime;
@@ -13,7 +15,10 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 
 /** Resolves a selected deployment and delegates rendering to the runtime. */
@@ -28,18 +33,49 @@ public final class GitOpsRenderer {
         resolve(request(checkout, deployment, null), authentication);
     }
 
-    /** Resolves the selected scope and returns its verified checkout-relative lock path. */
-    public static Path resolve(GitOpsTarget request, RepositoryAuthentication authentication) {
+    /** Resolve the selected scope and return proof of the actual admitted bytes. */
+    public static PackageResolver.Admission resolve(GitOpsTarget request, RepositoryAuthentication authentication) {
+        return resolve(request, authentication, false);
+    }
+
+    public static PackageResolver.Admission resolve(GitOpsTarget request, RepositoryAuthentication authentication,
+                                                    boolean writeLock) {
         var input = CheckoutRepository.select(request, true);
-        stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
-            RenderOutputPolicy.protectPath(input.lock(), input.protectedPaths(input.lock(), CheckoutSelection.Publication.LOCK));
-            return null;
+        boolean paired = input.registration() != null;
+        var guard = writeLock ? lockWriteGuard(request, input) : null;
+        var action = writeLock ? AdmissionAction.WRITE_LOCK : AdmissionAction.RESOLVE;
+        return stage(OperationFailure.Stage.RESOLUTION, () -> input.admit(paired, action, authentication, guard));
+    }
+
+    private static PackageResolver.BeforeLockWrite lockWriteGuard(GitOpsTarget request, CheckoutSelection input) {
+        return stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
+            protectLock(input);
+            var authored = new ArrayList<>(List.of(input.repository().source, input.projectFile()));
+            if (input.descriptor() != null) authored.add(input.descriptor());
+            var snapshots = new ArrayList<byte[]>();
+            for (Path path : authored) snapshots.add(Files.readAllBytes(path));
+            return () -> stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
+                for (int i = 0; i < authored.size(); i++) {
+                    Path path = authored.get(i);
+                    input.repository().paths.ownPath(path);
+                    if (!Arrays.equals(snapshots.get(i), Files.readAllBytes(path)))
+                        throw new CheckoutProblem("Selection document changed during resolution: " + input.checkout().relativize(path));
+                }
+                var current = CheckoutRepository.select(request, true);
+                if (input.lockMode() != current.lockMode() || !input.stageName().equals(current.stageName())
+                        || !input.operatorPin().equals(current.operatorPin())
+                        || !Objects.equals(input.applicationPin(), current.applicationPin()))
+                    throw new CheckoutProblem("Selected Package scope changed during resolution");
+                protectLock(current);
+                return null;
+            });
         });
-        stage(OperationFailure.Stage.RESOLUTION, () -> {
-            input.resolve(authentication);
-            return null;
-        });
-        return input.checkout().relativize(input.lock());
+    }
+
+    private static void protectLock(CheckoutSelection input) throws IOException {
+        Path pin = input.ownedLock();
+        input.repository().paths.ownPath(pin);
+        RenderOutputPolicy.protectPath(pin, input.protectedPaths(pin, CheckoutSelection.Publication.LOCK));
     }
 
     public static void schemas(File checkout, String deployment) throws IOException {
@@ -95,25 +131,27 @@ public final class GitOpsRenderer {
     private static ArtifactSnapshot render(CheckoutSelection input) {
         String environmentName = input.stageName();
         var resolved = stage(OperationFailure.Stage.LOCK, input::cached);
-        var metadata = resolved.application().metadata();
+        var application = resolved.application().product();
+        var operator = resolved.operator().product();
+        var metadata = application.metadata();
         var models = input.deployment().getModels();
 
         var sources = stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
-            var application = CheckoutPaths.requireInput(input.local(models.getApplication()));
-            var operations = new OperationsFilePlan(input, resolved.operator().descriptor()).select(environmentName);
+            var applicationModel = CheckoutPaths.requireInput(input.local(models.getApplication()));
+            var operations = new OperationsFilePlan(input, operator.descriptor()).select(environmentName);
             operations.requireFiles();
             Path assignment = input.assignment();
             File assignments = assignment == null ? null : CheckoutPaths.requireInput(assignment);
-            return new ModelFiles(application, operations.sources(), assignments);
+            return new ModelFiles(applicationModel, operations.sources(), assignments);
         });
 
         var render = input.deployment().getRender();
         var context = stage(OperationFailure.Stage.RENDER_INPUTS, () -> {
             if (render != null && render.getInputs() != null) input.local(render.getInputs());
-            return RenderSelectionResolver.resolve(input.checkout(), resolved.application(),
+            return RenderSelectionResolver.resolve(input.checkout(), application,
                     render == null ? null : render.getInputs(), render == null ? null : render.getDefaultNamespace());
         });
-        return RenderRuntime.render(resolved.application(), resolved.operator(), sources.operations(), sources.assignments(),
+        return RenderRuntime.render(application, operator, sources.operations(), sources.assignments(),
                 sources.application(), input.checkout(), models.getInputs(), environmentName, context, List.of(),
                 List.of(new KubernetesOwnership(new KubernetesOwnership.Context(
                         input.deployment().getDeploymentId(), metadata.getId(), metadata.getVersion(), environmentName)).step()));

@@ -201,7 +201,8 @@ class RenderOutputPolicySpec extends Specification {
         Files.createDirectories(checkout.resolve('.schelm/prepared/product/lib'))
         Files.createDirectories(checkout.resolve('rendered'))
         Files.writeString(checkout.resolve('schelm.yaml'), 'checkout descriptor')
-        Files.writeString(checkout.resolve('schelm.lock'), 'reviewed pins')
+        Files.createDirectories(checkout.resolve('locks/test/deployments'))
+        Files.writeString(checkout.resolve('locks/test/deployments/orders.lock'), 'reviewed pins')
         Files.writeString(checkout.resolve('.schelm/prepared/product/lib/schema.jar'), 'verified product member')
         Files.writeString(checkout.resolve('rendered/application.yaml'), 'existing output')
         def checkoutAlias = temporary.toPath().resolve('checkout-alias')
@@ -269,7 +270,8 @@ class RenderOutputPolicySpec extends Specification {
             : placement == 'ancestor' ? sibling.resolve('nested/checkout') : sibling
         Files.createDirectories(checkout.resolve('.schelm/prepared/product/lib'))
         Files.writeString(checkout.resolve('schelm.yaml'), 'descriptor')
-        Files.writeString(checkout.resolve('schelm.lock'), 'pins')
+        Files.createDirectories(checkout.resolve('locks/test/deployments'))
+        Files.writeString(checkout.resolve('locks/test/deployments/orders.lock'), 'pins')
         Files.writeString(checkout.resolve('.schelm/prepared/product/lib/schema.jar'), 'verified member')
         Files.createDirectories(outputPath)
         Files.writeString(outputPath.resolve('application.yaml'), 'previous complete output')
@@ -322,7 +324,8 @@ class RenderOutputPolicySpec extends Specification {
         def checkout = temporary.toPath().resolve('checkout')
         Files.createDirectories(checkout.resolve('.schelm/prepared/product'))
         Files.writeString(checkout.resolve('schelm.yaml'), 'descriptor')
-        Files.writeString(checkout.resolve('schelm.lock'), 'pins')
+        Files.createDirectories(checkout.resolve('locks/test/deployments'))
+        Files.writeString(checkout.resolve('locks/test/deployments/orders.lock'), 'pins')
         Files.writeString(checkout.resolve('.schelm/prepared/product/member.jar'), 'verified member')
         def output = new ByteArrayOutputStream()
         def errors = new ByteArrayOutputStream()
@@ -339,7 +342,7 @@ class RenderOutputPolicySpec extends Specification {
         errors.size() == 0
         Files.readString(checkout.resolve('rendered/application.yaml')) == 'completed'
         Files.readString(checkout.resolve('schelm.yaml')) == 'descriptor'
-        Files.readString(checkout.resolve('schelm.lock')) == 'pins'
+        Files.readString(checkout.resolve('locks/test/deployments/orders.lock')) == 'pins'
         Files.readString(checkout.resolve('.schelm/prepared/product/member.jar')) == 'verified member'
     }
 

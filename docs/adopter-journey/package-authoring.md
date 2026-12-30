@@ -215,7 +215,7 @@ custom shared contract JAR or reference Operator on its classpath.
 
 Follow the plugin's `verifyPackageAssembly` and publication path, including
 its SBOM and repeat-assembly checks. Operations selects the finished ZIPs at
-deployment. `resolve` verifies the selected artifacts before writing a lock.
+deployment. `resolve` verifies the selected artifacts. Use `--write-lock` to publish a reviewed role pin.
 For each custom contract, admission matches the contract ID, Class anchors,
 exact main JAR coordinate and digest. A publisher's API compatibility claim
 does not admit a different artifact. The

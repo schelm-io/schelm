@@ -51,7 +51,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
 '''.getBytes('UTF-8')
         entries['package.yaml'] = yaml(descriptor).getBytes('UTF-8')
         writeArchive(prepared.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip'), entries)
-        Files.deleteIfExists(prepared.resolve('schelm.lock'))
+        Files.deleteIfExists(prepared.resolve('locks/test/deployments/neutral-sync-service.lock'))
         Files.writeString(prepared.resolve('models/environment.yaml'), '''messaging:
   bootstrapServers: kafka.neutral.svc:9093
   clusterName: neutral
@@ -66,7 +66,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
         Files.writeString(prepared.resolve('generated/topics.json'), JsonOutput.toJson(catalog(3)))
         Files.writeString(prepared.resolve('schelm.yaml'), Files.readString(prepared.resolve('schelm.yaml'))
             .replace('  application: models/application.yaml', '  inputs: {topicCatalog: generated/topics.json}\n  application: models/application.yaml'))
-        def resolved = invokeAt(fixture, ['resolve', prepared.toString()])
+        def resolved = invokeAt(fixture, ['resolve', prepared.toString(), '--write-lock'])
         assert resolved.status == 0 : resolved.err
     }
 
@@ -76,7 +76,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
         Path data = checkout.resolve('generated/topics.json')
         Files.writeString(data, JsonOutput.toJson(catalog(240)))
         Path output = temporary.resolve('output')
-        byte[] lock = Files.readAllBytes(checkout.resolve('schelm.lock'))
+        byte[] lock = Files.readAllBytes(checkout.resolve('locks/test/deployments/neutral-sync-service.lock'))
 
         when:
         def first = render(checkout, output)
@@ -104,7 +104,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
         def updated = documents(Files.readString(output.resolve('application.yaml'))).findAll { it.kind == 'KafkaTopic' }
         updated*.spec*.topicName.toSet() == (['test-sync-service-topic2','test-sync-service-added'] as Set)
         updated.find { it.spec.topicName.endsWith('topic2') }.spec.partitions == 5
-        Files.readAllBytes(checkout.resolve('schelm.lock')) == lock
+        Files.readAllBytes(checkout.resolve('locks/test/deployments/neutral-sync-service.lock')) == lock
 
         when:
         Files.writeString(checkout.resolve('generated/topics.yaml'), 'entries: {}\n')
@@ -304,7 +304,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
         def result = invokeAt(temporary, ['resolve', checkout.toString()])
         then:
         result.status == 6
-        !Files.exists(checkout.resolve('schelm.lock'))
+        !Files.exists(checkout.resolve('locks/test/deployments/neutral-sync-service.lock'))
     }
 
     private void changeProduct(Path checkout, Closure change) {
@@ -314,7 +314,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
         change(descriptor)
         contents['package.yaml']=yaml(descriptor).getBytes('UTF-8')
         writeArchive(product,contents)
-        Files.delete(checkout.resolve('schelm.lock'))
+        Files.delete(checkout.resolve('locks/test/deployments/neutral-sync-service.lock'))
     }
 
     private Path copyCheckout() { Path target = temporary.resolve('checkout'); ResolvedFixture.copyTree(prepared, target); target }

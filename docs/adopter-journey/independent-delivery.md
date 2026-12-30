@@ -51,8 +51,8 @@ One operator selects Orders 2 with its infrastructure-oriented Standard
 Operator. Another selects the byte-identical Orders 2 ZIP with its independently
 compiled Team Operator. Each Operator ZIP carries the original contract 1.0
 JAR and defines its own concrete roots. Each deployment reviews its selected
-profile, stage and Fact assignments, then resolves its own lock. `resolve`
-admits the artifacts. `render` completes both Models, selects the original
+profile, stage and Fact assignments, then resolves its selected Packages. Production pins the Application per deployment
+and the Operator per context. `render` completes both Models, selects the original
 Facts and runs joint checks before generating output.
 
 Different endpoints or naming policy can produce different output. Equivalent

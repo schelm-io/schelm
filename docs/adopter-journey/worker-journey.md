@@ -142,11 +142,12 @@ in the checkout identify the build artifacts used to render that input.
 
 The [checkout descriptor](../../modules/cli/fixtures/worker/schelm.yaml)
 selects the Worker and Operator ZIPs, both Environment Models, the Worker
-Application Model and Prod Fact assignments. Review
-`$checkout/schelm.lock` with the descriptor and Model changes. The lock
-records Package identities and content digests. The CLI renders with those
-verified Packages. Changing the partition count changes a Model; changing
-the ZIPs calls for [reviewing new pins](build-cli.md#use-the-cli-with-finished-packages).
+Application Model and Prod Fact assignments. Review the Prod pins at
+`locks/prod/operations/default.lock` and
+`locks/prod/deployments/acme-worker.lock` with the descriptor and Model changes.
+The CLI renders from the verified ZIPs. Changing the partition count changes a
+Model. Selecting a newer Package for Prod calls for
+[reviewing the role's new pin](build-cli.md#use-the-cli-with-finished-packages).
 
 ```sh
 java -jar "$cli" render "$checkout" --environment test --output "$demo/worker-rendered"

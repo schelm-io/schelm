@@ -631,6 +631,13 @@ def stage_document(stage, member, upgrade=False):
     return result
 
 
+def write_pins(args, label, cli, checkout, stage, context, *target):
+    run(args, label + "-operator", cli, "resolve", "--checkout", checkout, "-e", stage,
+        "--operations", context, "--write-lock")
+    run(args, label + "-application", cli, "resolve", "--checkout", checkout, "-e", stage,
+        *target, "--write-lock")
+
+
 def checkout_for(args, name, app, operator, billing=None):
     checkout = args.output / name
     (checkout / "published").mkdir(parents=True)
@@ -779,8 +786,9 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
     (checkout / "inventory/ignored.database.yaml").write_text("not: [valid")
     orders = ["--deployment", "orders"]
     billing = ["--deployment", "billing"]
-    for name, selection in [("orders", orders), ("billing", billing)]:
-        run(args, f"typed-{name}-resolve", cli, "resolve", "-e", "test", "--checkout", checkout, *selection)
+    for stage in ("test", "prod"):
+        write_pins(args, f"typed-orders-{stage}", cli, checkout, stage, "platform", *orders)
+    run(args, "typed-billing-pin", cli, "resolve", "-e", "test", "--checkout", checkout, *billing, "--write-lock")
     package = operator[0]
     with ZipFile(package) as archive:
         descriptor = yaml.safe_load(archive.read("package.yaml"))
@@ -844,7 +852,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
         assert actual == equivalent[stage]
         assert (read_tree(checkout / "deployments/billing"), read_tree(checkout / "published/billing")) == neighbor
     assert f"application.sha256={digest(apps['orders'].read_bytes())}" in (
-        checkout / "deployments/orders/schelm.lock").read_text()
+        checkout / "locks/test/deployments/orders.lock").read_text()
 
     exercise_workbench(args, cli, checkout, test_associations, prod_associations, render_environment)
 
@@ -967,7 +975,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
         run(args, f"typed-{label}-resolve", cli, "resolve", "-e", "test", "--checkout", candidate, *selection,
             expected=6 if reject_resolve else 0, contains=("RESOLUTION",) if reject_resolve else ())
         if reject_resolve:
-            assert not (candidate / "deployments/orders/schelm.lock").exists()
+            assert not (candidate / "locks/test/deployments/orders.lock").exists()
             return
         if overlay:
             candidate_plan = candidate / "ops.schelm.yaml"
@@ -1009,7 +1017,8 @@ def exercise_workbench(args, cli, control, test_associations, prod_associations,
     shutil.copytree(control, checkout, symlinks=True)
     orders = ["--deployment", "orders"]
     descriptor_path = checkout / "deployments/orders/schelm.yaml"
-    lock_path = descriptor_path.with_name("schelm.lock")
+    app_pin = checkout / "locks/test/deployments/orders.lock"
+    lock_path = checkout / "locks/test/operations/platform.lock"
     descriptor = yaml.safe_load(descriptor_path.read_text())
     policy_path = checkout / "schelm-repo.yaml"
     policy = yaml.safe_load(policy_path.read_text())
@@ -1035,7 +1044,7 @@ def exercise_workbench(args, cli, control, test_associations, prod_associations,
     write_yaml(assignments, {"roles": {"database": "absent", "records.audit": "audit"}})
     (checkout / descriptor["models"]["application"]).unlink()
     (checkout / descriptor["applicationPackage"]["location"]).unlink()
-    app_hash = next(line.split("=", 1)[1] for line in lock_path.read_text().splitlines()
+    app_hash = next(line.split("=", 1)[1] for line in app_pin.read_text().splitlines()
                     if line.startswith("application.sha256="))
     for directory in ("packages", "prepared"):
         shutil.rmtree(checkout / ".schelm" / directory / app_hash)
@@ -1318,8 +1327,10 @@ def exercise_stock_records(args, cli):
     ]:
         write_yaml(checkout / f"inventory/{name}.database.yaml", dict(keys=keys, description=description, host=host, port=5432))
 
-    run(args, "stock-records-resolve", cli, "resolve", "-e", "test", "--checkout", checkout)
-    lock = (checkout / "schelm.lock").read_bytes()
+    for stage in ("test", "prod"):
+        write_pins(args, "stock-records-" + stage, cli, checkout, stage, "default")
+    app_pin = checkout / "locks/test/deployments/orders.lock"
+    lock = app_pin.read_bytes()
     run(args, "stock-records-schemas", cli, "schemas", "-e", "test", "--checkout", checkout)
     associations = yaml.safe_load((checkout / "schemas/test/deployments/orders/associations.yaml").read_text())["files"]
     assert all(associations[row["path"]] == "io.schelm.ops.ReferencePostgres.schema.json" for row in fragments)
@@ -1342,7 +1353,7 @@ def exercise_stock_records(args, cli):
     write_yaml(checkout / assignment, {"roles": {"primaryRecords.audit": "pg-dedicated"}})
     render("stock-records-assignment", "prod", "dedicated.prod.internal")
     render("stock-records-replay", "test", "primary.test.internal")
-    assert (checkout / "schelm.lock").read_bytes() == lock
+    assert app_pin.read_bytes() == lock
     archive_path = checkout / fragments[1]["path"]
     original = archive_path.read_bytes()
     try:
@@ -1362,7 +1373,8 @@ def exercise(args, cli, apps, operators, frozen):
     for name in ("a1", "b1", "a2"):
         checkout = checkout_for(args, name, apps["orders"], operators[name], apps["billing"] if name != "a1" else None)
         selection = [] if name == "a1" else ["--deployment", "orders"]
-        run(args, name + "-resolve", cli, "resolve", "-e", "test", "--checkout", checkout, *selection)
+        for stage in ("test", "prod"):
+            write_pins(args, name + "-pin-" + stage, cli, checkout, stage, "platform", *selection)
         run(args, name + "-schemas", cli, "schemas", "-e", "test", "--checkout", checkout, *selection)
         for phase, stage in [("test", "test"), ("prod", "prod"), ("replay-test", "test")]:
             run(args, name + "-render-" + phase, cli, "render", "--checkout", checkout, *selection, "-e", stage)
@@ -1374,13 +1386,16 @@ def exercise(args, cli, apps, operators, frozen):
 
         if selection:
             billing = ["--deployment", "billing"]
-            run(args, name + "-billing-resolve", cli, "resolve", "-e", "test", "--checkout", checkout, *billing)
+            run(args, name + "-billing-resolve", cli, "resolve", "-e", "test", "--checkout", checkout, *billing, "--write-lock")
             run(args, name + "-billing-render", cli, "render", "--checkout", checkout, *billing, "-e", "test")
-            orders_lock = (checkout / "deployments/orders/schelm.lock").read_text()
-            billing_lock = (checkout / "deployments/billing/schelm.lock").read_text()
+            orders_lock = (checkout / "locks/test/deployments/orders.lock").read_text()
+            billing_lock = (checkout / "locks/test/deployments/billing.lock").read_text()
             assert f"application.sha256={digest(frozen)}" in orders_lock
             assert f"application.sha256={digest(apps['billing'].read_bytes())}" in billing_lock
-            assert orders_lock.split("operator.sha256=")[1] == billing_lock.split("operator.sha256=")[1]
+            assert "operator.sha256" not in orders_lock + billing_lock
+            shared_pin = checkout / "locks/test/operations/platform.lock"
+            shared_bytes = shared_pin.read_bytes()
+            assert f"operator.sha256={digest(operators[name][0].read_bytes())}" in shared_pin.read_text()
         if name == "b1":
             exercise_imperative_assignment(args, cli, checkout, *selection)
             neighbor = checkout / "published/billing/test"
@@ -1400,7 +1415,7 @@ def exercise(args, cli, apps, operators, frozen):
             run(args, "neighborhood-orders-update", cli, "render", "--checkout", checkout, *selection, "-e", "prod")
             assert read_tree(neighbor) == {key.relative_to("published/billing/test"): value for key, value in before.items()
                                           if key.is_relative_to("published/billing/test")}
-            assert (checkout / "deployments/billing/schelm.lock").read_bytes() == before[Path("deployments/billing/schelm.lock")]
+            assert (checkout / "locks/test/deployments/billing.lock").read_bytes() == before[Path("locks/test/deployments/billing.lock")]
             undeclared = args.output / "unowned-output"
             run(args, "billing-undeclared-output", cli, "render", "--checkout", checkout, *billing, "-e", "test", "-o",
                 undeclared, expected=3, contains=("OUTPUT_PROTECTION",))
@@ -1408,7 +1423,8 @@ def exercise(args, cli, apps, operators, frozen):
             shared = checkout / "ops.schelm.yaml"
             deployment = checkout / "deployments/orders/schelm.yaml"
             original = yaml.safe_load(deployment.read_text())
-            original_lock = (deployment.parent / "schelm.lock").read_bytes()
+            app_pin = checkout / "locks/test/deployments/orders.lock"
+            original_lock = app_pin.read_bytes()
             package, info, member = operators["a2"]
             project = yaml.safe_load(shared.read_text())
             project["operatorProfiles"]["same-release"] = {
@@ -1416,12 +1432,13 @@ def exercise(args, cli, apps, operators, frozen):
             write_yaml(shared, project)
             policy_path = checkout / "schelm-repo.yaml"
             policy = yaml.safe_load(policy_path.read_text())
-            policy["operationsProjects"]["same-release"] = dict(project="ops.schelm.yaml", profile="same-release")
-            policy["deployments"]["orders"]["operationsContext"] = "same-release"
+            policy["operationsProjects"]["platform"]["profile"] = "same-release"
             write_yaml(policy_path, policy)
             run(args, "orders-same-release-profile-mismatch", cli, "render", "--checkout", checkout, *selection, "-e", "test",
                 expected=6, contains=("LOCK",))
-            assert (deployment.parent / "schelm.lock").read_bytes() == original_lock
+            assert app_pin.read_bytes() == original_lock and shared_pin.read_bytes() == shared_bytes
+            policy["operationsProjects"]["platform"].pop("profile")
+            policy["stages"]["test"]["lock"] = "required"
             project["operatorProfiles"]["candidate"] = {"package": {
                 "id": info["id"], "version": info["version"], "location": install_file(checkout, package)}}
             for stage in ("test", "prod"):
@@ -1435,7 +1452,7 @@ def exercise(args, cli, apps, operators, frozen):
                 expected=6, contains=("LOCK",))
             run(args, "orders-changed-profile-resolve", cli, "resolve", "-e", "test", "--checkout", checkout, *selection,
                 expected=6, contains=("RESOLUTION",))
-            assert (deployment.parent / "schelm.lock").read_bytes() == original_lock
+            assert app_pin.read_bytes() == original_lock and shared_pin.read_bytes() == shared_bytes
             policy["operationsProjects"]["candidate"]["project"] = "../outside.schelm.yaml"
             write_yaml(policy_path, policy)
             run(args, "project-reference-escape", cli, "resolve", "-e", "test", "--checkout", checkout, *selection,
@@ -1443,11 +1460,12 @@ def exercise(args, cli, apps, operators, frozen):
             policy["operationsProjects"]["candidate"] = dict(project="candidate.schelm.yaml", profile="candidate")
             policy["deployments"]["orders"]["operationsContext"] = "candidate"
             write_yaml(policy_path, policy)
-            (deployment.parent / "schelm.lock").unlink()
+            run(args, "orders-candidate-operator-pin", cli, "resolve", "-e", "test", "--checkout", checkout,
+                "--operations", "candidate", "--write-lock")
             run(args, "orders-upgrade-resolve", cli, "resolve", "-e", "test", "--checkout", checkout, *selection)
             run(args, "orders-upgrade-render", cli, "render", "--checkout", checkout, *selection, "-e", "test")
             assert (orders / "application.yaml").read_bytes() == equivalent["test"]
-            assert f"application.sha256={digest(frozen)}" in (deployment.parent / "schelm.lock").read_text()
+            assert app_pin.read_bytes() == original_lock and shared_pin.read_bytes() == shared_bytes
             selected = yaml.safe_load(deployment.read_text())
             write_yaml(deployment, dict(selected, render=dict(defaultNamespace="orders", output="stages")))
             preserved = read_tree(checkout)
@@ -1458,7 +1476,7 @@ def exercise(args, cli, apps, operators, frozen):
             replay = checkout / "deployments/billing/replay"
             run(args, "billing-original-lock-replay", cli, "render", "--checkout", checkout, *billing, "-e", "test",
                 "-o", replay)
-            assert (checkout / "deployments/billing/schelm.lock").read_bytes() == before[Path("deployments/billing/schelm.lock")]
+            assert (checkout / "locks/test/deployments/billing.lock").read_bytes() == before[Path("locks/test/deployments/billing.lock")]
             assert (replay / "application.yaml").read_bytes() == before[Path("published/billing/test/application.yaml")]
 
         if name == "a1":
@@ -1520,7 +1538,7 @@ def exercise(args, cli, apps, operators, frozen):
 
     rejected = checkout_for(args, "contract-2", apps["orders"], operators["c2"])
     run(args, "contract-2-no-lock", cli, "resolve", "-e", "test", "--checkout", rejected, "--deployment", "orders", expected=6, contains=("RESOLUTION",))
-    assert not (rejected / "deployments/orders/schelm.lock").exists()
+    assert not (rejected / "locks/test/deployments/orders.lock").exists()
     old = checkout_for(args, "billing-a1", apps["orders"], operators["a1"], apps["billing"])
     run(args, "a1-billing-resolve", cli, "resolve", "-e", "test", "--checkout", old, "--deployment", "billing")
     run(args, "a1-billing-render", cli, "render", "--checkout", old, "--deployment", "billing", "-e", "test")

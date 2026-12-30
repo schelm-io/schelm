@@ -81,12 +81,12 @@ schelm schemas --deployment orders
 schelm render --deployment orders -e test
 ```
 
-Each deployment has its own `schelm.lock` with the selected profile name and
-the two exact product pins. Review it with that deployment's descriptor and
-authored inputs. The checkout shares the verified `.schelm`
-cache. A change to the selected Package versions requires a fresh lock for the
-affected deployment. `resolve` creates a missing lock and verifies an existing
-one. `render` and `schemas` read the reviewed lock and verified local archives.
+Each context shares one Operator pin per stage. Each deployment owns its own
+Application pin for that stage. The checkout shares the verified `.schelm`
+cache. Production requires both pins for a paired command. Test can use local
+selection evidence. Use `resolve --write-lock` to update the selected role's
+pin after choosing a new version, and review it with the authored inputs.
+See [stage-aware archive admission](package-distribution.md#stage-aware-archive-admission).
 Resolving and rendering Orders preserves Billing's reviewed inputs and output.
 Choose a separate output base for Billing, such as `published/billing`. Each base contains one publication per stage.
 For a named deployment, choose an output beneath its own directory or declare
@@ -264,11 +264,11 @@ are ignored.
 ## Operations-only authoring
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
-uses the same typed file plan as render. With a deployment selected, the
-workbench verifies its Operator using the reviewed pair lock. To select a
-context directly, run `schelm resolve --operations platform -e test` and review
-its standalone pin at `locks/test/operations/platform.lock`. The workbench
-can use that pin and the verified local Operator ZIP.
+uses the same typed file plan as render. A deployment and its registered
+Operations context share the Operator's proof. To write the Prod pin directly,
+run `schelm resolve --operations platform -e prod --write-lock` and review
+`locks/prod/operations/platform.lock`. The workbench uses the Operator ZIP and
+the stage's applicable evidence.
 `ops validate` admits and completes the Operator Models and checks the effective
 inventory. Pair-specific assignments and joint checks run when rendering.
 `ops schemas` exports Operator authoring resources and path

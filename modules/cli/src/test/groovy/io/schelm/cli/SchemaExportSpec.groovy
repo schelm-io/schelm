@@ -177,16 +177,17 @@ class SchemaExportSpec extends Specification {
     @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#operations-workbench')
     @Issue('https://github.com/schelm-io/schelm/issues/116')
-    def 'author and validate Operations from a reviewed deployment lock without Application bytes'() {
+    def 'author and validate Operations with a shared Operator pin and no Application archive'() {
         given:
         prepare()
-        resolve()
+        assert command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock']).status == 0
+        assert command('resolve', ['-e', 'prod', '--write-lock']).status == 0
         def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
         Path environment = checkout.resolve(project().stages.prod.environment)
         def original = Files.readAllBytes(environment)
         Files.delete(checkout.resolve(descriptor.models.application))
         Files.delete(checkout.resolve(descriptor.applicationPackage.location))
-        def appHash = Files.readAllLines(checkout.resolve('schelm.lock'))
+        def appHash = Files.readAllLines(checkout.resolve('locks/prod/deployments/acme-order.lock'))
             .find { it.startsWith('application.sha256=') }.split('=')[1]
         Files.delete(checkout.resolve(".schelm/packages/${appHash}/product.zip"))
         Path settings = Files.createDirectories(checkout.resolve('.vscode')).resolve('settings.json')
@@ -251,8 +252,10 @@ class SchemaExportSpec extends Specification {
         given:
         prepare()
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), 'order')
-        Path pairLock = Files.copy(source.resolve('schelm.lock'), checkout.resolve('schelm.lock'))
-        byte[] reviewed = Files.readAllBytes(pairLock)
+        Path appPin = checkout.resolve('locks/prod/deployments/acme-order.lock')
+        Files.createDirectories(appPin.parent)
+        Files.copy(source.resolve('locks/prod/deployments/acme-order.lock'), appPin)
+        byte[] reviewed = Files.readAllBytes(appPin)
         Path deployment = checkout.resolve('schelm.yaml')
         def descriptor = new YamlSlurper().parse(deployment.toFile())
         Files.delete(checkout.resolve(descriptor.applicationPackage.location))
@@ -268,11 +271,14 @@ class SchemaExportSpec extends Specification {
 
         when:
         def missing = invoke(['ops', 'validate'] + context)
-        def resolved = invoke(['resolve'] + context)
+        def refused = invoke(['resolve'] + context)
+        def resolved = invoke(['resolve', '--write-lock'] + context)
 
         then:
         missing.status == 6
         missing.err.contains('locks/prod/operations/default.lock')
+        refused.status == 6
+        refused.err.contains('locks/prod/operations/default.lock')
         resolved.status == 0
         resolved.err.contains('locks/prod/operations/default.lock')
         def properties = new Properties()
@@ -284,7 +290,7 @@ class SchemaExportSpec extends Specification {
         properties['operator.profile'] == 'default'
         properties['operator.id'] == 'reference-ops'
         properties['operator.sha256'] == HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(archive)))
-        Files.readAllBytes(pairLock) == reviewed
+        Files.readAllBytes(appPin) == reviewed
 
         when:
         Files.delete(archive)
@@ -310,7 +316,7 @@ class SchemaExportSpec extends Specification {
         rejected.err.contains('operator.profile')
         rejected.err.contains('locks/prod/operations/default.lock')
         digests(checkout) == before
-        Files.readAllBytes(pairLock) == reviewed
+        Files.readAllBytes(appPin) == reviewed
     }
 
     def 'template rejects #shape without creating an authored file'() {
@@ -335,7 +341,7 @@ class SchemaExportSpec extends Specification {
             product[owner] = zip(entries)
         }
         Files.write(archive, zip(product))
-        resolve()
+        assert command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock']).status == 0
         Files.delete(checkout.resolve(project().stages.prod.environment))
         def before = digests(checkout)
 
@@ -390,6 +396,43 @@ class SchemaExportSpec extends Specification {
         references > resources.size()
     }
 
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#package-pins-and-stage-policy')
+    @Issue('https://github.com/schelm-io/schelm/issues/144')
+    def 'test resolves with local evidence while production uses two reviewed pins'() {
+        given:
+        prepare()
+
+        when:
+        def test = command('resolve')
+        def staging = command('schemas')
+        def required = command('resolve', ['-e', 'prod'])
+
+        then:
+        [test.status, staging.status, required.status] == [0, 0, 6]
+        test.err.count('local selection') == 2
+        staging.out.empty
+        required.err.contains('locks/prod/deployments/acme-order.lock')
+        !Files.exists(checkout.resolve('locks'))
+
+        when:
+        def operator = command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock'])
+        def pin = checkout.resolve('locks/prod/operations/default.lock')
+        byte[] reviewed = Files.readAllBytes(pin)
+        def application = command('resolve', ['-e', 'prod', '--write-lock'])
+        def replay = command('schemas', ['-e', 'prod'])
+
+        then:
+        [operator.status, application.status, replay.status] == [0, 0, 0]
+        operator.err.contains('lock locks/prod/operations/default.lock')
+        !operator.err.contains('Verified application')
+        application.err.contains('lock locks/prod/deployments/acme-order.lock')
+        application.err.contains('lock locks/prod/operations/default.lock')
+        Files.readAllBytes(pin) == reviewed
+        !Files.exists(checkout.resolve('locks/test'))
+        Files.isRegularFile(schemaOutput('acme-order', 'prod').resolve('associations.yaml'))
+    }
+
     def 'schemas requires explicit resolve and cannot fetch missing local pinned products'() {
         given:
         prepare()
@@ -401,7 +444,7 @@ class SchemaExportSpec extends Specification {
         missingLock.status == 6
         missingLock.out.empty
         missingLock.err.contains('[LOCK]')
-        !Files.exists(checkout.resolve('schelm.lock'))
+        !Files.exists(checkout.resolve('locks'))
         !Files.exists(checkout.resolve('schemas'))
 
         when:
@@ -499,7 +542,7 @@ class SchemaExportSpec extends Specification {
         entries.remove(prefix + missing)
         product[owner] = zip(entries)
         Files.write(archive, zip(product))
-        resolve()
+        assert command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock']).status == 0
         Files.createDirectories(schemaOutput())
         Files.writeString(schemaOutput().resolve('old.schema.json'), '{}')
         def before = digests(checkout)

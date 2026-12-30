@@ -56,7 +56,7 @@ render checks before widening to the completed Package/CLI boundary.
 
 ## 4. Resolve and render from a separate checkout
 
-Use the normal `schelm.yaml`, `resolve`, reviewed `schelm.lock` and `render`
+Use the normal `schelm.yaml`, `resolve`, stage-appropriate Package proof and `render`
 path from the [CLI guide](../../modules/cli/README.md).
 Keep authored Models and baseline manifests outside the generated output
 directory, which ScHelm replaces in full. Confirm that the packaged CLI works

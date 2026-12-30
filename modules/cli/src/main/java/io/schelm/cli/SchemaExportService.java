@@ -5,6 +5,7 @@ import io.schelm.targets.yaml.ManifestYaml;
 import io.schelm.artifact.Artifact;
 import io.schelm.artifact.ArtifactPublisher;
 import io.schelm.artifact.ArtifactSnapshot;
+import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackagedSchemas;
 import io.schelm.distribution.PreparedProduct;
 import io.schelm.runtime.OperationsModels;
@@ -27,7 +28,8 @@ public final class SchemaExportService {
             deployment.protectPublication(output, deployment.protectedPaths(output, CheckoutSelection.Publication.SCHEMAS));
             return null;
         });
-        var resolved = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cached);
+        var admission = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cached);
+        var resolved = new PackageResolver.Resolved(admission.application().product(), admission.operator().product());
         var application = resolved.application().descriptor();
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> new OperationsFilePlan(deployment, resolved.operator().descriptor()));

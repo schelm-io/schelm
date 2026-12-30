@@ -4,7 +4,7 @@ This reference build keeps thin Schema and renderer compile artifacts and assemb
 `keycloak-package` ZIP from published Schelm dependencies. A separate
 `keycloak-operator-package` ZIP supplies the fixture Environment. The packaged
 CLI consumes exactly these two products in a separate GitOps checkout after
-`resolve` creates the reviewed `schelm.lock`.
+`resolve` admits both ZIPs. Prod uses explicit Operator and Application pins.
 
 The application selects a Keycloak version and a semantic resource class.
 Operations supplies the replica count, namespace, hostname, TLS Secret name,

@@ -110,14 +110,15 @@ def main():
     shutil.copy2(operator_final, candidate_checkout / 'packages/example-operator-package-3.2.0.zip')
     candidate_selection = candidate_checkout / 'schelm.yaml'
     candidate_selection.write_text(candidate_selection.read_text().replace('1.2.0', '1.2.0-rc.1'))
-    command('candidate-resolve', 'resolve', candidate_checkout)
+    command('candidate-operator-pin', 'resolve', '--checkout', candidate_checkout, '--operations', 'default', '--write-lock')
+    command('candidate-resolve', 'resolve', candidate_checkout, '--write-lock')
     candidate_rendered = yaml.safe_load(command('candidate-render', 'render', candidate_checkout, '-e', 'test'))
     assert candidate_rendered['metadata']['annotations']['schelm.io/package-version'] == '1.2.0-rc.1'
     retained_candidate_selection = candidate_selection.read_bytes()
-    retained_candidate_lock = (candidate_checkout / 'schelm.lock').read_bytes()
+    retained_candidate_lock = (candidate_checkout / 'locks/test/deployments/external-gradle-example.lock').read_bytes()
     promoted = promote('application-final', candidate, '1.2.0')
     assert candidate_selection.read_bytes() == retained_candidate_selection
-    assert (candidate_checkout / 'schelm.lock').read_bytes() == retained_candidate_lock
+    assert (candidate_checkout / 'locks/test/deployments/external-gradle-example.lock').read_bytes() == retained_candidate_lock
     assert digest(thin) == thin_digest
     records.append({'check': 'application-independent-of-operator-promotion', 'operatorJarSha256': thin_digest})
 
@@ -135,7 +136,8 @@ def main():
     trap.write_text("new File('" + str(marker) + "').text = 'executed'\nthrow new AssertionError('MUST NOT EVALUATE')\n")
     selection = checkout / 'schelm.yaml'
     selection_original = selection.read_text()
-    lock = checkout / 'schelm.lock'
+    lock = checkout / 'locks/test/deployments/external-gradle-example.lock'
+    operator_lock = checkout / 'locks/test/operations/default.lock'
 
     # A filename alone is never a version transition.
     shutil.copy2(candidate, app_path)
@@ -144,7 +146,9 @@ def main():
     shutil.copy2(promoted, app_path)
     # This separate checkout deliberately selects Final and creates its new reviewed pin.
     # Candidate selection and pin above remain untouched by every promotion operation.
-    command('promoted-pair-resolve', 'resolve', checkout)
+    command('promoted-operator-pin', 'resolve', '--checkout', checkout, '--operations', 'default', '--write-lock')
+    command('promoted-pair-resolve', 'resolve', checkout, '--write-lock')
+    operator_pin = operator_lock.read_bytes()
     lock_bytes = lock.read_bytes()
     selection_bytes = selection.read_bytes()
     rendered = command('promoted-pair-render', 'render', checkout, '-e', 'test')
@@ -156,20 +160,27 @@ def main():
     assert isinstance(resource['data']['application.yaml'], str)
     assert yaml.safe_load(resource['data']['application.yaml']) == yaml.safe_load(model_original)['settings']['springConfig']
     assert rendered == command('promoted-pair-replay', 'render', checkout, '-e', 'test')
+    render_directory = checkout / 'rendered'
+    command('promoted-pair-render-to', 'render', checkout, '-e', 'test', '--output', render_directory)
+    published = {p.relative_to(render_directory): p.read_bytes() for p in render_directory.rglob('*') if p.is_file()}
+    assert published
     command('promoted-pair-schemas', 'schemas', checkout)
     assert lock.read_bytes() == lock_bytes and selection.read_bytes() == selection_bytes and model.read_bytes() == model_original
-    assert all('sha256=' + digest(path) in lock.read_text() for path in (app_path, ops_path))
+    assert 'application.sha256=' + digest(app_path) in lock.read_text()
+    assert 'operator.sha256=' + digest(ops_path) in operator_lock.read_text()
+    assert operator_lock.read_bytes() == operator_pin
     records.append({'check': 'normal-promoted-application-and-operator-consumption', 'resource': resource,
                     'sourceAndConsumerInputsPreserved': True})
 
     operator_project = checkout / 'ops.schelm.yaml'
     original_project = operator_project.read_bytes()
     trap_selection = selection_original.replace('models/application.yaml', 'models/trap.groovy').encode()
+    trap_bytes = trap.read_bytes()
     selection.write_bytes(trap_selection)
     try:
         # Stale digest with correct selected identity; reject before executing that Model.
         lock.write_text(lock_bytes.decode().replace(digest(app_path), digest(candidate)))
-        command('stale-consumer-pin', 'render', checkout, '-e', 'test', success=False)
+        command('stale-consumer-pin', 'render', checkout, '-e', 'test', '--output', render_directory, success=False)
         assert not marker.exists()
         lock.write_bytes(lock_bytes)
 
@@ -177,20 +188,24 @@ def main():
         project = yaml.safe_load(original_project)
         selected_operator = project['operatorProfiles']['default']['package']
         assert selected_operator['version'] == '3.2.0'
-        assert (checkout / selected_operator['location']).is_file()
+        assert checkout / selected_operator['location'] == ops_path and ops_path.is_file()
         selected_operator['version'] = '3.2.0-rc.1'
         changed_project = yaml.safe_dump(project).encode()
         operator_project.write_bytes(changed_project)
-        command('changed-operator-selection', 'resolve', checkout, '--stacktrace', success=False)
+        command('changed-operator-selection', 'resolve', checkout, success=False, status=6)
         diagnostic = (output / 'changed-operator-selection.stderr').read_text()
         assert '[RESOLUTION]' in diagnostic
-        assert "schelm.lock differs from descriptor/contract at 'operator.version'" in diagnostic
-        assert not marker.exists() and lock.read_bytes() == lock_bytes
+        operator_pin_path = operator_lock.relative_to(checkout)
+        assert f'Operator lock {operator_pin_path} for stage test differs from the selection at operator.version' in diagnostic
+        assert lock.read_bytes() == lock_bytes and operator_lock.read_bytes() == operator_pin
+        assert not marker.exists() and trap.read_bytes() == trap_bytes
+        assert {p.relative_to(render_directory): p.read_bytes() for p in render_directory.rglob('*') if p.is_file()} == published
         assert operator_project.read_bytes() == changed_project and selection.read_bytes() == trap_selection
     finally:
         operator_project.write_bytes(original_project)
         selection.write_bytes(selection_bytes)
         lock.write_bytes(lock_bytes)
+    assert operator_project.read_bytes() == original_project and selection.read_bytes() == selection_bytes
 
     malformed = output / 'malformed.zip'; malformed.write_text('not a ZIP')
     def changed_descriptor(files, mutate):

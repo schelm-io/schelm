@@ -71,97 +71,116 @@ public final class PackageResolver {
         }
     }
 
-    /** Resolve one finished Operator, creating its pin only after successful admission. */
-    public static PreparedProduct resolveOperator(Path checkout, Path lock, String repository, Selection operator,
-                                                  String context, String stage, String profile,
-                                                  RepositoryAuthentication authentication) {
-        return operator(checkout, lock, repository, operator, context, stage, profile, true, authentication);
+    public enum LockPolicy { OPTIONAL, REQUIRED }
+    public enum AdmissionAction { REPLAY, RESOLVE, WRITE_LOCK }
+    public enum Proof { VERIFIED_LOCK, VERIFIED_LOCAL_SELECTION }
+
+    /** One role's selection and owned pin location. Only the Operator has a profile. */
+    public record PackagePin(Selection selection, String repository, Path path, String target, String profile) {}
+
+    /** Actual verified bytes and, when applicable, the checkout-relative reviewed pin. */
+    public record AdmittedPackage(PreparedProduct product, Path lock) {
+        public Proof proof() { return lock == null ? Proof.VERIFIED_LOCAL_SELECTION : Proof.VERIFIED_LOCK; }
+        public String descriptorSha256() { return product.memberDigests().get(ProductDescriptor.PATH); }
     }
 
-    /** Replay one owned Operator pin from the local cache without retrieving or writing a pin. */
-    public static PreparedProduct cachedOperator(Path checkout, Path lock, String repository, Selection operator,
-                                                 String context, String stage, String profile) {
-        return operator(checkout, lock, repository, operator, context, stage, profile, false, null);
+    /** The Application is absent for intrinsic Operations. */
+    public record Admission(String stage, LockPolicy lockPolicy, AdmittedPackage application, AdmittedPackage operator) {}
+
+    @FunctionalInterface
+    public interface BeforeLockWrite {
+        void verify() throws IOException;
     }
 
-    private static PreparedProduct operator(Path checkout, Path lock, String repository, Selection selection,
-                                             String context, String stage, String profile, boolean resolve,
-                                             RepositoryAuthentication authentication) {
+    /**
+     * Admit the selected scope using its independent proofs. Only WRITE_LOCK can replace or create
+     * an owned pin: the Application for a pair, or the Operator for intrinsic Operations.
+     */
+    public static Admission admit(Path checkout, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
+                                  AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite) {
+        if (operator.profile() == null || operator.profile().isBlank()
+                || application != null && (application.profile() != null || application.path().equals(operator.path())))
+            throw new IllegalArgumentException("Admission requires distinct Package pins and an Operator profile");
+        if (action == AdmissionAction.WRITE_LOCK) Objects.requireNonNull(beforeWrite);
         Path root = checkout.toAbsolutePath().normalize();
-        Path pin = lock.toAbsolutePath().normalize();
         try {
-            checkOperatorPinPath(root, pin, false);
-            var headers = Map.of("format", ProductDescriptor.FORMAT, "runtime", ProductDescriptor.RUNTIME,
-                    "lockFormat", "1", "scope", "operator", "target", context, "stage", stage,
-                    "operator.profile", profile, "operator.id", selection.id(), "operator.version", selection.version());
-            boolean pinned = Files.exists(pin, LinkOption.NOFOLLOW_LINKS);
-            if (!pinned && !resolve)
-                throw new PackageVerificationException("Missing Operator lock " + safe(pin.toString()) + "; run schelm resolve --operations " + context);
-            String digest = pinned ? operatorDigest(pin, headers) : null;
-            URI source;
-            try {
-                source = source(root, repository, selection, authentication != null);
-                if (authentication != null) authentication.requireSelected(source);
-            } catch (CredentialFailure failure) { throw failure; }
-            catch (RuntimeException failure) {
-                if (authentication != null) throw new CredentialFailure(CredentialFailure.Kind.CONFIGURATION, failure);
-                throw failure;
+            if (action == AdmissionAction.REPLAY) {
+                if (authentication != null) throw new IllegalArgumentException("Replay cannot use repository credentials");
+                return admitScope(root, stage, policy, application, operator, action, null, null);
             }
-            var product = materialize(root, source, selection, "operator", digest, resolve,
-                    new ProductArchive.Budget(), resolve, Duration.ofSeconds(60), authentication);
-            selected(product, selection, "operator");
-            validateClasses(List.of(product));
-            if (!pinned) {
-                checkOperatorPinPath(root, pin, true);
-                var entries = new TreeMap<>(headers);
-                entries.put("operator.sha256", product.digest());
-                publishLock(pin, entries, "Schelm finished Operator lock; review and commit with schelm-repo.yaml.");
-            }
-            return product.prepared();
+            return PackageAdmissionFiles.withWriter(root,
+                    () -> admitScope(root, stage, policy, application, operator, action, authentication, beforeWrite));
         } catch (IOException failure) {
-            throw new PackageVerificationException("Cannot verify or write Operator lock " + safe(pin.toString()), failure);
+            throw new PackageVerificationException("Cannot verify or publish Package evidence for stage " + safe(stage), failure);
         }
     }
 
-    private static String operatorDigest(Path path, Map<String, String> headers) throws IOException {
-        Properties properties;
-        try (InputStream stream = Files.newInputStream(path)) {
-            properties = readProperties(stream, "Operator lock");
-        } catch (IllegalArgumentException failure) {
-            throw new PackageVerificationException("Malformed Operator lock " + safe(path.toString()), failure);
+    private static Admission admitScope(Path root, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
+                                        AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite) throws IOException {
+        boolean paired = application != null;
+        boolean write = action == AdmissionAction.WRITE_LOCK;
+        boolean retrieve = action != AdmissionAction.REPLAY;
+        var app = paired ? PackageAdmissionFiles.pin(root, "application", stage, policy, application, write) : null;
+        var ops = PackageAdmissionFiles.pin(root, "operator", stage, policy, operator, write && !paired);
+        URI appSource = paired ? admissionSource(root, application, authentication) : null;
+        URI opsSource = admissionSource(root, operator, authentication);
+        if (authentication != null)
+            authentication.requireSelected(paired ? new URI[]{appSource, opsSource} : new URI[]{opsSource});
+
+        var index = new PackageAdmissionFiles.Index(root);
+        var budget = new ProductArchive.Budget();
+        Product appProduct = paired ? admitProduct(root, app, appSource, index, budget, retrieve, authentication) : null;
+        Product opsProduct = admitProduct(root, ops, opsSource, index, budget, retrieve, authentication);
+        validateScope(appProduct, opsProduct);
+
+        if (retrieve && Thread.currentThread().isInterrupted())
+            throw new java.util.concurrent.CancellationException("Invocation interrupted before publishing Package evidence");
+        var owned = paired ? app : ops;
+        if (write) {
+            beforeWrite.verify();
+            owned.checkUnchanged(root);
+            if (paired) ops.checkUnchanged(root);
         }
-        var expected = new HashSet<>(headers.keySet());
-        expected.add("operator.sha256");
-        if (!properties.stringPropertyNames().equals(expected))
-            throw new PackageVerificationException("Invalid fields in Operator lock " + safe(path.toString()));
-        for (var entry : new TreeMap<>(headers).entrySet())
-            if (!entry.getValue().equals(properties.getProperty(entry.getKey())))
-                throw new PackageVerificationException("Operator lock " + safe(path.toString()) + " differs from the selection at " + entry.getKey());
-        String digest = properties.getProperty("operator.sha256");
-        if (!digest.matches("[0-9a-f]{64}"))
-            throw new PackageVerificationException("Invalid SHA-256 pin in Operator lock " + safe(path.toString()));
-        return digest;
+        if (retrieve) index.publish();
+        if (write) owned.publish(root, paired ? appProduct.digest() : opsProduct.digest());
+        return new Admission(stage, policy, paired ? app.proof(root, appProduct.prepared()) : null,
+                ops.proof(root, opsProduct.prepared()));
     }
 
-    private static void checkOperatorPinPath(Path root, Path pin, boolean createParents) throws IOException {
-        if (!pin.startsWith(root) || pin.equals(root))
-            throw new IllegalArgumentException("Operator lock must be inside the checkout");
-        Path current = root;
-        for (Path directory : root.relativize(pin.getParent())) {
-            current = current.resolve(directory);
-            if (createParents && Files.notExists(current, LinkOption.NOFOLLOW_LINKS)) {
-                try { Files.createDirectory(current); }
-                catch (FileAlreadyExistsException concurrentCreation) {
-                    // Both writers still verify the directory and contend for the same create-only lock.
-                }
-            }
-            if (Files.exists(current, LinkOption.NOFOLLOW_LINKS)
-                    && (!Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)
-                        || Files.exists(current.resolve(".git"), LinkOption.NOFOLLOW_LINKS)))
-                throw new PackageVerificationException("Operator lock directory must be an ordinary checkout directory: " + safe(current.toString()));
+    private static URI admissionSource(Path root, PackagePin pin, RepositoryAuthentication authentication) {
+        try {
+            return source(root, pin.repository(), pin.selection(), authentication != null);
+        } catch (CredentialFailure failure) {
+            throw failure;
+        } catch (RuntimeException failure) {
+            if (authentication != null) throw new CredentialFailure(CredentialFailure.Kind.CONFIGURATION, failure);
+            throw failure;
         }
-        if (Files.exists(pin, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(pin, LinkOption.NOFOLLOW_LINKS))
-            throw new PackageVerificationException("Operator lock must be a regular file: " + safe(pin.toString()));
+    }
+
+    private static Product admitProduct(Path root, PackageAdmissionFiles.Pin pin, URI source, PackageAdmissionFiles.Index index,
+                                        ProductArchive.Budget budget, boolean retrieve, RepositoryAuthentication authentication) throws IOException {
+        String digest = pin.digest();
+        String key = digest == null ? PackageAdmissionFiles.selectionKey(pin.role(), pin.selection(), source) : null;
+        if (key != null) digest = index.find(key);
+        if (digest == null && !retrieve)
+            throw new PackageVerificationException("Missing local Package selection for " + selectedLabel(pin.selection(), pin.role())
+                    + "; run schelm resolve for the selected scope");
+        Product product = materialize(root, source, pin.selection(), pin.role(), digest, retrieve,
+                budget, retrieve, Duration.ofSeconds(60), authentication);
+        selected(product, pin.selection(), pin.role());
+        if (key != null && !pin.write()) index.record(key, product.digest());
+        return product;
+    }
+
+    private static void validateScope(Product app, Product ops) {
+        if (app == null) {
+            validateClasses(List.of(ops));
+            return;
+        }
+        admittedContractTypes(app.prepared(), ops.prepared());
+        validateClasses(List.of(app, ops));
+        validateDistinctMembers(app.prepared(), ops.prepared());
     }
 
     private static Path lockPath(Path root, Path lock) throws IOException {
@@ -198,9 +217,7 @@ public final class PackageResolver {
             Product app = materialize(root, appSource, application, "application", pins == null ? null : pins.get("application.sha256"), create, budget, retrieve, deadline, authentication);
             Product ops = materialize(root, opsSource, operator, "operator", pins == null ? null : pins.get("operator.sha256"), create, budget, retrieve, deadline, authentication);
             selected(app, application, "application"); selected(ops, operator, "operator");
-            admittedContractTypes(app.prepared(), ops.prepared());
-            validateClasses(List.of(app, ops));
-            validateDistinctMembers(app.prepared(), ops.prepared());
+            validateScope(app, ops);
             if (pins == null) writeLock(lockFile, application, operator, operatorProfile, app.digest(), ops.digest());
             return new Resolved(app.prepared(), ops.prepared());
         } catch (IOException failure) {
@@ -284,7 +301,8 @@ public final class PackageResolver {
             verify(path, expected, selection, role);
             return new Product(expected, prepare(root, path, source, expected, budget));
         }
-        if (!retrieve) throw new IllegalArgumentException("Missing locally resolved Package archive; run resolve and review the lock");
+        if (!retrieve) throw new PackageVerificationException("Missing locally resolved Package archive for "
+                + selectedLabel(selection, role) + "; run schelm resolve to restore the expected archive");
         Path temporary = Files.createTempFile(packages, ".download-", ".zip");
         Throwable primary = null;
         try {
@@ -316,7 +334,7 @@ public final class PackageResolver {
         cacheDirectory(root.resolve(".schelm")); cacheDirectory(parent);
         return ProductArchive.prepare(archive, parent.resolve(digest), source + "#sha256=" + digest, budget, digest);
     }
-    private static void cacheDirectory(Path path) throws IOException {
+    static void cacheDirectory(Path path) throws IOException {
         if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
             if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(path))
                 throw new IOException("Package cache path is not a real directory: " + path);
@@ -486,15 +504,15 @@ public final class PackageResolver {
     private static PackageVerificationException mismatch(Selection selection, String role, String location, String expected, String actual, boolean cache) {
         return new PackageVerificationException("Checksum mismatch for " + selectedLabel(selection, role) + " at " + safe(location)
                 + ": expected SHA-256 " + expected + ", actual SHA-256 " + actual + ". "
-                + (cache ? "Restore the reviewed cached archive or retrieve the pinned product into a manually cleared affected cache entry; keep schelm.lock."
-                : "Restore the pinned source bytes. To intentionally select rebuilt products, remove only schelm.lock, run 'schelm resolve <checkout>', then review and commit the new lock; keep .schelm."));
+                + (cache ? "Clear only the affected cache entry, then run schelm resolve to restore the expected archive."
+                : "Restore the expected source bytes or publish and select a new Package version."));
     }
     private static void downloadSelected(URI source, Path destination, Selection selection, String role, Duration deadline, RepositoryAuthentication authentication) throws IOException {
         try { download(source, destination, deadline, authentication); }
         catch (IOException failure) {
             if (!source.getScheme().equals("file")) throw failure;
             throw new PackageVerificationException("Cannot read local source for " + selectedLabel(selection, role) + " at " + safeSource(source)
-                    + ". Restore the selected local Package for resolve; use 'schelm render <checkout> -e <environment>' for verified pinned cache replay only when the complete pinned cache is available.", failure);
+                    + ". Restore the selected local Package for resolve; cached replay requires the complete verified ZIP.", failure);
         }
     }
     private static String selectedLabel(Selection selection, String role) {
@@ -505,7 +523,7 @@ public final class PackageResolver {
         return safe(source.getScheme().equals("file") ? Path.of(source).toString()
                 : source.getScheme() + "://" + source.getRawAuthority() + "/[path omitted]");
     }
-    private static String safe(String value) {
+    static String safe(String value) {
         StringBuilder result = new StringBuilder();
         value.codePoints().limit(512).forEach(point -> {
             if (Character.isISOControl(point)) result.append(String.format("\\u%04x", point));
@@ -549,7 +567,7 @@ public final class PackageResolver {
         headers.put("operator.id", operator.id()); headers.put("operator.version", operator.version());
         return headers;
     }
-    private static Properties readProperties(InputStream stream, String source) throws IOException {
+    static Properties readProperties(InputStream stream, String source) throws IOException {
         Properties result = new Properties() {
             @Override public synchronized Object put(Object key, Object value) {
                 if (containsKey(key)) throw new IllegalArgumentException("Duplicate property '" + key + "' in " + source);
@@ -593,7 +611,7 @@ public final class PackageResolver {
             Files.createLink(path, temporary);
         } finally { Files.deleteIfExists(temporary); }
     }
-    private static String escape(String value) {
+    static String escape(String value) {
         return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
                 .replace("=", "\\=").replace(":", "\\:").replace(" ", "\\ ").replace("#", "\\#").replace("!", "\\!");
     }
