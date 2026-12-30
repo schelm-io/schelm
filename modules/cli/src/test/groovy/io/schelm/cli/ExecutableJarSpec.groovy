@@ -530,6 +530,7 @@ class ExecutableJarSpec extends Specification {
         result.exitCode == (phase == 'interrupt' ? 12 : phase in ['uncheckable', 'check'] ? 10 : 9)
         result.stdout.empty
         result.stderr.contains(message)
+        !result.stderr.contains('Published ')
         published.bytes == previous
         if (phase.startsWith('pod conflict')) {
             assert stdoutResult.stderr.contains("/spec/template/spec: volume 'config' differs at /configMap/optional between volumes[0] and volumes[1]")

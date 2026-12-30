@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
 import com.blackbuild.klum.cli.logging.ProcessLogging;
 import io.schelm.cli.invocation.DiagnosticLevel;
 import io.schelm.cli.invocation.Invocation;
@@ -41,6 +43,9 @@ public final class SchelmCli {
         System.setOut(System.err);
         try (var logging = new ProcessLogging(System.err)) {
             var logger = LoggerFactory.getLogger(ProcessLogging.class);
+            var logContext = (LoggerContext) LoggerFactory.getILoggerFactory();
+            var validator = logContext.getLogger("org.hibernate.validator");
+            var provider = logContext.getLogger("org.jboss.logging");
             var env = System.getenv();
             exitCode = run(args, output, System.err, env, selected -> {
                 var handler = factory == null ? handler(selected, env::get) : factory.apply(selected);
@@ -50,7 +55,13 @@ public final class SchelmCli {
                     handler.execute(context);
                     logger.debug("Selected operation completed");
                 };
-            }, level -> logging.select(level.name()), model -> logger.trace("Invocation model validated"));
+            }, level -> {
+                logging.select(level.name());
+                // Keep framework warnings and errors without enabling bootstrap or internal diagnostics.
+                Level frameworkLevel = level == DiagnosticLevel.ERROR ? Level.ERROR : Level.WARN;
+                validator.setLevel(frameworkLevel);
+                provider.setLevel(frameworkLevel);
+            }, model -> logger.trace("Invocation model validated"));
         } catch (Exception | LinkageError failure) {
             System.err.println("schelm: Cannot initialize executable logging; check the executable classpath");
             exitCode = ExitStatus.INTERNAL.code();

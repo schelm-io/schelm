@@ -28,6 +28,7 @@ public final class RenderHandler implements InvocationCli.Handler {
     @Override
     public void execute(InvocationCli.Context context) throws IOException {
         KlumCli.checkCancellation();
-        renderer.render(GitOpsTarget.from(request), request.getOutput(), context.out(), output);
+        var invocationOutput = context.level() == DiagnosticLevel.ERROR ? output.withoutStatus() : output;
+        renderer.render(GitOpsTarget.from(request), request.getOutput(), context.out(), invocationOutput);
     }
 }

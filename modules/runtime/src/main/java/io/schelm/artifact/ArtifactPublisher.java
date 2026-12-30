@@ -55,6 +55,9 @@ public final class ArtifactPublisher {
         requireNoBackup();
     }
 
+    /** Absolute destination using the publication parent's physical path. */
+    public Path destination() { return destination; }
+
     /** Check and stage finished content, then replace the entire destination. No rerendering. */
     public void publish(ArtifactSnapshot snapshot, List<ArtifactChecks.Request<?>> requiredChecks) throws IOException {
         ArtifactChecks.check(snapshot, requiredChecks).requireValid();

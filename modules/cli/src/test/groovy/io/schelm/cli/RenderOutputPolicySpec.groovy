@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.schelm.artifact.Artifact
 import io.schelm.artifact.ArtifactSnapshot
 import io.schelm.artifact.ArtifactPublisher
 import io.schelm.artifact.FailingDirectoryPublisher
+import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.lang.TempDir
 
@@ -14,9 +19,60 @@ import java.nio.file.attribute.PosixFilePermissions
 class RenderOutputPolicySpec extends Specification {
     @TempDir File temporary
 
+    def 'explicit dash writes exact YAML without constructing a publisher for #option'() {
+        given:
+        def output = new ByteArrayOutputStream()
+        def errors = new ByteArrayOutputStream()
+        int renders = 0
+
+        when:
+        def code = run((['render', temporary.path, '-e', 'test'] + option) as String[],
+                new PrintStream(output), new PrintStream(errors), { a, b ->
+                    renders++
+                    new ArtifactSnapshot([new Artifact('application.yaml', 'application/yaml', '---\nvalue: 42\n', [])], [])
+                }, { path -> throw new AssertionError('stdout must not construct a directory publisher') })
+
+        then:
+        code == 0
+        renders == 1
+        output.toString('UTF-8') == '---\nvalue: 42\n'
+        errors.size() == 0
+
+        where:
+        option << [['-o', '-'], ['--output', '-'], ['--output=-']]
+    }
+
+    def 'explicit stdout rejects #mediaTypes with render exit 9 and no payload bytes'() {
+        given:
+        def output = new ByteArrayOutputStream()
+        def errors = new ByteArrayOutputStream()
+        def snapshot = new ArtifactSnapshot(mediaTypes.withIndex().collect { mediaType, index ->
+            new Artifact("artifact-$index", mediaType, 'finished', [])
+        }, [])
+
+        when:
+        def code = run(['-q', 'render', temporary.path, '-e', 'test', '--output=-'] as String[],
+                new PrintStream(output), new PrintStream(errors), { a, b -> snapshot },
+                { path -> throw new AssertionError('stdout must not construct a directory publisher') })
+
+        then:
+        code == 9
+        output.size() == 0
+        errors.toString('UTF-8').contains('[OUTPUT]')
+
+        where:
+        mediaTypes << [[], ['application/yaml', 'application/yaml'], ['text/plain']]
+    }
+
     def 'directory command accepts generic multiple and empty finished artifacts in either option order'() {
         given:
         def directory = new File(temporary, 'output')
+        Logger logger = LoggerFactory.getLogger(RenderOutputPolicy) as Logger
+        Level previous = logger.level
+        def events = new ListAppender<ILoggingEvent>()
+        events.start()
+        logger.addAppender(events)
+        logger.level = Level.INFO
         def snapshot = new ArtifactSnapshot([
             new Artifact('nested/a.txt', 'text/plain', 'hello\r\n', []),
             new Artifact('values.json', 'application/json', '{"value":42}', [])], java.util.List.of())
@@ -27,6 +83,7 @@ class RenderOutputPolicySpec extends Specification {
         def code = run(['render', '.', '--output', directory.path, '--environment', 'test'] as String[],
             new PrintStream(output), new PrintStream(errors), { checkout, environment ->
                 assert environment == 'test'
+                assert events.list.empty
                 snapshot
             })
 
@@ -36,6 +93,7 @@ class RenderOutputPolicySpec extends Specification {
         errors.size() == 0
         new File(directory, 'nested/a.txt').getText('UTF-8') == 'hello\r\n'
         new File(directory, 'values.json').getText('UTF-8') == '{"value":42}'
+        events.list*.formattedMessage == ["Published 2 artifacts to ${directory.toPath().toRealPath()}".toString()]
 
         when:
         code = run(['render', '.', '--environment', 'test', '--output', directory.path] as String[],
@@ -46,6 +104,13 @@ class RenderOutputPolicySpec extends Specification {
         output.size() == 0
         directory.isDirectory()
         directory.list().length == 0
+        events.list.size() == 2
+        events.list.last().formattedMessage == "Published 0 artifacts to ${directory.toPath().toRealPath()}"
+
+        cleanup:
+        logger.detachAppender(events)
+        logger.level = previous
+        events.stop()
     }
 
     def 'command start clears stale staging before rendering and ordinary render failure leaves old output unchanged'() {

@@ -21,7 +21,7 @@ command declares its optional output override.
 @DSL
 @CliPolicy(shortAliases = CliSetting.ENABLED)
 class RenderInvocation extends TargetOperation {
-    /** Override the deployment's output directory. */
+    /** Output directory overriding render.output. Use '-' to force stdout. With neither setting, emit one YAML artifact on stdout. */
     @Validate({ it == null || !it.isBlank() })
     String output
 }
@@ -229,21 +229,47 @@ completes from its own Models and typed inputs. The deployment can supply a
 separate Fact assignment file for each stage. The runtime prepares the pair and
 checks the selected assignments before rendering.
 
-The CLI writes one completed YAML artifact to stdout when neither `--output` nor
-`render.output` is set. Both directory selections publish the completed artifact
-set. An explicit destination's parent must exist. A declared `render.output` is a
-checkout-relative base. ScHelm appends the selected stage and creates missing
-parent directories. Shared Operations inputs, reviewed locks
-and neighboring deployment publication paths are protected before rendering.
+### Render output
+
+An explicit `--output DIRECTORY` overrides `render.output` and publishes the
+completed artifact set at that exact directory. Relative arguments resolve from
+the process working directory, and the destination's parent must exist.
+`render.output` declares a checkout-relative base. ScHelm appends the selected
+stage and creates missing parent directories. The CLI writes one completed YAML
+artifact to stdout when neither destination is set. Use `--output -`, `-o -`
+or `--output=-` to select this same stdout path with a configured directory.
+Shared Operations inputs, reviewed locks and neighboring deployment publication
+paths are protected when rendering to a directory.
 See [independent Operations delivery](../../docs/contracts/independent-operations.md)
 and the [exit-status catalog](../../docs/reference/exit-status.md).
 
-For all named artifacts, select an output directory:
+Set the Worker deployment's output base in `schelm.yaml`.
+
+```yaml
+render:
+  output: published-status
+```
+
+Run the directory render, then select stdout explicitly.
 
 ```sh
-cd /path/to/gitops/order
-java -jar /path/to/schelm-cli.jar render . --environment test --output ./rendered
+schelm render ./worker -e test
+schelm render ./worker -e test --output -
 ```
+
+The first command leaves stdout empty and writes `application.yaml` under
+`worker/published-status/test/`. At the default level, stderr names deployment
+`acme-worker` and stage `test`, then reports `Published 1 artifact to` followed
+by the full destination path after publication succeeds. The second command
+writes those same YAML bytes to stdout and leaves the published directory intact.
+The [finished executable test](src/test/groovy/io/schelm/cli/CliContractExecutableSpec.groovy)
+“configured directory reports publication and explicit dash selects exact stdout”
+checks both commands.
+
+Use `schelm render ./worker -e test --output ./rendered` to publish the same
+artifacts directly to `./rendered`.
+
+### Diagnostics
 
 Options can interleave with the positional target after the verb. Scalar duplicates fail.
 `--help`/`-h` and `--version`/`-V` work at root and child without constructing
@@ -255,8 +281,11 @@ twice or more TRACE (`-vv` works). `-q`/`--quiet` selects ERROR and conflicts wi
 any verbose flag. Without these flags only, `SCHELM_VERBOSITY` accepts exactly
 lowercase `error`, `info`, `debug`, `trace`; empty, padded and other tokens fail
 with status 2. An argv selection bypasses that fallback. Absent fallback leaves
-the Schema default INFO. Quiet suppresses resolve success notices, never errors
-or requested YAML. Add `--stacktrace` / `-st` before or after the command for
+the Schema default INFO. Quiet suppresses render status and resolve success
+notices. Failure diagnostics and requested YAML remain available. Routine
+Hibernate Validator and logging provider startup and internal messages stay
+quiet at every level. Their warnings and errors follow the selected level.
+Add `--stacktrace` / `-st` before or after the command for
 technical exception details. Ordinary failures retain the original JVM messages,
 frames and causal/suppressed graph; credential-owned failures use bounded
 structural details without remote/JDK messages or ancestor cause copies. DEBUG/TRACE enable these automatically; INFO/ERROR do not. Quiet and stacktrace are independent, so
@@ -318,8 +347,6 @@ selected remote product; independently selected anonymous/local products get no
 credential header or read. Help/version and verified warm HTTP cache need no
 credential values. Rotation does not change reviewed pins or locks.
 
-Relative output paths resolve
-against the process working directory; the output parent must already exist.
 The output may be an ordinary child such as `checkout/rendered`. None of the
 publisher's planned destination, staging or backup paths may select the checkout
 itself, an ancestor containing it, or any part of its `.schelm` product
