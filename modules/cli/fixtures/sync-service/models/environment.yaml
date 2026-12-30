@@ -1,4 +1,4 @@
-# $schema: ../schemas/io.schelm.ops.OpsEnvironment.builder-body.schema.json
+# $schema: ../schemas/test/deployments/neutral-sync-service/io.schelm.ops.OpsEnvironment.builder-body.schema.json
 platform: {zone: west}
 messaging:
   bootstrapServers: kafka.neutral.svc:9093
