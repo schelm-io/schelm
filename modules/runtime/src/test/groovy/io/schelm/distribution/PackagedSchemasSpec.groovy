@@ -27,15 +27,19 @@ class PackagedSchemasSpec extends Specification {
     PackageResolver.Admission products(Map<String, byte[]> appResources = [:], Map<String, byte[]> opsResources = [:], Map changes = [:], boolean privateCopy = false) {
         def appEntries = ['example/App.class': [0, 1] as byte[], 'example/Inputs.class': [0, 1] as byte[], (prefix + root): rootBytes, (prefix + override): overrideBytes]
         appResources.each { key, value -> if (value == null) appEntries.remove(prefix + key); else appEntries[prefix + key] = value }
-        def opsEntries = ['example/Ops.class': [0, 1] as byte[], (prefix + ops): '{}'.bytes, (prefix + body): '{}'.bytes]
-        opsResources.each { key, value -> if (value == null) opsEntries.remove(prefix + key); else opsEntries[prefix + key] = value }
         def appChanges = ['roots.application.schemas': [root, override]] + changes
         def appMembers = ['lib/app.jar': PackageResolverSpec.jar(appEntries)]
         if (privateCopy) appMembers['lib/private.jar'] = PackageResolverSpec.jar(['private/library/Implementation.class': [0, 1] as byte[], (prefix + override): overrideBytes])
         def application = fixture.product('application', appChanges, appMembers)
-        def operator = fixture.product('operator', ['roots.environment.schemas': [ops, body]], ['lib/ops.jar': PackageResolverSpec.jar(opsEntries)])
-        admit(new PackageResolver.Selection('sample-app', '1.0', application.toString()),
-              new PackageResolver.Selection('sample-ops', '1.0', operator.toString()), PackageResolver.AdmissionAction.RESOLVE)
+        admit(new PackageResolver.Selection('sample-app', '1.0', application.toString()), operatorWithSchemas(opsResources),
+            PackageResolver.AdmissionAction.RESOLVE)
+    }
+
+    private PackageResolver.Selection operatorWithSchemas(Map<String, byte[]> resources) {
+        def entries = ['example/Ops.class': [0, 1] as byte[], (prefix + ops): '{}'.bytes, (prefix + body): '{}'.bytes]
+        resources.each { key, value -> if (value == null) entries.remove(prefix + key); else entries[prefix + key] = value }
+        def operator = fixture.product('operator', ['roots.environment.schemas': [ops, body]], ['lib/ops.jar': PackageResolverSpec.jar(entries)])
+        new PackageResolver.Selection('sample-ops', '1.0', operator.toString())
     }
 
     def 'export reads declared resources byte for byte without loading invalid Package classes or render Scripts'() {
@@ -51,6 +55,18 @@ class PackagedSchemasSpec extends Specification {
         exported.keySet().containsAll([ops, body, 'io.schelm.api.FactAssignments.builder-body.schema.json',
             'io.schelm.api.KafkaDeploymentInput.builder-body.schema.json'])
         products.application().product().jars().every { it.bytes == before[it.name] }
+    }
+
+    def 'an intrinsic Operations admission exports without Application schemas'() {
+        when:
+        def products = admit(null, operatorWithSchemas([:]), PackageResolver.AdmissionAction.RESOLVE)
+        def exported = PackagedSchemas.extract(products, [:]).artifacts()*.path()
+
+        then:
+        products.application() == null
+        exported.containsAll([ops, body, 'io.schelm.api.FactAssignments.builder-body.schema.json'])
+        !(root in exported)
+        !(override in exported)
     }
 
     def 'the Application declares its complete authoring root'() {

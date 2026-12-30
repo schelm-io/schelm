@@ -49,13 +49,15 @@ public final class PackagedSchemas {
         public String conflictingOwner() { return conflictingOwner; }
     }
 
+    /** Extract schemas from paired or intrinsic Operations admission. */
     public static ArtifactSnapshot extract(PackageResolver.Admission products, Map<String, byte[]> hostSchemas) {
         return extract(products, hostSchemas, false);
     }
 
     public static ArtifactSnapshot extract(PackageResolver.Admission products, Map<String, byte[]> hostSchemas,
                                            boolean includeOverlay) {
-        return export(products.application().product(), products.operator().product(), hostSchemas, includeOverlay).snapshot();
+        var application = products.application();
+        return export(application == null ? null : application.product(), products.operator().product(), hostSchemas, includeOverlay).snapshot();
     }
 
     public static ArtifactSnapshot extractOperations(PreparedProduct operator, Map<String, byte[]> hostSchemas,
