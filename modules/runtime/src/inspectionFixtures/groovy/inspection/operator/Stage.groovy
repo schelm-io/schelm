@@ -7,7 +7,9 @@ import com.blackbuild.klum.ast.Validate
 import inspection.contract.Endpoint
 import io.schelm.api.Environment
 import io.schelm.api.Fact
+import io.schelm.api.FactEntry
 import io.schelm.api.FactInventory
+import io.schelm.api.FactProvider
 import io.schelm.binding.Provides
 
 import static inspection.contract.Observation.record
@@ -19,8 +21,12 @@ class Stage extends Environment {
     FixedEndpoint duplicate
     PendingEndpoint pending
     AuthoredEndpoint authored
+    EndpointGroup endpoints
 
     @Validate void observeCompletion() { record('environment', this) }
+
+    @Override
+    protected Map<String, FactProvider> factGroups() { [endpoints: endpoints] }
 
     @Override
     FactInventory inspectFactInventory(String source) {
@@ -33,6 +39,20 @@ class Stage extends Environment {
     FactInventory factInventory(String source) {
         record('strict inventory', this)
         super.factInventory(source)
+    }
+}
+
+@DSL
+class EndpointGroup implements FactProvider {
+    String availableHandle
+    FixedEndpoint available
+    String pendingHandle
+    PendingEndpoint undecided
+
+    @Override
+    Iterable<FactEntry> factEntries() {
+        [FactEntry.model(availableHandle, available, ['available']),
+         FactEntry.model(pendingHandle, undecided, ['undecided'])]
     }
 }
 

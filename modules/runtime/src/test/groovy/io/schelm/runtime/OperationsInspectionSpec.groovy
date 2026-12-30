@@ -198,6 +198,39 @@ class OperationsInspectionSpec extends Specification {
         report.unverifiedAssignments()*.role() == ['extra']
     }
 
+    def 'long Fact handles join assignments, resolutions and pending evidence to the exact original'() {
+        given:
+        def admitted = admit()
+        String prefix = 'pg-' + ('x' * 512)
+        String available = prefix + '-available '
+        String pending = prefix + '-pending\t\u200b'
+        def yaml = new Yaml()
+        environment.text = yaml.dump([zone: 'local', endpoints: [
+            availableHandle: available, available: [host: 'available.test'],
+            pendingHandle: pending, undecided: [host: 'pending.test']
+        ]])
+        assignment = source('assignments/test.yaml', yaml.dump([roles: [database: available, extra: pending]]))
+
+        when:
+        def report = inspect(admitted)
+        def selection = roles(report).database
+        def waiting = report.inventory().pending().first()
+        def originals = report.inventory().facts().collectEntries { [(it.handle()): it] }
+
+        then:
+        report.assessment() == PARTIAL
+        originals.keySet() == [available, pending] as Set
+        selection.status().name() == 'SATISFIED'
+        selection.assignment().handle() == available
+        selection.resolution().assignment().handle() == available
+        selection.resolution().handle() == available
+        originals[selection.resolution().handle()].aliases()*.key().toSet() == ['inventory.primary', 'inventory.alias'] as Set
+        waiting.handle() == pending
+        originals[waiting.handle()].concreteType().name() == 'inspection.operator.PendingEndpoint'
+        report.unverifiedAssignments().first().assignment().handle() == pending
+        !events*.phase().contains('computed publication')
+    }
+
     def 'an authored description warning leaves a completed zero-declaration scope satisfied'() {
         given:
         def admitted = admit([mode: 'trivial'], true)

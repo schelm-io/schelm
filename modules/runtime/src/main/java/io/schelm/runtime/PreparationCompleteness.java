@@ -27,7 +27,10 @@ import java.util.function.Consumer;
 
 import static io.schelm.runtime.PreparationDocumentation.text;
 
-/** Callable evidence for one admitted selected preparation scope. */
+/**
+ * Callable evidence for one admitted selected preparation scope.
+ * Handles and binding addresses are exact identifiers in the structured evidence.
+ */
 public final class PreparationCompleteness {
     public enum Status { SATISFIED, MISSING, INCOMPATIBLE, CONFLICTING, PENDING }
     public enum InventoryStatus { COMPLETE, CONFLICTING, INVALID, PENDING }
@@ -248,7 +251,7 @@ public final class PreparationCompleteness {
             }
         }
         String source = origin(values.known(view.source()));
-        String evaluatedKey = required.selector() == null ? null : text(key);
+        String evaluatedKey = required.selector() == null ? null : key;
         if (bindings == null || (assignment == null && key == null) || inventory.getVisibilityPending())
             return new Binding(declaration, Status.PENDING, source, evaluatedKey, assignment, null);
 
@@ -286,7 +289,7 @@ public final class PreparationCompleteness {
     }
 
     private static Assignment assignment(String handle, String origin, String role) {
-        return new Assignment(text(handle), text(origin), "/roles/" + role);
+        return new Assignment(handle, text(origin), "/roles/" + role);
     }
 
     private static Inventory inventory(PreparedProduct operator, FactInventory inventory, ClassLoader loader, List<Problem> problems) {
@@ -303,18 +306,18 @@ public final class PreparationCompleteness {
         var facts = new ArrayList<InventoryFact>();
         inventory.getFacts().forEach((handle, fact) -> {
             var aliases = inventory.publications(handle).stream().map(publication ->
-                    new Alias(type(publication.key().type(), null, operator), text(publication.key().name()), text(publication.origin())))
+                    new Alias(type(publication.key().type(), null, operator), publication.key().name(), text(publication.origin())))
                     .toList();
             var contracts = inventory.contracts(handle).stream().map(contract -> type(contract, null, operator))
                     .sorted(java.util.Comparator.comparing(Type::name)).toList();
-            facts.add(new InventoryFact(text(handle), type(fact.getClass(), null, operator),
+            facts.add(new InventoryFact(handle, type(fact.getClass(), null, operator),
                     text(inventory.origin(handle)), text(inventory.replacedOrigin(handle)), text(inventory.replacementDeclaration(handle)),
                     description(fact, handle, problems), contracts, aliases));
         });
-        var pending = inventory.getPending().stream().map(publication -> new PendingPublication(text(publication.handle()),
-                type(publication.contract(), null, operator), text(publication.key()), text(publication.origin()), publication.effective())).toList();
+        var pending = inventory.getPending().stream().map(publication -> new PendingPublication(publication.handle(),
+                type(publication.contract(), null, operator), publication.key(), text(publication.origin()), publication.effective())).toList();
         var conflicts = inventory.getConflicts().stream().map(conflict -> new Conflict(type(conflict.key().type(), null, operator),
-                text(conflict.key().name()), text(conflict.firstOrigin()), text(conflict.secondOrigin()), conflict.effective())).toList();
+                conflict.key().name(), text(conflict.firstOrigin()), text(conflict.secondOrigin()), conflict.effective())).toList();
         var status = !conflicts.isEmpty() ? InventoryStatus.CONFLICTING : inventory.getVisibilityPending() || !pending.isEmpty()
                 ? InventoryStatus.PENDING : InventoryStatus.COMPLETE;
         return new Inventory(packageId(operator), status, inventory.getVisibilityPending(), List.copyOf(facts), pending, conflicts);
@@ -350,19 +353,19 @@ public final class PreparationCompleteness {
     }
 
     private static Resolution resolution(FactBindings.DeclaredFact selected) {
-        var assignment = selected.assignmentMember() == null ? null : new Assignment(text(selected.handle()),
+        var assignment = selected.assignmentMember() == null ? null : new Assignment(selected.handle(),
                 text(selected.assignmentSource()), selected.assignmentMember());
-        return new Resolution(assignment == null ? Mode.NAMED : Mode.ASSIGNMENT, text(selected.handle()),
-                text(selected.key()), assignment == null ? text(selected.origin()) : null,
+        return new Resolution(assignment == null ? Mode.NAMED : Mode.ASSIGNMENT, selected.handle(),
+                selected.key(), assignment == null ? text(selected.origin()) : null,
                 text(selected.factOrigin()), text(selected.replacedOrigin()), text(selected.replacementDeclaration()),
-                selected.aliases().stream().map(PreparationDocumentation::text).toList(), assignment);
+                selected.aliases(), assignment);
     }
 
     private static Selector selector(SelectedPreparation.Requirement input) {
         var authored = input.declaration().getAnnotation(Requires.class);
-        if (input.selector() != null) return new Selector(SelectorKind.MODEL_PROPERTY, text(authored.from()));
+        if (input.selector() != null) return new Selector(SelectorKind.MODEL_PROPERTY, authored.from());
         return new Selector(authored.value().equals(BindingNames.DEFAULT_NAME)
-                ? SelectorKind.TYPE_DEFAULT : SelectorKind.FIXED, text(input.key()));
+                ? SelectorKind.TYPE_DEFAULT : SelectorKind.FIXED, input.key());
     }
 
     private static InputId inputId(PreparedProduct application, PreparedProduct operator, SelectedPreparation.Occurrence view, int position) {
@@ -409,11 +412,11 @@ public final class PreparationCompleteness {
     }
 
     private static Member member(PreparedProduct product, String name) {
-        return product == null ? null : new Member(text(name), product.memberDigests().get(name));
+        return product == null ? null : new Member(name, product.memberDigests().get(name));
     }
 
     private static PackageId packageId(PreparedProduct product) {
-        return product == null ? null : new PackageId(text(product.descriptor().id()), text(product.descriptor().version()),
+        return product == null ? null : new PackageId(product.descriptor().id(), product.descriptor().version(),
                 product.archiveSha256(), product.memberDigests().get("package.yaml"));
     }
 
