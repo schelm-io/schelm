@@ -49,7 +49,10 @@ tasks.named('generateKlumJsonSchema') {
         def schemaFile = schemaDirectory.file('io.schelm.cli.GitOpsRepository.schema.json').get().asFile
         def schema = new groovy.json.JsonSlurper().parse(schemaFile)
         def body = java.net.URI.create(schema.'$ref').fragment.substring('/$defs/'.length())
-        Map entry = ['$ref': 'io.schelm.cli.ApplicationOperationsGrant.schema.json']
+        def grantFile = schemaDirectory.file('io.schelm.cli.ApplicationOperationsGrant.schema.json').get().asFile
+        def grant = new groovy.json.JsonSlurper().parse(grantFile)
+        schema.'$defs'.putAll(grant.'$defs')
+        Map entry = ['$ref': grant.'$ref']
         3.times {
             entry = [type: 'object', propertyNames: [pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'], additionalProperties: entry]
         }
@@ -62,6 +65,7 @@ tasks.named('jar') {
     dependsOn tasks.named('generateKlumJsonSchema')
     from(klumSchema.jsonSchema.outputDirectory) {
         include '*.schema.json'
+        exclude 'io.schelm.cli.ApplicationOperationsGrant.schema.json'
         into 'META-INF/schelm/json-schema'
     }
 }

@@ -89,9 +89,6 @@ final class OperationsFilePlan {
             for (var fragment : deployment.applicationOperations().fragments()) {
                 var declaration = fragments.get(fragment.alias());
                 Path path = fragment.source().toPath();
-                if (!declaration.getRole().equals("fact"))
-                    throw new OperationsSourceFailure(deployment.checkout().relativize(path).toFile(), "path",
-                            "Application Operations fragments require a routed single Fact root: " + fragment.alias());
                 selected.add(path);
                 schemas.put(path, new Payload(declaration, declaration.authoringSchema()));
                 stage.add(fragment);

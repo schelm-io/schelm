@@ -88,8 +88,7 @@ public final class SchemaExportService {
 
     private static Map<String, byte[]> hostSchemas() {
         var schemas = new TreeMap<String, byte[]>();
-        for (var schema : List.of(GitOpsRepository.class, GitOpsDescriptor.class, OperationsProject.class,
-                ApplicationOperationsGrant.class)) {
+        for (var schema : List.of(GitOpsRepository.class, GitOpsDescriptor.class, OperationsProject.class)) {
             String name = schema.getName() + ".schema.json";
             schemas.put(name, PackagedSchemas.trusted(schema, name));
         }

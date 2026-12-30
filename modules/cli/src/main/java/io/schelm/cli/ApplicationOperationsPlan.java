@@ -2,6 +2,8 @@
 package io.schelm.cli;
 
 import io.schelm.api.ModelFileLoader;
+import io.schelm.distribution.PreparedProduct;
+import io.schelm.runtime.OperationsSourceFailure;
 import io.schelm.runtime.OperationsSources;
 
 import java.io.IOException;
@@ -13,6 +15,16 @@ import java.util.List;
 
 /** Approved application-owned sources in one deployment and stage. */
 record ApplicationOperationsPlan(List<OperationsSources.Fragment> fragments, Path assignment) {
+    void verifyRoots(Path checkout, PreparedProduct operator) {
+        var roots = operator.descriptor().schema().getRoots().getFragments();
+        for (var fragment : fragments) {
+            var root = roots.get(fragment.alias());
+            if (root == null || !root.getRole().equals("fact"))
+                throw new OperationsSourceFailure(checkout.relativize(fragment.source().toPath()).toFile(), "path",
+                        "Application Operations fragments require a routed single Fact root: " + fragment.alias());
+        }
+    }
+
     static ApplicationOperationsPlan select(CheckoutRepository repository, CheckoutRepository.Deployment deployment,
                                             GitOpsDescriptor descriptor, OperationsProject project, String stage)
             throws IOException {

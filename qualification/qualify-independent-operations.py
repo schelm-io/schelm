@@ -15,7 +15,6 @@ from zipfile import ZipFile
 
 import yaml
 from jsonschema import Draft4Validator, Draft202012Validator
-from referencing import Registry, Resource
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1064,6 +1063,16 @@ def exercise_mixed_custom_operator(args, cli, control, render_environment):
         descriptor["operationsChanges"]["test"]["fragments"][0]["path"] = file
         write_yaml(checkout / file, dict(host="wrong.internal"))
         write_yaml(path, descriptor)
+        if status == 4:
+            pin = checkout / "locks/test/deployments/orders.lock"
+            original = pin.read_bytes()
+            pin.unlink()
+            try:
+                run(args, "mixed-custom-group-pin", cli, "resolve", *orders, "-e", "test", "--write-lock",
+                    expected=status, contains=tokens)
+                assert not pin.exists()
+            finally:
+                pin.write_bytes(original)
         run(args, "mixed-custom-" + Path(file).stem, cli, "render", *orders, "-e", "test", expected=status,
             contains=tokens, environment=environment)
         assert read_tree(published) == prior
@@ -1429,7 +1438,7 @@ def exercise_stock_records(args, cli):
 
 
 def exercise_stage_branches(args, cli, application, patch, operator):
-    """Promote one topic into three stage-owned local Git branches."""
+    """Execute docs/contracts/independent-operations.md#promoting-one-application-patch-through-stage-branches."""
     checkout = args.output / "stage-checkout"
     checkout.mkdir()
     app_descriptor = "workloads/orders/deployment.yaml"
@@ -1482,11 +1491,11 @@ def exercise_stage_branches(args, cli, application, patch, operator):
         return run(args, "stage-" + label, cli, *command, "--checkout", checkout, "--deployment", "orders",
                    *(("-e", stage) if stage else ()), **options)
 
-    def render(label, stage, version, **options):
+    def render(label, output_stage, version, **options):
         invoke(label, "render", **options)
-        manifest = yaml.safe_load((out / stage / "application.yaml").read_text())
+        manifest = yaml.safe_load((out / output_stage / "application.yaml").read_text())
         assert manifest["metadata"]["annotations"]["schelm.io/package-version"] == version
-        assert manifest["data"] == dict(archiveHost="archive.internal", primaryHost=f"primary.{stage}.internal")
+        assert manifest["data"] == dict(archiveHost="archive.internal", primaryHost=f"primary.{output_stage}.internal")
         return manifest["data"]["primaryHost"]
 
     select_archive(STOCK_ORDERS_VERSION, application)
@@ -1515,6 +1524,9 @@ def exercise_stage_branches(args, cli, application, patch, operator):
     receipts = {}
     for stage, branch in stage_branches.items():
         git(f"{stage}-switch", "switch", branch)
+        if stage == "prod":
+            branch = "candidate/orders-production"
+            git("production-candidate", "switch", "-c", branch)
         git(f"{stage}-merge", "merge", "--no-ff", "--no-edit", "promote/orders-patch")
         assert all(git(f"{stage}-{Path(name).stem}", "rev-parse", f"HEAD:{name}") == blob for name, blob in promoted.items())
         assert not git(f"{stage}-policy-diff", "diff", "HEAD^1", "HEAD", "--", "schelm-repo.yaml", "ops")
@@ -1532,10 +1544,14 @@ def exercise_stage_branches(args, cli, application, patch, operator):
             assert ops_lock.read_bytes() == operator_pin
             assert f"application.sha256={archive_digest}" in app_lock.read_text()
             assert git("production-pin-diff", "diff", "--name-only") == "locks/prod/deployments/orders.lock"
+            git("production-pin-commit", "commit", "-am", "Review Orders patch Application pin")
         else:
             invoke(stage + "-wrong-assertion", "resolve", stage="prod", expected=3, contains=("conflicts with activeStage",))
             invoke(stage + "-resolve", "resolve", stage=stage)
             assert not (checkout / "locks" / stage).exists()
+        if stage in ("test", "prod"):
+            validated = yaml.safe_load(invoke(stage + "-validate", "ops", "validate", stage=stage))
+            assert validated["stage"] == stage and f"preferred-{stage}" in validated["factKeys"]
         invoke(stage + "-ops-schemas", "ops", "schemas", stage=stage)
         invoke(stage + "-schemas", "schemas", stage=stage)
         editor = invoke(stage + "-editor", "ops", "ide", "--editor", "vscode", stage=stage).decode()
@@ -1550,7 +1566,8 @@ def exercise_stage_branches(args, cli, application, patch, operator):
         parked = release_source.with_suffix(".offline")
         release_source.rename(parked)
         try:
-            endpoint = render(stage + "-cache-replay", stage, STOCK_ORDERS_PATCH)
+            endpoint = render(stage + "-cache-replay", stage, STOCK_ORDERS_PATCH, stage=stage)
+            assert render(stage + "-implicit-stage", stage, STOCK_ORDERS_PATCH) == endpoint
         finally:
             parked.rename(release_source)
         cached = checkout / ".schelm/packages" / archive_digest / "product.zip"
@@ -1563,6 +1580,7 @@ def exercise_stage_branches(args, cli, application, patch, operator):
 
 
 def exercise_mixed_stock(args, cli, control):
+    """Execute docs/contracts/independent-operations.md#granting-application-operations-changes."""
     checkout = args.output / "mixed-operations"
     shutil.copytree(control, checkout, ignore=shutil.ignore_patterns(".git", ".schelm", "locks", "published", "schemas", "ops-schemas"))
     policy_path = checkout / "schelm-repo.yaml"
@@ -1606,12 +1624,9 @@ def exercise_mixed_stock(args, cli, control):
     files = yaml.safe_load((output / "associations.yaml").read_text())["files"]
     assert files[file] == files[replacement] == "io.schelm.ops.ReferencePostgres.schema.json"
     assert files[assignments] == "io.schelm.api.FactAssignments.builder-body.schema.json"
-    host = output / files["schelm-repo.yaml"]
-    packaged = Registry().with_resources((path.as_uri(), Resource.from_contents(json.loads(path.read_text())))
-                                         for path in output.glob("io.schelm.cli.*.schema.json"))
-    validator = Draft202012Validator({"$ref": host.as_uri()}, registry=packaged)
+    validator = Draft202012Validator(json.loads((output / files["schelm-repo.yaml"]).read_text()))
     validator.validate(policy)
-    assert not validator.is_valid(copy.deepcopy(policy) | {
+    assert not validator.is_valid(policy | {
         "applicationOperations": {"shared": {"orders": {"test": dict(grant, additions="yes")}}},
     })
     Draft202012Validator(json.loads((output / files["workloads/orders/deployment.yaml"]).read_text())).validate(deployment)
@@ -1635,6 +1650,14 @@ def exercise_mixed_stock(args, cli, control):
     moved["deployments"]["orders"]["operationsContext"] = "alternate"
     denied("context-denied", moved, "addition of orders-dedicated denied", "applicationOperations.alternate.orders.test")
     write_yaml(policy_path, policy)
+    invalid = copy.deepcopy(deployment)
+    invalid["operationsChanges"]["test"]["fragments"][0]["path"] = "../invalid.database.yaml"
+    write_yaml(deployment_path, invalid)
+    invoke("standalone-schema-publication", "ops", "schemas", target=("--operations", "shared"))
+    standalone_output = checkout / "ops-schemas/test/operations/shared/associations.yaml"
+    assert file not in yaml.safe_load(standalone_output.read_text())["files"]
+    invoke("standalone-pin-write", "resolve", "--write-lock", target=("--operations", "shared"))
+    write_yaml(deployment_path, deployment)
 
     metadata_package = project(args, "tenant-metadata", "1.0", """package records.apps
 import com.blackbuild.klum.ast.DSL

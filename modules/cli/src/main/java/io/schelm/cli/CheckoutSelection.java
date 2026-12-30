@@ -146,7 +146,12 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         OperationsFilePlan.requireDistinct(selected);
         return PackageResolver.admit(checkout(), stageName(), lockMode() == LockMode.REQUIRED
                         ? PackageResolver.LockPolicy.REQUIRED : PackageResolver.LockPolicy.OPTIONAL,
-                app, ops, action, authentication, beforeWrite);
+                app, ops, action, authentication, beforeWrite,
+                applicationOperations.fragments().isEmpty() ? null : operator -> GitOpsRenderer.stage(
+                        OperationFailure.Stage.MODEL_SOURCES, () -> {
+                            applicationOperations.verifyRoots(checkout(), operator);
+                            return null;
+                        }));
     }
 
     PackageResolver.Admission cached() throws IOException {
@@ -223,14 +228,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         paths.add(local(models.getApplication()));
         for (var value : models.getInputs().values()) paths.add(local(value));
         for (var value : registered.assignments().values()) paths.add(local(value));
-        for (var changes : model.getOperationsChanges().values()) {
-            if (changes.getAssignments() != null) paths.add(local(changes.getAssignments()));
-            for (var fragment : changes.getFragments()) {
-                Path path = local(fragment.getPath());
-                if (!(publication == Publication.TEMPLATE && registered.equals(registration) && path.equals(destination)))
-                    paths.add(path);
-            }
-        }
+        if (publication == Publication.TEMPLATE && registered.equals(registration))
+            protectMixedAssignments(paths, registered, model);
         addPackageSource(paths, model.getApplicationPackage(), model.getRepository());
         if (model.getRender() != null && model.getRender().getInputs() != null)
             paths.add(local(model.getRender().getInputs()));
@@ -241,6 +240,22 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             if (output != null && !(publication == Publication.RENDER_BASE && registered.equals(registration)))
                 addPublication(paths, output, destination,
                         publication == Publication.RENDER && registered.equals(registration) && stageName().equals(name));
+        }
+    }
+
+    private void protectMixedAssignments(List<Path> paths, CheckoutRepository.Deployment registered,
+                                         GitOpsDescriptor model) {
+        // All other publications already reserve the entire grant directory.
+        for (var changes : model.getOperationsChanges().values()) {
+            var scope = new ApplicationOperationsPolicy.Scope(registered.context(), registered.id(), changes.getStage());
+            var grant = repository.grants.get(scope);
+            if (grant == null || !grant.assignments() || changes.getAssignments() == null) continue;
+            try {
+                Path file = local(changes.getAssignments());
+                if (file.startsWith(grant.root())) paths.add(file);
+            } catch (IOException | IllegalArgumentException ignored) {
+                // This other stage cannot admit the path.
+            }
         }
     }
 

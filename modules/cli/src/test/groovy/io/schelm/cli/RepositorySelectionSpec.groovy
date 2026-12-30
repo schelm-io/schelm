@@ -407,6 +407,46 @@ class RepositorySelectionSpec extends Specification {
         nested.cause.cause.message.contains('crosses a nested Git checkout')
     }
 
+    def 'a grant root cannot overlap Operations inputs or another deployment grant'() {
+        given:
+        catalog(['orders', 'billing'], ['central'], [applicationOperations: [central: [
+                orders: [test: [sourceRoot: ordersRoot]], billing: [test: [sourceRoot: 'workloads/orders/grant/child']]
+        ]]])
+
+        when:
+        select(deployment: 'orders')
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.cause.message.contains(reason)
+
+        where:
+        ordersRoot                  | reason
+        'ops/central/contributions' | 'overlaps protected checkout path ops/central'
+        'workloads/orders/grant'    | 'overlaps applicationOperations.central.'
+    }
+
+    def 'a deployment cannot publish over its mixed input directory'() {
+        given:
+        mixed([additions: true])
+        def input = 'workloads/orders/ops-inputs/reviewed.database.yaml'
+        file(input, [host: 'reviewed'])
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: [
+                fragments: [[path: input, key: 'reviewed']]
+        ]]])
+        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+
+        when:
+        GitOpsRenderer.renderTo(request, 'workloads/orders/ops-inputs', new PrintWriter(new StringWriter()),
+                new RenderOutputPolicy())
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        Files.readString(root.resolve(input)).contains('reviewed')
+        Files.notExists(root.resolve('.schelm'))
+    }
+
     private static Map mixedFragment(boolean replacement = false) {
         [path: 'workloads/orders/ops-inputs/archive.database.yaml', key: 'pg-archive'] +
                 (replacement ? [replaces: ['pg-archive']] : [:])

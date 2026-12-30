@@ -44,6 +44,11 @@ public final class PackageResolver {
         void verify() throws IOException;
     }
 
+    @FunctionalInterface
+    public interface OperatorCheck {
+        void verify(PreparedProduct product);
+    }
+
     /**
      * Admit the selected scope using its independent proofs. Only WRITE_LOCK can replace or create
      * an owned pin: the Application for a pair, or the Operator for intrinsic Operations.
@@ -57,6 +62,20 @@ public final class PackageResolver {
     static Admission admit(Path checkout, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
                            AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite,
                            Duration deadline) {
+        return admit(checkout, stage, policy, application, operator, action, authentication, beforeWrite, deadline, null);
+    }
+
+    /** Apply a caller's Operator metadata check before publishing selection evidence or a pin. */
+    public static Admission admit(Path checkout, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
+                                  AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite,
+                                  OperatorCheck checkOperator) {
+        return admit(checkout, stage, policy, application, operator, action, authentication, beforeWrite,
+                Duration.ofSeconds(60), checkOperator);
+    }
+
+    private static Admission admit(Path checkout, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
+                                   AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite,
+                                   Duration deadline, OperatorCheck checkOperator) {
         if (operator.profile() == null || operator.profile().isBlank()
                 || application != null && (application.profile() != null || application.path().equals(operator.path())))
             throw new IllegalArgumentException("Admission requires distinct Package pins and an Operator profile");
@@ -70,9 +89,9 @@ public final class PackageResolver {
             authentication.requireSelected(appSource == null ? new URI[]{opsSource.source()} : new URI[]{appSource.source(), opsSource.source()});
         try {
             if (action == AdmissionAction.REPLAY)
-                return admitScope(root, stage, policy, appSource, opsSource, action, null, null, deadline);
+                return admitScope(root, stage, policy, appSource, opsSource, action, null, null, deadline, checkOperator);
             return PackageAdmissionFiles.withWriter(root,
-                    () -> admitScope(root, stage, policy, appSource, opsSource, action, authentication, beforeWrite, deadline));
+                    () -> admitScope(root, stage, policy, appSource, opsSource, action, authentication, beforeWrite, deadline, checkOperator));
         } catch (IOException failure) {
             throw new PackageVerificationException("Cannot verify or publish Package evidence for stage " + safe(stage), failure);
         }
@@ -82,7 +101,7 @@ public final class PackageResolver {
 
     private static Admission admitScope(Path root, String stage, LockPolicy policy, LocatedPin application, LocatedPin operator,
                                         AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite,
-                                        Duration deadline) throws IOException {
+                                        Duration deadline, OperatorCheck checkOperator) throws IOException {
         boolean paired = application != null;
         boolean write = action == AdmissionAction.WRITE_LOCK;
         boolean retrieve = action != AdmissionAction.REPLAY;
@@ -93,6 +112,7 @@ public final class PackageResolver {
         Product appProduct = paired ? admitProduct(root, app, application.source(), index, budget, retrieve, deadline, authentication) : null;
         Product opsProduct = admitProduct(root, ops, operator.source(), index, budget, retrieve, deadline, authentication);
         validateScope(appProduct, opsProduct);
+        if (checkOperator != null) checkOperator.verify(opsProduct.prepared());
 
         if (retrieve && Thread.currentThread().isInterrupted())
             throw new java.util.concurrent.CancellationException("Invocation interrupted before publishing Package evidence");
