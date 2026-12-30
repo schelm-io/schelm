@@ -304,7 +304,7 @@ class RepositorySelectionSpec extends Specification {
 
         then:
         def duplicate = thrown(OperationFailure)
-        duplicate.cause.message.contains('Invalid configuration schelm-repo.yaml')
+        duplicate.cause.advice().contains('schelm-repo.yaml: expected a YAML mapping')
 
         when:
         file('schelm-repo.yaml', [stages: [test: [production: false]], unknown: true])
@@ -312,7 +312,7 @@ class RepositorySelectionSpec extends Specification {
 
         then:
         def unknown = thrown(OperationFailure)
-        unknown.cause.message.contains('Invalid configuration schelm-repo.yaml')
+        unknown.cause.advice().contains('schelm-repo.yaml: unknown member under <root>')
     }
 
     def 'an Operations source must be in the registered source root even if it is in the same checkout'() {
@@ -368,7 +368,7 @@ class RepositorySelectionSpec extends Specification {
 
         then:
         def failure10 = thrown(OperationFailure)
-        failure10.cause.message.contains('Invalid configuration')
+        failure10.cause.advice().contains('Production requires a lock')
     }
 
     def 'nearest linked worktree marker wins and a target cannot cross nested Git scope'() {
@@ -394,7 +394,7 @@ class RepositorySelectionSpec extends Specification {
         then:
         def missing = thrown(OperationFailure)
         missing.cause.advice().contains('schelm-repo.yaml')
-        missing.cause.cause.cause.message.contains('nested/schelm-repo.yaml')
+        missing.cause.cause.message.contains('nested/schelm-repo.yaml')
 
         when:
         deployment('orders', 'workloads/orders/descriptor.yaml', [models: [application: 'workloads/orders/nested/app.yaml']])

@@ -74,7 +74,9 @@ public final class FailureDiagnostic {
         // Keep bounded, typed phase facts. Unknown messages/codes are deliberately not projected.
         var visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         Throwable current = failure;
+        boolean hostConfiguration = false;
         for (int depth = 0; current != null && depth < 12 && visited.add(current); depth++, current = current.getCause()) {
+            if (current instanceof DescriptorProblem) hostConfiguration = true;
             if (current instanceof CheckoutProblem problem)
                 err.println("schelm: " + identifier(problem.getMessage(), 512));
             if (current instanceof WorkbenchProblem problem)
@@ -146,7 +148,8 @@ public final class FailureDiagnostic {
                         + "; Package=" + identifier(origin.packageId()) + "; preparer=" + identifier(origin.preparer())
                         + "; relationship=" + identifier(origin.relationship()));
             }
-            if (current instanceof io.schelm.api.StructuredInputProblem input)
+            // DescriptorDiagnostics has already projected the safe location. Its parser pointer can contain authored keys.
+            if (!hostConfiguration && current instanceof io.schelm.api.StructuredInputProblem input)
                 err.println("schelm: parser source=" + identifier(input.source()) + "; pointer=" + identifier(input.pointer())
                         + "; line=" + input.line() + "; column=" + input.column());
             if (current instanceof io.schelm.distribution.CredentialFailure credential)

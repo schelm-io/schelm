@@ -1176,9 +1176,6 @@ def exercise_workbench(args, cli, control, test_associations, prod_associations,
         reject("template-" + label, "template", ["-e", "test"], 3, "OUTPUT_PROTECTION")
         assert not (checkout / destination).exists()
     write_yaml(project_path, project)
-    initialized = run(args, "workbench-init", cli, "ops", "init", "--checkout", checkout, *orders, "-e", "test",
-                      environment=authoring)
-    assert initialized == b"Selected Operations project ops.schelm.yaml\n"
     conventional = copy.deepcopy(project)
     conventional.update(shared=[], routes=[], stages={
         "test": {"environment": "environments/test.yaml"},

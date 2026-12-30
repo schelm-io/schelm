@@ -142,7 +142,7 @@ class RenderInvocation extends TargetOperation {
 /** Validate or author Operations from the selected deployment or Operations context. */
 @DSL
 class OpsInvocation extends CheckoutOperation {
-    /** Select validate, init, template, schemas or ide. */
+    /** Select validate, template, schemas or ide. */
     @CliSyntax(position = 0)
     @Struct.Required @Required
     OpsAction action
@@ -168,7 +168,6 @@ class OpsInvocation extends CheckoutOperation {
 
 enum OpsAction {
     @Struct.Name('validate') VALIDATE,
-    @Struct.Name('init') INIT,
     @Struct.Name('template') TEMPLATE,
     @Struct.Name('schemas') SCHEMAS,
     @Struct.Name('ide') IDE

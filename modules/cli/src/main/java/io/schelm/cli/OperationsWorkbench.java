@@ -2,7 +2,6 @@
 package io.schelm.cli;
 
 import io.schelm.cli.invocation.OpsInvocation;
-import io.schelm.cli.invocation.OpsAction;
 import io.schelm.distribution.PackagedSchemas;
 import io.schelm.distribution.PreparedProduct;
 import io.schelm.runtime.OperationsModels;
@@ -17,7 +16,7 @@ import java.util.LinkedHashMap;
 
 final class OperationsWorkbench {
     void execute(OpsInvocation request, PrintWriter out) throws IOException {
-        var deployment = CheckoutRepository.select(GitOpsTarget.from(request), request.getAction() != OpsAction.INIT);
+        var deployment = CheckoutRepository.select(GitOpsTarget.from(request), true);
         Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> deployment.local(request.getFile()));
         var operator = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cachedOperator);
@@ -39,10 +38,6 @@ final class OperationsWorkbench {
                 result.put("operatorProfile", deployment.context().profile());
                 result.put("factKeys", facts);
                 out.print(ManifestYaml.dump(result));
-            }
-            case INIT -> {
-                schemas.operations(deployment, operator, plan);
-                out.println("Selected Operations project " + SchemaExportService.relative(deployment, deployment.projectFile()));
             }
             case TEMPLATE -> template(file, deployment, operator, plan, out);
             case SCHEMAS -> schemas.publishOperations(deployment, schemas.operations(deployment, operator, plan));

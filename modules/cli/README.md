@@ -518,7 +518,6 @@ selected. Run `template` when the selected Environment YAML is missing.
 Populate the generated outline before validation.
 
 ```sh
-schelm ops init ./gitops -e prod
 schelm ops template ./gitops -e prod
 schelm ops validate ./gitops -e prod
 schelm ops schemas ./gitops -e prod
@@ -536,8 +535,6 @@ specification](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy).
   under `factKeys`. The executable Order example reports `auditDatabase`,
   `database`, `messaging`, `network` and `vault`. Application inputs, role assignments,
   joint preparation and renderer output are outside this result.
-- **Init** reports the standalone project registered for the selected deployment
-  after checking its admitted schemas.
 - **Template** creates one **missing** YAML Model with a schema-derived field
   outline and an empty mapping. It defaults to the stage's Environment. To
   create a listed group, keyed Fact body or partial overlay instead, pass

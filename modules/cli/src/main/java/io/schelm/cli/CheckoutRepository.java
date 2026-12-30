@@ -27,7 +27,7 @@ final class CheckoutRepository {
     private CheckoutRepository(CheckoutPaths paths) throws IOException {
         this.paths = paths;
         source = paths.root().resolve(CheckoutPaths.CONFIG);
-        var config = read(source, (values, name) -> GitOpsRepository.Create.FromStruct(values, name));
+        var config = read(source, GitOpsRepository.class, (values, name) -> GitOpsRepository.Create.FromStruct(values, name));
         policy = config.model();
         lockDirectory = paths.local(policy.getLockDirectory());
         if (lockDirectory.equals(paths.root()))
@@ -180,38 +180,26 @@ final class CheckoutRepository {
     }
 
     GitOpsDescriptor readDeployment(Path descriptor) throws IOException {
-        var model = read(descriptor, (values, name) -> GitOpsDescriptor.Create.FromStruct(values, name)).model();
+        var model = read(descriptor, GitOpsDescriptor.class, (values, name) -> GitOpsDescriptor.Create.FromStruct(values, name)).model();
         if (!GitOpsRepository.validName(model.getDeploymentId()))
             throw new CheckoutProblem("Invalid deploymentId: " + descriptor);
         return model;
     }
 
     Authored<OperationsProject> readProject(Operations context) throws IOException {
-        return read(context.project(), (values, name) -> OperationsProject.Create.FromStruct(values, name));
+        return read(context.project(), OperationsProject.class, (values, name) -> OperationsProject.Create.FromStruct(values, name));
     }
 
     record Authored<T>(T model, Map<?, ?> input) {}
 
-    private <T> Authored<T> read(Path file, BiFunction<Map<?, ?>, String, T> factory) throws IOException {
+    private <T> Authored<T> read(Path file, Class<T> schema, BiFunction<Map<?, ?>, String, T> factory) throws IOException {
         paths.ownPath(file);
         Map<?, ?> input = null;
         try {
             input = ModelFileLoader.readYaml(CheckoutPaths.requireInput(file));
             return new Authored<>(factory.apply(input, file.toString()), input);
         } catch (Exception | LinkageError | AssertionError failure) {
-            if (file.equals(source) || operationsFile(file)) {
-                if (!Files.isRegularFile(file) || !Files.isReadable(file)) {
-                    String document = file.equals(source) ? CheckoutPaths.CONFIG : "Registered Operations project";
-                    throw new DescriptorProblem(document, List.of("file is missing or unreadable"), true,
-                            new CheckoutProblem("Cannot read " + paths.root().relativize(file), failure));
-                }
-                throw new CheckoutProblem("Invalid configuration " + paths.root().relativize(file), failure);
-            }
-            throw DescriptorDiagnostics.describe(file.toFile(), paths.root().relativize(file).toString(), input, failure);
+            throw DescriptorDiagnostics.describe(schema, file.toFile(), paths.root().relativize(file).toString(), input, failure);
         }
-    }
-
-    private boolean operationsFile(Path file) {
-        return operations != null && operations.values().stream().anyMatch(entry -> entry.project().equals(file));
     }
 }

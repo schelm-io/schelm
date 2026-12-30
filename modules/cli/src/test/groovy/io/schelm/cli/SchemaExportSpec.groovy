@@ -208,13 +208,10 @@ class SchemaExportSpec extends Specification {
         digests(checkout) == beforeValidation
 
         when:
-        def initialized = invoke(['ops', 'init', checkout.toString(), '-e', 'prod'])
         Files.delete(environment)
         def template = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
 
         then:
-        initialized.status == 0
-        initialized.out.trim() == 'Selected Operations project ops.schelm.yaml'
         template.status == 0
         def created = Files.readString(environment)
         created.contains('OpsEnvironment.builder-body.schema.json')

@@ -122,6 +122,24 @@ class InvocationCliSpec extends Specification {
         dependencies.size() == before
     }
 
+    def 'the workbench help lists intrinsic commands and init is rejected without dispatch'() {
+        when:
+        int help = run(['ops', '--help'])
+
+        then:
+        help == 0
+        output.toString().contains('Select validate, template, schemas or ide.')
+        !output.toString().contains('validate, init')
+        handled.empty
+
+        when:
+        int removed = run(['ops', 'init', '--checkout', 'gitops'])
+
+        then:
+        removed != 0
+        handled.empty
+    }
+
     def 'compiled documentation and semantic defaults and enum tokens feed help consistently'() {
         when:
         run(['render', '--help'])
