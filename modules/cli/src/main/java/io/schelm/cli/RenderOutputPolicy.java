@@ -70,7 +70,8 @@ public final class RenderOutputPolicy {
         catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT, failure); }
         if (output != null && reportStatus) {
             int count = snapshot.artifacts().size();
-            LOG.info("Published {} {} to {}", count, count == 1 ? "artifact" : "artifacts", publisher.destination());
+            String displayedDestination = publisher.destination().toString().replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", "?");
+            LOG.info("Published {} {} to {}", count, count == 1 ? "artifact" : "artifacts", displayedDestination);
         }
     }
 

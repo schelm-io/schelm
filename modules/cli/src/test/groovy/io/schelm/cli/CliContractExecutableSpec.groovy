@@ -2,6 +2,7 @@
 package io.schelm.cli
 
 import spock.lang.Issue
+import spock.lang.Requires
 import spock.lang.See
 import spock.lang.Shared
 import spock.lang.Specification
@@ -319,6 +320,27 @@ class CliContractExecutableSpec extends Specification {
         cleanup:
         descriptor.setText(original, 'UTF-8')
         override.deleteDir()
+    }
+
+    @Requires({ os.linux || os.macOs })
+    def 'publication displays a single status line for a path containing line separators'() {
+        given:
+        File directory = new File(cwd, 'rendered\non\u2028disk\u2029here')
+        def display = cwd.toPath().toRealPath().resolve('rendered?on?disk?here')
+
+        when:
+        def result = invoke(['render', checkout.name, '-e', 'test', '-o', directory.name])
+
+        then:
+        result.code == 0
+        result.out.empty
+        new File(directory, 'application.yaml').text.startsWith('---\n')
+        result.err.readLines() == [
+                'INFO Rendering deployment acme-worker, stage test',
+                "INFO Published 1 artifact to $display".toString()]
+
+        cleanup:
+        directory.deleteDir()
     }
 
     def 'process promotion failure is OS 20 with old backup retained and destination absent'() {
