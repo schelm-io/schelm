@@ -101,7 +101,7 @@ class CliContractExecutableSpec extends Specification {
         result.out.contains("Select a stage, or assert agreement with the repository's activeStage.")
         result.out.contains('-o, --output=<output>')
         result.out.contains("Override the deployment's output directory.")
-        result.out.contains('one YAML artifact on stdout.')
+        result.out.replaceAll(/\s+/, ' ').contains('one YAML artifact on stdout.')
         result.out.contains('Diagnostics' + System.lineSeparator() + 'Shared diagnostic inputs')
         result.out.indexOf('Diagnostics') < result.out.indexOf('--stacktrace')
         result.out.count('--stacktrace') == 1

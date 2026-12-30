@@ -133,15 +133,16 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
             Files.createDirectories(deployment)
             Files.writeString(root.resolve("generated/${name}.json"), JsonOutput.toJson([entries:[(name+'-events'):[partitions:3]]]))
             def descriptor = new YamlSlurper().parse(root.resolve('schelm.yaml').toFile()) as Map
-            descriptor.deploymentId = name
+            String id = 'neutral-' + name
+            descriptor.deploymentId = id
             descriptor.render.defaultNamespace = 'neutral-' + name
             descriptor.models.inputs.topicCatalog = "generated/${name}.json".toString()
             Files.writeString(deployment.resolve('schelm.yaml'), yaml(descriptor))
-            catalog.deployments[name] = [descriptor: "deployments/${name}/schelm.yaml".toString(), operationsContext: 'shared']
+            catalog.deployments[id] = [descriptor: "deployments/${name}/schelm.yaml".toString(), operationsContext: 'shared']
             Files.writeString(root.resolve('schelm-repo.yaml'), yaml(catalog))
-            def resolved = invokeAt(temporary, ['resolve', '--checkout', root.toString(), '--deployment', name])
+            def resolved = invokeAt(temporary, ['resolve', '--checkout', root.toString(), '--deployment', id])
             assert resolved.status == 0 : resolved.err
-            def result = invokeAt(temporary, ['render', '--checkout', root.toString(), '--deployment', name, '-e', 'test',
+            def result = invokeAt(temporary, ['render', '--checkout', root.toString(), '--deployment', id, '-e', 'test',
                 '-o', deployment.resolve('rendered').toString()])
             assert result.status == 0 : result.err
             String output = Files.readString(deployment.resolve('rendered/application.yaml'))

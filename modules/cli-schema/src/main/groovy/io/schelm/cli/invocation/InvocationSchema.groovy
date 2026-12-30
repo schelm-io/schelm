@@ -79,7 +79,7 @@ abstract class CheckoutOperation extends Operation {
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
     String deployment
 
-    /** Select an Operations context registered in schelm-repo.yaml. */
+    /** Select a registered Operations context for resolve or intrinsic ops commands. */
     @CliSyntax(options = ['--operations'])
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
     String operations
@@ -139,7 +139,7 @@ class RenderInvocation extends TargetOperation {
     String output
 }
 
-/** Validate or author Operations from a reviewed deployment selection. */
+/** Validate or author Operations from the selected deployment or Operations context. */
 @DSL
 class OpsInvocation extends CheckoutOperation {
     /** Select validate, init, template, schemas or ide. */
