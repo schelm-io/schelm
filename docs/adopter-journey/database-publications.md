@@ -285,6 +285,131 @@ other original and its publication keys are still available to other roles.
 roles: {database: pg-dedicated}
 ```
 
+## Move one deployment to a new database
+
+Use the [central checkout layout](gitops-repositories.md#central-operations-shared-by-two-deployments).
+In this example Orders and Billing are independent deployments of the same
+finished Records Application. Both Application Models select
+`primaryRecords: {publicationKey: platform.database}`. Keep `pg-main`
+and `pg-archive` from the central inventory. Add a second primary database
+to the shared project before changing any assignments. The existing Prod
+replacement of `pg-main` still applies in Prod. A Fact under `shared` is
+available across the project's stages, subject to explicit replacements.
+Model selectors and stage assignments determine which original supplies each
+role. To make `pg-new` available only in Test, list its file under
+`stages.test.fragments` instead.
+
+```yaml
+# ops/platform/project.yaml (shared inventory)
+shared:
+  - {path: ops/platform/databases/primary.database.yaml, key: pg-main}
+  - {path: ops/platform/databases/new.database.yaml, key: pg-new}
+  - {path: ops/platform/databases/archive.database.yaml, key: pg-archive}
+```
+
+```yaml
+# ops/platform/databases/primary.database.yaml
+keys: [platform.database]
+host: primary.test.internal
+port: 5432
+```
+
+```yaml
+# ops/platform/databases/new.database.yaml
+keys: [platform.database.next]
+host: new.test.internal
+port: 5432
+```
+
+Each original has its own inventory handle and publishes a distinct key
+under `PostgresFacts`. Resolve and validate the Test inventory. Resolve both
+deployment pairs and render them. The `primaryHost` in each ConfigMap is
+`primary.test.internal` while both Models still select `platform.database`.
+Provision the new database and verify data migration through your external
+Operations workflow before directing a live workload to it.
+
+```sh
+schelm resolve --operations platform -e test
+schelm ops validate --operations platform -e test
+schelm resolve --deployment orders -e test
+schelm render --deployment orders -e test
+schelm resolve --deployment billing -e test
+schelm render --deployment billing -e test
+```
+
+Establish the Prod outputs too. If the central checkout still needs its
+reviewed Prod pins, write and review the shared Operator pin and the two
+Application pins first.
+
+```sh
+schelm resolve --operations platform -e prod --write-lock
+schelm resolve --deployment orders -e prod --write-lock
+schelm resolve --deployment billing -e prod --write-lock
+```
+
+Resolve both Prod pairs to verify the pins and populate a cold checkout's
+local Package cache before validation and rendering.
+
+```sh
+schelm resolve --deployment orders -e prod
+schelm resolve --deployment billing -e prod
+schelm ops validate --operations platform -e prod
+schelm render --deployment orders -e prod
+schelm render --deployment billing -e prod
+```
+
+The Prod inventory includes `pg-new` in this shared example. Both Prod
+ConfigMaps still use `primary.prod.internal` through the replacement at
+`pg-main`. Retain the rendered ConfigMaps from both stages for comparison.
+
+In `schelm-repo.yaml`, select one assignment file for Orders in Test.
+Billing keeps its existing registration.
+
+```yaml
+# schelm-repo.yaml (Orders registration)
+deployments:
+  orders:
+    descriptor: workloads/orders/deployment.yaml
+    operationsContext: platform
+    assignments: {test: assignments/orders-test.yaml}
+```
+
+```yaml
+# assignments/orders-test.yaml
+roles: {primaryRecords.audit: pg-new}
+```
+
+Render both deployments in both stages again.
+
+```sh
+schelm render --deployment orders -e test
+schelm render --deployment billing -e test
+schelm render --deployment orders -e prod
+schelm render --deployment billing -e prod
+```
+
+Check `published/orders/test/application.yaml`
+for `primaryHost: new.test.internal` and
+`published/billing/test/application.yaml` for
+`primaryHost: primary.test.internal`. Check that both Prod ConfigMaps
+still report `primaryHost: primary.prod.internal`. All four ConfigMaps
+retain the archive endpoint.
+The [archived CLI example](../../qualification/qualify-independent-operations.py)
+`exercise_database_cutover` checks the endpoints before and after the
+assignment. It compares Billing's Test ConfigMap, both Prod ConfigMaps
+and all three Prod pins byte-for-byte.
+
+The assignment redirects just the declared Orders role. A stage replacement
+changes the entire original at a handle and supplies its complete publication
+set for that stage, affecting consumers of that effective inventory. Keep
+`pg-main` while any deployment or stage needs its handle or keys. Before
+removing it, check the affected bindings and renders. If the stable key should
+follow the new database, transfer `platform.database` to `pg-new` in one
+reviewed change without advertising it twice. Review any remaining explicit
+assignments at the same time. Removing an authored Fact changes the render
+inputs. Infrastructure provisioning, migration and decommissioning run in
+the external Operations workflow.
+
 ## Inspect selected preparation
 
 The callable preparation result describes the views selected by the finished

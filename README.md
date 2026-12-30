@@ -46,6 +46,8 @@ flowchart LR
 See [Package authoring](docs/adopter-journey/package-authoring.md) for the
 producer builds and the [independent delivery journey](docs/adopter-journey/independent-delivery.md)
 for local upgrades, Fact assignments and replay.
+The [GitOps repository guide](docs/adopter-journey/gitops-repositories.md)
+shows how to lay out deployment and Operations inputs and select what to render.
 
 Follow [Orders from Supplier Schema to rendered ConfigMap](docs/adopter-journey/database-publications.md#bind-the-records-supplier-twice)
 to bind two occurrences of one view to independent Operations YAML.

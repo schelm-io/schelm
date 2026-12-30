@@ -40,10 +40,11 @@ Environment and Fact fixtures. The finished ZIP contains Supplier 2 and the
 selected original Scripts. Its descriptor records the shared compile artifact.
 Orders needs no concrete Operator Schema or production data to publish.
 
-Billing keeps Billing 1 with Supplier 1 and contract 1.0. Operators update a
-local Application selection and renew its lock when they choose to adopt
-Orders 2. The Orders release needs no simultaneous Billing build, operator
-release or change to any existing deployment.
+Billing keeps Billing 1 with Supplier 1 and contract 1.0. Operators update
+the local Application selection when they choose to adopt Orders 2. In a
+required stage, or where a reviewed Application pin already exists, they
+update that pin deliberately. The Orders release needs no simultaneous
+Billing build, operator release or change to any existing deployment.
 
 ## 3. Use the same Orders ZIP with different operators
 
@@ -60,20 +61,48 @@ effective inputs in the archive control yield the same Test output across
 Operators with different compiled roots and JARs. The Orders team publishes
 once, and each operator adopts without coordinating a change among the others.
 
-## 4. Reorganize one operator's Environment
+## 4. Upgrade a shared Operator
 
-The Standard operator releases a new Operator ZIP with a new Environment root
-and moves inline inventory into shared and stage-specific typed files. It keeps
-contract 1.0, preserves the publication keys, and updates its Operations
-project and stage routes. It can stage Orders against a new profile and a
-separate project file when Billing still needs the old layout. After resolving
-and reviewing the new Orders lock, it checks the selected stage and renders
-the same Orders ZIP. The typed-file control verifies matching Test output with
-equivalent inputs, a Prod override and Test replay.
+The Standard operator supports 50 deployments in context `platform`. It
+publishes an Operator patch from `1.8.0` to `1.8.1`, carrying the original
+contract 1.0 JAR. In a pinned Test stage, edit the selected Operator version
+and review one changed pin at `locks/test/operations/platform.lock`. The 50
+Application selections and their pins stay byte-for-byte identical. The
+standalone resolve admits the finished Operator artifact. Standalone
+`ops validate` completes the Environment and checks the effective inventory.
 
-The Application producers and other operators publish nothing. Billing can
-keep its prior Operator selection, Operations plan, assignments and lock
-until it chooses to migrate.
+```sh
+schelm resolve --operations platform -e test --write-lock
+schelm ops validate --operations platform -e test
+schelm resolve --deployment orders -e test
+schelm render --deployment orders -e test
+schelm resolve --deployment billing -e test
+schelm render --deployment billing -e test
+```
+
+Run the paired resolve and render for every affected deployment in that stage.
+Each resolve admits that deployment's exact Application and Operator pair,
+including any shared contract JARs. Each render exercises its Models, Fact
+roles, joint checks and output. A standalone pass gives evidence about the
+Operator. Each pair still needs its own checks. The
+[shared Operator upgrade example](../contracts/independent-operations.md#upgrade-a-shared-operator)
+demonstrates both outcomes with two deployments and an incompatible Sync pair.
+
+To stage a move to a new Environment root or typed Operations layout,
+register a separate context selecting the new profile. Use a separate project
+file if the layout needs it. Pin the new context per required stage, move and
+check Orders there first, and keep Billing in the original context until it
+is ready. The archived typed-file control verifies equivalent Test output,
+a Prod override and Test replay. The Application teams can keep using the
+same finished ZIPs through that Operations change.
+
+An ordinary Orders Application patch follows the reverse ownership path.
+Update Orders' descriptor and any necessary Model fields. If the stage
+requires an Application pin or one already exists, update and review just
+that pin before ordinary resolve and render. Billing and the shared Operator
+pin stay on their selected artifacts. The
+[stage-branch walkthrough](../contracts/independent-operations.md#promoting-one-application-patch-through-stage-branches)
+shows that patch through Prod.
 
 ## 5. Meet a new Application requirement locally
 
@@ -108,7 +137,7 @@ Orders 2 and the incompatible Operator fail admission before a new lock is
 written. Other operators can leave their selections in place.
 
 For replay, restore the matching checkout revision, Operations project, profile,
-stage, Models, assignments, reviewed lock and CLI. Use the exact ZIPs in the
+stage, Models, assignments, applicable role pins and CLI. Use the exact ZIPs in the
 verified cache. The archive control replays from that cache with the source
 ZIPs removed and rejects missing or changed cached bytes. A reviewed lock pins
 the Packages. Replaying a render also requires the corresponding authored inputs
@@ -118,8 +147,9 @@ rollback separately.
 ## Check the selected stage during authoring
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
-uses a matching reviewed deployment lock and local Operator cache. It can
-validate the selected Operations Model without reading Application bytes. Use
+uses the local Operator ZIP and the applicable context pin or optional-stage
+selection evidence. It validates with a deployment or standalone context
+selected. Use
 `ops schemas` to verify selected schema resources, ownership, file paths and
 the applicable overlay Builder metadata. Use `ops validate` for compiled
 roles, factories, Model completion and inventory checks. Use `render` for

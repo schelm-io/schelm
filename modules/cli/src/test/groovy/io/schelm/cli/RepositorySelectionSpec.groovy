@@ -20,7 +20,10 @@ class RepositorySelectionSpec extends Specification {
     }
 
     @Tag('documentary')
-    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#selecting-a-checkout-target-and-stage')
+    @See([
+        'https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#selecting-a-checkout-target-and-stage',
+        'https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/gitops-repositories.md#one-deployment-at-the-checkout-root'
+    ])
     @Issue('https://github.com/schelm-io/schelm/issues/144')
     def 'a small repository selects its deployment and can explicitly select its Operations context'() {
         given:
@@ -331,7 +334,10 @@ class RepositorySelectionSpec extends Specification {
     }
 
     @Tag('documentary')
-    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/independent-operations.md#granting-application-operations-changes')
+    @See([
+        'https://github.com/schelm-io/schelm/blob/main/docs/contracts/independent-operations.md#granting-application-operations-changes',
+        'https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/gitops-repositories.md#central-operations-with-bounded-application-inputs'
+    ])
     @Issue('https://github.com/schelm-io/schelm/issues/144')
     def 'a deployment uses its repository grant and standalone Operations uses the shared plan'() {
         given:

@@ -6,7 +6,7 @@
 | --- | --- |
 | Supplier | Reusable semantic Schemas, defaults/constraints, projections and renderer helpers extracted from the common Chart. |
 | Application Development | Concrete Application Schema, Supplier composition, application-specific rendering and the completed Application Package. |
-| Operations | Concrete Environment Schema, Operations Models, stage and Fact selections, and a reviewed lock for each deployment. |
+| Operations | Concrete Environment Schema, Operations Models, stage and Fact selections, and applicable reviewed pins. Each stage has one Operator pin per context and one Application pin per deployment when required or deliberately written. |
 | ScHelm | Verified Package consumption, Model construction/binding and the render/postprocess/check/publication pipeline. |
 
 This separation is about responsibilities, not a requirement for a repository
@@ -193,8 +193,7 @@ An Operator can build while the Supplier publishes, and an Application can
 ship before any concrete Operator Package is built.
 
 For a complete custom-contract producer graph, see the
-[independent producer declarations in `project()`](../../qualification/qualify-independent-operations.py#L52)
-and the [publications in `prepare_products()`](../../qualification/qualify-independent-operations.py#L254).
+[`project()` and `prepare_products()` producer declarations](../../qualification/qualify-independent-operations.py).
 The Application Package declares `contractRequirements` and passes the actual
 consumer `compileClasspath` to `contractCompileClasspath`. If a different
 project compiles the consumer, pass that project's configuration. The Operator
@@ -214,8 +213,18 @@ the built-in Engine contracts and the reference Supplier, so it needs no
 custom shared contract JAR or reference Operator on its classpath.
 
 Follow the plugin's `verifyPackageAssembly` and publication path, including
-its SBOM and repeat-assembly checks. Operations selects the finished ZIPs at
-deployment. `resolve` verifies the selected artifacts. Use `--write-lock` to publish a reviewed role pin.
+its SBOM and repeat-assembly checks. Supplier publication makes a library
+available to Application builds. Application publication makes the finished
+ZIP available to Operations. Each deployment can adopt it at a different
+time by updating its selected version and applicable Application pin.
+
+Use ordinary `resolve` to admit the artifacts. Production requires both
+applicable pins for a pair. Optional stages can use local selection evidence
+for an unpinned role. Use standalone `resolve --operations <context> --write-lock`
+for a deliberate Operator pin change and deployment-scoped
+`resolve --deployment <id> --write-lock` for an Application pin change.
+An Application patch can keep the shared Operator pin. An Operator patch can
+keep every Application pin while each affected deployment checks the new pair.
 For each custom contract, admission matches the contract ID, Class anchors,
 exact main JAR coordinate and digest. A publisher's API compatibility claim
 does not admit a different artifact. The

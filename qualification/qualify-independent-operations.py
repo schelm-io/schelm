@@ -1431,10 +1431,113 @@ def exercise_stock_records(args, cli):
         assert read_tree(checkout) == before
     finally:
         archive_path.write_bytes(original)
+    exercise_database_cutover(args, cli, application, operator)
     patch = project(args, "orders", STOCK_ORDERS_PATCH, source, [f"{GROUP}:records-supplier:3.0"],
                     dict(product, version=STOCK_ORDERS_PATCH), contract_version=None)
     exercise_stage_branches(args, cli, application, patch, operator)
     return checkout
+
+
+def exercise_database_cutover(args, cli, application, operator):
+    """Execute docs/adopter-journey/database-publications.md#move-one-deployment-to-a-new-database."""
+    checkout = args.output / "database-cutover"
+    context = "platform"
+    deployments = {}
+    project_model = dict(
+        operatorProfiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
+                                                      location=operator.as_uri())}},
+        stages={
+            "test": {"environment": "ops/platform/test.yaml"},
+            "prod": {"environment": "ops/platform/prod.yaml", "fragments": [
+                dict(path="ops/platform/databases/primary-prod.database.yaml", key="pg-main", replaces=["pg-main"]),
+            ]},
+        },
+        shared=[
+            dict(path="ops/platform/databases/primary.database.yaml", key="pg-main"),
+            dict(path="ops/platform/databases/new.database.yaml", key="pg-new"),
+            dict(path="ops/platform/databases/archive.database.yaml", key="pg-archive"),
+        ],
+    )
+    write_yaml(checkout / "ops/platform/project.yaml", project_model)
+    write_yaml(checkout / "ops/platform/test.yaml", {})
+    write_yaml(checkout / "ops/platform/prod.yaml", {})
+    for name, key, host in [
+            ("primary", "platform.database", "primary.test.internal"),
+            ("primary-prod", "platform.database", "primary.prod.internal"),
+            ("new", "platform.database.next", "new.test.internal"),
+            ("archive", "orders.audit", "archive.test.internal"),
+    ]:
+        write_yaml(checkout / f"ops/platform/databases/{name}.database.yaml",
+                   dict(keys=[key], host=host, port=5432))
+    for name in ("orders", "billing"):
+        descriptor = f"workloads/{name}/deployment.yaml"
+        model = f"workloads/{name}/application.yaml"
+        deployments[name] = dict(descriptor=descriptor, operationsContext=context)
+        write_yaml(checkout / descriptor, dict(
+            deploymentId=name, applicationPackage=dict(id="orders", version=STOCK_ORDERS_VERSION,
+                                                        location=application.as_uri()),
+            models=dict(application=model), render=dict(defaultNamespace=name, output=f"published/{name}")))
+        write_yaml(checkout / model, dict(name=name, version=STOCK_ORDERS_VERSION,
+                                          records={"publicationKey": "orders.audit"},
+                                          primaryRecords={"publicationKey": "platform.database"}))
+    policy_path = checkout / "schelm-repo.yaml"
+    policy = dict(deployments=deployments, operationsProjects={context: {"project": "ops/platform/project.yaml"}},
+                  stages={"test": {"production": False}, "prod": {"production": True}})
+    write_yaml(policy_path, policy)
+
+    def invoke(label, *command, target, stage="test"):
+        return run(args, f"database-cutover-{stage}-{label}", cli, *command, "--checkout", checkout, "-e", stage, *target)
+
+    def render(phase, deployment, expected_host, *, stage="test"):
+        invoke(f"{phase}-{deployment}", "render", target=("--deployment", deployment), stage=stage)
+        manifest_path = checkout / f"published/{deployment}/{stage}/application.yaml"
+        manifest = yaml.safe_load(manifest_path.read_text())
+        assert manifest["metadata"]["name"] == deployment
+        assert manifest["data"] == dict(archiveHost="archive.test.internal", primaryHost=expected_host), (
+            phase, deployment, stage, manifest["data"])
+        return manifest_path.read_bytes()
+
+    invoke("resolve-operations", "resolve", target=("--operations", context))
+    inventory = yaml.safe_load(invoke("validate-operations", "ops", "validate", target=("--operations", context)))
+    assert set(inventory["factKeys"]) == {"pg-main", "pg-new", "pg-archive"}
+    for deployment in deployments:
+        invoke(f"resolve-{deployment}", "resolve", target=("--deployment", deployment))
+    render("before", "orders", "primary.test.internal")
+    billing_before = render("before", "billing", "primary.test.internal")
+
+    write_pins(args, "database-cutover-prod", cli, checkout, "prod", context, "--deployment", "orders")
+    invoke("billing-pin", "resolve", "--write-lock", target=("--deployment", "billing"), stage="prod")
+    inventory = yaml.safe_load(invoke("validate-operations", "ops", "validate",
+                                      target=("--operations", context), stage="prod"))
+    assert inventory["stage"] == "prod" and set(inventory["factKeys"]) == {"pg-main", "pg-new", "pg-archive"}
+    prod_locks = checkout / "locks/prod"
+    reviewed_pins = read_tree(prod_locks)
+    assert set(reviewed_pins) == {Path(path) for path in (
+        "operations/platform.lock", "deployments/orders.lock", "deployments/billing.lock")}
+    prod_before = {deployment: render("before", deployment, "primary.prod.internal", stage="prod")
+                   for deployment in deployments}
+
+    assignment = "assignments/orders-test.yaml"
+    deployments["orders"]["assignments"] = {"test": assignment}
+    write_yaml(policy_path, policy)
+    write_yaml(checkout / assignment, {"roles": {"primaryRecords.audit": "pg-new"}})
+    render("after", "orders", "new.test.internal")
+    assert render("after", "billing", "primary.test.internal") == billing_before
+    for deployment, before in prod_before.items():
+        assert render("after", deployment, "primary.prod.internal", stage="prod") == before
+    assert read_tree(prod_locks) == reviewed_pins
+
+
+def verify_resolve_proof(stderr, role, identity, expected_digest, expected_proof):
+    prefix = f"INFO Verified {role} "
+    lines = [line.removeprefix(prefix) for line in stderr.splitlines() if line.startswith(prefix)]
+    assert len(lines) == 1, (role, identity, lines)
+    actual_identity, digest_separator, evidence = lines[0].partition(" SHA-256 ")
+    actual_digest, proof_separator, proof = evidence.partition(" (")
+    assert (digest_separator and actual_identity == identity and actual_digest == expected_digest
+            and proof_separator and proof == f"{expected_proof})"), (
+        role, identity, expected_digest, expected_proof, lines[0])
+    return dict(identity=actual_identity, sha256=actual_digest, proof=proof.removesuffix(")"))
 
 
 def exercise_stage_branches(args, cli, application, patch, operator):
@@ -1473,6 +1576,7 @@ def exercise_stage_branches(args, cli, application, patch, operator):
     release_source = args.output / patch.name
     shutil.copyfile(patch, release_source)
     archive_digest = digest(patch.read_bytes())
+    operator_digest = digest(operator.read_bytes())
     with ZipFile(patch) as archive:
         assert yaml.safe_load(archive.read("package.yaml"))["version"] == STOCK_ORDERS_PATCH
 
@@ -1528,7 +1632,8 @@ def exercise_stage_branches(args, cli, application, patch, operator):
             branch = "candidate/orders-production"
             git("production-candidate", "switch", "-c", branch)
         git(f"{stage}-merge", "merge", "--no-ff", "--no-edit", "promote/orders-patch")
-        assert all(git(f"{stage}-{Path(name).stem}", "rev-parse", f"HEAD:{name}") == blob for name, blob in promoted.items())
+        blobs = {name: git(f"{stage}-{Path(name).stem}", "rev-parse", f"HEAD:{name}") for name in promoted}
+        assert blobs == promoted
         assert not git(f"{stage}-policy-diff", "diff", "HEAD^1", "HEAD", "--", "schelm-repo.yaml", "ops")
         if stage == "prod":
             app_lock = checkout / "locks/prod/deployments/orders.lock"
@@ -1544,10 +1649,28 @@ def exercise_stage_branches(args, cli, application, patch, operator):
             assert ops_lock.read_bytes() == operator_pin
             assert f"application.sha256={archive_digest}" in app_lock.read_text()
             assert git("production-pin-diff", "diff", "--name-only") == "locks/prod/deployments/orders.lock"
-            git("production-pin-commit", "commit", "-am", "Review Orders patch Application pin")
+            proofs = {"application": "lock locks/prod/deployments/orders.lock",
+                      "operator": "lock locks/prod/operations/shared.lock"}
         else:
             invoke(stage + "-wrong-assertion", "resolve", stage="prod", expected=3, contains=("conflicts with activeStage",))
-            invoke(stage + "-resolve", "resolve", stage=stage)
+            assert not (checkout / "locks" / stage).exists()
+            proofs = dict(application="local selection", operator="local selection")
+        # Record what the successful ordinary resolve actually admitted, before using it.
+        resolve_label = stage + "-resolve"
+        invoke(resolve_label, "resolve", stage=stage)
+        stderr_path = args.output / f"stage-{resolve_label}.stderr"
+        stderr = stderr_path.read_text()
+        lock_policy = "required" if stage == "prod" else "optional"
+        assert f"Verified Package products for stage {stage} ({lock_policy} locks)" in stderr
+        admitted = {
+            "application": verify_resolve_proof(stderr, "application", f"orders:{STOCK_ORDERS_PATCH}",
+                                                archive_digest, proofs["application"]),
+            "operator": verify_resolve_proof(stderr, "operator", f"reference-ops:{REFERENCE_OPS_VERSION}",
+                                             operator_digest, proofs["operator"]),
+        }
+        if stage == "prod":
+            git("production-pin-commit", "commit", "-am", "Review Orders patch Application pin")
+        else:
             assert not (checkout / "locks" / stage).exists()
         if stage in ("test", "prod"):
             validated = yaml.safe_load(invoke(stage + "-validate", "ops", "validate", stage=stage))
@@ -1572,10 +1695,21 @@ def exercise_stage_branches(args, cli, application, patch, operator):
             parked.rename(release_source)
         cached = checkout / ".schelm/packages" / archive_digest / "product.zip"
         assert digest(cached.read_bytes()) == digest(release_source.read_bytes()) == archive_digest
-        receipts[stage] = dict(branch=branch, commit=git(stage + "-head", "rev-parse", "HEAD"), endpoint=endpoint)
+        receipts[stage] = dict(branch=branch, commit=git(stage + "-head", "rev-parse", "HEAD"), blobs=blobs,
+                               resolveStderr=stderr_path.name, lockPolicy=lock_policy, admitted=admitted, endpoint=endpoint)
+        if stage == "prod":
+            assert ops_lock.read_bytes() == operator_pin
+            receipts[stage]["operatorPinSha256"] = digest(operator_pin)
+    production_branch = stage_branches["prod"]
+    git("production-release-switch", "switch", production_branch)
+    git("production-release-advance", "merge", "--ff-only", receipts["prod"]["branch"])
+    release_head = git("production-release-head", "rev-parse", "HEAD")
+    assert release_head == receipts["prod"]["commit"]
+    assert ops_lock.read_bytes() == operator_pin
     (args.output / "stage-promotion.json").write_text(json.dumps(dict(
         application=f"{GROUP}:orders-package:{STOCK_ORDERS_PATCH}", archiveSha256=archive_digest,
-        blobs=promoted, stages=receipts), indent=2) + "\n")
+        blobs=promoted, stages=receipts, production=dict(branch=production_branch, commit=release_head)),
+        indent=2) + "\n")
     exercise_mixed_stock(args, cli, checkout)
 
 
