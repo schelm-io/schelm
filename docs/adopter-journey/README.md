@@ -7,6 +7,8 @@ and deployment resources.
 
 See [independent delivery](independent-delivery.md) for a worked example of
 multiple operators adopting the same finished Application at different times.
+Use the [GitOps repository guide](gitops-repositories.md) to choose a checkout
+layout and author the repository policy, stage inputs and pins.
 
 Use a concrete, already built Helm Chart to try ScHelm with real configuration.
 Extract the reusable common-Chart behavior into a Supplier library and embed it

@@ -392,12 +392,59 @@ hash is verified before any extraction. A new `.schelm/prepared/<sha256>` tree i
 built in a fresh staging sibling and atomically promoted only after complete
 validation. A failed attempt never returns a partial prepared product. Use one
 exclusive writer and a local filesystem supporting the individual atomic moves.
-There is no automatic recovery or cache repair; remove invalid cache state
-explicitly and replay the reviewed lock if appropriate.
+Follow [cache recovery](#recover-the-local-package-cache) to remove damaged
+generated files and restore the expected Package.
 
 Every reuse rehashes the outer ZIP and compares each prepared file with bytes from
 that pinned archive. Missing/extra files, modified JARs/text/descriptor, links and
 unexpected directories fail. A local cached hash manifest is not a trust source.
+
+### Recover the local Package cache
+
+Pause other ScHelm invocations for the checkout before moving cache files.
+`resolve` serializes writes with an exclusive lock on
+`.schelm/resolution-writer`. Keep that file in place. If another resolver owns
+the writer lock, wait for it to finish and retry. Preserve the Git-owned
+repository policy, descriptors, Models, assignments and reviewed pins.
+
+- **Missing or damaged prepared tree.** Keep the verified
+  `.schelm/packages/<digest>/product.zip`. If preparation reports a modified
+  or incomplete tree, move `.schelm/prepared/<digest>/` out of the checkout.
+  Rerun the same render, schema export or Operations command. It rebuilds
+  the tree from the verified ZIP. An already missing tree can be rebuilt
+  directly.
+- **Missing or damaged ZIP.** Keep the pin and the local selection index so
+  they retain the expected digest. Move a damaged
+  `.schelm/packages/<digest>/product.zip` out of the checkout so resolve can
+  restore it. With an already missing ZIP, start at resolve. Run ordinary
+  `schelm resolve --deployment orders -e test` (or
+  `schelm resolve --operations platform -e test` for Operator-only recovery)
+  against the trusted Package source. With valid existing evidence, newer or
+  changed bytes for that same selection fail the digest check. Confirm the
+  admitted SHA-256 on stderr and rerun the original command. If the expected
+  archive is unavailable, obtain those exact bytes from the producer or a
+  trusted artifact store. A prepared tree cannot supply the finished ZIP.
+- **Full or malformed index.** `.schelm/resolutions.properties` is generated
+  checkout-local evidence, bounded to 4,096 entries. A new selection cannot
+  be recorded when the index is full. A corrupt index can block any
+  selection that needs to read it. Retain the expected archive digests
+  from prior resolve receipts or the producer before moving the index.
+  From the checkout root, move the file to a temporary directory outside
+  the checkout.
+
+  ```sh
+  cache_backup=$(mktemp -d)
+  mv .schelm/resolutions.properties "$cache_backup/"
+  schelm resolve --deployment orders -e test
+  ```
+
+  This rebuilds local selection evidence for the selected scope as needed.
+  Existing reviewed pins still enforce their digest. An unlocked selection
+  loses its prior digest expectation when its index entry disappears, even
+  if the old ZIP is still cached. Compare the newly admitted digest against
+  the retained receipt before using that selection. If it differs, recover
+  the expected source or deliberately review a new version. Resolve the
+  other needed scopes individually.
 
 Retrieval limits each product to 64 MiB while copying local files or receiving HTTP
 body bytes, including chunked responses without Content-Length. An excessive

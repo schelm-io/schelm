@@ -100,6 +100,9 @@ and [Order](fixtures/order/schelm.yaml) / [Worker](fixtures/worker/schelm.yaml) 
 
 ## Selecting a checkout target and stage
 
+See the [GitOps repository guide](../../docs/adopter-journey/gitops-repositories.md)
+for complete layouts and commands for shared, team-owned and mixed inputs.
+
 Start at the checkout root with these three documents. With both catalogs
 omitted, the repository registers the root deployment and the Operations
 context named `default`.
@@ -589,5 +592,8 @@ and leave editor settings under your control.
 [JetBrains JSON Schema mappings](https://www.jetbrains.com/help/idea/json.html#create-a-custom-json-schema-association)
 
 The [executable authoring example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
-covers these commands in **author and validate Operations from a reviewed
-deployment lock without Application bytes**.
+“author and validate Operations with a shared Operator pin and no Application
+archive” covers the deployment-scoped commands. Intrinsic Operations uses
+the applicable Operator pin or, in an optional stage without that pin,
+verified local Operator evidence. Use paired `resolve` and `render` to
+verify the selected Application's compatibility and exercise its bindings.

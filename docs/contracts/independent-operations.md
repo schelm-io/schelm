@@ -38,6 +38,8 @@ can continue using that version while independently upgrading its bundled Suppli
 
 ## Selecting a deployment
 
+The [GitOps repository guide](../adopter-journey/gitops-repositories.md) walks
+through root, shared, team-owned and mixed layouts with complete file trees.
 Register the deployment descriptor and its Operations project in
 `schelm-repo.yaml`. The catalog owns their association and the assignment
 selection. Each Operations project lists its supported stages and profiles.
@@ -366,46 +368,103 @@ own explicit plan. Give Orders a `render.output` of `published/orders`.
 A branch can use any name. The optional `-e` selector asserts the checkout's
 active stage.
 
-Build the new Application ZIP once. Record its SHA-256 from the producer
-artifact. Make a topic from the common baseline changing just
+Build the new Application ZIP once. Record its SHA-256 from the finished
+producer artifact and make the receipt available to each stage runner.
+Make a topic from the common baseline changing just
 `workloads/orders/deployment.yaml` to select the exact new Package and
 `workloads/orders/application.yaml` to select the intended workload version.
-Leave the logical database selector `orders.database` in the Application Model.
-Record the topic's Model blob with
-`git rev-parse promote/orders-patch:workloads/orders/application.yaml`.
+Keep the logical database selector `orders.database` in the Application Model.
+For the example patch `3.0.1-rc.1`, set `EXPECTED_ORDERS_SHA256` to the
+receipt's digest and run the following checks after each candidate merge.
 
 ```sh
+set -e
+: "${EXPECTED_ORDERS_SHA256:?set the producer or verified Test digest}"
+
+check_orders_candidate() {
+    for file in workloads/orders/deployment.yaml workloads/orders/application.yaml; do
+        test "$(git rev-parse "HEAD:$file")" = "$(git rev-parse "promote/orders-patch:$file")" || return 1
+    done
+    evidence=$(mktemp) || return 1
+    if ! schelm resolve --deployment orders -e "$1" 2>"$evidence"; then
+        cat "$evidence" >&2
+        return 1
+    fi
+    cat "$evidence" >&2
+    grep -F "Verified application orders:3.0.1-rc.1 SHA-256 $EXPECTED_ORDERS_SHA256 (" "$evidence" > /dev/null
+}
+
 git switch verify-candidate
 git merge --no-ff promote/orders-patch
-schelm resolve --deployment orders -e test
+check_orders_candidate test
 schelm ops validate --deployment orders -e test
 schelm render --deployment orders -e test
 
 git switch acceptance-line
 git merge --no-ff promote/orders-patch
-schelm resolve --deployment orders -e staging
+check_orders_candidate staging
 schelm render --deployment orders -e staging
+```
 
+In the production candidate, ordinary resolve first rejects the stale
+Application pin. This is a separate expected-failure check. Status `6` and
+`application.version` should appear at the resolution boundary before proceeding.
+
+```sh
 git switch -c candidate/orders-production release-line
 git merge --no-ff promote/orders-patch
-schelm resolve --deployment orders -e prod
-# The previous Application pin is stale. Review the deliberate update.
+stale_evidence=$(mktemp)
+if schelm resolve --deployment orders -e prod 2>"$stale_evidence"; then
+    exit 1
+else
+    test "$?" -eq 6
+    grep -F 'application.version' "$stale_evidence"
+fi
+```
+
+Update the Application pin deliberately. Verify it and the stage's unchanged
+Operator pin, then commit the reviewed Application pin and render that
+commit.
+
+```sh
 schelm resolve --deployment orders -e prod --write-lock
+git diff --exit-code -- locks/prod/operations/shared.lock
 git diff -- locks/prod/deployments/orders.lock
+check_orders_candidate prod
+git add locks/prod/deployments/orders.lock
+git commit -m "Review Orders patch Application pin"
 schelm render --deployment orders -e prod
 ```
 
-Compare the final descriptor and Model blobs with the topic before rendering
-each candidate. The same finished ZIP and Model produce
+After accepting the exact production candidate, advance the release branch
+to that commit. If the branch moved, review and check the new candidate
+against the actual destination before promoting it.
+
+```sh
+git switch release-line
+git merge --ff-only candidate/orders-production
+```
+
+The same finished ZIP and Model produce
 `primary.test.internal`, `primary.staging.internal` and
 `primary.prod.internal` under `published/orders/<stage>/`. The stage's
-assignment selects the concrete Fact. Resolve once per optional-stage
-selection and replay from the verified cache. For Prod, keep the reviewed
-shared Operator pin and review the new Application pin with the promotion.
-If the Operator pin is missing, write it explicitly with
+assignment selects the concrete Fact. Each stage runner can start with a
+clean cache. Run resolve and compare the admitted digest on that runner.
+The same locator and exact version in an optional stage can admit different
+bytes on two clean caches if the published bytes change. Use the retained
+producer and Test evidence to detect that before accepting a candidate.
+For Prod, keep the reviewed shared Operator pin. If that pin is missing
+on first setup, write and review it explicitly with
 `schelm resolve --operations shared -e prod --write-lock` before updating the
 Application pin. A missing or stale required pin leaves the previous render
 in place.
+
+A production fork can be the promotion destination. Bring the topic into a
+checkout of the fork, keep its stage policy and Operations inputs, and review,
+check and advance the production candidate there. Each command selects one
+checkout. The checked output and digest evidence cover local rendering.
+Use your deployment pipeline and operational checks for rollout, service
+availability and data migration.
 
 Regenerate schemas in each stage with `schelm schemas --deployment orders`
 and `schelm ops schemas --deployment orders`. Generate the Operations YAML
@@ -416,9 +475,12 @@ Application Model can keep the same blob. The
 “one stage assertion governs all targets and resolves production lock policy,”
 checks the policy and assertion. The
 [independent Operations qualification](../../qualification/qualify-independent-operations.py),
-`exercise_stage_branches`, merges the topic locally, compares both Git blobs
-and the archive digest, follows the generated modelines to their schemas,
-replays with the patch source absent and verifies the three published endpoints.
+`exercise_stage_branches`, compares both Git blobs and the Application and
+Operator digests and proofs from each successful resolve. Its
+`stage-promotion.json` records those admissions, candidate commits, endpoints
+and the final release branch commit. The check also follows the generated
+modelines to their schemas, confirms the Prod Operator pin stays byte-identical
+and replays with the patch source absent.
 
 ## Operations-only authoring
 

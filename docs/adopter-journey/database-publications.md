@@ -285,6 +285,89 @@ other original and its publication keys are still available to other roles.
 roles: {database: pg-dedicated}
 ```
 
+## Move one deployment to a new database
+
+Use the [central checkout layout](gitops-repositories.md#central-operations-shared-by-two-deployments).
+In this example Orders and Billing are independent deployments of the same
+finished Records Application. Both Application Models select
+`primaryRecords: {publicationKey: platform.database}`. Keep the separate
+archive Fact for `records.audit`. Add a second primary database to the
+shared project before changing any assignments.
+
+```yaml
+# ops/platform/project.yaml (shared inventory)
+shared:
+  - {path: ops/platform/legacy.database.yaml, key: pg-legacy}
+  - {path: ops/platform/new.database.yaml, key: pg-new}
+  - {path: ops/platform/archive.database.yaml, key: pg-archive}
+```
+
+```yaml
+# ops/platform/legacy.database.yaml
+keys: [platform.database]
+host: legacy.test.internal
+port: 5432
+```
+
+```yaml
+# ops/platform/new.database.yaml
+keys: [platform.database.next]
+host: new.test.internal
+port: 5432
+```
+
+Each original has its own inventory handle and publishes a distinct key
+under `PostgresFacts`. Resolve and validate the Test inventory. Resolve both
+deployment pairs and render them. The `primaryHost` in each ConfigMap is
+`legacy.test.internal` while both Models still select `platform.database`.
+Provision the new database and verify data migration through your external
+Operations workflow before directing a live workload to it.
+
+```sh
+schelm resolve --operations platform -e test
+schelm ops validate --operations platform -e test
+schelm resolve --deployment orders -e test
+schelm render --deployment orders -e test
+schelm resolve --deployment billing -e test
+schelm render --deployment billing -e test
+```
+
+In `schelm-repo.yaml`, select one assignment file for Orders in Test.
+Billing keeps its existing registration.
+
+```yaml
+# schelm-repo.yaml (Orders registration)
+deployments:
+  orders:
+    descriptor: workloads/orders/deployment.yaml
+    operationsContext: platform
+    assignments: {test: assignments/orders-test.yaml}
+```
+
+```yaml
+# assignments/orders-test.yaml
+roles: {primaryRecords.audit: pg-new}
+```
+
+Render both deployments again. Check `published/orders/test/application.yaml`
+for `primaryHost: new.test.internal` and
+`published/billing/test/application.yaml` for
+`primaryHost: legacy.test.internal`. Both retain the archive endpoint.
+The [archived CLI example](../../qualification/qualify-independent-operations.py)
+`exercise_database_cutover` asserts these endpoints before and after the
+assignment and checks that Billing's generated ConfigMap is byte-identical.
+
+The assignment redirects just the declared Orders role. A stage replacement
+changes the entire original at a handle and supplies its complete publication
+set for that stage, affecting consumers of that effective inventory. Keep
+`pg-legacy` while any deployment or stage needs its handle or keys. Before
+removing it, check the affected bindings and renders. If the stable key should
+follow the new database, transfer `platform.database` to `pg-new` in one
+reviewed change without advertising it twice. Review any remaining explicit
+assignments at the same time. Removing an authored Fact changes the render
+inputs. Infrastructure provisioning, migration and decommissioning run in
+the external Operations workflow.
+
 ## Inspect selected preparation
 
 The callable preparation result describes the views selected by the finished
