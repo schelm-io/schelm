@@ -16,7 +16,8 @@ import java.util.List;
 record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deployment registration,
                          GitOpsDescriptor deployment, CheckoutRepository.Operations context,
                          OperationsProject project, boolean explicitRoutes, RepositoryStage stage,
-                         PackageResolver.Selection application, PackageResolver.Selection operator) {
+                         PackageResolver.Selection application, PackageResolver.Selection operator,
+                         ApplicationOperationsPlan applicationOperations) {
     static CheckoutSelection create(CheckoutRepository repository, CheckoutRepository.Deployment registration,
                                     GitOpsDescriptor deployment, CheckoutRepository.Operations context,
                                     CheckoutRepository.Authored<OperationsProject> project,
@@ -24,7 +25,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         var selection = new CheckoutSelection(repository, registration, deployment, context, project.model(),
                 project.input().containsKey("routes"), stage,
                 deployment == null ? null : selection(repository.paths, deployment.getApplicationPackage()),
-                selection(repository.paths, operator));
+                selection(repository.paths, operator),
+                ApplicationOperationsPlan.select(repository, registration, deployment, project.model(), stage.getName()));
         selection.checkSelectedPaths();
         return selection;
     }
@@ -77,11 +79,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         return base.resolve(stage);
     }
 
-    Path assignment() throws IOException {
-        if (registration == null) return null;
-        String path = registration.assignments().get(stageName());
-        return path == null ? null : local(path);
-    }
+    Path assignment() { return applicationOperations.assignment(); }
 
     Path local(String value) throws IOException { return repository.paths.local(value); }
 
@@ -105,6 +103,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         if (config.getOverlay() != null) inputs.add(operationsSource(config.getOverlay()));
         for (var fragment : project.getShared()) inputs.add(operationsSource(fragment.getPath()));
         for (var fragment : config.getFragments()) inputs.add(operationsSource(fragment.getPath()));
+        applicationOperations.fragments().forEach(fragment -> inputs.add(fragment.source().toPath()));
         if (deployment != null) {
             inputs.add(descriptor());
             inputs.add(local(deployment.getModels().getApplication()));
@@ -170,6 +169,12 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         if (!lockWrite) paths.add(repository.lockDirectory);
         if (publication != Publication.SCHEMAS) paths.add(checkout().resolve("schemas"));
         if (publication != Publication.OPERATIONS_SCHEMAS) paths.add(checkout().resolve("ops-schemas"));
+        for (var grant : repository.grants.entrySet()) {
+            // A selected template can create a single file inside its grant.
+            if (template == null || registration == null || !grant.getKey().deployment().equals(registration.id())
+                    || !template.startsWith(grant.getValue().root()))
+                paths.add(grant.getValue().root());
+        }
         for (var registered : repository.deployments.values()) {
             Path descriptor = registered.descriptor();
             try {
@@ -218,6 +223,14 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         paths.add(local(models.getApplication()));
         for (var value : models.getInputs().values()) paths.add(local(value));
         for (var value : registered.assignments().values()) paths.add(local(value));
+        for (var changes : model.getOperationsChanges().values()) {
+            if (changes.getAssignments() != null) paths.add(local(changes.getAssignments()));
+            for (var fragment : changes.getFragments()) {
+                Path path = local(fragment.getPath());
+                if (!(publication == Publication.TEMPLATE && registered.equals(registration) && path.equals(destination)))
+                    paths.add(path);
+            }
+        }
         addPackageSource(paths, model.getApplicationPackage(), model.getRepository());
         if (model.getRender() != null && model.getRender().getInputs() != null)
             paths.add(local(model.getRender().getInputs()));

@@ -23,6 +23,7 @@ final class CheckoutRepository {
     final Path lockDirectory;
     final Map<String, Deployment> deployments;
     final Map<String, Operations> operations;
+    final Map<ApplicationOperationsPolicy.Scope, ApplicationOperationsPolicy.Grant> grants;
 
     private CheckoutRepository(CheckoutPaths paths) throws IOException {
         this.paths = paths;
@@ -82,6 +83,7 @@ final class CheckoutRepository {
         OperationsFilePlan.requireDistinct(documents);
         deployments = Collections.unmodifiableMap(deployed);
         operations = Collections.unmodifiableMap(projects);
+        grants = ApplicationOperationsPolicy.read(this);
     }
 
     static CheckoutSelection select(GitOpsTarget request, boolean allowOperations) {

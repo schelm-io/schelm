@@ -2,6 +2,7 @@
 package io.schelm.cli
 
 import com.blackbuild.klum.ast.DSL
+import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.Struct
 
@@ -23,6 +24,15 @@ class GitOpsDescriptor {
     /** Model inputs for this deployment. */
     @Required @Struct.Required ModelSources models
 
+    /** Application-owned Operations requests by stage. The repository grants access. */
+    Map<String, ApplicationOperationsChanges> operationsChanges
+}
+
+@DSL
+class ApplicationOperationsChanges {
+    @Key String stage
+    List<StageOperationsFragment> fragments
+    String assignments
 }
 
 /** Selects a finished product independently of its retrieval location. */

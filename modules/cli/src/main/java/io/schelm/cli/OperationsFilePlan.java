@@ -31,8 +31,7 @@ final class OperationsFilePlan {
         environment = roots.getEnvironment();
         fragments = roots.getFragments();
         if (deployment.explicitRoutes()) {
-            routes = deployment.project().getRoutes().stream()
-                    .map(route -> new Route(route.getFileName(), route.getSuffix(), route.getRoot())).toList();
+            routes = declaredRoutes(deployment.project());
         } else {
             routes = List.of(new Route("databases.yaml", null, "databaseGroup"),
                             new Route(null, ".database.yaml", "postgres")).stream()
@@ -86,6 +85,18 @@ final class OperationsFilePlan {
             var replacement = replacementSource(name, position++);
             stage.add(new OperationsSources.Fragment(fragment.source(), fragment.alias(), fragment.key(), fragment.replaces(), replacement));
         }
+        if (name.equals(deployment.stageName())) {
+            for (var fragment : deployment.applicationOperations().fragments()) {
+                var declaration = fragments.get(fragment.alias());
+                Path path = fragment.source().toPath();
+                if (!declaration.getRole().equals("fact"))
+                    throw new OperationsSourceFailure(deployment.checkout().relativize(path).toFile(), "path",
+                            "Application Operations fragments require a routed single Fact root: " + fragment.alias());
+                selected.add(path);
+                schemas.put(path, new Payload(declaration, declaration.authoringSchema()));
+                stage.add(fragment);
+            }
+        }
         requireDistinct(selected);
         return new Stage(new OperationsSources(base.toFile(), overlay == null ? null : overlay.toFile(), shared, stage), Map.copyOf(schemas));
     }
@@ -114,12 +125,7 @@ final class OperationsFilePlan {
                                                List<Path> selected, Map<Path, Payload> schemas) throws IOException {
         Path path = deployment.operationsSource(source.getPath());
         requireYaml(path);
-        String basename = path.getFileName().toString();
-        var matches = routes.stream().filter(route -> route.matches(basename)).toList();
-        if (matches.size() != 1)
-            throw new OperationsSourceFailure(path.toFile(), null,
-                    matches.isEmpty() ? "No fragment route" : "Ambiguous fragment routes " + matches);
-        var declaration = fragments.get(matches.getFirst().alias());
+        var declaration = fragments.get(route(routes, path).alias());
         boolean needsKey = declaration.getRole().equals("fact") || declaration.keyedBody();
         if (needsKey != (source.getKey() != null))
             throw new OperationsSourceFailure(path.toFile(), "key",
@@ -127,6 +133,24 @@ final class OperationsFilePlan {
         selected.add(path);
         schemas.put(path, new Payload(declaration, declaration.authoringSchema()));
         return new OperationsSources.Fragment(path.toFile(), declaration.getAlias(), source.getKey(), replaces);
+    }
+
+    static String declaredRoute(OperationsProject project, Path path) {
+        return route(declaredRoutes(project), path).alias();
+    }
+
+    private static List<Route> declaredRoutes(OperationsProject project) {
+        return project.getRoutes().stream()
+                .map(route -> new Route(route.getFileName(), route.getSuffix(), route.getRoot())).toList();
+    }
+
+    private static Route route(List<Route> routes, Path path) {
+        String basename = path.getFileName().toString();
+        var matches = routes.stream().filter(route -> route.matches(basename)).toList();
+        if (matches.size() != 1)
+            throw new OperationsSourceFailure(path.toFile(), null,
+                    matches.isEmpty() ? "No fragment route" : "Ambiguous fragment routes " + matches);
+        return matches.getFirst();
     }
 
     private static void requireYaml(Path path) {

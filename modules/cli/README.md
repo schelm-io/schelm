@@ -164,11 +164,16 @@ Authored relative paths use the checkout root. Positional paths and explicit
 inputs must stay inside the checkout and within the selected scope, including
 through filesystem aliases.
 
+For Application-owned Facts or role assignments, see
+[granting Application Operations changes](../../docs/contracts/independent-operations.md#granting-application-operations-changes).
+
 ### Package pins and stage policy
 
 Production requires a reviewed pin for each Package used by the command.
 Other stages default to `optional` and can set `lock: required`. An applicable
 lock is binding whenever present. The default `lockDirectory` is `locks`.
+The [stage-branch recipe](../../docs/contracts/independent-operations.md#promoting-one-application-patch-through-stage-branches)
+uses these policies to promote one finished Application patch across three stages.
 
 | Package | Checkout-relative pin |
 | --- | --- |

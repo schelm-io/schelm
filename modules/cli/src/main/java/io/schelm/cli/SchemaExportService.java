@@ -40,9 +40,6 @@ public final class SchemaExportService {
             if (declaration == null) throw new IllegalArgumentException("Unknown models.inputs entry: " + entry.getKey());
             associate(deployment, files, physical, entry.getValue(), declaration.getType() + ".schema.json");
         }
-        String assignmentBody = "io.schelm.api.FactAssignments.builder-body.schema.json";
-        Path assignment = deployment.assignment();
-        if (assignment != null) associate(deployment, files, physical, relative(deployment, assignment), assignmentBody);
         associateHostDocuments(deployment, files, physical);
         boolean overlays = associateOperations(deployment, plan, files, physical);
         if (overlays) OperationsModels.verifyOverlay(resolved.operator().product());
@@ -91,7 +88,8 @@ public final class SchemaExportService {
 
     private static Map<String, byte[]> hostSchemas() {
         var schemas = new TreeMap<String, byte[]>();
-        for (var schema : List.of(GitOpsRepository.class, GitOpsDescriptor.class, OperationsProject.class)) {
+        for (var schema : List.of(GitOpsRepository.class, GitOpsDescriptor.class, OperationsProject.class,
+                ApplicationOperationsGrant.class)) {
             String name = schema.getName() + ".schema.json";
             schemas.put(name, PackagedSchemas.trusted(schema, name));
         }
@@ -107,6 +105,9 @@ public final class SchemaExportService {
         if (deployment.descriptor() != null)
             associate(deployment, files, physical, relative(deployment, deployment.descriptor()),
                     GitOpsDescriptor.class.getName() + ".schema.json");
+        if (deployment.assignment() != null)
+            associate(deployment, files, physical, relative(deployment, deployment.assignment()),
+                    "io.schelm.api.FactAssignments.builder-body.schema.json");
     }
 
     private static boolean associateOperations(CheckoutSelection deployment, OperationsFilePlan plan,

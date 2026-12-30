@@ -12,6 +12,8 @@ import jakarta.validation.constraints.Size
 class GitOpsRepository {
     Map<String, RegisteredDeployment> deployments
     Map<String, RegisteredOperations> operationsProjects
+    /** Grants indexed by Operations context, deployment ID and stage. */
+    @Struct.RawData Map<String, Object> applicationOperations
 
     @Struct.Required @Size(min = 1)
     Map<String, RepositoryStage> stages
@@ -27,6 +29,15 @@ class GitOpsRepository {
     static boolean validName(String name) {
         name ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/
     }
+}
+
+@DSL
+class ApplicationOperationsGrant {
+    @MandatoryInput String sourceRoot
+    Boolean additions
+    Boolean replacements
+    Boolean assignments
+    List<String> replaceHandles
 }
 
 @DSL
