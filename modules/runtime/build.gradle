@@ -69,6 +69,10 @@ java {
 // Java comments are available in the original sources, not in projected class stubs.
 // Keep stubs for Groovy classes and generated Builders without duplicating Java types.
 def authoredJavaRoots = sourceSets.main.java.srcDirs.toList()
+tasks.named('createClassStubs') {
+    // Resolve nested Java types used by the Groovy host from the main Java output.
+    referencedClassesClasspath.from(tasks.named('compileJava').flatMap { it.destinationDirectory })
+}
 tasks.named('javadoc', Javadoc) {
     def projected = tasks.named('createClassStubs').get().outputDirectory.get().asFileTree.matching {
         exclude { entry -> authoredJavaRoots.any { root -> new File(root, entry.path).isFile() } }
@@ -96,9 +100,23 @@ tasks.named('check') { dependsOn publisherConsumer }
 
 // The forged ZIP64 count probe must fail safely in a separate bounded-heap JVM.
 tasks.named('compileTestGroovy') { groovyOptions.parameters = true }
+def compileInspectionFixtures = tasks.register('compileInspectionFixtures', GroovyCompile) {
+    source = fileTree('src/inspectionFixtures/groovy') { include '**/*.groovy' }
+    classpath = sourceSets.renderFixtures.compileClasspath
+    groovyClasspath = files(tasks.named('compileRenderFixturesGroovy', GroovyCompile).map { it.groovyClasspath })
+    destinationDirectory = layout.buildDirectory.dir('classes/inspection-fixtures')
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    groovyOptions.parameters = true
+}
+def inspectionFixtureClasses = compileInspectionFixtures.flatMap { it.destinationDirectory }
 
 tasks.named('test') {
-    doFirst { systemProperty 'schelm.test.classpath', sourceSets.test.runtimeClasspath.asPath }
+    // The test packages these classes. The host can only see them in the admitted JARs.
+    inputs.dir(inspectionFixtureClasses)
+    doFirst {
+        systemProperty 'schelm.test.classpath', sourceSets.test.runtimeClasspath.asPath
+        systemProperty 'schelm.inspection.fixtures', inspectionFixtureClasses.get().asFile.absolutePath
+    }
 }
 
 // Compile trusted Groovy Schemas before javac, which calls their generated Factory directly.

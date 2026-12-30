@@ -36,6 +36,18 @@ public final class PreparationCompleteness {
     public enum ImperativeDemand { UNASSESSED }
     public enum AssignmentStatus { UNVERIFIED }
     public enum Site { APPLICATION_ADMISSION, INVENTORY, SOURCE, SELECTOR, DESCRIPTION }
+    public enum Assessment { SATISFIED, INCOMPLETE, PARTIAL }
+    public enum ApplicationInput { COMPLETED, UNAVAILABLE, INVALID }
+    public enum ExecutionAssessment { UNASSESSED }
+    public enum ProblemKind {
+        INVALID_APPLICATION(Assessment.INCOMPLETE), INVALID_ASSIGNMENTS(Assessment.INCOMPLETE),
+        INVALID_INVENTORY(Assessment.INCOMPLETE), INVALID_SOURCE(Assessment.INCOMPLETE),
+        INVALID_SELECTOR(Assessment.INCOMPLETE), TRIVIAL_ASSIGNMENTS(Assessment.INCOMPLETE),
+        UNRESOLVED_REQUIREMENT(Assessment.PARTIAL), DESCRIPTION_UNAVAILABLE(Assessment.SATISFIED);
+
+        private final Assessment effect;
+        ProblemKind(Assessment effect) { this.effect = effect; }
+    }
 
     public record PackageId(String id, String version, String archiveSha256, String descriptorSha256) {}
     public record Member(String path, String sha256) {}
@@ -62,10 +74,36 @@ public final class PreparationCompleteness {
     public record Conflict(Type contract, String key, String firstOrigin, String secondOrigin, boolean effective) {}
     public record Inventory(PackageId operator, InventoryStatus status, boolean visibilityPending, List<InventoryFact> facts,
                             List<PendingPublication> pending, List<Conflict> conflicts) {}
-    public record Problem(Site site, InputId input, String subject, String reason) {}
-    public record Report(String stage, boolean applicationScopeAvailable, ImperativeDemand imperativeDemand,
+    public record Problem(Site site, InputId input, String subject, String reason, ProblemKind kind) {}
+    public record Report(String stage, boolean applicationScopeAvailable, PackageId application,
+                         ApplicationInput applicationInput, ImperativeDemand imperativeDemand,
                          Inventory inventory, List<SourceInput> sources, List<Binding> bindings,
-                         List<UnverifiedAssignment> unverifiedAssignments, List<Problem> problems) {}
+                         List<UnverifiedAssignment> unverifiedAssignments, List<Problem> problems) {
+        /** The assessment covers the selected declarations and the supplied inspection evidence. */
+        public Assessment assessment() {
+            if (applicationInput == ApplicationInput.INVALID
+                    || inventory.status() == InventoryStatus.INVALID || inventory.status() == InventoryStatus.CONFLICTING
+                    || sources.stream().anyMatch(row -> isBlocker(row.status()))
+                    || bindings.stream().anyMatch(row -> isBlocker(row.status()))
+                    || problems.stream().anyMatch(problem -> problem.kind().effect == Assessment.INCOMPLETE))
+                return Assessment.INCOMPLETE;
+            if (!applicationScopeAvailable || applicationInput != ApplicationInput.COMPLETED
+                    || inventory.status() != InventoryStatus.COMPLETE
+                    || sources.stream().anyMatch(row -> row.status() != Status.SATISFIED)
+                    || bindings.stream().anyMatch(row -> row.status() == Status.PENDING)
+                    || !unverifiedAssignments.isEmpty()
+                    || problems.stream().anyMatch(problem -> problem.kind().effect == Assessment.PARTIAL))
+                return Assessment.PARTIAL;
+            return Assessment.SATISFIED;
+        }
+
+        public ExecutionAssessment jointPreparation() { return ExecutionAssessment.UNASSESSED; }
+        public ExecutionAssessment rendering() { return ExecutionAssessment.UNASSESSED; }
+
+        private static boolean isBlocker(Status status) {
+            return status == Status.MISSING || status == Status.INCOMPATIBLE || status == Status.CONFLICTING;
+        }
+    }
     public record Delivery(InputId input, String sourceOrigin, Resolution fact) {}
 
     private final SelectedPreparation preparation;
@@ -95,6 +133,8 @@ public final class PreparationCompleteness {
                 operator, contracts, root, environment);
     }
 
+    Class<?> applicationType() { return application; }
+
     /** Inert: inspect only admitted declarations and original member metadata. */
     public Report declarations(String stage) {
         return inspect(stage, null, null, null);
@@ -122,8 +162,11 @@ public final class PreparationCompleteness {
     /** Supply the selected assignment document path when it is available to the host. */
     public Report inspect(String stage, Application completed, FactInventory inventory, FactAssignments assignments, String assignmentSource) {
         var problems = new ArrayList<Problem>();
-        if (completed != null && !application.isInstance(completed)) {
-            problems.add(new Problem(Site.SOURCE, null, application.getName(), "Model differs from the admitted Application"));
+        var applicationInput = completed == null ? ApplicationInput.UNAVAILABLE : ApplicationInput.COMPLETED;
+        if (completed != null && (!application.isInstance(completed) || !preparation.admitsSource(completed.getClass()))) {
+            problems.add(new Problem(Site.SOURCE, null, text(application.getName()), "Model differs from the admitted Application",
+                    ProblemKind.INVALID_APPLICATION));
+            applicationInput = ApplicationInput.INVALID;
             completed = null;
         }
         Inventory evidence = inventory(operator, inventory, environment.getClassLoader(), problems);
@@ -134,7 +177,8 @@ public final class PreparationCompleteness {
         try {
             bindings = FactBindings.forInspection(available, descriptor.id(), assignments, admittedContract, assignmentSource);
         } catch (IllegalArgumentException invalid) {
-            problems.add(new Problem(Site.INVENTORY, null, null, "Assignments belong to a different Application"));
+            problems.add(new Problem(Site.INVENTORY, null, null, "Assignments belong to a different Application",
+                    ProblemKind.INVALID_ASSIGNMENTS));
         }
         var values = preparation.new SourceValues(completed, true);
         var docs = new PreparationDocumentation();
@@ -156,13 +200,14 @@ public final class PreparationCompleteness {
                 var id = inputId(preparation.product(), operator, occurrence, position);
                 if (input instanceof SelectedPreparation.ModelInput) {
                     if (sourceFailure != null)
-                        problems.add(new Problem(Site.SOURCE, id, text(sourceFailure.member()), text(sourceFailure.advice())));
+                        problems.add(new Problem(Site.SOURCE, id, text(sourceFailure.member()), text(sourceFailure.advice()),
+                                ProblemKind.INVALID_SOURCE));
                     sources.add(new SourceInput(id, type(occurrence.constructor().getParameterTypes()[position]),
                             original == null ? Status.PENDING : Status.SATISFIED, origin(original)));
                 } else if (input instanceof SelectedPreparation.Requirement required) {
                     String role = occurrence.mount() == null ? required.localRole() : occurrence.mount() + "." + required.localRole();
                     declaredRoles.add(role);
-                    var declaration = new Requirement(id, text(role), type(required.contract()), selector(required),
+                    var declaration = new Requirement(id, role, type(required.contract()), selector(required),
                             docs.requirement(occurrence, required, position));
                     requirements.add(assess(occurrence, required, declaration, values, bindings, available, problems));
                 }
@@ -171,20 +216,21 @@ public final class PreparationCompleteness {
         String origin = bindings == null ? null : bindings.assignmentOrigin();
         List<UnverifiedAssignment> unverified = bindings == null || assignments == null ? List.of() :
                 assignments.getRoles().keySet().stream().filter(role -> !declaredRoles.contains(role)).sorted()
-                        .map(role -> new UnverifiedAssignment(text(role), assignment(assignments.getRoles().get(role), origin, role),
+                        .map(role -> new UnverifiedAssignment(role, assignment(assignments.getRoles().get(role), origin, role),
                                 AssignmentStatus.UNVERIFIED))
                         .toList();
         if (!unverified.isEmpty() && descriptor.preparerType() == null)
             problems.add(new Problem(Site.APPLICATION_ADMISSION, null, text(descriptor.id()),
-                    "Trivial preparation cannot consume Fact assignments"));
-        return new Report(text(stage), true, ImperativeDemand.UNASSESSED, evidence,
+                    "Trivial preparation cannot consume Fact assignments", ProblemKind.TRIVIAL_ASSIGNMENTS));
+        return new Report(text(stage), true, packageId(preparation.product()), applicationInput, ImperativeDemand.UNASSESSED, evidence,
                 List.copyOf(sources), List.copyOf(requirements), unverified, List.copyOf(problems));
     }
 
     /** Inventory evidence remains available when the selected Application scope is unavailable. */
     public static Report inventoryOnly(String stage, PreparedProduct operator, FactInventory inventory) {
         var problems = new ArrayList<Problem>();
-        return new Report(text(stage), false, ImperativeDemand.UNASSESSED, inventory(operator, inventory, null, problems),
+        return new Report(text(stage), false, null, ApplicationInput.UNAVAILABLE, ImperativeDemand.UNASSESSED,
+                inventory(operator, inventory, null, problems),
                 List.of(), List.of(), List.of(), List.copyOf(problems));
     }
 
@@ -197,7 +243,8 @@ public final class PreparationCompleteness {
             try {
                 key = values.key(required, view.source());
             } catch (PreparationInputFailure invalid) {
-                problems.add(new Problem(Site.SELECTOR, declaration.id(), text(invalid.member()), text(invalid.advice())));
+                problems.add(new Problem(Site.SELECTOR, declaration.id(), text(invalid.member()), text(invalid.advice()),
+                        ProblemKind.INVALID_SELECTOR));
             }
         }
         String source = origin(values.known(view.source()));
@@ -229,7 +276,8 @@ public final class PreparationCompleteness {
                         ? Status.PENDING : Status.INCOMPATIBLE;
                 case AMBIGUOUS, CONFLICT -> Status.CONFLICTING;
                 case UNKNOWN_ROLE, UNADMITTED_CONTRACT -> {
-                    problems.add(new Problem(Site.APPLICATION_ADMISSION, declaration.id(), declaration.role(), failure.getReason().name()));
+                    problems.add(new Problem(Site.APPLICATION_ADMISSION, declaration.id(), declaration.role(), failure.getReason().name(),
+                            ProblemKind.UNRESOLVED_REQUIREMENT));
                     yield Status.PENDING;
                 }
             };
@@ -238,7 +286,7 @@ public final class PreparationCompleteness {
     }
 
     private static Assignment assignment(String handle, String origin, String role) {
-        return new Assignment(text(handle), text(origin), text("/roles/" + role));
+        return new Assignment(text(handle), text(origin), "/roles/" + role);
     }
 
     private static Inventory inventory(PreparedProduct operator, FactInventory inventory, ClassLoader loader, List<Problem> problems) {
@@ -248,7 +296,7 @@ public final class PreparationCompleteness {
                     .filter(entry -> !originalFact(entry.getValue().getClass(), operator, loader)).toList();
             if (!foreign.isEmpty()) {
                 foreign.forEach(entry -> problems.add(new Problem(Site.INVENTORY, null, text(entry.getKey()),
-                        "Fact is outside the admitted Operator artifacts")));
+                        "Fact is outside the admitted Operator artifacts", ProblemKind.INVALID_INVENTORY)));
                 return new Inventory(packageId(operator), InventoryStatus.INVALID, true, List.of(), List.of(), List.of());
             }
         }
@@ -283,7 +331,8 @@ public final class PreparationCompleteness {
         } catch (IllegalAccessException ignored) {
             // Keep an unreadable optional description separate from selection.
         }
-        problems.add(new Problem(Site.DESCRIPTION, null, text(handle), "Cannot read authored description"));
+        problems.add(new Problem(Site.DESCRIPTION, null, text(handle), "Cannot read authored description",
+                ProblemKind.DESCRIPTION_UNAVAILABLE));
         return null;
     }
 
@@ -302,7 +351,7 @@ public final class PreparationCompleteness {
 
     private static Resolution resolution(FactBindings.DeclaredFact selected) {
         var assignment = selected.assignmentMember() == null ? null : new Assignment(text(selected.handle()),
-                text(selected.assignmentSource()), text(selected.assignmentMember()));
+                text(selected.assignmentSource()), selected.assignmentMember());
         return new Resolution(assignment == null ? Mode.NAMED : Mode.ASSIGNMENT, text(selected.handle()),
                 text(selected.key()), assignment == null ? text(selected.origin()) : null,
                 text(selected.factOrigin()), text(selected.replacedOrigin()), text(selected.replacementDeclaration()),
@@ -323,8 +372,9 @@ public final class PreparationCompleteness {
         String name = declaration instanceof Field field ? field.getName()
                 : "<init>(" + String.join(",", Arrays.stream(constructor.getParameterTypes()).map(Class::getName).toList())
                     + ")#" + constructor.getParameters()[position].getName();
-        var id = new DeclarationId(text(constructor.getDeclaringClass().getName()), text(name), position, member == null ? null : member.sha256());
-        return new InputId(id, new Occurrence(packageId(application), member, text(view.mount()), text(view.source().member()),
+        // These are exact declaration and occurrence identities, including grammar-checked mounted role segments.
+        var id = new DeclarationId(constructor.getDeclaringClass().getName(), name, position, member == null ? null : member.sha256());
+        return new InputId(id, new Occurrence(packageId(application), member, view.mount(), view.source().member(),
                 type(view.source().type(), application, operator)));
     }
 
@@ -344,7 +394,7 @@ public final class PreparationCompleteness {
     private static Type type(Class<?> type, PreparedProduct application, PreparedProduct operator) {
         var member = member(type, application);
         if (member == null) member = member(type, operator);
-        return new Type(text(type.getName()), member);
+        return new Type(type.getName(), member);
     }
 
     private static Member member(Class<?> type, PreparedProduct product) {
