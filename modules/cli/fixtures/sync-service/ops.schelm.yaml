@@ -1,0 +1,9 @@
+# $schema: ./schemas/test/deployments/neutral-sync-service/io.schelm.cli.OperationsProject.schema.json
+operatorProfiles:
+  default:
+    package:
+      id: reference-ops
+      version: 0.1.0-SNAPSHOT
+      location: packages/ops-package-0.1.0-SNAPSHOT.zip
+stages:
+  test: {environment: models/environment.yaml}

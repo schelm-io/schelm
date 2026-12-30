@@ -9,10 +9,10 @@ public final class DescriptorProblem extends RuntimeException {
     private final boolean unavailable;
 
     // Only the descriptor projector and other owned CLI boundaries may construct this fact.
-    DescriptorProblem(List<String> facts, boolean unavailable, Throwable cause) {
-        super("Invalid schelm.yaml", cause);
+    DescriptorProblem(String document, List<String> facts, boolean unavailable, Throwable cause) {
+        super("Invalid " + document, cause);
         this.unavailable = unavailable;
-        advice = "schelm.yaml: " + String.join("; ", List.copyOf(facts).stream().limit(16).toList());
+        advice = document.replaceAll("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]", "?") + ": " + String.join("; ", List.copyOf(facts).stream().limit(16).toList());
     }
 
     public boolean unavailable() { return unavailable; }

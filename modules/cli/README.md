@@ -71,7 +71,7 @@ repository root, run `./gradlew :schelm-cli:shadowJar :schelm-cli:prepareGitOpsF
 
 The JAR includes the published [Schelm runtime](../runtime/README.md) and
 Kubernetes renderer helpers and starts with Java 21. Run it from any
-working directory and pass the path to a checkout that contains `schelm.yaml`.
+working directory and select a checkout with `schelm-repo.yaml`.
 Gradle Shadow merges the runtime service registrations and Groovy extension
 metadata into the executable. [Shadow resource merging](https://github.com/GradleUp/shadow/tree/9.6.1/docs/configuration/merging)
 
@@ -82,7 +82,7 @@ JAR's filename. Versioned supplemental files document their exact upstream
 sources.
 
 ```sh
-java -jar /path/to/schelm-cli.jar resolve /path/to/gitops/order
+java -jar /path/to/schelm-cli.jar resolve /path/to/gitops/order -e test
 java -jar /path/to/schelm-cli.jar render /path/to/gitops/order --environment test
 ```
 
@@ -115,29 +115,84 @@ JARs become loader URLs.
 See the [producer-to-consumer contract](../../docs/contracts/package-distribution.md)
 and [Order](fixtures/order/schelm.yaml) / [Worker](fixtures/worker/schelm.yaml) examples.
 
-The CLI loads `schelm.yaml` as the KlumAST `GitOpsDescriptor` model. Its field
-documentation and required entries generate a JSON Schema packaged in the executable.
-After building the CLI locally and preparing complete Package artifacts, an external
-GitOps checkout needs only the ordinary executable:
+## Selecting a checkout target and stage
 
-```sh
-java -jar /path/to/schelm-cli.jar resolve /path/to/gitops/order
-# Review and commit schelm.lock.
-java -jar /path/to/schelm-cli.jar schemas /path/to/gitops/order
+Start at the checkout root with these three documents. With both catalogs
+omitted, the repository registers the root deployment and the Operations
+context named `default`.
+
+```yaml
+# schelm-repo.yaml
+stages:
+  test: {production: false}
 ```
 
-Use `--deployment orders` to select `deployments/orders/schelm.yaml` and its
-sibling lock and schemas directory. A single-deployment checkout selects the
-root descriptor by default. Local paths in both the deployment and Operations
-project use the checkout root. An embedded `operations` block uses the same
-typed model as a standalone `ops.schelm.yaml`.
+```yaml
+# schelm.yaml
+deploymentId: orders
+applicationPackage: {id: application, version: '1.0', location: packages/application.zip}
+models:
+  application: app.yaml
+```
 
-`schemas` reads the verified local archives and exports the original authoring
-resources and `associations.yaml`. The latter maps authored paths to their
-schemas, including the Environment builder-body schema and the assignment
-payload. The root descriptor and standalone Operations project schemas are
-included. Each successful export replaces the selected deployment's generated
-`schemas/` directory in full. Failed export preserves the previous directory.
+```yaml
+# ops.schelm.yaml
+operatorProfiles:
+  default:
+    package: {id: default, version: '1.0', location: packages/default.zip}
+stages:
+  test: {environment: test.yaml}
+```
+
+`schelm resolve` and `schelm resolve .` select the Orders deployment and the
+sole eligible stage, `test`. `schelm resolve --operations default` selects
+only its Operator context and verifies the pin at
+`locks/test/operations/default.lock`. See the executable [repository selection
+example](src/test/groovy/io/schelm/cli/RepositorySelectionSpec.groovy),
+“a small repository selects its deployment and can explicitly select its
+Operations context.”
+
+The repository can register arbitrary descriptor and project paths in
+`deployments` and `operationsProjects`. Each deployment registration binds a
+descriptor to an Operations context. The deployment ID must match the catalog
+key. An Operations context can specify a profile and a source root for its
+explicit Model paths. The source root defaults to the project file's directory.
+Both catalog maps must be supplied together. A checkout with only Operations
+uses `deployments: {}`.
+
+| Selection | Behavior |
+| --- | --- |
+| `[TARGET]` | Select a registered descriptor, Operations project or containing directory. The checkout root supplies context and uses the default selection rules. |
+| `--deployment NAME` or `--operations NAME` | Select by catalog key. Use `--checkout DIR` to supply a root from outside the checkout. |
+| No target | Use `defaultDeployment` or the sole deployment. Multiple deployments need a selection. With zero deployments, `resolve` and intrinsic `ops` commands can select the sole Operations context. |
+| `-e STAGE` | Select a stage listed in the repository and supported by the Operations project. Confirm `activeStage` if set. If both are absent, use the sole eligible stage. |
+
+`render` and top-level `schemas` require a deployment. All checkout commands
+use the same discovery rules. A positional target or the current directory
+anchors discovery at the nearest Git worktree root. A source export uses the
+nearest directory containing `schelm-repo.yaml`. Use an explicit `.` from a
+registered child directory to select that directory. A positional path and
+a named selector are mutually exclusive. When a directory matches several
+eligible targets, supply a file path or a name.
+
+Authored relative paths use the checkout root. Positional paths and explicit
+`--checkout` and `--output` paths use the caller's working directory. Local
+inputs must stay inside the checkout and within the selected scope, including
+through filesystem aliases.
+
+The repository classifies production stages and sets effective lock policy.
+Production requires locks. Other stages default to `optional` and may set
+`lock: required`. During Foundation Slice 1, all paired commands still verify
+the deployment's `schelm.lock`. A standalone Operator uses its context/stage
+pin. Explicit resolve creates a missing pin and verifies an existing one.
+Execution replays verified local ZIPs. Optional unlocked replay and independent
+Application pins arrive with the next admission slice.
+
+`schemas` reads the verified local archives and exports the selected stage's
+authoring resources and `associations.yaml` to
+`schemas/<stage>/deployments/<id>/`. Associations use checkout-relative paths.
+The repository, deployment and Operations project schemas ship with the
+executable. Failed export preserves the previously generated files.
 
 `render -e test` selects the named stage and loads one complete Environment
 from the Operator Package. The stage supplies the root key. The Application
@@ -147,7 +202,9 @@ checks the selected assignments before rendering.
 
 The CLI writes one completed YAML artifact to stdout when neither `--output` nor
 `render.output` is set. Both directory selections publish the completed artifact
-set. The destination's parent must exist. Shared Operations inputs, reviewed locks
+set. An explicit destination's parent must exist. A declared `render.output` is a
+checkout-relative base. ScHelm appends the selected stage and creates missing
+parent directories. Shared Operations inputs, reviewed locks
 and neighboring deployment publication paths are protected before rendering.
 See [independent Operations delivery](../../docs/contracts/independent-operations.md)
 and the [exit-status catalog](../../docs/reference/exit-status.md).
@@ -159,8 +216,7 @@ cd /path/to/gitops/order
 java -jar /path/to/schelm-cli.jar render . --environment test --output ./rendered
 ```
 
-`-e`/`--environment` is required; `-o`/`--output` is optional. Options and the
-checkout positional can interleave after the verb. Scalar duplicates fail.
+Options can interleave with the positional target after the verb. Scalar duplicates fail.
 `--help`/`-h` and `--version`/`-V` work at root and child without constructing
 Models or services. Bare root is usage status 2. Argument files are disabled;
 `@path` is literal and `--` ends option parsing. Commands never prompt or read stdin.
@@ -401,7 +457,7 @@ that grammar without constructing a Model or creating services. For a command,
 matched arguments and diagnostics populate one command tree. KlumCLI returns
 the canonical Struct name and its typed request. For example,
 `schelm render ./checkout -e test` populates
-`Invocation.render` with checkout and environment and uses `Invocation.tool`
+`Invocation.render` with target and environment and uses `Invocation.tool`
 for diagnostics. Each request retains its owner backlink to the same Invocation.
 Input provenance uses Struct pointers such as `/render/environment`,
 `/tool/level` and `/tool/stacktrace`.
@@ -425,37 +481,39 @@ classDiagram
     Operation --> Invocation : owner backlink
     Operation <|-- CheckoutOperation
     Operation <|-- PromoteInvocation
-    Operation <|-- OpsInvocation
-    CheckoutOperation <|-- ResolveInvocation
-    CheckoutOperation <|-- RenderInvocation
-    CheckoutOperation <|-- SchemasInvocation
+    CheckoutOperation <|-- OpsInvocation
+    CheckoutOperation <|-- TargetOperation
+    TargetOperation <|-- ResolveInvocation
+    TargetOperation <|-- RenderInvocation
+    TargetOperation <|-- SchemasInvocation
 ```
 
 `ToolScope.stacktrace` records the explicit request. `showStacktraces()` combines
 that request with the selected level, and the same policy applies before a Model
 exists when parsing fails. The host binds the validated operation to a typed
-handler. The checkout's `schelm.yaml` is read by the selected service as a
-separate `GitOpsDescriptor` Model.
+handler. `GitOpsTarget` carries caller context and selectors to the same host
+selection boundary used by the callable facade.
 
 ## Operations workbench
 
-Run `resolve` and review the deployment's `schelm.lock` once before using the
-workbench. Every command uses the selected deployment's lock and verified local
-Operator cache, with the same embedded or standalone Operations project and
-Operator profile as render. Add `--deployment orders` to select
-`deployments/orders/schelm.yaml` in a shared checkout.
+Select a deployment to use its reviewed pair lock and local Operator cache, or
+select an Operations context to use its standalone pin. For a deployment with a
+reviewed pair lock, the workbench can run with only the cached Operator ZIP.
 
 ```sh
-# When starting from an embedded Operations project
-schelm ops init ./gitops
-# When the selected Prod Environment YAML is missing
-schelm ops template ./gitops -e prod
-# After the selected Models have been authored
-schelm ops validate ./gitops -e prod
-schelm ops schemas ./gitops
-schelm ops ide ./gitops --editor vscode
-schelm ops ide ./gitops --editor intellij
+schelm resolve --checkout ./gitops --operations default -e prod
+schelm ops template --checkout ./gitops --operations default -e prod
+schelm ops validate --checkout ./gitops --operations default -e prod
+schelm ops schemas --checkout ./gitops --operations default -e prod
+schelm ops ide --checkout ./gitops --operations default -e prod --editor vscode
 ```
+
+Run `template` when the selected Environment YAML is missing. Populate the
+generated outline before validation. An explicit deployment selection supports
+the same intrinsic checks. The [executable workbench
+example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy) exercises the
+reviewed pair lock without Application bytes and standalone Operators with an
+independent pin.
 
 - **Validate** completes the selected Environment and its listed shared and
   stage fragments, applies its optional overlay, and verifies the effective Fact
@@ -464,12 +522,8 @@ schelm ops ide ./gitops --editor intellij
   under `factKeys`. The executable Order example reports `auditDatabase`,
   `database`, `messaging`, `network` and `vault`. Application inputs, role assignments,
   joint preparation and renderer output are outside this result.
-- **Init** copies an embedded project to `ops.schelm.yaml` for review. Stock
-  conventions such as `environments/<stage>.yaml` stay implicit unless the
-  embedded plan declares explicit paths. A deployment selects the standalone
-  file once you replace its embedded `operations` block with
-  `operationsProject: ops.schelm.yaml`. An already selected standalone project is
-  reported by path.
+- **Init** reports the standalone project registered for the selected deployment
+  after checking its admitted schemas.
 - **Template** creates one **missing** YAML Model with a schema-derived field
   outline and an empty mapping. It defaults to the stage's Environment. To
   create a listed group, keyed Fact body or partial overlay instead, pass
@@ -478,8 +532,8 @@ schelm ops ide ./gitops --editor intellij
   authoring schema. Template creation reserves known render and schema output
   directories, including their staging and backup paths. Fill in the
   applicable fields before running validation.
-- **Schemas** writes the generated `ops-schemas/` directory beside the selected
-  deployment descriptor. It includes the original Operator schema resources,
+- **Schemas** writes `ops-schemas/<stage>/deployments/<id>/` for a deployment or
+  `ops-schemas/<stage>/operations/<context>/` for standalone Operations. It includes the original Operator schema resources,
   partial stage schema when used, and checkout-relative `associations.yaml`.
   Schema export verifies data and schema ownership, plus compiled overlay
   metadata where selected. Runtime role, factory and Model checks run under
@@ -490,11 +544,10 @@ schelm ops ide ./gitops --editor intellij
 Run `ops schemas` before using the printed editor associations. Open the checkout
 root as the workspace or project. For VS Code, review and add each printed
 modeline at the top of its named YAML file. Replace an existing schema modeline
-if the file already declares one. For a conventional stage path, use the
-comment for files in the indicated checkout-root-relative pattern. The Red Hat
+if the file already declares one. The Red Hat
 YAML extension resolves the schema relative to each YAML file. A JSON project
 file is listed with its schema for manual association. For IntelliJ IDEA, use
-the printed **Schema file**, **File**, and **File path pattern** values in
+the printed **Schema file** and **File** values in
 **JSON Schema Mappings** and select the draft declared by each schema. Both commands print to stdout
 and leave editor settings under your control.
 [Red Hat YAML modelines](https://github.com/redhat-developer/vscode-yaml#using-a-modeline)

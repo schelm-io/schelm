@@ -106,7 +106,7 @@ try:
         'location: packages/order-package-0.1.0-SNAPSHOT.zip',
         f'location: http://127.0.0.1:{server.server_port}/stalled'))
     before = digest(target)
-    stop_at_signal(['resolve', target], started.is_set, signal.SIGINT, 'retrieval-SIGINT')
+    stop_at_signal(['resolve', target, '-e', 'test'], started.is_set, signal.SIGINT, 'retrieval-SIGINT')
     assert not (target / 'schelm.lock').exists()
     assert all((target / key).is_file() and hashlib.sha256((target / key).read_bytes()).hexdigest() == value
                for key, value in before.items())
@@ -121,7 +121,7 @@ finally:
 # Real Model execution, before publication: preserve existing destination and reviewed inputs.
 for sig in [signal.SIGINT, signal.SIGTERM]:
     target = checkout('render signal ' + str(sig))
-    resolved = run(['resolve', target])
+    resolved = run(['resolve', target, '-e', 'test'])
     assert resolved.returncode == 0, resolved.stderr.decode()
     destination = area / ('previous output ' + str(sig))
     destination.mkdir()
@@ -172,7 +172,7 @@ for args, expected_code, expected_text in [(['render', '--help'], 0, b'--environ
 
 # Both real commands also finish with a terminal as stdin while result/error streams remain separate.
 terminal_checkout = checkout('terminal checkout')
-for args in [['resolve', terminal_checkout], ['render', terminal_checkout, '-e', 'test']]:
+for args in [['resolve', terminal_checkout, '-e', 'test'], ['render', terminal_checkout, '-e', 'test']]:
     master, slave = pty.openpty()
     try:
         completed = subprocess.run(command + list(map(str, args)), cwd=area, env=env, stdin=slave,

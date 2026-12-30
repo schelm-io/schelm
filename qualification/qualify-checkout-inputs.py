@@ -77,7 +77,7 @@ schelmPackage.descriptor.put('inputs', [catalog:[type:'example.app.CheckoutCatal
     descriptor_path.write_text(descriptor_path.read_text().replace('catalog.json', 'catalog.yaml'))
     assert run('render-yaml', [java, '-jar', cli, 'render', checkout, '-e', 'test']) == rendered
     run('schemas', [java, '-jar', cli, 'schemas', checkout])
-    assert (checkout / 'schemas/example.app.CheckoutCatalog.schema.json').is_file()
+    assert (checkout / 'schemas/test/deployments/external-gradle-example/example.app.CheckoutCatalog.schema.json').is_file()
     destination = output / 'rendered'
     render_command = [java, '-jar', cli, 'render', checkout, '-e', 'test', '-o', destination]
     run('directory', render_command)

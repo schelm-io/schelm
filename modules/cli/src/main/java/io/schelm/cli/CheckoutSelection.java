@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.cli;
+
+import io.schelm.distribution.PackageResolver;
+import io.schelm.distribution.PreparedProduct;
+import io.schelm.distribution.RepositoryAuthentication;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Checked GitOps plan, independent of artifact acquisition and Model completion. */
+record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deployment registration,
+                         GitOpsDescriptor deployment, CheckoutRepository.Operations context,
+                         OperationsProject project, boolean explicitRoutes, RepositoryStage stage,
+                         PackageResolver.Selection application, PackageResolver.Selection operator) {
+    static CheckoutSelection create(CheckoutRepository repository, CheckoutRepository.Deployment registration,
+                                    GitOpsDescriptor deployment, CheckoutRepository.Operations context,
+                                    CheckoutRepository.Authored<OperationsProject> project,
+                                    RepositoryStage stage, PackageSelection operator) throws IOException {
+        var selection = new CheckoutSelection(repository, registration, deployment, context, project.model(),
+                project.input().containsKey("routes"), stage,
+                deployment == null ? null : selection(repository.paths, deployment.getApplicationPackage()),
+                selection(repository.paths, operator));
+        selection.checkSelectedPaths();
+        return selection;
+    }
+
+    private static PackageResolver.Selection selection(CheckoutPaths paths, PackageSelection product) throws IOException {
+        String location = product.getLocation();
+        if (!uri(location)) paths.local(location);
+        return new PackageResolver.Selection(product.getId(), product.getVersion(), location);
+    }
+
+    Path checkout() { return repository.paths.root(); }
+    Path descriptor() { return registration == null ? null : registration.descriptor(); }
+    Path projectFile() { return context.project(); }
+    String stageName() { return stage.getName(); }
+    LockMode lockMode() { return stage.effectiveLock(); }
+    Path operatorLock() { return repository.lockDirectory.resolve(stageName()).resolve("operations").resolve(context.id() + ".lock"); }
+    Path applicationLock() {
+        return registration == null ? null : repository.lockDirectory.resolve(stageName()).resolve("deployments")
+                .resolve(registration.id() + ".lock");
+    }
+    // Slice 1 retains the deployment pair pin until independent admission is available.
+    Path lock() { return registration == null ? operatorLock() : pairLock(registration); }
+
+    private Path pairLock(CheckoutRepository.Deployment owner) {
+        long colocated = repository.deployments.values().stream()
+                .filter(other -> other.descriptor().getParent().equals(owner.descriptor().getParent())).count();
+        return colocated > 1 ? owner.descriptor().resolveSibling(owner.id() + ".schelm.lock")
+                : owner.descriptor().resolveSibling("schelm.lock");
+    }
+
+    Path schemaDirectory() { return schemaDirectory(stageName(), registration.id()); }
+    Path operationsSchemaDirectory() {
+        return operationsSchemaDirectory(stageName(), registration == null ? "operations" : "deployments",
+                registration == null ? context.id() : registration.id());
+    }
+
+    private Path schemaDirectory(String stage, String id) {
+        return checkout().resolve("schemas").resolve(stage).resolve("deployments").resolve(id);
+    }
+
+    private Path operationsSchemaDirectory(String stage, String kind, String id) {
+        return checkout().resolve("ops-schemas").resolve(stage).resolve(kind).resolve(id);
+    }
+
+    Path configuredOutput() throws IOException {
+        return registration == null ? null : output(registration.id(), deployment, stageName());
+    }
+
+    private Path output(String id, GitOpsDescriptor descriptorModel, String stage) throws IOException {
+        var render = descriptorModel.getRender();
+        if (render == null || render.getOutput() == null) return null;
+        Path base = local(render.getOutput());
+        if (base.equals(checkout())) throw new CheckoutProblem("render.output must be a directory below the checkout for " + id);
+        return base.resolve(stage);
+    }
+
+    Path assignment() throws IOException {
+        if (registration == null) return null;
+        String path = registration.assignments().get(stageName());
+        return path == null ? null : local(path);
+    }
+
+    Path local(String value) throws IOException { return repository.paths.local(value); }
+
+    Path operationsSource(String value) throws IOException {
+        return operationsSource(context, value);
+    }
+
+    private Path operationsSource(CheckoutRepository.Operations owner, String value) throws IOException {
+        Path path = local(value);
+        Path scope = owner.sourceRoot();
+        if (!path.startsWith(scope)
+                || !RenderOutputPolicy.resolvedPath(path).startsWith(RenderOutputPolicy.resolvedPath(scope)))
+            throw new CheckoutProblem("Operations source is outside the registered sourceRoot for " + owner.id() + ": " + path);
+        return path;
+    }
+
+    private void checkSelectedPaths() throws IOException {
+        repository.paths.ownPath(lock());
+        repository.paths.ownPath(operatorLock());
+        if (applicationLock() != null) repository.paths.ownPath(applicationLock());
+
+        // Only the effective stage participates in the Model input identity check.
+        var inputs = new ArrayList<>(List.of(repository.source, projectFile(), lock()));
+        var config = project.getStages().get(stageName());
+        inputs.add(operationsSource(config.getEnvironment()));
+        if (config.getOverlay() != null) inputs.add(operationsSource(config.getOverlay()));
+        for (var fragment : project.getShared()) inputs.add(operationsSource(fragment.getPath()));
+        for (var fragment : config.getFragments()) inputs.add(operationsSource(fragment.getPath()));
+        if (deployment != null) {
+            inputs.add(descriptor());
+            inputs.add(local(deployment.getModels().getApplication()));
+            for (var value : deployment.getModels().getInputs().values()) inputs.add(local(value));
+            if (assignment() != null) inputs.add(assignment());
+            var render = deployment.getRender();
+            if (render != null && render.getInputs() != null) local(render.getInputs());
+        }
+        GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
+            OperationsFilePlan.requireDistinct(inputs);
+            return null;
+        });
+    }
+
+    void resolve(RepositoryAuthentication authentication) throws IOException {
+        if (registration == null) {
+            PackageResolver.resolveOperator(checkout(), operatorLock(), project.getRepository(), operator,
+                    context.id(), stageName(), context.profile(), authentication);
+        } else {
+            PackageResolver.resolve(checkout(), lock(), deployment.getRepository(), application,
+                    project.getRepository(), operator, context.profile(), authentication);
+        }
+    }
+
+    PackageResolver.Resolved cached() {
+        return PackageResolver.cached(checkout(), lock(), deployment.getRepository(), application,
+                project.getRepository(), operator, context.profile());
+    }
+
+    PreparedProduct cachedOperator() {
+        if (registration == null)
+            return PackageResolver.cachedOperator(checkout(), operatorLock(), project.getRepository(), operator,
+                    context.id(), stageName(), context.profile());
+        return PackageResolver.cachedOperator(checkout(), lock(), application, project.getRepository(), operator, context.profile());
+    }
+
+    /** Inputs and publication footprints from the explicit catalog, including other stages and scopes. */
+    enum Publication { RENDER, RENDER_BASE, SCHEMAS, OPERATIONS_SCHEMAS, TEMPLATE, LOCK }
+
+    List<Path> protectedPaths(Path destination, Publication publication) throws IOException {
+        boolean lockWrite = publication == Publication.LOCK;
+        Path template = publication == Publication.TEMPLATE ? destination : null;
+        var paths = new ArrayList<>(List.of(repository.source, checkout().resolve(".git"), checkout().resolve(".schelm"),
+                checkout().resolve(".idea"), checkout().resolve(".vscode")));
+        // The resolver is the only publisher allowed to write its selected lock.
+        if (!lockWrite || registration != null) paths.add(repository.lockDirectory);
+        if (publication != Publication.SCHEMAS) paths.add(checkout().resolve("schemas"));
+        if (publication != Publication.OPERATIONS_SCHEMAS) paths.add(checkout().resolve("ops-schemas"));
+        for (var registered : repository.deployments.values()) {
+            Path descriptor = registered.descriptor();
+            try {
+                paths.add(descriptor);
+                Path owner = descriptor.getParent();
+                if (publication == Publication.TEMPLATE && !registered.equals(registration) && !owner.equals(checkout()))
+                    paths.add(owner);
+                var paired = pairLock(registered);
+                if (!lockWrite || !registered.equals(registration)) paths.add(paired);
+                var model = registered.equals(registration) ? deployment : repository.readDeployment(descriptor);
+                addDeploymentPaths(paths, registered, model, destination, publication);
+            } catch (Exception | LinkageError | AssertionError failure) {
+                if (registered.equals(registration)) throw failure;
+                throw new NeighborPublicationProblem(checkout().relativize(descriptor), failure);
+            }
+        }
+        for (var registered : repository.operations.values()) {
+            Path projectPath = registered.project();
+            try {
+                paths.add(projectPath);
+                var model = registered.equals(context) ? project : repository.readProject(registered).model();
+                addOperationsPaths(paths, registered, model, destination, template, publication);
+            } catch (Exception | LinkageError | AssertionError failure) {
+                if (registered.equals(context)) throw failure;
+                throw new NeighborPublicationProblem(checkout().relativize(projectPath), failure);
+            }
+        }
+        for (String name : repository.policy.getStages().keySet())
+            for (var deployed : repository.deployments.values())
+                paths.add(repository.lockDirectory.resolve(name).resolve("deployments").resolve(deployed.id() + ".lock"));
+        return paths;
+    }
+
+    private void addDeploymentPaths(List<Path> paths, CheckoutRepository.Deployment registered,
+                                    GitOpsDescriptor model, Path destination, Publication publication) throws IOException {
+        var models = model.getModels();
+        paths.add(local(models.getApplication()));
+        for (var value : models.getInputs().values()) paths.add(local(value));
+        for (var value : registered.assignments().values()) paths.add(local(value));
+        addPackageSource(paths, model.getApplicationPackage(), model.getRepository());
+        if (model.getRender() != null && model.getRender().getInputs() != null)
+            paths.add(local(model.getRender().getInputs()));
+        for (String name : repository.policy.getStages().keySet()) {
+            addPublication(paths, schemaDirectory(name, registered.id()), destination, publication == Publication.SCHEMAS && registered.equals(registration));
+            addPublication(paths, operationsSchemaDirectory(name, "deployments", registered.id()), destination, publication == Publication.OPERATIONS_SCHEMAS && registered.equals(registration));
+            Path output = output(registered.id(), model, name);
+            if (output != null && !(publication == Publication.RENDER_BASE && registered.equals(registration)))
+                addPublication(paths, output, destination,
+                        publication == Publication.RENDER && registered.equals(registration) && stageName().equals(name));
+        }
+    }
+
+    private void addOperationsPaths(List<Path> paths, CheckoutRepository.Operations registered, OperationsProject model,
+                                    Path destination, Path template, Publication publication) throws IOException {
+        for (var fragment : model.getShared()) addModelPath(paths, registered, fragment.getPath(), template);
+        for (var config : model.getStages().values()) {
+            addModelPath(paths, registered, config.getEnvironment(), template);
+            if (config.getOverlay() != null) addModelPath(paths, registered, config.getOverlay(), template);
+            for (var fragment : config.getFragments()) addModelPath(paths, registered, fragment.getPath(), template);
+        }
+        for (var profile : model.getOperatorProfiles().values())
+            addPackageSource(paths, profile.getSelection(), model.getRepository());
+        for (String name : repository.policy.getStages().keySet()) {
+            addPublication(paths, operationsSchemaDirectory(name, "operations", registered.id()), destination,
+                    publication == Publication.OPERATIONS_SCHEMAS && registration == null && registered.equals(context));
+            Path pin = repository.lockDirectory.resolve(name).resolve("operations").resolve(registered.id() + ".lock");
+            if (publication != Publication.LOCK || !pin.equals(destination)) paths.add(pin);
+        }
+
+    }
+
+    private void addModelPath(List<Path> paths, CheckoutRepository.Operations owner, String value, Path template) throws IOException {
+        Path path = operationsSource(owner, value);
+        boolean samePlan = owner.project().equals(projectFile()) && owner.profile().equals(context.profile());
+        if (!path.equals(template) || !samePlan) paths.add(path);
+    }
+
+    private void addPackageSource(List<Path> paths, PackageSelection selection, String repositoryUrl) throws IOException {
+        String location = selection.getLocation();
+        if (!uri(location)) paths.add(local(location));
+        else if (location.startsWith("file:")) paths.add(Path.of(URI.create(location)));
+        else if (location.startsWith("maven:") && repositoryUrl != null && repositoryUrl.startsWith("file:"))
+            paths.add(Path.of(URI.create(repositoryUrl)));
+    }
+
+    private static boolean uri(String location) {
+        return location.matches("^[A-Za-z][A-Za-z0-9+.-]*:.*");
+    }
+
+    private static void addPublication(List<Path> paths, Path output, Path destination, boolean owner) throws IOException {
+        if (!owner || !output.equals(destination)) paths.addAll(RenderOutputPolicy.publicationFootprint(output));
+    }
+
+    void protectPublication(Path destination, List<Path> protectedPaths) throws IOException {
+        for (Path affected : RenderOutputPolicy.publicationFootprint(destination)) {
+            if (affected.startsWith(checkout())) repository.paths.ownPath(affected);
+            else if (RenderOutputPolicy.resolvedPath(affected).startsWith(checkout()))
+                throw new CheckoutProblem("Output publication cannot enter the checkout through an alias: " + affected);
+        }
+        RenderOutputPolicy.protectPaths(checkout(), destination, protectedPaths);
+    }
+
+    void requireOwnedOutput(Path destination) throws IOException {
+        var selected = destination.toAbsolutePath().normalize();
+        if (selected.equals(configuredOutput())) {
+            Path base = selected.getParent();
+            repository.paths.ownPath(base);
+            RenderOutputPolicy.protectPath(base, protectedPaths(base, Publication.RENDER_BASE));
+            return;
+        }
+        if (!descriptor().getParent().equals(checkout()) && selected.startsWith(descriptor().getParent())) return;
+        if (descriptor().getParent().equals(checkout()) && repository.deployments.size() == 1) return;
+        throw new CheckoutProblem("Publish within the deployment directory or at its declared render.output for this stage");
+    }
+
+    static final class NeighborPublicationProblem extends IllegalArgumentException {
+        final String source;
+
+        NeighborPublicationProblem(Path source, Throwable cause) {
+            super("Cannot determine neighboring target protected paths", cause);
+            this.source = source.toString();
+        }
+    }
+}

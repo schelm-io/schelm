@@ -62,10 +62,11 @@ def prepare_checkout(checkout, repository):
             destination.parent.mkdir(exist_ok=True)
             shutil.copyfile(model, destination)
     descriptor = yaml.safe_load((checkout / "schelm.yaml").read_text())
+    project = yaml.safe_load((checkout / "ops.schelm.yaml").read_text())
     products = {}
     selections = {
         "applicationPackage": (descriptor["applicationPackage"], "order-package"),
-        "operatorPackage": (descriptor["operations"]["operatorProfiles"]["default"]["package"], "ops-package"),
+        "operatorPackage": (project["operatorProfiles"]["default"]["package"], "ops-package"),
     }
     for role, (selected, module) in selections.items():
         package = repository / "io/schelm" / module / selected["version"] / Path(selected["location"]).name
@@ -195,7 +196,8 @@ def qualify_yaml_databases(run, work, repository):
     packages, _, _ = prepare_checkout(checkout, repository)
     deployment_path = checkout / "schelm.yaml"
     deployment = yaml.safe_load(deployment_path.read_text())
-    project = deployment.pop("operations")
+    project_path = checkout / "ops.schelm.yaml"
+    project = yaml.safe_load(project_path.read_text())
     project.update(
         shared=[{"path": "inventory/main.database.yaml", "key": "pg-main"},
                 {"path": "inventory/audit.database.yaml", "key": "pg-audit"}],
@@ -207,9 +209,7 @@ def qualify_yaml_databases(run, work, repository):
             ]},
         },
     )
-    deployment["operationsProject"] = "ops.schelm.yaml"
-    deployment_path.write_text(yaml.safe_dump(deployment))
-    (checkout / "ops.schelm.yaml").write_text(yaml.safe_dump(project))
+    project_path.write_text(yaml.safe_dump(project))
     stage = checkout / "models/test.yaml"
     platform = yaml.safe_load(stage.read_text())
     platform.pop("database")
@@ -226,10 +226,10 @@ def qualify_yaml_databases(run, work, repository):
     (inventory / "prod.database.yaml").write_text(yaml.safe_dump(dict(main, host="pg-main.prod.internal")))
     (inventory / "dedicated.database.yaml").write_text(yaml.safe_dump(
         {"keys": ["production.dedicated"], "host": "pg-dedicated.prod.internal", "port": 6432}))
-    run("database-resolve", "resolve", relative)
+    run("database-resolve", "resolve", relative, "-e", "test")
     lock = (checkout / "schelm.lock").read_bytes()
-    run("database-schemas", "schemas", relative)
-    schemas = checkout / "schemas"
+    run("database-schemas", "schemas", relative, "-e", "test")
+    schemas = checkout / "schemas/test/deployments/acme-order"
     associations = yaml.safe_load((schemas / "associations.yaml").read_text())["files"]
     resource = "io.schelm.ops.ReferencePostgres.schema.json"
     assert associations["inventory/main.database.yaml"] == resource
@@ -254,8 +254,12 @@ def qualify_yaml_databases(run, work, repository):
     assignment = "assignments/orders-prod.yaml"
     (checkout / "assignments").mkdir()
     (checkout / assignment).write_text(yaml.safe_dump({"roles": {"database": "pg-dedicated"}}))
-    deployment["models"]["factAssignments"] = {"prod": assignment}
-    deployment_path.write_text(yaml.safe_dump(deployment))
+    policy_path = checkout / "schelm-repo.yaml"
+    policy = yaml.safe_load(policy_path.read_text())
+    policy["deployments"] = {deployment["deploymentId"]: {
+        "descriptor": "schelm.yaml", "operationsContext": "default", "assignments": {"prod": assignment}}}
+    policy["operationsProjects"] = {"default": {"project": "ops.schelm.yaml"}}
+    policy_path.write_text(yaml.safe_dump(policy))
     assigned = render_endpoint("database-render-assignment", "prod")
     assert assigned == {"host": "pg-dedicated.prod.internal", "port": 6432}
     assert render_endpoint("database-render-test-replay", "test") == test
@@ -333,7 +337,7 @@ def qualify(archive, jar, repository, output):
     application = next((checkout / "packages").glob("order-package-*.zip"))
     with https_repository(work, java_home, application) as (scope, truststore):
         config.write_text(config.read_text().replace(f"packages/{application.name}", scope + application.name))
-        resolved = run("cold-resolve", "resolve", "--repository-auth-scope", scope,
+        resolved = run("cold-resolve", "resolve", "-e", "test", "--repository-auth-scope", scope,
                        "--repository-username-env", "ARCHIVE_USER", "--repository-password-env", "ARCHIVE_PASSWORD",
                        "--", relative, options={
                            "ARCHIVE_USER": "archive-fixture",
@@ -380,8 +384,8 @@ def qualify(archive, jar, repository, output):
     finally:
         application_model.write_bytes(original_model)
 
-    assert not run("offline-schemas", "schemas", "--", relative).stdout
-    assert (checkout / "schemas" / schema_name).read_bytes() == application_schema
+    assert not run("offline-schemas", "schemas", "-e", "test", "--", relative).stdout
+    assert (checkout / "schemas/test/deployments/acme-order" / schema_name).read_bytes() == application_schema
     assert (checkout / "schelm.lock").read_bytes() == lock
     assert not run("cooperative-cancellation", *render, status=12,
                    options={"SCHELM_TEST_CANCEL": "true"}).stdout

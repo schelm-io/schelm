@@ -16,7 +16,8 @@ class OperationsProject {
     @Struct.Required @Size(min = 1)
     Map<String, OperatorProfile> operatorProfiles
 
-    /** Without an explicit stage table, use environments/<stage>.yaml. */
+    /** Explicit Environment and fragment plan per supported stage. */
+    @Struct.Required @Size(min = 1)
     Map<String, OperationsStage> stages
 
     List<SharedOperationsFragment> shared

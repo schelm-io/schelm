@@ -4,6 +4,7 @@ package io.schelm.cli.invocation;
 import com.blackbuild.klum.cli.KlumCli;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.cli.RenderOutputPolicy;
+import io.schelm.cli.GitOpsTarget;
 
 import java.io.File;
 import java.io.IOException;
@@ -13,7 +14,7 @@ import java.util.function.BiFunction;
 public final class RenderHandler implements InvocationCli.Handler {
     @FunctionalInterface
     public interface Rendering {
-        void render(File checkout, String deployment, String environment, String output,
+        void render(GitOpsTarget target, String output,
                     java.io.PrintWriter out, RenderOutputPolicy policy) throws IOException;
     }
 
@@ -23,11 +24,13 @@ public final class RenderHandler implements InvocationCli.Handler {
 
     public RenderHandler(RenderInvocation request, BiFunction<File, String, ArtifactSnapshot> renderer,
                          RenderOutputPolicy output) {
-        this(request, output, (checkout, deployment, environment, destination, out, policy) ->
-                policy.execute(checkout, environment, destination, out, renderer));
+        this(request, output, (target, destination, out, policy) -> {
+            String path = target.target() == null ? target.checkout() : target.target();
+            policy.execute(new File(path == null ? "." : path), target.stage(), destination, out, renderer);
+        });
     }
 
-    public static RenderHandler selectedDeployment(RenderInvocation request, Rendering renderer, RenderOutputPolicy output) {
+    public static RenderHandler selectedTarget(RenderInvocation request, Rendering renderer, RenderOutputPolicy output) {
         return new RenderHandler(request, output, renderer);
     }
 
@@ -40,7 +43,7 @@ public final class RenderHandler implements InvocationCli.Handler {
     @Override
     public void execute(InvocationCli.Context context) throws IOException {
         KlumCli.checkCancellation();
-        renderer.render(new File(request.getCheckout()), request.getDeployment(), request.getEnvironment(),
+        renderer.render(GitOpsTarget.from(request),
                 request.getOutput(), context.out(), output);
     }
 }

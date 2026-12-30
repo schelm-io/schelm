@@ -1,19 +1,9 @@
-# $schema: ./schemas/io.schelm.cli.GitOpsDescriptor.schema.json
+# $schema: ./schemas/test/deployments/acme-order/io.schelm.cli.GitOpsDescriptor.schema.json
 deploymentId: acme-order
 applicationPackage:
   id: order-service
   version: 0.1.0-SNAPSHOT
   location: packages/order-package-0.1.0-SNAPSHOT.zip
-operations:
-  operatorProfiles:
-    default:
-      package:
-        id: reference-ops
-        version: 0.1.0-SNAPSHOT
-        location: packages/ops-package-0.1.0-SNAPSHOT.zip
-  stages:
-    test: {environment: models/test.environment.groovy}
-    prod: {environment: models/prod.yaml}
 models:
   application: models/application.acme-order-application.yaml
 render:

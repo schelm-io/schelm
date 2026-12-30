@@ -49,11 +49,8 @@ public final class FailureDiagnostic {
             if (operation.stage() == OperationFailure.Stage.DESCRIPTOR && operation.getCause() instanceof DescriptorProblem descriptor)
                 summary = descriptor.advice();
             if (operation.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
-                    && operation.getCause() instanceof CheckoutDeployment.NeighborPublicationProblem neighbor) {
-                summary = "Cannot determine protected paths for neighboring deployment " + identifier(neighbor.descriptor, 320);
-                if (!neighbor.descriptor.equals(neighbor.source))
-                    summary += " using Operations project " + identifier(neighbor.source, 320);
-            }
+                    && operation.getCause() instanceof CheckoutSelection.NeighborPublicationProblem neighbor)
+                summary = "Cannot determine protected paths for neighboring target " + identifier(neighbor.source, 320);
             if ((operation.stage() == OperationFailure.Stage.RESOLUTION || operation.stage() == OperationFailure.Stage.LOCK)
                     && operation.getCause() instanceof PackageVerificationException verification
                     && CredentialTechnicalDiagnostic.permitsVerificationAdvice(original, verification))
@@ -78,6 +75,8 @@ public final class FailureDiagnostic {
         var visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         Throwable current = failure;
         for (int depth = 0; current != null && depth < 12 && visited.add(current); depth++, current = current.getCause()) {
+            if (current instanceof CheckoutProblem problem)
+                err.println("schelm: " + identifier(problem.getMessage(), 512));
             if (current instanceof WorkbenchProblem problem)
                 err.println("schelm: " + problem.getMessage());
             if (current instanceof io.schelm.api.FactRegistrationFailure fact)

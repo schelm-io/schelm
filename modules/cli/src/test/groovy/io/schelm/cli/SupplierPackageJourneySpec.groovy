@@ -27,7 +27,7 @@ class SupplierPackageJourneySpec extends Specification {
     Path checkout(String application) {
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), application)
         Path target = Files.createDirectory(temporary.resolve(application))
-        Files.copy(source.resolve('schelm.yaml'), target.resolve('schelm.yaml'))
+        ResolvedFixture.copyConfig(source, target)
         ['models', 'packages'].each { name -> ResolvedFixture.copyTree(source.resolve(name), target.resolve(name)) }
         target
     }
@@ -87,7 +87,7 @@ class SupplierPackageJourneySpec extends Specification {
             assert !Files.readString(checkout.resolve('schelm.yaml')).contains('overrides:')
             def schemas = invoke(checkout, 'schemas')
             assert schemas.status == 0 : schemas.err
-            def schema = new JsonSlurper().parse(checkout.resolve('schemas/io.schelm.ops.OpsEnvironment.builder-body.schema.json').toFile())
+            def schema = new JsonSlurper().parse(checkout.resolve('schemas/test/deployments/neutral-sync-service/io.schelm.ops.OpsEnvironment.builder-body.schema.json').toFile())
             assert schema.'$defs'.values().any { it.get('properties')?.containsKey('platform') }
             assert schema.'$defs'.values().any { it.get('properties')?.containsKey('applicationTopicNaming') }
             new ZipFile(checkout.resolve("packages/$application-package-0.1.0-SNAPSHOT.zip").toFile()).withCloseable { product ->
@@ -146,7 +146,7 @@ class SupplierPackageJourneySpec extends Specification {
     }
 ''')
         Files.writeString(checkout.resolve('models/application.groovy'), "version '1'\nconfig MESSAGE: 'neutral'\n")
-        Files.writeString(checkout.resolve('schelm.yaml'), Files.readString(checkout.resolve('schelm.yaml'))
+        Files.writeString(checkout.resolve('ops.schelm.yaml'), Files.readString(checkout.resolve('ops.schelm.yaml'))
             .replace('models/environment.yaml', 'models/environment.groovy')
             .replace('models/application.yaml', 'models/application.groovy'))
 

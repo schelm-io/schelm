@@ -74,7 +74,7 @@ test and production renders.
 checkout="$demo/worker"
 cli=modules/cli/build/libs/schelm-cli.jar
 mkdir -p "$checkout/models" "$checkout/packages"
-cp modules/cli/fixtures/worker/schelm.yaml "$checkout/"
+cp modules/cli/fixtures/worker/{schelm-repo.yaml,schelm.yaml,ops.schelm.yaml} "$checkout/"
 cp examples/gitops/environment-model/models/test.environment.groovy \
   examples/gitops/environment-model/models/prod.yaml \
   examples/gitops/worker-model/models/*.yaml "$checkout/models/"
@@ -82,7 +82,7 @@ cp "$demo/maven/io/schelm/ops-package/0.1.0-SNAPSHOT/ops-package-0.1.0-SNAPSHOT.
   "$demo/maven/io/schelm/worker-package/0.1.0-SNAPSHOT/worker-package-0.1.0-SNAPSHOT.zip" \
   "$checkout/packages/"
 
-java -jar "$cli" resolve "$checkout"
+java -jar "$cli" resolve "$checkout" -e test
 java -jar "$cli" render "$checkout" --environment test > "$demo/test.yaml"
 java -jar "$cli" render "$checkout" --environment prod > "$demo/prod.yaml"
 printf 'Rendered YAML is in %s\n' "$demo"

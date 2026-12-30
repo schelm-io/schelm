@@ -1,0 +1,12 @@
+# $schema: ./schemas/test/deployments/acme-worker/io.schelm.cli.GitOpsRepository.schema.json
+deployments:
+  acme-worker:
+    descriptor: schelm.yaml
+    operationsContext: default
+    assignments:
+      prod: models/worker-prod-assignments.yaml
+operationsProjects:
+  default: {project: ops.schelm.yaml}
+stages:
+  test: {production: false}
+  prod: {production: true}

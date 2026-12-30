@@ -112,12 +112,25 @@ applicationPackage:
   id: orders
   version: 3.0.0-rc.1
   location: packages/orders-package-3.0.0-rc.1.zip
-operationsProject: ops.schelm.yaml
 models:
   application: models/orders.yaml
 render:
   defaultNamespace: orders
   output: published/orders
+```
+
+Register both documents and the stage policy in `schelm-repo.yaml`.
+
+```yaml
+deployments:
+  orders:
+    descriptor: schelm.yaml
+    operationsContext: platform
+operationsProjects:
+  platform: {project: ops.schelm.yaml}
+stages:
+  test: {production: false}
+  prod: {production: true}
 ```
 
 `pg-main` is an inventory handle and its two publication keys advertise the
@@ -126,7 +139,7 @@ same original under `PostgresFacts`. See the [binding vocabulary](../../CONTEXT.
 In Prod, `primary-prod.database.yaml` replaces `pg-main` as a whole. It sets
 `host: primary.prod.internal` and `keys: [orders.database]`, dropping the
 shared `billing.database` alias for Prod. An optional assignment file selected
-by `models.factAssignments.prod` redirects just the primary Records role.
+by `deployments.orders.assignments.prod` in the repository policy redirects just the primary Records role.
 The dedicated original publishes `production.dedicated` and has host
 `dedicated.prod.internal`.
 
@@ -138,10 +151,9 @@ roles: {primaryRecords.audit: pg-dedicated}
 ## Inspect and render the selected stage
 
 ```sh
-schelm resolve .
-schelm schemas .
+schelm resolve . -e test
+schelm schemas . -e test
 schelm ops validate . -e test
-mkdir -p published
 schelm render . -e test
 ```
 
@@ -212,8 +224,7 @@ host: pg-audit.internal
 port: 5432
 ```
 
-Add the two files to the Operations project and point the deployment's
-`operationsProject` at that file. Keep the existing Test stage's platform
+Add the two files to the registered Operations project. Keep the existing Test stage's platform
 inputs in `stages/test.yaml` and omit its inline `database` and
 `auditDatabase` fields so the two files supply those publications.
 
@@ -233,8 +244,8 @@ stages:
 ```
 
 ```sh
-schelm resolve .
-schelm schemas .
+schelm resolve . -e test
+schelm schemas . -e test
 schelm ops validate . -e test
 schelm render . -e test
 ```

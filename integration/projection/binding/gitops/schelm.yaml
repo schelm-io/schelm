@@ -3,15 +3,6 @@ applicationPackage:
   id: projection-application
   version: 0.1.0
   location: packages/projection-application-package-0.1.0.zip
-operations:
-  operatorProfiles:
-    default:
-      package:
-        id: reference-ops
-        version: 0.1.0-SNAPSHOT
-        location: packages/ops-package-0.1.0-SNAPSHOT.zip
-  stages:
-    test: {environment: models/test.yaml}
 models:
   application: models/application.yaml
 render:

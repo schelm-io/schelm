@@ -308,6 +308,8 @@ def shared_order_controls(gradle, run, java, cli, checkout, repository, operator
     gradle('application', 'shared-order-assembly', 'verifyPackageAssembly', '-PsharedRun')
     gitops = output / 'shared-gitops'
     shutil.copytree(checkout / 'gitops/models', gitops / 'models')
+    for name in ('schelm-repo.yaml', 'ops.schelm.yaml'):
+        shutil.copy2(checkout / 'gitops' / name, gitops / name)
     (gitops / 'packages').mkdir()
     shutil.copy2(operator, gitops / 'packages' / operator.name)
     shutil.copy2(product, gitops / 'packages' / product.name)
@@ -374,6 +376,8 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
 
     gitops = output / 'inherited-target-gitops'
     shutil.copytree(checkout / 'gitops/models', gitops / 'models')
+    for name in ('schelm-repo.yaml', 'ops.schelm.yaml'):
+        shutil.copy2(checkout / 'gitops' / name, gitops / name)
     (gitops / 'packages').mkdir()
     for artifact in [product, operator]:
         shutil.copy2(artifact, gitops / 'packages' / artifact.name)
@@ -606,6 +610,8 @@ assert topic.metadata.class.is(ObjectMeta)
 
     gitops = output / 'local-target-libraries-gitops'
     shutil.copytree(checkout / 'gitops/models', gitops / 'models')
+    for name in ('schelm-repo.yaml', 'ops.schelm.yaml'):
+        shutil.copy2(checkout / 'gitops' / name, gitops / name)
     (gitops / 'packages').mkdir()
     shutil.copy2(operator, gitops / 'packages' / operator.name)
     promoted = gitops / 'packages/example-inherited-package-1.2.0.zip'
@@ -948,7 +954,7 @@ public final class Contract {
     run('cli-directory', [java, '-jar', cli, 'render', gitops, '--environment', 'test', '--output', output / 'rendered'])
     assert yaml.safe_load((output / 'rendered/application.yaml').read_text()) == resource
     run('cli-schemas', [java, '-jar', cli, 'schemas', gitops])
-    exported = gitops / 'schemas'
+    exported = gitops / 'schemas/test/deployments/external-gradle-example'
     assert all((exported / name).is_file() for name in ['example.app.ServiceApplication.schema.json',
                                                        'example.ops.Platform.schema.json', 'example.ops.Platform.builder-body.schema.json'])
     assert not (exported / 'example.supplier.Settings.schema.json').exists()

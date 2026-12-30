@@ -1,0 +1,4 @@
+# $schema: ./schemas/test/deployments/acme-order/io.schelm.cli.GitOpsRepository.schema.json
+stages:
+  test: {production: false}
+  prod: {production: true}

@@ -64,6 +64,7 @@ class ExecutableJarSpec extends Specification {
         ['packages', 'models'].each { name ->
             ResolvedFixture.copyTree(new File(original, name).toPath(), new File(checkout, name).toPath())
         }
+        ResolvedFixture.copyConfig(original.toPath(), checkout.toPath())
         String descriptor = new File(original, 'schelm.yaml').text
             .replaceAll('application: .*', 'application: worker.yaml')
         new File(checkout, 'schelm.yaml').text = descriptor
@@ -144,9 +145,10 @@ class ExecutableJarSpec extends Specification {
         def result = runJar(fixture('order'), 'missing')
 
         then:
-        result.exitCode == 4
+        result.exitCode == 3
         result.stdout.empty
-        result.stderr.contains('MODEL_SOURCES')
+        result.stderr.contains('[DESCRIPTOR]')
+        result.stderr.contains('Stage is not configured')
     }
 
     def 'wrong package version #version safely identifies resolution failure'() {
@@ -236,7 +238,9 @@ class ExecutableJarSpec extends Specification {
     def 'diagnostics printed by a Groovy model go to stderr'() {
         given:
         File source = new File(fixture('order'), 'models/test.environment.groovy')
-        File checkout = resolvedOrderCheckout { it.replace('models/test.environment.groovy', 'base.groovy') }
+        File checkout = resolvedOrderCheckout { it }
+        def project = new File(checkout, 'ops.schelm.yaml')
+        project.text = project.text.replace('models/test.environment.groovy', 'base.groovy')
         new File(checkout, 'base.groovy').text = source.text + "\nSystem.out.println('model-diagnostic')\n"
 
         when:
@@ -352,7 +356,7 @@ class ExecutableJarSpec extends Specification {
         File checkout = (role == 'staging' ? planned.staging() : planned.backup()).toFile()
         checkout.mkdirs()
         File original = fixture('order')
-        new File(checkout, 'schelm.yaml').bytes = new File(original, 'schelm.yaml').bytes
+        ResolvedFixture.copyConfig(original.toPath(), checkout.toPath())
         ['models', 'packages'].each { name ->
             new File(original, name).eachFileRecurse { source ->
                 File destination = new File(checkout, name + '/' + new File(original, name).toPath().relativize(source.toPath()))
@@ -728,6 +732,7 @@ SupplierRender.renderConfig(this, view)""")
         ['packages', 'models'].each { name ->
             ResolvedFixture.copyTree(new File(original, name).toPath(), new File(checkout, name).toPath())
         }
+        ResolvedFixture.copyConfig(original.toPath(), checkout.toPath())
         String descriptor = new File(original, 'schelm.yaml').text
         new File(checkout, 'schelm.yaml').text = editDescriptor(descriptor)
         checkout
@@ -755,7 +760,7 @@ SupplierRender.renderConfig(this, view)""")
     }
 
     private Map resolve(File checkout) {
-        invoke(checkout, ['resolve', checkout.absolutePath])
+        invoke(checkout, ['resolve', checkout.absolutePath, '-e', 'test'])
     }
 
     private Map invoke(File checkout, List<String> arguments) {

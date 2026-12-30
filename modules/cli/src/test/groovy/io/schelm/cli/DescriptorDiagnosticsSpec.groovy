@@ -12,20 +12,21 @@ applicationPackage:
   id: app
   version: '1'
   location: SECRET_LOCATOR_SENTINEL
-operations:
-  operatorProfiles:
-    default:
-      package: {id: ops, version: '1', location: ops.zip}
 models:
   application: SECRET_MODEL_SENTINEL
 render:
   inputs: SECRET_INPUT_SENTINEL
 '''
 
+    def setup() {
+        new File(temporary, 'schelm-repo.yaml').text = 'stages: {test: {production: false}}\n'
+    }
+
     def 'Schema rejection of #problem yields controlled member advice without authored values'() {
         given:
         File checkout = new File(temporary, 'SECRET_PATH_SENTINEL')
         checkout.mkdirs()
+        new File(checkout, 'schelm-repo.yaml').bytes = new File(temporary, 'schelm-repo.yaml').bytes
         new File(checkout, 'schelm.yaml').setText(edit.call(VALID), 'UTF-8')
 
         when:
@@ -53,7 +54,7 @@ render:
         'wrong section shape'    | { it.replaceFirst('models:\n(?:  .*\n)*', 'models: SECRET_VALUE_SENTINEL\n') }  | 'models must be a mapping'
         'wrong optional type'    | { it.replace('inputs: SECRET_INPUT_SENTINEL', 'inputs: [SECRET_VALUE_SENTINEL]') } | 'render.inputs must be text'
         'unknown root member'    | { it + 'SECRET_UNKNOWN_MEMBER_SENTINEL: SECRET_VALUE_SENTINEL\n' }              | 'unknown member under <root>; admitted members:'
-        'unknown nested member'  | { it.replace('models:\n', 'models:\n  SECRET_UNKNOWN_MEMBER_SENTINEL: SECRET_VALUE_SENTINEL\n') } | 'unknown member under models; admitted members: application, factAssignments, inputs'
+        'unknown nested member'  | { it.replace('models:\n', 'models:\n  SECRET_UNKNOWN_MEMBER_SENTINEL: SECRET_VALUE_SENTINEL\n') } | 'unknown member under models; admitted members: application, inputs'
     }
 
     def 'unparseable #problem keeps safe YAML location advice and the parser cause'() {
@@ -88,7 +89,7 @@ render:
         outer.stage() == OperationFailure.Stage.DESCRIPTOR
         def detail = (DescriptorProblem) outer.cause
         detail.advice() == 'schelm.yaml: file is missing or is not a regular file'
-        detail.cause instanceof IllegalArgumentException
+        detail.cause instanceof java.nio.file.NoSuchFileException
     }
 
     def 'projection does not classify arbitrary failure text when the parsed structure gives no controlled fact'() {
@@ -99,7 +100,7 @@ render:
         def original = new IllegalStateException('SECRET_FAILURE_SENTINEL')
 
         when:
-        def detail = DescriptorDiagnostics.describe(source, mapping, original)
+        def detail = DescriptorDiagnostics.describe(source, "schelm.yaml", mapping, original)
 
         then:
         detail.advice() == 'schelm.yaml: construction failed; check descriptor schema constraints'

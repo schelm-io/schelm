@@ -16,13 +16,13 @@ class CallableInvocationSpec extends Specification {
         ['packages', 'models'].each { name ->
             ResolvedFixture.copyTree(new File(fixture, name).toPath(), new File(checkout, name).toPath())
         }
-        new File(checkout, 'schelm.yaml').bytes = new File(fixture, 'schelm.yaml').bytes
+        ResolvedFixture.copyConfig(fixture.toPath(), checkout.toPath())
         List<Invocation> models = []
         List<Operation> requests = []
         List<InvocationCli.Handler> handlers = []
         def parser = new InvocationCli({ selected ->
             requests << selected
-            def handler = selected instanceof ResolveInvocation ? new ResolveHandler(selected, GitOpsRenderer::resolve)
+            def handler = selected instanceof ResolveInvocation ? ResolveHandler.selectedTarget(selected, { target -> GitOpsRenderer.resolve(target, null) })
                     : new RenderHandler(selected, GitOpsRenderer::render, new RenderOutputPolicy())
             handlers << handler
             handler
@@ -32,7 +32,7 @@ class CallableInvocationSpec extends Specification {
         PrintStream originalOut = System.out, originalErr = System.err
 
         when:
-        int resolved = parser.run(['resolve', checkout.path] as String[], [:], out, err)
+        int resolved = parser.run(['resolve', checkout.path, '-e', 'test'] as String[], [:], out, err)
         String resolvedOutput = stdout.toString()
         byte[] lock = new File(checkout, 'schelm.lock').bytes
         int test = parser.run(['-v', 'render', checkout.path, '-e', 'test'] as String[], [:], out, err)

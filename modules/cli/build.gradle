@@ -127,7 +127,8 @@ def fixtures = tasks.register('prepareGitOpsFixtures', Sync) {
             into('models') {
                 from rootProject.file('examples/gitops/environment-model/models')
                 from rootProject.file("examples/gitops/$name-model/models")
-                filter { line -> line.replace('../build/generated/schelm-json-schema/', '../schemas/') }
+                def id = name == 'order' ? 'acme-order' : 'acme-worker'
+                filter { line -> line.replace('../build/generated/schelm-json-schema/', "../schemas/test/deployments/${id}/") }
             }
             into('packages') {
                 from(configurations.gitOpsFixtures) {
@@ -146,11 +147,14 @@ def fixtures = tasks.register('prepareGitOpsFixtures', Sync) {
     }
     doLast {
         ['order', 'worker', 'sync-service', 'api-service'].each { name ->
+            def checkout = gitOpsCheckouts.get().dir(name).asFile
+            // The generated checkout lives under this build's Git worktree.
+            providers.exec { commandLine 'git', 'init', '--quiet', checkout }.result.get().assertNormalExitValue()
             ['resolve', 'schemas'].each { command ->
                 providers.exec {
                     commandLine fixtureJava.get().executablePath.asFile, '-jar',
                             tasks.named('shadowJar').get().archiveFile.get().asFile,
-                            command, gitOpsCheckouts.get().dir(name).asFile
+                            command, checkout, '-e', 'test'
                 }.result.get().assertNormalExitValue()
             }
         }

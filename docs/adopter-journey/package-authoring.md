@@ -76,7 +76,9 @@ application/
   app-package/
     src/main/render/    authoritative declared Scripts/helpers, if used
 gitops/
+  schelm-repo.yaml
   schelm.yaml
+  ops.schelm.yaml
   models/
   packages/             finished Application and Operator ZIPs for a local trial
 ```
@@ -223,7 +225,7 @@ Operator implementations and exact replay. Follow the
 [independent delivery journey](independent-delivery.md) to see how teams
 adopt each release on their own schedules.
 
-Use the [Order checkout descriptor](../../modules/cli/fixtures/order/schelm.yaml)
+Use the [Order checkout documents](../../modules/cli/fixtures/order)
 and [Models](../../examples/gitops/order-model/models) as concrete
 input-shape references. Select your actual Package IDs/versions/local locations,
 Operator profile and stage paths, Application input, stage Fact assignments

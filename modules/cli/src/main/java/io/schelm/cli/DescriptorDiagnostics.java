@@ -20,11 +20,11 @@ import java.util.Set;
 /** Bounded advice after the descriptor Schema rejects input. */
 final class DescriptorDiagnostics {
     private static final Set<Class<?>> SECTIONS = Set.of(GitOpsDescriptor.class, PackageSelection.class,
-            ModelSources.class, RenderSelection.class, OperationsProject.class);
+            ModelSources.class, RenderSelection.class);
 
     private DescriptorDiagnostics() {}
 
-    static DescriptorProblem describe(File source, Map<?, ?> parsed, Throwable cause) {
+    static DescriptorProblem describe(File source, String relativeName, Map<?, ?> parsed, Throwable cause) {
         List<String> facts = new ArrayList<>();
         if (!source.isFile()) {
             facts.add("file is missing or is not a regular file");
@@ -47,7 +47,7 @@ final class DescriptorDiagnostics {
             describeSection(GitOpsDescriptor.class, parsed, "", facts);
             if (facts.isEmpty()) facts.add("construction failed; check descriptor schema constraints");
         }
-        return new DescriptorProblem(facts, !source.isFile() || !source.canRead(), cause);
+        return new DescriptorProblem(relativeName, facts, !source.isFile() || !source.canRead(), cause);
     }
 
     private static void describeSection(Class<?> schema, Map<?, ?> input, String prefix, List<String> facts) {

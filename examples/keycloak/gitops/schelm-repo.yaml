@@ -1,0 +1,12 @@
+deployments:
+  acme-keycloak:
+    descriptor: schelm.yaml
+    operationsContext: default
+    assignments:
+      test: models/keycloak-assignments.yaml
+      prod: models/keycloak-assignments.yaml
+operationsProjects:
+  default: {project: ops.schelm.yaml}
+stages:
+  test: {production: false}
+  prod: {production: true}

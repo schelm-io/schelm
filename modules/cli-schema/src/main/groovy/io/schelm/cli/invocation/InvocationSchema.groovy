@@ -66,24 +66,49 @@ abstract class Operation {
     @Owner Invocation invocation
 }
 
-/** Base for commands that select an Operations checkout. */
+/** Common checkout, target and stage inputs for GitOps commands. */
 @DSL
 abstract class CheckoutOperation extends Operation {
-    /** GitOps checkout containing schelm.yaml. Relative to the caller's working directory. */
-    @CliSyntax(position = 0)
-    @Struct.Required
-    @Validate({ it != null && !it.isBlank() })
+    /** Explicit GitOps root. Relative to the caller's working directory. */
+    @CliSyntax(options = ['--checkout'])
+    @Validate({ it == null || !it.isBlank() })
     String checkout
 
-    /** Select deployments/<name>/schelm.yaml, with its own schelm.lock. */
+    /** Select a deployment registered in schelm-repo.yaml. */
     @CliSyntax(options = ['--deployment'])
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
     String deployment
+
+    /** Select an Operations context registered in schelm-repo.yaml. */
+    @CliSyntax(options = ['--operations'])
+    @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
+    String operations
+
+    /** Select a stage, or assert agreement with the repository's activeStage. */
+    @CliSyntax(options = ['-e', '--environment'])
+    @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
+    String environment
+
+    abstract String getTarget()
+
+    @Validate
+    void oneTarget() {
+        assert [getTarget(), deployment, operations].count { it != null } <= 1:
+            'Select one positional target, --deployment or --operations'
+    }
+}
+
+@DSL
+abstract class TargetOperation extends CheckoutOperation {
+    /** Registered file or directory, relative to the caller's working directory. */
+    @CliSyntax(position = 0)
+    @Validate({ it == null || !it.isBlank() })
+    String target
 }
 
 /** Resolve and verify Package products for a checkout. Optional credential references apply to admitted retrieval. */
 @DSL
-class ResolveInvocation extends CheckoutOperation {
+class ResolveInvocation extends TargetOperation {
     /** One HTTPS repository boundary; admits final expanded artifact URIs. */
     @CliSyntax(options = ['--repository-auth-scope'])
     String authScope
@@ -103,44 +128,29 @@ class ResolveInvocation extends CheckoutOperation {
 
 /** Export packaged authoring schemas to the checkout schemas directory. Uses local verified Packages after resolve. */
 @DSL
-class SchemasInvocation extends CheckoutOperation {}
+class SchemasInvocation extends TargetOperation {}
 
 /** Render the named Environment from verified local Packages to stdout or a complete output directory. */
 @DSL
 @CliPolicy(shortAliases = CliSetting.ENABLED)
-class RenderInvocation extends CheckoutOperation {
-    /** Explicit Environment name; no ambient deployment selection. */
-    @Struct.Required
-    @Validate({ it != null && !it.isBlank() })
-    String environment
-
-    /** Complete output directory; omission selects one YAML artifact on stdout. */
+class RenderInvocation extends TargetOperation {
+    /** Override the deployment's output directory. With no destination, emit one YAML artifact on stdout. */
     @Validate({ it == null || !it.isBlank() })
     String output
 }
 
 /** Validate or author Operations from a reviewed deployment selection. */
 @DSL
-class OpsInvocation extends Operation {
+class OpsInvocation extends CheckoutOperation {
     /** Select validate, init, template, schemas or ide. */
     @CliSyntax(position = 0)
     @Struct.Required @Required
     OpsAction action
 
-    /** GitOps checkout containing the selected deployment. */
+    /** Registered file or directory, relative to the caller's working directory. */
     @CliSyntax(position = 1)
-    @Struct.Required
-    @Validate({ it != null && !it.isBlank() })
-    String checkout
-
-    /** Select deployments/<name>/schelm.yaml, with its own schelm.lock. */
-    @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
-    String deployment
-
-    /** Stage required by validate and template. */
-    @CliSyntax(options = ['-e', '--environment'])
-    @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
-    String environment
+    @Validate({ it == null || !it.isBlank() })
+    String target
 
     /** Checkout-relative YAML file selected by the stage plan. Template defaults to the Environment file. */
     @Validate({ it == null || !it.isBlank() })
@@ -151,8 +161,6 @@ class OpsInvocation extends Operation {
 
     @Validate
     void optionsForAction() {
-        assert (environment != null) == (action in [OpsAction.VALIDATE, OpsAction.TEMPLATE]):
-            'Select --environment for validate or template'
         assert file == null || action == OpsAction.TEMPLATE: 'Use --file with template'
         assert (editor != null) == (action == OpsAction.IDE): 'Select --editor for ide'
     }

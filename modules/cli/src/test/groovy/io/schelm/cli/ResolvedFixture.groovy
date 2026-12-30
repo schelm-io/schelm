@@ -6,6 +6,12 @@ import java.nio.file.Path
 
 /** Independent copies of files produced by prepareGitOpsFixtures for this CLI and Package build. */
 final class ResolvedFixture {
+    static void copyConfig(Path source, Path checkout) {
+        ['schelm-repo.yaml', 'schelm.yaml', 'ops.schelm.yaml'].each { name ->
+            Files.copy(source.resolve(name), checkout.resolve(name))
+        }
+    }
+
     static void copyState(Path source, Path checkout) {
         Files.copy(source.resolve('schelm.lock'), checkout.resolve('schelm.lock'))
         copyTree(source.resolve('.schelm'), checkout.resolve('.schelm'))
