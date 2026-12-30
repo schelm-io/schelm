@@ -8,21 +8,20 @@ One FromStruct call constructs the command tree before the CLI verifies the sele
 
 The private [CLI Schema](../cli-schema/src/main/groovy/io/schelm/cli/invocation/InvocationSchema.groovy)
 declares each command on the root. The field `@CliCommand RenderInvocation render`
-registers the `render` verb and holds the completed request. Existing
-`CheckoutOperation.checkout` declares positional index zero for `render`.
-The concrete command declares its remaining inputs.
+registers the `render` verb and holds the completed request.
+`CheckoutOperation.checkout` declares the named `--checkout` option for the
+GitOps root. `TargetOperation.target` declares positional index zero for a
+registered file or directory. The inherited `-e`/`--environment` option
+selects a stage or asserts agreement with the repository's `activeStage`.
+When it is omitted, the repository selection rules apply. The concrete
+command declares its optional output override.
 
 ```groovy
-/** Render the named Environment from verified local Packages to stdout or a complete output directory. */
+/** Render the selected Environment from verified local Packages. */
 @DSL
 @CliPolicy(shortAliases = CliSetting.ENABLED)
-class RenderInvocation extends CheckoutOperation {
-    /** Explicit Environment name; no ambient deployment selection. */
-    @Struct.Required
-    @Validate({ it != null && !it.isBlank() })
-    String environment
-
-    /** Complete output directory; omission selects one YAML artifact on stdout. */
+class RenderInvocation extends TargetOperation {
+    /** Override the deployment's output directory. */
     @Validate({ it == null || !it.isBlank() })
     String output
 }

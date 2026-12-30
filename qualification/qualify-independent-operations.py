@@ -1635,6 +1635,29 @@ def exercise_mixed_stock(args, cli, control):
     files = yaml.safe_load((output / "associations.yaml").read_text())["files"]
     assert files[file] == files[replacement] == "io.schelm.ops.ReferencePostgres.schema.json"
     assert files[assignments] == "io.schelm.api.FactAssignments.builder-body.schema.json"
+    payload = checkout / file
+    authored = payload.read_bytes()
+    payload.unlink()
+    try:
+        before = read_tree(checkout)
+        invoke("template", "ops", "template", "--file", file)
+        after = read_tree(checkout)
+        relative = Path(file)
+        assert after.keys() == before.keys() | {relative}
+        assert {path: content for path, content in after.items() if path != relative} == before
+        assert files[file] in payload.read_text()
+
+        editor = invoke("ide", "ops", "ide", "--editor", "vscode").decode().splitlines()
+        modeline = editor[editor.index(f"File: {file}") + 1]
+        prefix = "# yaml-language-server: $schema="
+        assert modeline.startswith(prefix)
+        schema = (payload.parent / modeline.removeprefix(prefix)).resolve()
+        assert schema == (output / files[file]).resolve()
+        assert schema.is_file()
+        assert read_tree(checkout) == after
+    finally:
+        payload.write_bytes(authored)
+
     validator = Draft202012Validator(json.loads((output / files["schelm-repo.yaml"]).read_text()))
     validator.validate(policy)
     assert not validator.is_valid(policy | {

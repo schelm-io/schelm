@@ -94,7 +94,7 @@ record ApplicationOperationsPlan(List<OperationsSources.Fragment> fragments, Pat
         return new CheckoutProblem(member + ": " + operation + " denied by " + CheckoutPaths.CONFIG + " / " + scope.member());
     }
 
-    private static Path source(CheckoutPaths paths, Path root, String value, String member) throws IOException {
+    static Path source(CheckoutPaths paths, Path root, String value, String member) throws IOException {
         Path file;
         try {
             file = paths.local(value);

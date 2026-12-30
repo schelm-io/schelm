@@ -163,10 +163,23 @@ final class OperationsFilePlan {
             if (previous != null) throw aliases(previous, path);
             if (!Files.exists(path)) continue;
             for (Path other : canonical.values()) {
-                if (!other.equals(path) && Files.exists(other) && Files.isSameFile(other, path))
+                if (!other.equals(path) && aliasesExistingInput(path, other))
                     throw aliases(other, path);
             }
         }
+    }
+
+    static void requireSeparateInputs(Path checkout, List<Path> granted, Iterable<Path> registered) throws IOException {
+        for (Path source : granted) {
+            if (!Files.exists(source)) continue;
+            for (Path input : registered)
+                if (aliasesExistingInput(source, input))
+                    throw aliases(checkout.relativize(input), checkout.relativize(source));
+        }
+    }
+
+    private static boolean aliasesExistingInput(Path source, Path input) throws IOException {
+        return Files.exists(input) && Files.isSameFile(source, input);
     }
 
     private static IllegalArgumentException aliases(Path first, Path second) {

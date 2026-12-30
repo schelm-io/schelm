@@ -407,6 +407,61 @@ class RepositorySelectionSpec extends Specification {
         nested.cause.cause.message.contains('crosses a nested Git checkout')
     }
 
+    def 'a selected grant input cannot share physical identity with a foreign registered input'() {
+        given:
+        catalog(['orders', 'billing'], ['central'], [
+                activeStage: 'test',
+                stages: [test: [production: false], staging: [production: false]],
+                applicationOperations: [central: [orders: [test: [
+                        sourceRoot: 'workloads/orders/ops-inputs', additions: true, assignments: true
+                ]]]]
+        ])
+        project('ops/central/project.yaml', ['test', 'staging'], ['default'], [
+                routes: [[suffix: '.database.yaml', root: 'postgres']],
+                stages: [
+                        test: [environment: 'ops/central/test.yaml'],
+                        staging: [environment: 'ops/central/staging.yaml', fragments: [
+                                [path: 'ops/central/staging.database.yaml', key: 'staging-db']
+                        ]]
+                ]
+        ])
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: request]])
+        Path granted = root.resolve(grantedPath)
+        Path foreign = Files.createFile(root.resolve(foreignPath))
+        Files.createDirectories(granted.parent)
+        Files.createLink(granted, foreign)
+
+        when:
+        select(deployment: 'orders')
+
+        then:
+        def alias = thrown(OperationFailure)
+        alias.stage() == OperationFailure.Stage.MODEL_SOURCES
+        alias.cause.message.contains('select the same file')
+        alias.cause.source().path == grantedPath
+        alias.cause.relatedSource().path == foreignPath
+        Files.notExists(root.resolve('.schelm'))
+
+        when:
+        Files.delete(granted)
+
+        then:
+        select(deployment: 'orders').registration().id() == 'orders'
+
+        when:
+        Files.copy(foreign, granted)
+
+        then:
+        select(deployment: 'orders').registration().id() == 'orders'
+        select(deployment: 'billing').registration().id() == 'billing'
+        select(operations: 'central').registration() == null
+
+        where:
+        grantedPath                                        | foreignPath                         | request
+        'workloads/orders/ops-inputs/extra.database.yaml'   | 'ops/central/staging.database.yaml' | [fragments: [[path: grantedPath, key: 'extra']]]
+        'workloads/orders/ops-inputs/assignment.yaml'       | 'workloads/billing/app.yaml'        | [assignments: grantedPath]
+    }
+
     def 'a grant root cannot overlap Operations inputs or another deployment grant'() {
         given:
         catalog(['orders', 'billing'], ['central'], [applicationOperations: [central: [
