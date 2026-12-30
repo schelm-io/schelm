@@ -1602,6 +1602,17 @@ def exercise_mixed_stock(args, cli, control):
     def invoke(label, *command, target=("--deployment", "orders"), **options):
         return run(args, "mixed-" + label, cli, *command, "--checkout", checkout, *target, **options)
 
+    sentinel = "UNADMITTED-GRANT-KEY"
+    for label, claims, member, expected in [
+            ("context", {sentinel: {}}, "applicationOperations[1]", "registered Operations context"),
+            ("deployment", {"shared": {sentinel: {}}}, "applicationOperations.shared[1]", "registered deployment"),
+            ("stage", {"shared": {"orders": {sentinel: grant}}}, "applicationOperations.shared.orders[1]", "configured repository stage")]:
+        write_yaml(policy_path, dict(policy, applicationOperations=claims))
+        invoke("unknown-" + label, "resolve", expected=3, contains=(member, expected))
+        assert sentinel not in (args.output / f"mixed-unknown-{label}.stderr").read_text()
+        assert not (checkout / ".schelm").exists()
+    write_yaml(policy_path, policy)
+
     invoke("new-addition", "resolve")
     report = yaml.safe_load(invoke("new-addition-validate", "ops", "validate"))
     assert "orders-dedicated" in report["factKeys"]

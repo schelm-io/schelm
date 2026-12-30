@@ -37,18 +37,21 @@ final class ApplicationOperationsPolicy {
         });
         repository.deployments.values().forEach(deployment -> reserved.add(deployment.descriptor()));
 
+        int contextPosition = 0;
         for (var context : repository.policy.getApplicationOperations().entrySet()) {
-            String contextMember = "applicationOperations." + context.getKey();
-            if (!repository.operations.containsKey(context.getKey()))
-                throw invalid(contextMember, "use a registered Operations context");
+            String contextId = registered(context.getKey(), repository.operations.keySet(),
+                    "applicationOperations", ++contextPosition, "a registered Operations context");
+            String contextMember = "applicationOperations." + contextId;
+            int deploymentPosition = 0;
             for (var deployment : mapping(context.getValue(), contextMember).entrySet()) {
-                String deploymentMember = contextMember + "." + deployment.getKey();
-                if (!repository.deployments.containsKey(deployment.getKey()))
-                    throw invalid(deploymentMember, "use a registered deployment");
+                String deploymentId = registered(deployment.getKey(), repository.deployments.keySet(),
+                        contextMember, ++deploymentPosition, "a registered deployment");
+                String deploymentMember = contextMember + "." + deploymentId;
+                int stagePosition = 0;
                 for (var stage : mapping(deployment.getValue(), deploymentMember).entrySet()) {
-                    var scope = new Scope(context.getKey(), (String) deployment.getKey(), (String) stage.getKey());
-                    if (!repository.policy.getStages().containsKey(scope.stage()))
-                        throw invalid(scope.member(), "use a configured repository stage");
+                    String stageId = registered(stage.getKey(), repository.policy.getStages().keySet(),
+                            deploymentMember, ++stagePosition, "a configured repository stage");
+                    var scope = new Scope(contextId, deploymentId, stageId);
                     var grant = grant(repository, scope, mapping(stage.getValue(), scope.member()));
                     for (Path protectedPath : reserved)
                         if (RenderOutputPolicy.overlaps(grant.root(), protectedPath)
@@ -64,6 +67,11 @@ final class ApplicationOperationsPolicy {
             }
         }
         return Map.copyOf(grants);
+    }
+
+    private static String registered(Object key, Set<String> names, String parent, int position, String expected) {
+        if (key instanceof String name && names.contains(name)) return name;
+        throw invalid(parent + "[" + position + "]", "expected " + expected);
     }
 
     private static Grant grant(CheckoutRepository repository, Scope scope, Map<?, ?> values) throws IOException {
