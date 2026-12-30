@@ -87,7 +87,9 @@ class SupplierPackageJourneySpec extends Specification {
             assert !Files.readString(checkout.resolve('schelm.yaml')).contains('overrides:')
             def schemas = invoke(checkout, 'schemas')
             assert schemas.status == 0 : schemas.err
-            def schema = new JsonSlurper().parse(checkout.resolve('schemas/test/deployments/neutral-sync-service/io.schelm.ops.OpsEnvironment.builder-body.schema.json').toFile())
+            Path schemaFile = checkout.resolve("schemas/test/deployments/neutral-${application}")
+                .resolve('io.schelm.ops.OpsEnvironment.builder-body.schema.json')
+            def schema = new JsonSlurper().parse(schemaFile.toFile())
             assert schema.'$defs'.values().any { it.get('properties')?.containsKey('platform') }
             assert schema.'$defs'.values().any { it.get('properties')?.containsKey('applicationTopicNaming') }
             new ZipFile(checkout.resolve("packages/$application-package-0.1.0-SNAPSHOT.zip").toFile()).withCloseable { product ->
