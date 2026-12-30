@@ -173,7 +173,7 @@ second. Pass `--format json` to retain the role proofs and exact Package,
 declaration and occurrence identities.
 
 ```sh
-schelm resolve --operations default -e prod --write-lock
+schelm resolve --operations platform -e prod --write-lock
 schelm resolve --deployment orders -e prod --write-lock
 schelm ops inspect --deployment orders -e prod --format json
 ```
@@ -185,7 +185,9 @@ report stdout. An applicable stale pin also fails admission. Optional stages
 can use verified local evidence for either role without a pin.
 
 See the [workbench report guide](../../modules/cli/README.md#inspect-a-deployments-declared-operations)
-for the versioned format and its executable example.
+for the versioned format. The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
+uses the same Stock Records Packages and Models in `exercise_stock_records`,
+where the context is named `default`.
 
 With the approved Packages and selected files, the callable host can inspect
 the declarations and independently completed Models before constructing the

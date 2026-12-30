@@ -203,6 +203,62 @@ class OperationsInspectionSpec extends Specification {
         text.status == 14 && text.out.contains('…') && !text.out.contains(prefix)
     }
 
+    def 'JSON retains deep checkout-relative inventory, publication and assignment origins'() {
+        given:
+        def deep = ['a' * 180, 'b' * 180, 'c' * 180].join('/')
+        String environment = "ops/${deep}/environment%#source.yaml"
+        String assignment = "models/${deep}/roles.yaml"
+        configure(assignments: true, environmentPath: environment, assignmentPath: assignment)
+        write(assignment, 'roles: {}\n')
+        resolveTest()
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+        def report = jsonObject(result)
+        String expectedOrigin = "ops/${deep}/environment%25%23source.yaml#/primary"
+
+        then:
+        result.status == 0
+        report.scope.operator.environmentFile == environment
+        report.inventory.originals.first().origin == expectedOrigin
+        report.inventory.originals.first().aliases*.origin.unique() == [expectedOrigin]
+        report.bindings*.resolution*.publicationOrigin.unique() == [expectedOrigin]
+        !result.out.contains(checkout.toString())
+
+        when:
+        write(assignment, 'roles: {database: primary}\n')
+        def assigned = invoke('ops', 'inspect', '--format', 'json')
+        def row = jsonObject(assigned).bindings.find { it.role == 'database' }
+
+        then:
+        assigned.status == 0
+        row.assignment.origin == assignment
+        row.assignment.member == '/roles/database'
+        row.resolution.publicationOrigin == null
+    }
+
+    def 'a file-qualified Groovy construction path leaves only the checkout-relative Model source'() {
+        given:
+        configure()
+        String script = 'models/orders.groovy'
+        write(script, "version '1'\nrecords { label 'current' }\n")
+        Path descriptor = checkout.resolve('schelm.yaml')
+        write('schelm.yaml', Files.readString(descriptor).replace(APPLICATION, script))
+        resolveTest()
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+        def report = jsonObject(result)
+
+        then:
+        result.status == 0
+        report.scope.application.modelFile == script
+        report.sources.size() == 2 && report.sources.every { it.status == 'satisfied' && it.constructionPath == null }
+        report.bindings.every { it.constructionPath == null }
+        !result.out.contains(checkout.toRealPath().toString())
+        !result.out.contains(':file(')
+    }
+
     def 'inspect requires a deployment and independently enforces both required Prod pins'() {
         given:
         configure(activeStage: 'prod')
@@ -321,23 +377,25 @@ class OperationsInspectionSpec extends Specification {
     }
 
     private void configure(Map options = [:]) {
+        String environmentPath = options.environmentPath ?: ENVIRONMENT
+        String assignmentPath = options.assignmentPath ?: ASSIGNMENT
         def config = [stages: [test: [production: false], prod: [production: true]],
             activeStage: options.activeStage ?: 'test',
             defaultDeployment: 'orders',
             deployments: [orders: [descriptor: 'schelm.yaml', operationsContext: 'default']],
             operationsProjects: [default: [project: PROJECT]]]
-        if (options.assignments) config.deployments.orders.assignments = [test: ASSIGNMENT]
+        if (options.assignments) config.deployments.orders.assignments = [test: assignmentPath]
         if (options.grant) config.applicationOperations = [default: [orders: [test: [sourceRoot: 'models', assignments: true]]]]
         write('schelm-repo.yaml', ManifestYaml.dump(config))
 
         def deployment = [deploymentId: 'orders', applicationPackage: selection('orders', APP_ZIP),
             models: [application: APPLICATION, inputs: [catalog: CATALOG]]]
-        if (options.grant) deployment.operationsChanges = [test: [assignments: ASSIGNMENT]]
+        if (options.grant) deployment.operationsChanges = [test: [assignments: assignmentPath]]
         write('schelm.yaml', ManifestYaml.dump(deployment))
         write(PROJECT, ManifestYaml.dump([operatorProfiles: [default: [package: selection('platform', OPERATOR_ZIP)]],
-            stages: [test: [environment: ENVIRONMENT], prod: [environment: ENVIRONMENT]]]))
+            stages: [test: [environment: environmentPath], prod: [environment: environmentPath]]]))
         write(APPLICATION, 'version: "1"\nrecords: {label: current}\n')
-        write(ENVIRONMENT, 'zone: local\nprimary: {host: primary.test}\n')
+        write(environmentPath, 'zone: local\nprimary: {host: primary.test}\n')
         write(CATALOG, 'databaseKey: inventory.alias\n')
 
         def appJar = component('application')

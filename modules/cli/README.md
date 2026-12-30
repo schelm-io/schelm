@@ -635,35 +635,41 @@ target, the checkout's default or sole deployment applies. An explicit stage
 must agree with `activeStage` when configured. Inspection uses the selected
 stage's grant, assignment and lock policy for one independent deployment.
 
-In this optional Test stage, pin the Operator and resolve the Application to
-use a verified local selection. Run these commands from the example checkout.
+From the checkout in the [Stock Records journey](../../docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage),
+pin its registered `platform` Operator context for Test and resolve the
+Application to use a verified local selection.
 
 ```sh
-schelm resolve --operations default -e test --write-lock
+schelm resolve --operations platform -e test --write-lock
 schelm resolve --deployment orders -e test
 schelm ops inspect ./schelm.yaml -e test
 schelm ops inspect --deployment orders -e test --format json
 ```
 
-In the Orders example, the declared checkout data selects `inventory.alias`
-for `database`. The report shows the original inventory handle `primary`,
-three satisfied mounted roles and two satisfied Model inputs. Both formats
-return exit `0`. The text format includes these lines.
+The Model selects `orders.audit` for `records.audit` and `orders.database`
+for `primaryRecords.audit`. The two roles resolve to `pg-archive` and
+`pg-main`. Both formats return exit `0`.
 
 ```text
-Declared scope  satisfied · 3/3 mounted roles · 2/2 Model inputs · 0 unverified assignments
-  satisfied  database  inspection.contract.Endpoint
-    models/orders.yaml · databaseKey = inventory.alias → primary
+Declared scope  satisfied · 2/2 mounted roles · 2/2 Model inputs · 0 unverified assignments
+  satisfied  primaryRecords.audit  io.schelm.api.PostgresFacts
+    models/orders.yaml · primaryRecords.publicationKey = orders.database → pg-main · “Storage selected by this Records integration.”
+  satisfied  records.audit  io.schelm.api.PostgresFacts
+    models/orders.yaml · records.publicationKey = orders.audit → pg-archive · “Storage selected by this Records integration.”
+…
 Joint preparation and checks  unassessed
 Imperative demand  unassessed
 Rendering  unassessed
 ```
 
-The [executable Orders example](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
+The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
+uses the same finished Packages and Models in `exercise_stock_records`, where
+the context is named `default`.
+[“Bind two Records occurrences to stock Operations YAML”](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy)
+asserts these two role resolutions at the callable boundary. The separate
+[focused CLI test](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
 “inspect admitted Orders from a finished pair and keep mixed proof and exact binding identity”
-asserts these results, the paired Package digests and the mixed verification
-evidence. The [Records journey](../../docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage)
-shows the operator workflow with stock Operations YAML.
+uses a synthetic fixture to verify mixed role proofs and exact digests.
 
 The default text report shows declared roles, selected originals and their
 aliases, and pending or conflicting evidence. Use the

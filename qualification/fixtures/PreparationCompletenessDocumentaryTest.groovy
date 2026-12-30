@@ -275,7 +275,10 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         loader?.close()
     }
 
-    @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage')
+    @See([
+        'https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage',
+        'https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#inspect-a-deployments-declared-operations'
+    ])
     def 'Bind two Records occurrences to stock Operations YAML'() {
         given: 'the locked stock reference Operator and the independently built Orders Package'
         def checkout = Path.of(System.getProperty('schelm.stockCheckout'))

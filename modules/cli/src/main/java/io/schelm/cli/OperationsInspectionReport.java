@@ -239,7 +239,7 @@ final class OperationsInspectionReport {
         } else {
             json.writeObjectFieldStart("assignment");
             json.writeStringField("handle", assignment.handle());
-            json.writeStringField("origin", origin(assignment.origin()));
+            json.writeStringField("origin", relativeOriginPath(assignment.origin()));
             json.writeStringField("member", pointer(assignment.member()));
             json.writeEndObject();
         }
@@ -368,8 +368,8 @@ final class OperationsInspectionReport {
         }
         for (var row : unverified) {
             out.append("  unverified  ").append(humanIdentity(row.role())).append(" → ").append(humanIdentity(row.assignment().handle()));
-            appendEvidence(out, origin(row.assignment().origin()));
-            appendEvidence(out, pointer(row.assignment().member()));
+            appendEvidence(out, humanIdentity(relativeOriginPath(row.assignment().origin())));
+            appendEvidence(out, humanIdentity(pointer(row.assignment().member())));
             out.append('\n');
         }
         out.append("Inventory  ").append(originals.size()).append(" originals · ")
@@ -379,9 +379,10 @@ final class OperationsInspectionReport {
             out.append("  ").append(humanIdentity(row.handle()));
             for (var alias : row.aliases().stream().sorted(ALIASES).toList())
                 appendEvidence(out, alias.key() + " (" + alias.contract().name() + ")");
-            appendEvidence(out, origin(row.origin()));
-            if (origin(row.replacedOrigin()) != null) appendEvidence(out, "replaces " + origin(row.replacedOrigin()));
-            appendEvidence(out, origin(row.replacementDeclaration()));
+            appendEvidence(out, humanIdentity(origin(row.origin())));
+            String replaced = origin(row.replacedOrigin());
+            if (replaced != null) appendEvidence(out, "replaces " + humanIdentity(replaced));
+            appendEvidence(out, humanIdentity(origin(row.replacementDeclaration())));
             if (row.description() != null) appendEvidence(out, "“" + row.description() + "”");
             out.append('\n');
         }
@@ -390,14 +391,14 @@ final class OperationsInspectionReport {
             out.append("  pending publication ").append(humanIdentity(row.handle())).append(' ').append(row.contract().name())
                     .append(scopeSuffix(row.effective()));
             appendEvidence(out, row.key());
-            appendEvidence(out, origin(row.origin()));
+            appendEvidence(out, humanIdentity(origin(row.origin())));
             out.append('\n');
         }
         for (var row : conflicts) {
             out.append("  conflict ").append(row.contract().name()).append(' ').append(row.key())
                     .append(scopeSuffix(row.effective()));
-            appendEvidence(out, origin(row.firstOrigin()));
-            appendEvidence(out, origin(row.secondOrigin()));
+            appendEvidence(out, humanIdentity(origin(row.firstOrigin())));
+            appendEvidence(out, humanIdentity(origin(row.secondOrigin())));
             out.append('\n');
         }
         for (var row : problems) {
@@ -430,8 +431,8 @@ final class OperationsInspectionReport {
             if (row.resolution() != null) out.append(" → ").append(humanIdentity(row.resolution().handle()));
         } else {
             out.append(" · assigned → ").append(humanIdentity(row.assignment().handle()));
-            appendEvidence(out, origin(row.assignment().origin()));
-            appendEvidence(out, pointer(row.assignment().member()));
+            appendEvidence(out, humanIdentity(relativeOriginPath(row.assignment().origin())));
+            appendEvidence(out, humanIdentity(pointer(row.assignment().member())));
         }
         if (declaration.prose() != null) appendEvidence(out, "“" + declaration.prose() + "”");
         out.append('\n');
@@ -461,6 +462,7 @@ final class OperationsInspectionReport {
     }
 
     private static String humanIdentity(String value) {
+        if (value == null) return null;
         String visible = value.replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", "�");
         int length = visible.codePointCount(0, visible.length());
         if (length <= 120) return visible;
@@ -497,11 +499,15 @@ final class OperationsInspectionReport {
     private static String origin(String value) {
         if (safe(value) == null) return null;
         int marker = value.indexOf("#/");
-        String path = marker < 0 ? value : value.substring(0, marker);
-        if (path.isEmpty() || path.startsWith("/") || path.contains("\\")
+        if (marker < 0 || relativeOriginPath(value.substring(0, marker)) == null) return null;
+        return value;
+    }
+
+    private static String relativeOriginPath(String path) {
+        if (safe(path) == null || path.startsWith("/") || path.contains("\\")
                 || path.matches("^[A-Za-z][A-Za-z0-9+.-]*:.*")) return null;
         for (String segment : path.split("/", -1)) if (segment.isEmpty() || segment.equals("..") || segment.equals(".")) return null;
-        return value;
+        return path;
     }
 
     private static String pointer(String value) {
@@ -509,7 +515,10 @@ final class OperationsInspectionReport {
     }
 
     private static String constructionPath(String value) {
-        return value != null && value.startsWith("$/") ? safe(value) : null;
+        // KlumAST qualifiers such as :file(...) can embed absolute sources.
+        if (safe(value) == null || !value.startsWith("$/") || value.contains(":")
+                || value.contains("\\") || value.contains("//")) return null;
+        return value;
     }
 
     private static String safe(String value) {

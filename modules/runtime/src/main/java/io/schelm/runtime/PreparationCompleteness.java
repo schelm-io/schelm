@@ -289,7 +289,7 @@ public final class PreparationCompleteness {
     }
 
     private static Assignment assignment(String handle, String origin, String role) {
-        return new Assignment(handle, text(origin), "/roles/" + role);
+        return new Assignment(handle, origin, "/roles/" + role);
     }
 
     private static Inventory inventory(PreparedProduct operator, FactInventory inventory, ClassLoader loader, List<Problem> problems) {
@@ -306,18 +306,18 @@ public final class PreparationCompleteness {
         var facts = new ArrayList<InventoryFact>();
         inventory.getFacts().forEach((handle, fact) -> {
             var aliases = inventory.publications(handle).stream().map(publication ->
-                    new Alias(type(publication.key().type(), null, operator), publication.key().name(), text(publication.origin())))
+                    new Alias(type(publication.key().type(), null, operator), publication.key().name(), publication.origin()))
                     .toList();
             var contracts = inventory.contracts(handle).stream().map(contract -> type(contract, null, operator))
                     .sorted(java.util.Comparator.comparing(Type::name)).toList();
             facts.add(new InventoryFact(handle, type(fact.getClass(), null, operator),
-                    text(inventory.origin(handle)), text(inventory.replacedOrigin(handle)), text(inventory.replacementDeclaration(handle)),
+                    inventory.origin(handle), inventory.replacedOrigin(handle), inventory.replacementDeclaration(handle),
                     description(fact, handle, problems), contracts, aliases));
         });
         var pending = inventory.getPending().stream().map(publication -> new PendingPublication(publication.handle(),
-                type(publication.contract(), null, operator), publication.key(), text(publication.origin()), publication.effective())).toList();
+                type(publication.contract(), null, operator), publication.key(), publication.origin(), publication.effective())).toList();
         var conflicts = inventory.getConflicts().stream().map(conflict -> new Conflict(type(conflict.key().type(), null, operator),
-                conflict.key().name(), text(conflict.firstOrigin()), text(conflict.secondOrigin()), conflict.effective())).toList();
+                conflict.key().name(), conflict.firstOrigin(), conflict.secondOrigin(), conflict.effective())).toList();
         var status = !conflicts.isEmpty() ? InventoryStatus.CONFLICTING : inventory.getVisibilityPending() || !pending.isEmpty()
                 ? InventoryStatus.PENDING : InventoryStatus.COMPLETE;
         return new Inventory(packageId(operator), status, inventory.getVisibilityPending(), List.copyOf(facts), pending, conflicts);
@@ -345,7 +345,7 @@ public final class PreparationCompleteness {
             var argument = resolved.arguments().get(position);
             var id = inputId(plan.product(), null, resolved.occurrence(), position);
             if (argument instanceof SelectedPreparation.BoundFact fact)
-                events.add(new Delivery(id, text(fact.selection().modelSource()), resolution(fact.selection())));
+                events.add(new Delivery(id, fact.selection().modelSource(), resolution(fact.selection())));
             else
                 events.add(new Delivery(id, origin(argument.value()), null));
         }
@@ -354,10 +354,10 @@ public final class PreparationCompleteness {
 
     private static Resolution resolution(FactBindings.DeclaredFact selected) {
         var assignment = selected.assignmentMember() == null ? null : new Assignment(selected.handle(),
-                text(selected.assignmentSource()), selected.assignmentMember());
+                selected.assignmentSource(), selected.assignmentMember());
         return new Resolution(assignment == null ? Mode.NAMED : Mode.ASSIGNMENT, selected.handle(),
-                selected.key(), assignment == null ? text(selected.origin()) : null,
-                text(selected.factOrigin()), text(selected.replacedOrigin()), text(selected.replacementDeclaration()),
+                selected.key(), assignment == null ? selected.origin() : null,
+                selected.factOrigin(), selected.replacedOrigin(), selected.replacementDeclaration(),
                 selected.aliases(), assignment);
     }
 
@@ -421,6 +421,6 @@ public final class PreparationCompleteness {
     }
 
     private static String origin(Object original) {
-        return original == null ? null : text(KlumObjectSupport.of(original).getConstructionPath());
+        return original == null ? null : KlumObjectSupport.of(original).getConstructionPath();
     }
 }

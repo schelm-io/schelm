@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.api
 
+import groovy.transform.PackageScope
 import com.blackbuild.klum.ast.runtime.KlumObjectSupport
 import io.schelm.binding.AuthoredModelProperty
 import io.schelm.binding.BindingIndex
@@ -181,17 +182,19 @@ final class FactInventory {
                 boolean replace = pending.remove(entry.handle())
                 if (replace) {
                     if (stage.containsKey(entry.handle()))
-                        throw new FactReplacementFailure('Repeated stage replacement', bounded(entry.handle()), origin, stage[entry.handle()].origin)
+                        throw new FactReplacementFailure('Repeated stage replacement', bounded(entry.handle()),
+                            diagnosticOrigin(origin), diagnosticOrigin(stage[entry.handle()].origin))
                     if (original == null)
-                        throw new FactReplacementFailure('Replacement has no shared Fact', bounded(entry.handle()), origin)
+                        throw new FactReplacementFailure('Replacement has no shared Fact', bounded(entry.handle()), diagnosticOrigin(origin))
                     if (entry.fact().getClass() != original.fact.getClass())
-                        throw new FactReplacementFailure('Replacement must have the same Class', bounded(entry.handle()), origin, original.origin)
+                        throw new FactReplacementFailure('Replacement must have the same Class', bounded(entry.handle()),
+                            diagnosticOrigin(origin), diagnosticOrigin(original.origin))
                     original.pending.each {
                         replacedPending.add(new PendingPublication(it.handle(), it.contract(), it.key(), it.origin(), Visibility.SHARED_ONLY))
                     }
                 } else if (original != null) {
                     rejectInstance(entry, origin)
-                    throw new FactRegistrationFailure(bounded(entry.handle()), original.origin, origin, false)
+                    throw new FactRegistrationFailure(bounded(entry.handle()), diagnosticOrigin(original.origin), diagnosticOrigin(origin), false)
                 }
                 Registration registered = register(stage, entry, origin, replace ? original.origin : null)
                 if (replace && declarationFile != null)
@@ -218,10 +221,10 @@ final class FactInventory {
             def declarations = atOrigin(origin) { ProvisionDeclarations.self(entry.fact().getClass()) }
             if (entry.advertisement() != null) {
                 if (!declarations.empty)
-                    throw new FactPublicationFailure("Fact has both a typed registration and self-publications", origin)
+                    throw new FactPublicationFailure("Fact has both a typed registration and self-publications", diagnosticOrigin(origin))
                 def key = entry.advertisement()
                 if (!RunKey.isQualifiedName(key.name()) || key.type() == null || !key.type().isInstance(entry.fact()))
-                    throw new FactPublicationFailure("Invalid typed Fact advertisement", origin)
+                    throw new FactPublicationFailure("Invalid typed Fact advertisement", diagnosticOrigin(origin))
                 registration.advertise(key, origin)
             }
             declarations.each { declaration ->
@@ -241,7 +244,8 @@ final class FactInventory {
         private Registration registerOccurrence(Map<String, Registration> tier, FactEntry entry, String origin, String replaced) {
             rejectInstance(entry, origin)
             Registration earlier = tier[entry.handle()]
-            if (earlier != null) throw new FactRegistrationFailure(bounded(entry.handle()), earlier.origin, origin, false)
+            if (earlier != null)
+                throw new FactRegistrationFailure(bounded(entry.handle()), diagnosticOrigin(earlier.origin), diagnosticOrigin(origin), false)
             def registration = new Registration(entry.handle(), entry.fact(), origin, replaced)
             tier[entry.handle()] = registration
             instances.put(entry.fact(), origin)
@@ -257,7 +261,8 @@ final class FactInventory {
                         String name = declaration.selector() == null ? declaration.staticKey().name() : null
                         def candidates = originals.findAll { declaration.contract().isInstance(it.fact) }
                         if (candidates.empty)
-                            throw new FactPublicationFailure("@Provides ${bounded(declaration.relationship())} has no compatible nominated Fact", origin)
+                            throw new FactPublicationFailure("@Provides ${bounded(declaration.relationship())} has no compatible nominated Fact",
+                                diagnosticOrigin(origin))
                         candidates.each {
                             it.pending.add(new PendingPublication(it.handle, declaration.contract(), name, origin, Visibility.EFFECTIVE))
                         }
@@ -266,18 +271,18 @@ final class FactInventory {
                     boolean readKey = !inspection || declaration.selector() == null ||
                         AuthoredModelProperty.matches(owner.getClass(), declaration.selector())
                     def keys = readKey ? declaration.keys(owner, reads) : []
-                    String member = bounded(declaration.relationship())
+                    String member = declaration.relationship()
                     Object provided
                     try {
                         provided = declaration.read(owner, reads)
                     } catch (PreparedProvisionFailure failure) {
                         throw failure
                     } catch (RuntimeException | AssertionError ignored) {
-                        throw new FactPublicationFailure("Cannot read @Provides ${member}", origin)
+                        throw new FactPublicationFailure("Cannot read @Provides ${bounded(member)}", diagnosticOrigin(origin))
                     }
                     def registration = local.get(provided)
                     if (registration == null)
-                        throw new FactPublicationFailure("@Provides ${member} must return a nominated original Fact", origin)
+                        throw new FactPublicationFailure("@Provides ${bounded(member)} must return a nominated original Fact", diagnosticOrigin(origin))
                     registration.contracts.add(declaration.contract())
                     if (!readKey)
                         registration.pending.add(new PendingPublication(registration.handle, declaration.contract(), null, origin, Visibility.EFFECTIVE))
@@ -288,14 +293,15 @@ final class FactInventory {
 
         private void rejectInstance(FactEntry entry, String origin) {
             String earlier = instances[entry.fact()]
-            if (earlier != null) throw new FactRegistrationFailure(bounded(entry.handle()), earlier, origin, true)
+            if (earlier != null)
+                throw new FactRegistrationFailure(bounded(entry.handle()), diagnosticOrigin(earlier), diagnosticOrigin(origin), true)
         }
 
         private static <T> T atOrigin(String origin, Closure<T> action) {
             try {
                 action()
             } catch (PreparedProvisionFailure failure) {
-                throw new FactPublicationFailure(failure.message, origin, null, failure)
+                throw new FactPublicationFailure(failure.message, diagnosticOrigin(origin), null, failure)
             }
         }
     }
@@ -310,21 +316,34 @@ final class FactInventory {
                 return
             }
             throw new FactPublicationFailure("Duplicate Fact publication '${bounded(key.name())}' for ${bounded(key.type().name)}",
-                previous.origin(), publication.origin())
+                diagnosticOrigin(previous.origin()), diagnosticOrigin(publication.origin()))
         }
     }
 
     private static String location(String source, FactEntry entry) {
-        source == null ? bounded(KlumObjectSupport.of(entry.fact()).constructionPath) : ownerLocation(source, entry.members())
+        source == null ? (KlumObjectSupport.of(entry.fact()).constructionPath ?: '<unknown>') : ownerLocation(source, entry.members())
     }
 
     private static String ownerLocation(String source, List<String> members) {
         if (source == null) return '<unknown>'
+        // Keep authored location evidence whole. Only diagnostics apply display limits.
         String pointer = members.collect { it.replace('~', '~0').replace('/', '~1') }.join('/')
-        bounded(source.replace('%', '%25').replace('#', '%23')) + '#/' + bounded(pointer, '')
+        source.replace('%', '%25').replace('#', '%23') + '#/' + pointer
     }
 
-    private static String bounded(String value, String fallback = '<unknown>') {
-        (value ?: fallback).take(512).replaceAll(/[\p{Cntrl}]/, '?')
+    @PackageScope
+    static String diagnosticOrigin(String origin) {
+        if (origin == null) return null
+        int marker = origin.indexOf('#/')
+        if (marker < 0) return boundedOriginPart(origin)
+        boundedOriginPart(origin.substring(0, marker)) + '#/' + boundedOriginPart(origin.substring(marker + 2))
+    }
+
+    private static String boundedOriginPart(String part) {
+        part.take(512).replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, '?')
+    }
+
+    private static String bounded(String value) {
+        (value ?: '<unknown>').take(512).replaceAll(/[\p{Cntrl}]/, '?')
     }
 }
