@@ -337,14 +337,22 @@ schelm resolve --deployment billing -e test
 schelm render --deployment billing -e test
 ```
 
-Establish the Prod outputs too. If the central checkout already has its
-reviewed Prod pins, start at validation. Otherwise write and review the
-shared Operator pin and the two Application pins first.
+Establish the Prod outputs too. If the central checkout still needs its
+reviewed Prod pins, write and review the shared Operator pin and the two
+Application pins first.
 
 ```sh
 schelm resolve --operations platform -e prod --write-lock
 schelm resolve --deployment orders -e prod --write-lock
 schelm resolve --deployment billing -e prod --write-lock
+```
+
+Resolve both Prod pairs to verify the pins and populate a cold checkout's
+local Package cache before validation and rendering.
+
+```sh
+schelm resolve --deployment orders -e prod
+schelm resolve --deployment billing -e prod
 schelm ops validate --operations platform -e prod
 schelm render --deployment orders -e prod
 schelm render --deployment billing -e prod
