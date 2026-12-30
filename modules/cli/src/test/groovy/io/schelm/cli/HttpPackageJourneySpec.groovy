@@ -35,7 +35,7 @@ class HttpPackageJourneySpec extends Specification {
         verifiedCheckout = new File(baselineDirectory, 'verified-checkout')
         verifiedCheckout.mkdirs()
         // Copy only authored inputs and finished products: never inherit an earlier lock/cache.
-        new File(verifiedCheckout, 'schelm.yaml').bytes = new File(fixture, 'schelm.yaml').bytes
+        ResolvedFixture.copyConfig(fixture.toPath(), verifiedCheckout.toPath())
         copyTree(new File(fixture, 'models'), new File(verifiedCheckout, 'models'))
         copyTree(new File(fixture, 'packages'), new File(verifiedCheckout, 'packages'))
         // Observable Package Script execution, with unchanged rendered payload and member JARs.
@@ -79,11 +79,13 @@ class HttpPackageJourneySpec extends Specification {
         checkout.mkdirs()
         File fixture = new File(System.getProperty('schelm.cli.fixtures'), 'order')
         copyTree(new File(fixture, 'models'), new File(checkout, 'models'))
-        new File(checkout, 'schelm.yaml').text = new File(fixture, 'schelm.yaml').text
-            .replace('location: packages/order-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:order-package:0.1.0-SNAPSHOT')
-            .replace('location: packages/ops-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT')
-            .replace('operations:\n', 'operations:\n  repository: http://127.0.0.1:' + server.address.port + '/\n') +
-            'repository: ' + 'http://127.0.0.1:' + server.address.port + '/'+ '\n'
+        ResolvedFixture.copyConfig(fixture.toPath(), checkout.toPath())
+        File descriptor = new File(checkout, 'schelm.yaml')
+        descriptor.text = descriptor.text.replace('location: packages/order-package-0.1.0-SNAPSHOT.zip',
+                'location: maven:io.schelm:order-package:0.1.0-SNAPSHOT') + 'repository: ' + 'http://127.0.0.1:' + server.address.port + '/' + '\n'
+        File project = new File(checkout, 'ops.schelm.yaml')
+        project.text = project.text.replace('location: packages/ops-package-0.1.0-SNAPSHOT.zip',
+                'location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT') + 'repository: ' + 'http://127.0.0.1:' + server.address.port + '/' + '\n'
     }
     private void serveProduct(HttpExchange exchange, File artifact, String mode) {
         try {
@@ -157,7 +159,8 @@ class HttpPackageJourneySpec extends Specification {
             File descriptor = new File(checkout, 'schelm.yaml')
             descriptor.text = descriptor.text
                 .replace('maven:io.schelm:order-package:0.1.0-SNAPSHOT', remoteProduct('order-package').toURI().toString())
-                .replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', remoteProduct('ops-package').toURI().toString())
+            File project = new File(checkout, 'ops.schelm.yaml')
+        project.text = project.text.replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', remoteProduct('ops-package').toURI().toString())
         }
         if (missing in ['application', 'operator']) assert cacheProduct(missing).delete()
         else {
@@ -242,7 +245,7 @@ class HttpPackageJourneySpec extends Specification {
 
     def 'fresh GitOps checkout resolves the two finished HTTP products and reproduces completed Order test and prod output'() {
         expect:
-        checkout.list().toSet() == ['schelm.yaml', 'models'].toSet()
+        checkout.list().toSet() == ['schelm.yaml', 'schelm-repo.yaml', 'ops.schelm.yaml', 'models'].toSet()
         !new File(checkout, 'build.gradle').exists()
         !new File(checkout, 'packages').exists()
 
@@ -330,7 +333,7 @@ class HttpPackageJourneySpec extends Specification {
         retrieval || requests.empty
         if (problem == 'corrupt local bytes') {
             File corrupted = cacheProduct('application')
-            assert result.stderr.contains('cached archive ' + corrupted.absolutePath)
+            assert result.stderr.contains('cached archive ' + corrupted.canonicalPath)
             assert result.stderr.contains('expected SHA-256 ' + pins().getProperty('application.sha256'))
             assert result.stderr.contains('actual SHA-256 ' + HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(corrupted.bytes)))
         } else assert !result.stderr.contains(checkout.absolutePath)
@@ -558,7 +561,8 @@ class HttpPackageJourneySpec extends Specification {
         File descriptor = new File(checkout, 'schelm.yaml')
         descriptor.text = descriptor.text.replace('maven:io.schelm:order-package:0.1.0-SNAPSHOT',
             'http://127.0.0.1:' + server.address.port + '/io/schelm/order-package/0.1.0-SNAPSHOT/order-package-0.1.0-SNAPSHOT.zip')
-            .replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', remoteProduct('ops-package').toURI().toString())
+        File project = new File(checkout, 'ops.schelm.yaml')
+        project.text = project.text.replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', remoteProduct('ops-package').toURI().toString())
         def direct = invoke('resolve')
         new File(checkout, '.schelm').deleteDir()
         descriptor.text = descriptor.text.replace('http://127.0.0.1:' + server.address.port + '/io/schelm/order-package/0.1.0-SNAPSHOT/order-package-0.1.0-SNAPSHOT.zip',
@@ -784,7 +788,7 @@ SupplierRender.renderConfig(this, view)""")
         File out = new File(directory, 'stdout')
         File err = new File(directory, 'stderr')
         Process process = new ProcessBuilder(JourneyJava.command() + ['-jar',
-            System.getProperty('schelm.cli.jar'), command, checkout.absolutePath] + options)
+            System.getProperty('schelm.cli.jar'), command, checkout.absolutePath] + (command in ['resolve', 'schemas'] ? ['-e', 'test'] : []) + options)
             .directory(directory).redirectOutput(out).redirectError(err).start()
         try {
             assert process.waitFor(45, TimeUnit.SECONDS)

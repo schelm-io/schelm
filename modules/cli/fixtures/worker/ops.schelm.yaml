@@ -1,0 +1,10 @@
+# $schema: ./schemas/test/deployments/acme-worker/io.schelm.cli.OperationsProject.schema.json
+operatorProfiles:
+  default:
+    package:
+      id: reference-ops
+      version: 0.1.0-SNAPSHOT
+      location: packages/ops-package-0.1.0-SNAPSHOT.zip
+stages:
+  test: {environment: models/test.environment.groovy}
+  prod: {environment: models/prod.yaml}

@@ -26,7 +26,7 @@ cp -R "$project/gitops" "$checkout"
 mkdir "$checkout/packages"
 cp "$project/keycloak-package/build/distributions/keycloak-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
 cp "$project/keycloak-operator-package/build/distributions/keycloak-operator-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
-"$java" -jar "$cli" resolve "$checkout"
+"$java" -jar "$cli" resolve "$checkout" -e test
 
 cd "$output"
 validate() {

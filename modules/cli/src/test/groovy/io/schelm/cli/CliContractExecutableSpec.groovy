@@ -18,7 +18,7 @@ class CliContractExecutableSpec extends Specification {
     def setupSpec() {
         checkout = new File(cwd, '@checkout mit Leerzeichen Ü')
         File source = new File(System.getProperty('schelm.cli.fixtures'), 'worker')
-        ['schelm.yaml', 'models', 'packages'].each { name ->
+        ['schelm.yaml', 'schelm-repo.yaml', 'ops.schelm.yaml', 'models', 'packages'].each { name ->
             def input = new File(source, name).toPath()
             Files.walk(input).withCloseable { paths -> paths.forEach { path ->
                 def destination = checkout.toPath().resolve(source.toPath().relativize(path))
@@ -26,7 +26,7 @@ class CliContractExecutableSpec extends Specification {
                 else { Files.createDirectories(destination.parent); Files.copy(path, destination) }
             } }
         }
-        def result = invoke(['resolve', checkout.name])
+        def result = invoke(['resolve', checkout.name, '-e', 'test'])
         assert result.code == 0 : result.err
         assert result.out.empty
     }
@@ -96,11 +96,12 @@ class CliContractExecutableSpec extends Specification {
         result.code == 0
         result.err.empty
         result.out.contains('Render the named Environment from verified local Packages')
-        result.out.contains('GitOps checkout containing schelm.yaml.')
+        result.out.contains('Explicit GitOps root.')
         result.out.contains('-e, --environment=<environment>')
-        result.out.contains('Explicit Environment name; no ambient deployment selection.')
+        result.out.contains("Select a stage, or assert agreement with the repository's activeStage.")
         result.out.contains('-o, --output=<output>')
-        result.out.contains('Complete output directory; omission selects one YAML artifact on stdout.')
+        result.out.contains("Override the deployment's output directory.")
+        result.out.replaceAll(/\s+/, ' ').contains('one YAML artifact on stdout.')
         result.out.contains('Diagnostics' + System.lineSeparator() + 'Shared diagnostic inputs')
         result.out.indexOf('Diagnostics') < result.out.indexOf('--stacktrace')
         result.out.count('--stacktrace') == 1
@@ -111,7 +112,7 @@ class CliContractExecutableSpec extends Specification {
 
     def 'real resolve diagnostic selection #before #after overrides only supported fallback'() {
         when:
-        def result = invoke(before + ['resolve', checkout.name] + after, env)
+        def result = invoke(before + ['resolve', checkout.name, '-e', 'test'] + after, env)
 
         then:
         result.code == 0
@@ -154,7 +155,7 @@ class CliContractExecutableSpec extends Specification {
         args                                                                     | env                           | code
         []                                                                       | [:]                           | 2
         ['unknown-SYNTHETIC_SECRET']                                              | [:]                           | 2
-        ['render']                                                               | [:]                           | 2
+        ['render']                                                               | [:]                           | 3
         ['resolve', '.', '--verbosity=debug']                                     | [:]                           | 2
         ['resolve', '.', '--verbose=false']                                      | [:]                           | 2
         ['-q', 'resolve', '.', '-vv']                                             | [:]                           | 2
@@ -171,7 +172,7 @@ class CliContractExecutableSpec extends Specification {
         ['resolve', '.']                                                         | [SCHELM_VERBOSITY: 'unknown']  | 2
         ['-vvst', 'resolve', '.']                                                | [:]                           | 2
         ['resolve', '.', '--stacktrace=false']                                   | [:]                           | 2
-        ['render', '.']                                                          | [SCHELM_ENVIRONMENT: 'test']   | 2
+        ['render', '.']                                                          | [SCHELM_ENVIRONMENT: 'test']   | 3
         ['resolve', '@nonexistent arguments file']                                | [:]                           | 4
     }
 
@@ -196,7 +197,7 @@ class CliContractExecutableSpec extends Specification {
         Files.createSymbolicLink(new File(cwd, '-checkout Ü').toPath(), checkout.toPath())
 
         when:
-        def result = invoke(['resolve', '--', '-checkout Ü'])
+        def result = invoke(['resolve', '-e', 'test', '--', '-checkout Ü'])
 
         then:
         result.code == 0
@@ -210,16 +211,18 @@ class CliContractExecutableSpec extends Specification {
         selected.mkdir()
         ResolvedFixture.copyTree(new File(source, 'packages').toPath(), new File(selected, 'packages').toPath())
         ResolvedFixture.copyTree(new File(source, 'models').toPath(), new File(selected, 'models').toPath())
+        ResolvedFixture.copyConfig(source.toPath(), selected.toPath())
         String descriptor = new File(source, 'schelm.yaml').getText('UTF-8')
                 .replaceAll('application: models/.*', 'application: charset.yaml')
-                .replace('models/test.environment.groovy', 'charset-env.groovy')
+        File project = new File(selected, 'ops.schelm.yaml')
+        project.text = project.text.replace('models/test.environment.groovy', 'charset-env.groovy')
         new File(selected, 'schelm.yaml').setText(descriptor, 'UTF-8')
         String marker = 'Grüße 東京'
         new File(selected, 'charset.yaml').setText(new File(source, 'models/application.acme-worker-application.yaml')
                 .getText('UTF-8').replace("version: '0.1.0'", "version: '" + marker + "'"), 'UTF-8')
         new File(selected, 'charset-env.groovy').setText(new File(source, 'models/test.environment.groovy')
                 .getText('UTF-8') + "\nSystem.err.println('effective-charset=' + java.nio.charset.Charset.defaultCharset().name())\n", 'UTF-8')
-        assert invoke(['resolve', selected.name]).code == 0
+        assert invoke(['resolve', selected.name, '-e', 'test']).code == 0
         def entry = ['-jar', System.getProperty('schelm.cli.jar')]
         def jvm = ['-Dfile.encoding=US-ASCII']
 
@@ -367,14 +370,14 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
         if (scriptCheckout == null) {
             scriptCheckout = new File(cwd, 'script checkout')
             File source = new File(System.getProperty('schelm.cli.fixtures'), 'order')
-            ['schelm.yaml', 'models', 'packages'].each { name ->
+            ['schelm.yaml', 'schelm-repo.yaml', 'ops.schelm.yaml', 'models', 'packages'].each { name ->
                 Files.walk(new File(source, name).toPath()).withCloseable { paths -> paths.forEach { path ->
                     def destination = scriptCheckout.toPath().resolve(source.toPath().relativize(path))
                     if (Files.isDirectory(path)) Files.createDirectories(destination)
                     else { Files.createDirectories(destination.parent); Files.copy(path, destination) }
                 } }
             }
-            assert invoke(['resolve', scriptCheckout.name]).code == 0
+            assert invoke(['resolve', scriptCheckout.name, '-e', 'test']).code == 0
         }
         File descriptor = new File(scriptCheckout, 'schelm.yaml')
         String original = descriptor.getText('UTF-8')
@@ -418,7 +421,7 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
                 DiagnosticFailureLauncher.protectionDomain.codeSource.location.toURI().getPath()].join(File.pathSeparator)
 
         when:
-        def result = invoke(before + ['resolve', checkout.name] + after, [:], ['-cp', classpath, DiagnosticFailureLauncher.name])
+        def result = invoke(before + ['resolve', checkout.name, '-e', 'test'] + after, [:], ['-cp', classpath, DiagnosticFailureLauncher.name])
 
         then:
         result.code == 1
@@ -513,7 +516,7 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
         descriptor.setText(original.replaceFirst('version: 0.1.0-SNAPSHOT', 'version: [SECRET_INPUT_SENTINEL]'), 'UTF-8')
 
         when:
-        def result = invoke(flags + ['resolve', checkout.name])
+        def result = invoke(flags + ['resolve', checkout.name, '-e', 'test'])
 
         then:
         result.code == 3

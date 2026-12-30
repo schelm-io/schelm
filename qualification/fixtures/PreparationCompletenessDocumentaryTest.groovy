@@ -325,7 +325,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         roles(prod)['records.audit'].resolution().factOrigin() == rows['records.audit'].resolution().factOrigin()
 
         and: 'the archive launcher rendered both independently bound endpoints'
-        def config = ModelFileLoader.readYaml(checkout.resolve('published/orders/application.yaml').toFile())
+        def config = ModelFileLoader.readYaml(checkout.resolve('published/orders/test/application.yaml').toFile())
         config.kind == 'ConfigMap'
         config.metadata.name == 'orders'
         config.data == [archiveHost: 'archive.test.internal', primaryHost: 'primary.test.internal']

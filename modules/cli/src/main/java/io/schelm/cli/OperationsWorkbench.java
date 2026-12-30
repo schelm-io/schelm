@@ -7,54 +7,39 @@ import io.schelm.distribution.PreparedProduct;
 import io.schelm.runtime.OperationsModels;
 import io.schelm.targets.yaml.ManifestYaml;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 
 final class OperationsWorkbench {
     void execute(OpsInvocation request, PrintWriter out) throws IOException {
-        var deployment = CheckoutDeployment.read(new File(request.getCheckout()), request.getDeployment());
+        var deployment = CheckoutRepository.select(GitOpsTarget.from(request), true);
+        Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
+                () -> deployment.local(request.getFile()));
         var operator = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cachedOperator);
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> new OperationsFilePlan(deployment, operator.descriptor()));
         var schemas = new SchemaExportService();
         switch (request.getAction()) {
             case VALIDATE -> {
-                String name = request.getEnvironment();
+                String name = deployment.stageName();
                 var stage = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
                     var selected = plan.select(name);
-                    var paths = new ArrayList<>(selected.requireFiles());
-                    paths.add(deployment.descriptor());
-                    paths.add(deployment.lock());
-                    if (deployment.projectFile() != null) paths.add(deployment.projectFile());
-                    OperationsFilePlan.requireDistinct(paths);
+                    selected.requireFiles();
                     return selected;
                 });
                 var facts = OperationsModels.validate(operator, stage.sources(), deployment.checkout(), name);
                 var result = new LinkedHashMap<String, Object>();
                 result.put("validated", "operations");
                 result.put("stage", name);
-                result.put("operatorProfile", deployment.deployment().getOperatorProfile());
+                result.put("operatorProfile", deployment.context().profile());
                 result.put("factKeys", facts);
                 out.print(ManifestYaml.dump(result));
             }
-            case INIT -> {
-                schemas.operations(deployment, operator, plan);
-                Path file = deployment.projectFile();
-                if (file == null) {
-                    file = deployment.checkout().resolve("ops.schelm.yaml");
-                    create(deployment, file, null, ManifestYaml.dump(deployment.projectInput()));
-                    out.println("Created " + SchemaExportService.relative(deployment, file));
-                } else {
-                    out.println("Selected Operations project " + SchemaExportService.relative(deployment, file));
-                }
-            }
-            case TEMPLATE -> template(request, deployment, operator, plan, out);
+            case TEMPLATE -> template(file, deployment, operator, plan, out);
             case SCHEMAS -> schemas.publishOperations(deployment, schemas.operations(deployment, operator, plan));
             case IDE -> {
                 var export = schemas.operations(deployment, operator, plan);
@@ -64,39 +49,30 @@ final class OperationsWorkbench {
         }
     }
 
-    private static void template(OpsInvocation request, CheckoutDeployment deployment, PreparedProduct operator,
+    private static void template(Path file, CheckoutSelection deployment, PreparedProduct operator,
                                  OperationsFilePlan plan, PrintWriter out) throws IOException {
         var selection = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
-            var stage = plan.select(request.getEnvironment());
-            var target = request.getFile() == null ? stage.sources().environment().toPath() : deployment.local(request.getFile());
+            var stage = plan.select(deployment.stageName());
+            var target = file == null ? stage.sources().environment().toPath() : file;
             var payload = stage.payloads().get(target);
             if (payload == null) throw new WorkbenchProblem("Template path must be a YAML file selected by the stage plan");
-            SchemaExportService.requireCompatibleTemplate(deployment, plan, target, payload.schema());
+            SchemaExportService.requireCompatibleTemplate(plan, target, payload.schema());
             return new Template(target, payload, stage);
         });
         var sources = selection.stage().sources();
         OperationsModels.verifyTemplateRoots(operator, sources);
         var payload = selection.payload();
         String content = PackagedSchemas.operationsSkeleton(operator, payload.declaration(), payload.schema());
-        create(deployment, selection.path(), selection.path(), content);
+        create(deployment, selection.path(), content);
         out.println("Created " + SchemaExportService.relative(deployment, selection.path()));
     }
 
     private record Template(Path path, OperationsFilePlan.Payload payload, OperationsFilePlan.Stage stage) {}
 
-    private static void create(CheckoutDeployment deployment, Path file, Path template, String content) {
+    private static void create(CheckoutSelection deployment, Path file, String content) {
         GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
-            var checkout = deployment.checkout();
-            var protectedPaths = deployment.protectedInputs(template);
-            protectedPaths.addAll(deployment.neighbors(template));
-            deployment.addPublicationFootprints(protectedPaths);
-            for (String reserved : new String[]{".git", ".schelm", ".idea", ".vscode"})
-                protectedPaths.add(checkout.resolve(reserved));
-            if (!file.startsWith(checkout) || file.equals(checkout)
-                    || !RenderOutputPolicy.resolvedPath(file).equals(checkout.toRealPath().resolve(checkout.relativize(file))))
-                throw new WorkbenchProblem("Operations files must use their own checkout paths");
-            for (Path dir = file.getParent(); !dir.equals(checkout); dir = dir.getParent())
-                if (Files.isSymbolicLink(dir)) throw new WorkbenchProblem("Operations files cannot use symlinked directories");
+            deployment.repository().paths.ownPath(file);
+            var protectedPaths = deployment.protectedPaths(file, CheckoutSelection.Publication.TEMPLATE);
             if (Files.exists(file, LinkOption.NOFOLLOW_LINKS))
                 throw new WorkbenchProblem("The Operations file already exists");
             RenderOutputPolicy.protectPath(file, protectedPaths);

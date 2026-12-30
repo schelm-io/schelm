@@ -27,7 +27,7 @@ class SupplierPackageJourneySpec extends Specification {
     Path checkout(String application) {
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), application)
         Path target = Files.createDirectory(temporary.resolve(application))
-        Files.copy(source.resolve('schelm.yaml'), target.resolve('schelm.yaml'))
+        ResolvedFixture.copyConfig(source, target)
         ['models', 'packages'].each { name -> ResolvedFixture.copyTree(source.resolve(name), target.resolve(name)) }
         target
     }
@@ -87,7 +87,9 @@ class SupplierPackageJourneySpec extends Specification {
             assert !Files.readString(checkout.resolve('schelm.yaml')).contains('overrides:')
             def schemas = invoke(checkout, 'schemas')
             assert schemas.status == 0 : schemas.err
-            def schema = new JsonSlurper().parse(checkout.resolve('schemas/io.schelm.ops.OpsEnvironment.builder-body.schema.json').toFile())
+            Path schemaFile = checkout.resolve("schemas/test/deployments/neutral-${application}")
+                .resolve('io.schelm.ops.OpsEnvironment.builder-body.schema.json')
+            def schema = new JsonSlurper().parse(schemaFile.toFile())
             assert schema.'$defs'.values().any { it.get('properties')?.containsKey('platform') }
             assert schema.'$defs'.values().any { it.get('properties')?.containsKey('applicationTopicNaming') }
             new ZipFile(checkout.resolve("packages/$application-package-0.1.0-SNAPSHOT.zip").toFile()).withCloseable { product ->
@@ -146,9 +148,10 @@ class SupplierPackageJourneySpec extends Specification {
     }
 ''')
         Files.writeString(checkout.resolve('models/application.groovy'), "version '1'\nconfig MESSAGE: 'neutral'\n")
-        Files.writeString(checkout.resolve('schelm.yaml'), Files.readString(checkout.resolve('schelm.yaml'))
-            .replace('models/environment.yaml', 'models/environment.groovy')
-            .replace('models/application.yaml', 'models/application.groovy'))
+        Path project = checkout.resolve('ops.schelm.yaml')
+        Files.writeString(project, Files.readString(project).replace('models/environment.yaml', 'models/environment.groovy'))
+        Path descriptor = checkout.resolve('schelm.yaml')
+        Files.writeString(descriptor, Files.readString(descriptor).replace('models/application.yaml', 'models/application.groovy'))
 
         when:
         def groovy = invoke(checkout, 'render', ['--environment', 'test'])
@@ -345,9 +348,13 @@ render(ConfigMap) {
             input.messaging.credentialManagement = 'OPERATOR_PROVIDED'
         } else {
             Files.writeString(checkout.resolve('assignments.yaml'), 'roles: {unknown.role: messaging}\n')
-            def deployment = checkout.resolve('schelm.yaml')
-            Files.writeString(deployment, Files.readString(deployment)
-                .replace('models:\n', 'models:\n  factAssignments: {test: assignments.yaml}\n'))
+            def id = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile()).deploymentId
+            Files.writeString(checkout.resolve('schelm-repo.yaml'), yaml([
+                deployments: [(id): [descriptor: 'schelm.yaml', operationsContext: 'default',
+                                     assignments: [test: 'assignments.yaml']]],
+                operationsProjects: [default: [project: 'ops.schelm.yaml']],
+                stages: [test: [production: false]]
+            ]))
         }
         Files.writeString(model, yaml(input))
 

@@ -83,13 +83,14 @@ product gate. It does not create another Schema generator or change workload
 configuration. The deliberately unresolvable `workload` configuration proves that
 unrelated workload dependencies are outside the selected producer graph.
 
-To consume the results, copy the two `build/distributions/*.zip` products to
-`gitops/packages/`, then use the normal packaged CLI:
+To consume the results, copy the GitOps directory to a new location outside the
+producer checkout. Copy the finished Application and Operator ZIPs into its
+`packages/` directory, then run the packaged CLI from the GitOps root.
 
 ```sh
-java -jar /absolute/schelm-cli.jar resolve gitops
-java -jar /absolute/schelm-cli.jar render gitops --environment test
-java -jar /absolute/schelm-cli.jar schemas gitops
+java -jar /absolute/schelm-cli.jar resolve
+java -jar /absolute/schelm-cli.jar render --environment test
+java -jar /absolute/schelm-cli.jar schemas
 ```
 
 The Supplier-owned `Settings.springConfig` uses native `@Struct.RawData` on an

@@ -96,7 +96,7 @@ absolute checkout path and keep generated output separate from authored input.
 
 ```bash
 schelm_gitops=/absolute/path/to/adopter/gitops
-java -jar "$schelm_cli" resolve "$schelm_gitops"
+java -jar "$schelm_cli" resolve "$schelm_gitops" -e test
 java -jar "$schelm_cli" render "$schelm_gitops" -e test -o "$schelm_gitops/rendered"
 ```
 
@@ -108,7 +108,7 @@ To deliberately adopt the new bytes, keep the old lock in version control and ru
 
 ```bash
 rm "$schelm_gitops/schelm.lock"
-java -jar "$schelm_cli" resolve "$schelm_gitops"
+java -jar "$schelm_cli" resolve "$schelm_gitops" -e test
 git -C "$schelm_gitops" diff -- schelm.lock
 # Review and commit the new pins before rendering the new baseline.
 ```
@@ -133,10 +133,10 @@ options, error codes and publication behavior.
 ## Editor schemas
 
 After resolving and reviewing the lock, export the selected packaged authoring
-resources into the generated `schemas/` directory:
+resources into `schemas/test/deployments/<id>/`:
 
 ```bash
-java -jar "$schelm_cli" schemas "$schelm_gitops"
+java -jar "$schelm_cli" schemas "$schelm_gitops" -e test
 ```
 
 This operation uses only the verified pinned cache, without retrieving sources or

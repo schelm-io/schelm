@@ -159,7 +159,7 @@ class ExitStatusSpec extends Specification {
         when:
         int code = SchelmCli.run(['render', '.', '-e', 'test', '-o', output.path] as String[],
                 new PrintStream(stdout), new PrintStream(stderr), [:], { selected ->
-            new io.schelm.cli.invocation.RenderHandler(selected, { checkout, environment ->
+            new io.schelm.cli.invocation.RenderHandler(selected, { target, destination, outputWriter, policy ->
                 throw new CompletionException(new CancellationException())
             }, new RenderOutputPolicy())
         })

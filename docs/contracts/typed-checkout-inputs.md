@@ -66,9 +66,8 @@ packaged-schema validation; a same-named class elsewhere is not interchangeable.
 No new Package role or additional archive is introduced.
 
 ```yaml
-# Operations: deployments/north/schelm.yaml (excerpt)
+# Deployment descriptor registered in schelm-repo.yaml (excerpt)
 deploymentId: neutral-north
-operationsProject: ops.schelm.yaml
 models:
   application: deployments/north/application.yaml
   inputs:

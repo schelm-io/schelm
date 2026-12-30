@@ -47,11 +47,11 @@ class InvocationCliSpec extends Specification {
         def child = completed.model.render
         completed.selected.is(child)
         child instanceof RenderInvocation
-        child.checkout == 'checkout with spaces'
+        child.target == 'checkout with spaces'
         child.output == 'output with spaces'
         child.environment == 'test'
         child.invocation.is(completed.model)
-        completed.sources == ['/render/checkout': 'argv', '/render/environment': 'argv',
+        completed.sources == ['/render/target': 'argv', '/render/environment': 'argv',
                               '/render/output': 'argv', '/tool/level': 'argv']
 
         when:
@@ -77,7 +77,7 @@ class InvocationCliSpec extends Specification {
         ['--help']                                | 'resolve'
         ['--version']                             | 'schelm '
         ['render', '--help']                       | '--environment'
-        ['resolve', '--help']                      | '<checkout>'
+        ['resolve', '--help']                      | '[<target>]'
         ['ops', '--help']                           | 'Validate or author Operations'
         ['ops', '--version']                        | 'schelm '
         ['schemas', '--help']                      | 'checkout schemas directory'
@@ -94,7 +94,7 @@ class InvocationCliSpec extends Specification {
         expect:
         run(['-q', 'schemas', 'checkout with spaces']) == 0
         handled.first() instanceof SchemasInvocation
-        handled.first().checkout == 'checkout with spaces'
+        handled.first().target == 'checkout with spaces'
         contexts*.level == [DiagnosticLevel.ERROR]
         output.toString().empty
         diagnostic.toString().empty
@@ -102,7 +102,7 @@ class InvocationCliSpec extends Specification {
 
     def 'ops validates the action options before constructing a handler'() {
         expect:
-        run(['ops', 'validate', 'checkout', '--deployment', 'orders', '-e', 'test']) == 0
+        run(['ops', 'validate', '--checkout', 'checkout', '--deployment', 'orders', '-e', 'test']) == 0
         with(handled.first() as OpsInvocation) {
             action == OpsAction.VALIDATE
             checkout == 'checkout'
@@ -114,12 +114,30 @@ class InvocationCliSpec extends Specification {
         def before = dependencies.size()
 
         then:
-        run(['ops', 'validate', 'checkout']) == 3
-        run(['ops', 'init', 'checkout', '-e', 'test']) == 3
+        run(['ops', 'validate', 'checkout', '--operations', 'central']) == 3
+        run(['ops', 'template', '--deployment', 'orders', '--operations', 'central']) == 3
         run(['ops', 'ide', 'checkout']) == 3
         run(['ops', 'schemas', 'checkout', '--unknown']) == 2
         run(['ops', 'unknown', 'checkout']) != 0
         dependencies.size() == before
+    }
+
+    def 'the workbench help lists intrinsic commands and init is rejected without dispatch'() {
+        when:
+        int help = run(['ops', '--help'])
+
+        then:
+        help == 0
+        output.toString().contains('Select validate, template, schemas or ide.')
+        !output.toString().contains('validate, init')
+        handled.empty
+
+        when:
+        int removed = run(['ops', 'init', '--checkout', 'gitops'])
+
+        then:
+        removed != 0
+        handled.empty
     }
 
     def 'compiled documentation and semantic defaults and enum tokens feed help consistently'() {
@@ -129,7 +147,7 @@ class InvocationCliSpec extends Specification {
         then:
         output.toString().contains('Semantic default: info')
         output.toString().contains('error, info, debug, trace')
-        output.toString().contains('GitOps checkout containing schelm.yaml')
+        output.toString().contains('Explicit GitOps root')
         output.toString().contains('-e, --environment')
         output.toString().contains('-o, --output')
         output.toString().contains('-v, --verbose')
@@ -225,13 +243,13 @@ class InvocationCliSpec extends Specification {
         !ToolScope.Create.With().stacktrace
     }
 
-    def 'resolve dispatches with findings retained on incomplete dormant commands'() {
+    def 'resolve dispatches without requiring a target or stage on a dormant render'() {
         expect:
         run(['resolve', 'work']) == 0
         handled.first().is(constructed.first().resolve)
         def dormant = constructed.first().render
         dormant.invocation.is(constructed.first())
-        (KlumObjectSupport.of(dormant).validation.result.issues*.member as Set) == ['checkout', 'environment'] as Set
+        KlumObjectSupport.of(dormant).validation.result.issues.empty
     }
 
     def 'ordinary verification runs after successful construction and after a Struct input rejection'() {
@@ -359,7 +377,7 @@ class InvocationCliSpec extends Specification {
         ['resolve', 'work', '-q']             | [SCHELM_VERBOSITY: 'trace']              | 0      | DiagnosticLevel.ERROR
         ['resolve', 'work', '-q']             | [SCHELM_VERBOSITY: '']                   | 0      | DiagnosticLevel.ERROR
         ['resolve', 'work', '-v']             | [SCHELM_VERBOSITY: 'invalid']            | 0      | DiagnosticLevel.DEBUG
-        ['render', 'work']                    | [SCHELM_ENVIRONMENT: 'test']             | 2      | null
+        ['render', 'work']                    | [SCHELM_ENVIRONMENT: 'test']             | 0      | DiagnosticLevel.INFO
     }
 
     @Unroll
@@ -441,7 +459,7 @@ class InvocationCliSpec extends Specification {
         !constructed[0].is(constructed[1])
         handled*.class == [RenderInvocation, ResolveInvocation]
         contexts*.level == [DiagnosticLevel.TRACE, DiagnosticLevel.INFO]
-        constructed[1].resolve.checkout == 'b'
+        constructed[1].resolve.target == 'b'
         !constructed[0].render.is(constructed[1].render)
         constructed[1].render.environment == null
     }
@@ -456,7 +474,7 @@ class InvocationCliSpec extends Specification {
         !diagnostic.toString().contains('SYNTHETIC_SECRET')
 
         where:
-        args << [[], ['SYNTHETIC_SECRET'], ['resolve'], ['resolve', 'work', '--unknown=SYNTHETIC_SECRET'],
+        args << [[], ['SYNTHETIC_SECRET'], ['resolve', 'work', '--unknown=SYNTHETIC_SECRET'],
                  ['render', 'work', '--environment', 'test', '--output'],
                  ['resolve', 'work', '--verbosity=debug'],
                  ['resolve', 'work', '--verbose=false'], ['resolve', 'work', '--quiet=false'],
@@ -469,7 +487,7 @@ class InvocationCliSpec extends Specification {
     def 'end of options and equals syntax preserve literal argv boundaries'() {
         expect:
         run(['resolve', '--', '-checkout with spaces']) == 0
-        handled.first().checkout == '-checkout with spaces'
+        handled.first().target == '-checkout with spaces'
         run(['render', 'other', '--environment=test', '--output=directory with spaces']) == 0
         handled.last().output == 'directory with spaces'
     }
@@ -477,7 +495,7 @@ class InvocationCliSpec extends Specification {
     def 'argument files stay literal and are never opened'() {
         expect:
         run(['resolve', '@nonexistent arguments file']) == 0
-        handled.first().checkout == '@nonexistent arguments file'
+        handled.first().target == '@nonexistent arguments file'
     }
 
     def 'typed request projection can reuse ordinary structured output without serializing services'() {
@@ -485,7 +503,7 @@ class InvocationCliSpec extends Specification {
         run(['-v', 'render', 'work', '-e', 'test', '--verbose'])
         def selected = handled.first() as RenderInvocation
         // Explicit acyclic projection: an Owner relationship must not be recursively dumped.
-        def json = JsonOutput.toJson([command: 'render', checkout: selected.checkout,
+        def json = JsonOutput.toJson([command: 'render', checkout: selected.target,
                                      environment: selected.environment, level: InvocationCli.token(contexts.first().level)])
 
         then:

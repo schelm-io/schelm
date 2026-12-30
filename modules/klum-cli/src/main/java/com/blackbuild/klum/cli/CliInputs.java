@@ -449,7 +449,7 @@ final class CliInputs {
                         + ": " + declaration + " and " + binding.declaration());
             }
         }
-        var positional = PositionalParamSpec.builder().index(index).arity("1").type(String.class)
+        var positional = PositionalParamSpec.builder().index(index).arity(binding.required() ? "1" : "0..1").type(String.class)
                 .converters(binding.converter(decodeMapping)).required(binding.required())
                 .paramLabel(binding.label()).description(binding.help().toArray(String[]::new)).userObject(binding);
         if (binding.collection()) {

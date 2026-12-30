@@ -42,11 +42,13 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         checkout.mkdirs()
         copyTree(new File(fixture, 'models'), new File(checkout, 'models'))
         copyTree(new File(fixture, 'packages'), new File(checkout, 'packages'))
-        new File(checkout, 'schelm.yaml').text = new File(fixture, 'schelm.yaml').text
-                .replace('location: packages/order-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:order-package:0.1.0-SNAPSHOT')
-                .replace('location: packages/ops-package-0.1.0-SNAPSHOT.zip', 'location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT')
-            .replace('operations:\n', 'operations:\n  repository: ' + peer.scope() + '\n') +
-            'repository: ' + peer.scope()+ '\n'
+        ResolvedFixture.copyConfig(fixture.toPath(), checkout.toPath())
+        File descriptor = new File(checkout, 'schelm.yaml')
+        descriptor.text = descriptor.text.replace('location: packages/order-package-0.1.0-SNAPSHOT.zip',
+                'location: maven:io.schelm:order-package:0.1.0-SNAPSHOT') + 'repository: ' + peer.scope() + '\n'
+        File project = new File(checkout, 'ops.schelm.yaml')
+        project.text = project.text.replace('location: packages/ops-package-0.1.0-SNAPSHOT.zip',
+                'location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT') + 'repository: ' + peer.scope() + '\n'
     }
 
     def cleanup() {
@@ -249,8 +251,8 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         }
         anonymous.start()
         String location = other == 'local' ? 'packages/ops-package-0.1.0-SNAPSHOT.zip' : 'http://127.0.0.1:' + anonymous.address.port + '/ops.zip'
-        File descriptor = new File(checkout, 'schelm.yaml')
-        descriptor.text = descriptor.text.replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', location)
+        File project = new File(checkout, 'ops.schelm.yaml')
+        project.text = project.text.replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', location)
 
         when:
         def result = invoke('resolve', binding('env/env'))
@@ -602,7 +604,8 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
                        boolean includeCheckout = true, List<String> vmOptions = []) {
         List<String> trust = trusted ? ['-Djavax.net.ssl.trustStore=' + material.trustStore(), '-Djavax.net.ssl.trustStorePassword=fixture-password'] : []
         def arguments = JourneyJava.command() + trust + vmOptions + ['-jar', System.getProperty('schelm.cli.jar'), command] +
-                (includeCheckout ? [checkout.absolutePath] : []) + flags
+                (includeCheckout ? [checkout.absolutePath] : []) +
+                (command in ['resolve', 'schemas'] ? ['-e', 'test'] : []) + flags
         File out = new File(directory, UUID.randomUUID().toString() + '.stdout'), err = new File(directory, UUID.randomUUID().toString() + '.stderr')
         ProcessBuilder builder = new ProcessBuilder(arguments.collect { it.toString() }).redirectOutput(out).redirectError(err)
         builder.environment().remove('SCHELM_VERBOSITY')

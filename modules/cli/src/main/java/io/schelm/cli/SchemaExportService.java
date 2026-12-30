@@ -21,12 +21,10 @@ import java.util.TreeMap;
 
 /** Exports original authoring resources and local associations from the selected deployment plan. */
 public final class SchemaExportService {
-    void export(CheckoutDeployment deployment) throws IOException {
+    void export(CheckoutSelection deployment) throws IOException {
         Path output = deployment.schemaDirectory();
         GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
-            var protectedPaths = deployment.protectedInputs();
-            protectedPaths.addAll(deployment.neighbors());
-            RenderOutputPolicy.protectPaths(deployment.checkout(), output, protectedPaths);
+            deployment.protectPublication(output, deployment.protectedPaths(output, CheckoutSelection.Publication.SCHEMAS));
             return null;
         });
         var resolved = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cached);
@@ -35,7 +33,6 @@ public final class SchemaExportService {
                 () -> new OperationsFilePlan(deployment, resolved.operator().descriptor()));
         var files = new TreeMap<String, String>();
         var physical = new LinkedHashMap<Path, String>();
-        var patterns = new TreeMap<String, String>();
         var models = deployment.deployment().getModels();
         associate(deployment, files, physical, models.getApplication(), application.applicationType() + ".schema.json");
         for (var entry : models.getInputs().entrySet()) {
@@ -44,47 +41,38 @@ public final class SchemaExportService {
             associate(deployment, files, physical, entry.getValue(), declaration.getType() + ".schema.json");
         }
         String assignmentBody = "io.schelm.api.FactAssignments.builder-body.schema.json";
-        for (var path : models.getFactAssignments().values()) associate(deployment, files, physical, path, assignmentBody);
-        boolean overlays = associateOperations(deployment, plan, files, physical, patterns);
+        Path assignment = deployment.assignment();
+        if (assignment != null) associate(deployment, files, physical, relative(deployment, assignment), assignmentBody);
+        associateHostDocuments(deployment, files, physical);
+        boolean overlays = associateOperations(deployment, plan, files, physical);
         if (overlays) OperationsModels.verifyOverlay(resolved.operator());
-        publish(output, PackagedSchemas.extract(resolved, hostSchemas(), overlays), files, patterns, false);
+        publish(output, PackagedSchemas.extract(resolved, hostSchemas(), overlays), files, false);
     }
 
-    record OperationsExport(ArtifactSnapshot resources, Map<String, String> files, Map<String, String> patterns) {}
+    record OperationsExport(ArtifactSnapshot resources, Map<String, String> files) {}
 
-    OperationsExport operations(CheckoutDeployment deployment, PreparedProduct operator, OperationsFilePlan plan)
+    OperationsExport operations(CheckoutSelection deployment, PreparedProduct operator, OperationsFilePlan plan)
             throws IOException {
         var files = new TreeMap<String, String>();
         var physical = new LinkedHashMap<Path, String>();
-        var patterns = new TreeMap<String, String>();
-        var projectSource = deployment.projectFile();
-        if (projectSource == null) associate(deployment, files, physical, relative(deployment, deployment.descriptor()),
-                GitOpsDescriptor.class.getName() + ".schema.json");
-        else associate(deployment, files, physical, relative(deployment, projectSource),
-                OperationsProject.class.getName() + ".schema.json");
-
-        boolean overlays = associateOperations(deployment, plan, files, physical, patterns);
+        associateHostDocuments(deployment, files, physical);
+        boolean overlays = associateOperations(deployment, plan, files, physical);
         if (overlays) OperationsModels.verifyOverlay(operator);
-        return new OperationsExport(PackagedSchemas.extractOperations(operator, hostSchemas(), overlays), files, patterns);
+        return new OperationsExport(PackagedSchemas.extractOperations(operator, hostSchemas(), overlays), files);
     }
 
     private static final String OPERATIONS_MARKER = ".schelm-operations";
     private static final String OPERATIONS_OWNER = "ScHelm Operations schema output\n";
 
-    void publishOperations(CheckoutDeployment deployment, OperationsExport export) throws IOException {
+    void publishOperations(CheckoutSelection deployment, OperationsExport export) throws IOException {
         Path output = deployment.operationsSchemaDirectory();
         GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
-            var protectedPaths = deployment.protectedInputs();
-            protectedPaths.addAll(deployment.neighbors());
-            protectedPaths.add(deployment.schemaDirectory());
-            var render = deployment.deployment().getRender();
-            if (render != null && render.getOutput() != null) protectedPaths.add(deployment.local(render.getOutput()));
-            RenderOutputPolicy.protectPaths(deployment.checkout(), output, protectedPaths);
+            deployment.protectPublication(output, deployment.protectedPaths(output, CheckoutSelection.Publication.OPERATIONS_SCHEMAS));
             requireOperationsOutputOwner(output);
             requireOperationsOutputOwner(ArtifactPublisher.publicationPaths(output).staging());
             return null;
         });
-        publish(output, export.resources(), export.files(), export.patterns(), true);
+        publish(output, export.resources(), export.files(), true);
     }
 
     private static void requireOperationsOutputOwner(Path path) throws IOException {
@@ -97,43 +85,41 @@ public final class SchemaExportService {
             throw new WorkbenchProblem("An Operations schema publication path is already in use");
     }
 
-    static String relative(CheckoutDeployment deployment, Path path) {
+    static String relative(CheckoutSelection deployment, Path path) {
         return deployment.checkout().relativize(path).toString().replace(java.io.File.separatorChar, '/');
     }
 
     private static Map<String, byte[]> hostSchemas() {
         var schemas = new TreeMap<String, byte[]>();
-        for (var schema : List.of(GitOpsDescriptor.class, OperationsProject.class)) {
+        for (var schema : List.of(GitOpsRepository.class, GitOpsDescriptor.class, OperationsProject.class)) {
             String name = schema.getName() + ".schema.json";
             schemas.put(name, PackagedSchemas.trusted(schema, name));
         }
         return schemas;
     }
 
-    private static boolean associateOperations(CheckoutDeployment deployment, OperationsFilePlan plan,
-                                               Map<String, String> files, Map<Path, String> physical,
-                                               Map<String, String> patterns) {
+    private static void associateHostDocuments(CheckoutSelection deployment, Map<String, String> files,
+                                               Map<Path, String> physical) throws IOException {
+        associate(deployment, files, physical, relative(deployment, deployment.repository().source),
+                GitOpsRepository.class.getName() + ".schema.json");
+        associate(deployment, files, physical, relative(deployment, deployment.projectFile()),
+                OperationsProject.class.getName() + ".schema.json");
+        if (deployment.descriptor() != null)
+            associate(deployment, files, physical, relative(deployment, deployment.descriptor()),
+                    GitOpsDescriptor.class.getName() + ".schema.json");
+    }
+
+    private static boolean associateOperations(CheckoutSelection deployment, OperationsFilePlan plan,
+                                               Map<String, String> files, Map<Path, String> physical) {
         return GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
-            boolean overlays = false;
-            var stages = plan.configuredStages();
-            if (stages.isEmpty()) {
-                patterns.put("environments/*.yaml", plan.environmentBody());
-                associateOperations(deployment, files, physical, plan.defaultFragmentSchemas());
-            }
-            for (var stage : stages) {
-                overlays |= stage.sources().overlay() != null;
-                associateOperations(deployment, files, physical, stage.payloads());
-            }
-            return overlays;
+            var stage = plan.select(deployment.stageName());
+            associateOperations(deployment, files, physical, stage.payloads());
+            return stage.sources().overlay() != null;
         });
     }
 
-    static void requireCompatibleTemplate(CheckoutDeployment deployment, OperationsFilePlan plan,
-                                          Path template, String schema) throws IOException {
+    static void requireCompatibleTemplate(OperationsFilePlan plan, Path template, String schema) throws IOException {
         Path resolved = RenderOutputPolicy.resolvedPath(template);
-        if (!schema.equals(plan.environmentBody()) && deployment.isConventionalEnvironment(resolved))
-            throw new OperationsSourceFailure(template.toFile(), null,
-                    "Conflicting authoring schemas for the conventional Environment path");
         for (var stage : plan.configuredStages()) {
             for (var association : stage.payloads().entrySet()) {
                 if (schema.equals(association.getValue().schema())) continue;
@@ -150,27 +136,30 @@ public final class SchemaExportService {
     }
 
     private static void publish(Path output, ArtifactSnapshot snapshot, Map<String, String> files,
-                                Map<String, String> patterns, boolean operations) throws IOException {
+                                boolean operations) throws IOException {
         var artifacts = new ArrayList<>(snapshot.artifacts());
-        String associations = ManifestYaml.dump(new TreeMap<>(Map.of("files", files, "patterns", patterns)));
+        String associations = ManifestYaml.dump(new TreeMap<>(Map.of("files", files, "patterns", Map.of())));
         artifacts.add(new Artifact("associations.yaml", "application/yaml", associations, List.of()));
         if (operations) artifacts.add(new Artifact(OPERATIONS_MARKER, "text/plain", OPERATIONS_OWNER, List.of()));
         if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Schema export interrupted");
         ArtifactPublisher publisher;
-        try { publisher = new ArtifactPublisher(output); }
+        try {
+            Files.createDirectories(output.getParent());
+            publisher = new ArtifactPublisher(output);
+        }
         catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT_PREPARATION, failure); }
         try { publisher.publish(new ArtifactSnapshot(artifacts, snapshot.transformations()), List.of()); }
         catch (ArtifactPublisher.FatalPublicationException failure) { throw failure; }
         catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT, failure); }
     }
 
-    private static void associateOperations(CheckoutDeployment deployment, Map<String, String> files,
+    private static void associateOperations(CheckoutSelection deployment, Map<String, String> files,
                                             Map<Path, String> physical, Map<Path, OperationsFilePlan.Payload> associations) throws IOException {
         for (var association : associations.entrySet())
             associate(deployment, files, physical, relative(deployment, association.getKey()), association.getValue().schema());
     }
 
-    private static void associate(CheckoutDeployment deployment, Map<String, String> files, Map<Path, String> physical, String value, String schema) throws IOException {
+    private static void associate(CheckoutSelection deployment, Map<String, String> files, Map<Path, String> physical, String value, String schema) throws IOException {
         if (!value.endsWith(".yaml") && !value.endsWith(".yml") && !value.endsWith(".json")) return;
         var path = deployment.local(value);
         String relative = relative(deployment, path);

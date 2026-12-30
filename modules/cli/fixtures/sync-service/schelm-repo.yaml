@@ -1,0 +1,3 @@
+# $schema: ./schemas/test/deployments/neutral-sync-service/io.schelm.cli.GitOpsRepository.schema.json
+stages:
+  test: {production: false}

@@ -20,12 +20,12 @@ import java.util.Map;
 
 /** Selects and routes the explicitly authored Operations files for both rendering and schema export. */
 final class OperationsFilePlan {
-    private final CheckoutDeployment deployment;
+    private final CheckoutSelection deployment;
     private final EnvironmentDeclaration environment;
     private final Map<String, FragmentDeclaration> fragments;
     private final List<Route> routes;
 
-    OperationsFilePlan(CheckoutDeployment deployment, ProductDescriptor operator) {
+    OperationsFilePlan(CheckoutSelection deployment, ProductDescriptor operator) {
         this.deployment = deployment;
         var roots = operator.schema().getRoots();
         environment = roots.getEnvironment();
@@ -40,8 +40,7 @@ final class OperationsFilePlan {
         }
         for (var route : routes)
             if (!fragments.containsKey(route.alias()))
-                throw new OperationsSourceFailure(deployment.projectFile() == null ? deployment.descriptor().toFile()
-                        : deployment.projectFile().toFile(), "routes", "Unknown Operator fragment root in route " + route);
+                throw new OperationsSourceFailure(deployment.projectFile().toFile(), "routes", "Unknown Operator fragment root in route " + route);
     }
 
     record Payload(TypeDeclaration declaration, String schema) {}
@@ -58,15 +57,15 @@ final class OperationsFilePlan {
 
         List<Path> requireFiles() throws IOException {
             var paths = paths();
-            for (var path : paths) CheckoutDeployment.requireInput(path);
+            for (var path : paths) CheckoutPaths.requireInput(path);
             return paths;
         }
     }
 
     Stage select(String name) throws IOException {
         var config = deployment.project().getStages().get(name);
-        Path base = deployment.environment(name);
-        Path overlay = config == null || config.getOverlay() == null ? null : deployment.local(config.getOverlay());
+        Path base = deployment.operationsSource(config.getEnvironment());
+        Path overlay = config.getOverlay() == null ? null : deployment.operationsSource(config.getOverlay());
         var selected = new ArrayList<Path>();
         selected.add(base);
         var schemas = new LinkedHashMap<Path, Payload>();
@@ -81,13 +80,11 @@ final class OperationsFilePlan {
         }
         var shared = shared(selected, schemas);
         var stage = new ArrayList<OperationsSources.Fragment>();
-        if (config != null) {
-            int position = 0;
-            for (var source : config.getFragments()) {
-                var fragment = fragment(source, source.getReplaces(), selected, schemas);
-                var replacement = replacementSource(name, position++);
-                stage.add(new OperationsSources.Fragment(fragment.source(), fragment.alias(), fragment.key(), fragment.replaces(), replacement));
-            }
+        int position = 0;
+        for (var source : config.getFragments()) {
+            var fragment = fragment(source, source.getReplaces(), selected, schemas);
+            var replacement = replacementSource(name, position++);
+            stage.add(new OperationsSources.Fragment(fragment.source(), fragment.alias(), fragment.key(), fragment.replaces(), replacement));
         }
         requireDistinct(selected);
         return new Stage(new OperationsSources(base.toFile(), overlay == null ? null : overlay.toFile(), shared, stage), Map.copyOf(schemas));
@@ -97,14 +94,6 @@ final class OperationsFilePlan {
         var stages = new ArrayList<Stage>();
         for (String name : deployment.project().getStages().keySet()) stages.add(select(name));
         return stages;
-    }
-
-    Map<Path, Payload> defaultFragmentSchemas() throws IOException {
-        var selected = new ArrayList<Path>();
-        var schemas = new LinkedHashMap<Path, Payload>();
-        shared(selected, schemas);
-        requireDistinct(selected);
-        return schemas;
     }
 
     private List<OperationsSources.Fragment> shared(List<Path> selected, Map<Path, Payload> schemas) throws IOException {
@@ -117,19 +106,13 @@ final class OperationsFilePlan {
     String environmentBody() { return PackagedSchemas.environmentBody(environment); }
 
     private OperationsSources.ReplacementSource replacementSource(String stage, int position) {
-        var path = deployment.projectFile();
-        var members = new ArrayList<String>();
-        if (path == null) {
-            path = deployment.descriptor();
-            members.add("operations");
-        }
-        members.addAll(List.of("stages", stage, "fragments", Integer.toString(position), "replaces"));
-        return new OperationsSources.ReplacementSource(path.toFile(), members);
+        return new OperationsSources.ReplacementSource(deployment.projectFile().toFile(),
+                List.of("stages", stage, "fragments", Integer.toString(position), "replaces"));
     }
 
     private OperationsSources.Fragment fragment(SharedOperationsFragment source, List<String> replaces,
                                                List<Path> selected, Map<Path, Payload> schemas) throws IOException {
-        Path path = deployment.local(source.getPath());
+        Path path = deployment.operationsSource(source.getPath());
         requireYaml(path);
         String basename = path.getFileName().toString();
         var matches = routes.stream().filter(route -> route.matches(basename)).toList();

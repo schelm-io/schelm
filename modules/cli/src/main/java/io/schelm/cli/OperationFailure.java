@@ -5,9 +5,9 @@ package io.schelm.cli;
 public final class OperationFailure extends RuntimeException {
     public enum Stage {
         PROMOTION("Cannot promote Package; check the finished source/BOM, RC-to-Final transition and unused output path"),
-        DESCRIPTOR("Cannot load schelm.yaml; check its schema and required fields"),
+        DESCRIPTOR("Cannot select GitOps inputs; check schelm-repo.yaml and the registered target and stage"),
         RESOLUTION("Cannot resolve Package products; check descriptor selections and repository access"),
-        LOCK("Cannot verify schelm.lock and Package products; run resolve and review the lock"),
+        LOCK("Cannot verify the selected lock and Package products; run resolve and review the lock"),
         MODEL_SOURCES("Cannot select Model sources; check the Operations stage and this deployment's application and Fact assignment paths"),
         RENDER_INPUTS("Cannot select render inputs; check render.inputs and Package roles"),
         OUTPUT_PREPARATION("Cannot prepare output; check destination, staging and backup directories"),

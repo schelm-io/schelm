@@ -4,7 +4,7 @@ package io.schelm.cli.invocation;
 import com.blackbuild.klum.cli.KlumCli;
 import org.slf4j.LoggerFactory;
 
-import java.io.File;
+import io.schelm.cli.GitOpsTarget;
 import java.io.IOException;
 
 /** Exports packaged authoring schemas to the selected checkout. */
@@ -12,7 +12,7 @@ public final class SchemasHandler implements InvocationCli.Handler {
     /** Exports while preserving checked publication failures at the host boundary. */
     @FunctionalInterface
     public interface Exporter {
-        void export(File checkout, String deployment) throws IOException;
+        void export(GitOpsTarget target) throws IOException;
     }
 
     private final SchemasInvocation request;
@@ -26,7 +26,7 @@ public final class SchemasHandler implements InvocationCli.Handler {
     @Override
     public void execute(InvocationCli.Context context) throws IOException {
         KlumCli.checkCancellation();
-        exporter.export(new File(request.getCheckout()), request.getDeployment());
+        exporter.export(GitOpsTarget.from(request));
         if (context.level() != DiagnosticLevel.ERROR) {
             LoggerFactory.getLogger(SchemasHandler.class)
                     .info("Exported packaged authoring resources to checkout schemas directory");

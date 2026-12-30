@@ -290,25 +290,37 @@ construction or Model evaluation; Order keeps its additional exact identity chec
 
 ## GitOps retrieval and pins
 
-A fresh checkout needs only Models and `schelm.yaml`, for example:
+A fresh checkout needs its repository, deployment and Operations documents
+alongside its Models. With the root convention, the repository policy only
+needs to identify the stage and whether it is production.
 
 ```yaml
+# schelm-repo.yaml
+stages:
+  test: {production: false}
+```
+
+```yaml
+# ops.schelm.yaml
+repository: https://example.invalid/maven/
+operatorProfiles:
+  default:
+    package:
+      id: reference-ops
+      version: 0.1.0-SNAPSHOT
+      location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT
+stages:
+  test: {environment: models/test.groovy}
+```
+
+```yaml
+# schelm.yaml
 deploymentId: order-east
 repository: https://example.invalid/maven/
 applicationPackage:
   id: order-service
   version: 0.1.0-SNAPSHOT
   location: maven:io.schelm:order-package:0.1.0-SNAPSHOT
-operations:
-  repository: https://example.invalid/maven/
-  operatorProfiles:
-    default:
-      package:
-        id: reference-ops
-        version: 0.1.0-SNAPSHOT
-        location: maven:io.schelm:ops-package:0.1.0-SNAPSHOT
-  stages:
-    test: {environment: models/test.groovy}
 models:
   application: models/application.acme-order-application.yaml
 render:

@@ -38,11 +38,22 @@ can continue using that version while independently upgrading its bundled Suppli
 
 ## Selecting a deployment
 
-Save one typed `OperationsProject` as `ops.schelm.yaml` in the checkout, or embed
-it under `operations` in the deployment. Each named profile supplies one exact
-Operator Package. The default profile is named `default`. An explicit stage map
-chooses one complete Environment document per stage. With no map, `-e test`
-selects `environments/test.yaml`. The stage argument supplies the KlumAST key.
+Register the deployment descriptor and its Operations project in
+`schelm-repo.yaml`. The catalog owns their association and the assignment
+selection. Each Operations project lists its supported stages and profiles.
+
+```yaml
+# schelm-repo.yaml
+deployments:
+  orders:
+    descriptor: deployments/orders/schelm.yaml
+    operationsContext: platform
+    assignments: {test: assignments/orders-test.yaml}
+operationsProjects:
+  platform: {project: ops.schelm.yaml}
+stages:
+  test: {production: false}
+```
 
 ```yaml
 # ops.schelm.yaml
@@ -57,20 +68,17 @@ stages:
 # deployments/orders/schelm.yaml
 deploymentId: orders
 applicationPackage: {id: orders, version: '2.0', location: packages/orders-2.0.zip}
-operationsProject: ops.schelm.yaml
 models:
   application: models/orders.yaml
-  factAssignments: {test: assignments/orders-test.yaml}
 render:
   defaultNamespace: orders
   output: published/orders
 ```
 
 ```sh
-schelm resolve . --deployment orders
-schelm schemas . --deployment orders
-mkdir -p published
-schelm render . --deployment orders -e test
+schelm resolve --deployment orders
+schelm schemas --deployment orders
+schelm render --deployment orders -e test
 ```
 
 Each deployment has its own `schelm.lock` with the selected profile name and
@@ -80,20 +88,19 @@ cache. A change to the selected Package versions requires a fresh lock for the
 affected deployment. `resolve` creates a missing lock and verifies an existing
 one. `render` and `schemas` read the reviewed lock and verified local archives.
 Resolving and rendering Orders preserves Billing's reviewed inputs and output.
-Choose a different `render.output` for Billing, for example `published/billing`.
+Choose a separate output base for Billing, such as `published/billing`. Each base contains one publication per stage.
 For a named deployment, choose an output beneath its own directory or declare
 its destination in `render.output`. This lets each publication protect the
 other deployment's stage inputs and output.
 
 `render` to a directory and `schemas` check neighboring descriptors and
-Operations projects before replacing generated files. This includes the root
-deployment's `schemas/` directory in a checkout with named deployments.
+Operations projects before replacing generated files. This includes a root deployment's stage-specific schema directory in a checkout with named deployments.
 An unreadable or invalid neighbor blocks publication, and the diagnostic names
 the descriptor and any Operations project it could identify as the failing source.
 Rendering to stdout evaluates only the selected deployment.
 
 `schemas` exports the declared original schema bytes and `associations.yaml`
-to the selected deployment's `schemas/`. The associations use
+to `schemas/<stage>/deployments/<id>/`. The associations use
 checkout-relative paths. The keyed Environment body schema describes the YAML
 payload for a stage whose key comes from the invocation.
 
@@ -257,9 +264,11 @@ are ignored.
 ## Operations-only authoring
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
-reuses the deployment lock's Operator pin and the same typed file plan.
-Use a matching reviewed deployment lock and local Operator cache. The
-workbench can operate with the Operator bytes alone.
+uses the same typed file plan as render. With a deployment selected, the
+workbench verifies its Operator using the reviewed pair lock. To select a
+context directly, run `schelm resolve --operations platform -e test` and review
+its standalone pin at `locks/test/operations/platform.lock`. The workbench
+can use that pin and the verified local Operator ZIP.
 `ops validate` admits and completes the Operator Models and checks the effective
 inventory. Pair-specific assignments and joint checks run when rendering.
 `ops schemas` exports Operator authoring resources and path

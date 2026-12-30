@@ -3,6 +3,7 @@ package io.schelm.cli
 
 import groovy.json.JsonSlurper
 import groovy.yaml.YamlBuilder
+import io.schelm.targets.yaml.ManifestYaml
 import groovy.yaml.YamlSlurper
 import spock.lang.Issue
 import spock.lang.See
@@ -31,7 +32,7 @@ class SchemaExportSpec extends Specification {
         checkout = Files.createDirectory(temporary.resolve('GitOps ' + application))
         caller = Files.createDirectory(temporary.resolve('caller'))
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), application)
-        Files.copy(source.resolve('schelm.yaml'), checkout.resolve('schelm.yaml'))
+        ResolvedFixture.copyConfig(source, checkout)
         ['models', 'packages'].each { name -> ResolvedFixture.copyTree(source.resolve(name), checkout.resolve(name)) }
     }
 
@@ -48,7 +49,26 @@ class SchemaExportSpec extends Specification {
         [status: child.exitValue(), out: Files.readString(caller.resolve('stdout')), err: Files.readString(caller.resolve('stderr'))]
     }
 
-    Map command(String verb, List<String> extra = []) { invoke([verb, checkout.toString()] + extra) }
+    Map command(String verb, List<String> extra = []) {
+        invoke([verb, '--checkout', checkout.toString()] + (extra.contains('-e') ? [] : ['-e', 'test']) + extra)
+    }
+
+    private Path schemaOutput(String id = 'acme-order', String stage = 'test') {
+        checkout.resolve("schemas/${stage}/deployments/${id}")
+    }
+
+    private Path opsOutput(String id = 'acme-order', String stage = 'prod') {
+        checkout.resolve("ops-schemas/${stage}/deployments/${id}")
+    }
+
+    private Map project() {
+        new YamlSlurper().parse(checkout.resolve('ops.schelm.yaml').toFile()) as Map
+    }
+
+    private static void writeYaml(Path path, Map value) {
+        Files.writeString(path, ManifestYaml.dump(value))
+    }
+
     void resolve() { def result = command('resolve'); assert result.status == 0 : result.err }
 
     Path deploymentDescriptor(String name, Closure customize = { }) {
@@ -58,7 +78,14 @@ class SchemaExportSpec extends Specification {
         def contents = new YamlBuilder()
         contents.call(descriptor)
         Path directory = Files.createDirectories(checkout.resolve("deployments/${name}"))
-        Files.writeString(directory.resolve('schelm.yaml'), contents.toString())
+        Path source = Files.writeString(directory.resolve('schelm.yaml'), contents.toString())
+        Path config = checkout.resolve('schelm-repo.yaml')
+        Map catalog = new YamlSlurper().parse(config.toFile())
+        catalog.operationsProjects = catalog.operationsProjects ?: [default: [project: 'ops.schelm.yaml']]
+        catalog.deployments = catalog.deployments ?: [('acme-order'): [descriptor: 'schelm.yaml', operationsContext: 'default']]
+        catalog.deployments[name] = [descriptor: checkout.relativize(source).toString(), operationsContext: 'default']
+        writeYaml(config, catalog)
+        source
     }
 
     Map digests(Path directory) {
@@ -89,7 +116,7 @@ class SchemaExportSpec extends Specification {
         prepare(application)
         def descriptor = new YamlSlurper().parseText(Files.readString(checkout.resolve('schelm.yaml')))
         // Deliberately invalid code and absent inputs must be irrelevant to schema export.
-        Files.writeString(checkout.resolve(descriptor.operations.stages.test.environment), "throw new AssertionError('MODEL_EVALUATED')\ninvalid Groovy !!!")
+        Files.writeString(checkout.resolve(project().stages.test.environment), "throw new AssertionError('MODEL_EVALUATED')\ninvalid Groovy !!!")
         Files.delete(checkout.resolve(descriptor.models.application))
         resolve()
         def before = digests(checkout)
@@ -101,10 +128,10 @@ class SchemaExportSpec extends Specification {
         result.status == 0
         result.out.empty
         !result.err.contains('MODEL_EVALUATED')
-        def exported = checkout.resolve('schemas')
+        def exported = schemaOutput(descriptor.deploymentId)
         Files.isDirectory(exported)
         digests(checkout).findAll { !it.key.startsWith('schemas/') } == before
-        [descriptor.applicationPackage, descriptor.operations.operatorProfiles.default.package].each { selection ->
+        [descriptor.applicationPackage, project().operatorProfiles.default.package].each { selection ->
             def product = unzip(Files.readAllBytes(checkout.resolve(selection.location)))
             def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
             contract.roots.values().each { root ->
@@ -113,14 +140,14 @@ class SchemaExportSpec extends Specification {
                 }
             }
         }
-        ['io.schelm.cli.GitOpsDescriptor.schema.json', 'io.schelm.api.FactAssignments.builder-body.schema.json',
+        ['io.schelm.cli.GitOpsRepository.schema.json', 'io.schelm.cli.GitOpsDescriptor.schema.json', 'io.schelm.api.FactAssignments.builder-body.schema.json',
          'io.schelm.api.KafkaDeploymentInput.schema.json', 'io.schelm.api.KafkaDeploymentInput.builder-body.schema.json'].each { name ->
             new ZipFile(System.getProperty('schelm.cli.jar')).withCloseable { executable ->
                 assert executable.getInputStream(executable.getEntry(prefix + name)).bytes == Files.readAllBytes(exported.resolve(name))
             }
         }
         // Actual copied source modelines resolve to the generated directory after fixture preparation.
-        def stage = checkout.resolve(descriptor.operations.stages.prod.environment)
+        def stage = checkout.resolve(project().stages.prod.environment)
         String reference = Files.readAllLines(stage).first().substring('# $schema: '.length())
         Files.exists(stage.parent.resolve(reference).normalize())
         def originalApplication = Path.of(System.getProperty('schelm.cli.fixtures'), application, descriptor.models.application)
@@ -155,7 +182,7 @@ class SchemaExportSpec extends Specification {
         prepare()
         resolve()
         def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
-        Path environment = checkout.resolve(descriptor.operations.stages.prod.environment)
+        Path environment = checkout.resolve(project().stages.prod.environment)
         def original = Files.readAllBytes(environment)
         Files.delete(checkout.resolve(descriptor.models.application))
         Files.delete(checkout.resolve(descriptor.applicationPackage.location))
@@ -181,13 +208,10 @@ class SchemaExportSpec extends Specification {
         digests(checkout) == beforeValidation
 
         when:
-        def initialized = invoke(['ops', 'init', checkout.toString()])
         Files.delete(environment)
         def template = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
 
         then:
-        initialized.status == 0
-        new YamlSlurper().parse(checkout.resolve('ops.schelm.yaml').toFile()) == descriptor.operations
         template.status == 0
         def created = Files.readString(environment)
         created.contains('OpsEnvironment.builder-body.schema.json')
@@ -201,30 +225,99 @@ class SchemaExportSpec extends Specification {
 
         when:
         Files.write(environment, original)
-        def exported = invoke(['ops', 'schemas', checkout.toString()])
-        def output = checkout.resolve('ops-schemas')
+        def exported = invoke(['ops', 'schemas', checkout.toString(), '-e', 'prod'])
+        def output = opsOutput()
         def beforeEditors = digests(checkout)
-        def vscode = invoke(['ops', 'ide', checkout.toString(), '--editor', 'vscode'])
-        def ideaMapping = invoke(['ops', 'ide', checkout.toString(), '--editor', 'intellij'])
+        def vscode = invoke(['ops', 'ide', checkout.toString(), '-e', 'prod', '--editor', 'vscode'])
+        def ideaMapping = invoke(['ops', 'ide', checkout.toString(), '-e', 'prod', '--editor', 'intellij'])
 
         then:
         exported.status == 0
         def schema = 'io.schelm.ops.OpsEnvironment.builder-body.schema.json'
         Files.isRegularFile(output.resolve(schema))
         vscode.status == 0
-        vscode.out.contains("File: ${descriptor.operations.stages.prod.environment}\n"
-            + "# yaml-language-server: \$schema=../ops-schemas/${schema}")
+        vscode.out.contains("File: ${project().stages.prod.environment}\n"
+            + "# yaml-language-server: \$schema=../ops-schemas/prod/deployments/acme-order/${schema}")
         ideaMapping.status == 0
-        ideaMapping.out.contains("Schema file: ops-schemas/${schema}")
-        ideaMapping.out.contains("File: ${descriptor.operations.stages.prod.environment}")
+        ideaMapping.out.contains("Schema file: ops-schemas/prod/deployments/acme-order/${schema}")
+        ideaMapping.out.contains("File: ${project().stages.prod.environment}")
         digests(checkout) == beforeEditors
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#operations-workbench')
+    @Issue('https://github.com/schelm-io/schelm/issues/144')
+    def 'a standalone context resolves and validates with only the finished Operator archive'() {
+        given:
+        prepare()
+        Path source = Path.of(System.getProperty('schelm.cli.fixtures'), 'order')
+        Path pairLock = Files.copy(source.resolve('schelm.lock'), checkout.resolve('schelm.lock'))
+        byte[] reviewed = Files.readAllBytes(pairLock)
+        Path deployment = checkout.resolve('schelm.yaml')
+        def descriptor = new YamlSlurper().parse(deployment.toFile())
+        Files.delete(checkout.resolve(descriptor.applicationPackage.location))
+        Files.delete(checkout.resolve(descriptor.models.application))
+        Files.delete(deployment)
+        Path archive = checkout.resolve(project().operatorProfiles.default.package.location)
+        writeYaml(checkout.resolve('schelm-repo.yaml'), [
+            deployments: [:], operationsProjects: [default: [project: 'ops.schelm.yaml']],
+            stages: [prod: [production: true]]
+        ])
+        def context = ['--checkout', checkout.toString(), '--operations', 'default', '-e', 'prod']
+        def pin = checkout.resolve('locks/prod/operations/default.lock')
+
+        when:
+        def missing = invoke(['ops', 'validate'] + context)
+        def resolved = invoke(['resolve'] + context)
+
+        then:
+        missing.status == 6
+        missing.err.contains('locks/prod/operations/default.lock')
+        resolved.status == 0
+        resolved.err.contains('locks/prod/operations/default.lock')
+        def properties = new Properties()
+        pin.toFile().withReader('UTF-8') { properties.load(it); true }
+        properties['lockFormat'] == '1'
+        properties['scope'] == 'operator'
+        properties['target'] == 'default'
+        properties['stage'] == 'prod'
+        properties['operator.profile'] == 'default'
+        properties['operator.id'] == 'reference-ops'
+        properties['operator.sha256'] == HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(archive)))
+        Files.readAllBytes(pairLock) == reviewed
+
+        when:
+        Files.delete(archive)
+        def before = digests(checkout)
+        def validated = invoke(['ops', 'validate'] + context)
+        def exported = invoke(['ops', 'schemas'] + context)
+
+        then:
+        validated.status == 0
+        new YamlSlurper().parseText(validated.out) == [validated: 'operations', stage: 'prod',
+            operatorProfile: 'default', factKeys: ['auditDatabase', 'database', 'messaging', 'network', 'vault']]
+        exported.status == 0
+        Files.isRegularFile(checkout.resolve('ops-schemas/prod/operations/default/associations.yaml'))
+        digests(checkout).findAll { !it.key.startsWith('ops-schemas/') } == before
+
+        when:
+        Files.writeString(pin, Files.readString(pin).replace('operator.profile=default', 'operator.profile=other'))
+        before = digests(checkout)
+        def rejected = invoke(['ops', 'validate'] + context)
+
+        then:
+        rejected.status == 6
+        rejected.err.contains('operator.profile')
+        rejected.err.contains('locks/prod/operations/default.lock')
+        digests(checkout) == before
+        Files.readAllBytes(pairLock) == reviewed
     }
 
     def 'template rejects #shape without creating an authored file'() {
         given:
         prepare()
         def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
-        Path archive = checkout.resolve(descriptor.operations.operatorProfiles.default.package.location)
+        Path archive = checkout.resolve(project().operatorProfiles.default.package.location)
         def product = unzip(Files.readAllBytes(archive))
         def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
         def owner = contract.roots.environment.jar
@@ -243,7 +336,7 @@ class SchemaExportSpec extends Specification {
         }
         Files.write(archive, zip(product))
         resolve()
-        Files.delete(checkout.resolve(descriptor.operations.stages.prod.environment))
+        Files.delete(checkout.resolve(project().stages.prod.environment))
         def before = digests(checkout)
 
         when:
@@ -265,7 +358,7 @@ class SchemaExportSpec extends Specification {
         given:
         def resources = [:]
         ['order', 'worker'].each { application ->
-            Files.list(Path.of(System.getProperty('schelm.cli.fixtures'), application, 'schemas')).withCloseable { paths ->
+            Files.list(Path.of(System.getProperty('schelm.cli.fixtures'), application, 'schemas/test/deployments/' + (application == 'order' ? 'acme-order' : 'acme-worker'))).withCloseable { paths ->
                 paths.filter { it.toString().endsWith('.schema.json') }.forEach { path -> resources[path.fileName.toString()] = Files.readAllBytes(path) }
             }
         }
@@ -328,7 +421,7 @@ class SchemaExportSpec extends Specification {
         prepare()
         resolve()
         assert command('schemas').status == 0
-        Path schemas = checkout.resolve('schemas')
+        Path schemas = schemaOutput()
         Files.writeString(schemas.resolve('root.marker'), 'prior root schema output')
         deploymentDescriptor('orders') { it.render.output = 'schemas' }
         def selection = ['--deployment', 'orders']
@@ -356,12 +449,14 @@ class SchemaExportSpec extends Specification {
         assert command('render', stage + ['-o', output]).status == 0
         assert command('schemas', selection).status == 0
         Files.writeString(Path.of(output).resolve('retained.marker'), 'prior rendered output')
-        Files.writeString(checkout.resolve('deployments/orders/schemas/retained.marker'), 'prior schema output')
-        Path billing = deploymentDescriptor('billing') { descriptor ->
-            if (source == 'project') {
-                descriptor.remove('operations')
-                descriptor.operationsProject = 'billing-ops.schelm.yaml'
-            }
+        Files.writeString(schemaOutput('orders').resolve('retained.marker'), 'prior schema output')
+        Path billing = deploymentDescriptor('billing')
+        if (source == 'project') {
+            Path config = checkout.resolve('schelm-repo.yaml')
+            Map catalog = new YamlSlurper().parse(config.toFile())
+            catalog.operationsProjects.billing = [project: 'billing-ops.schelm.yaml']
+            catalog.deployments.billing.operationsContext = 'billing'
+            writeYaml(config, catalog)
         }
         Path invalid = source == 'descriptor' ? billing : checkout.resolve('billing-ops.schelm.yaml')
         Files.writeString(invalid, 'unknownMember: confidential-fixture-value\n')
@@ -377,7 +472,7 @@ class SchemaExportSpec extends Specification {
         then:
         [rendered, schemas].every {
             it.status == 3 && it.out.empty && it.err.contains('[OUTPUT_PROTECTION]') &&
-                it.err.contains('deployments/billing/schelm.yaml') && it.err.contains(diagnosedPath) &&
+                it.err.contains(diagnosedPath) &&
                 !it.err.contains('confidential-fixture-value')
         }
         afterRender == before
@@ -405,8 +500,8 @@ class SchemaExportSpec extends Specification {
         product[owner] = zip(entries)
         Files.write(archive, zip(product))
         resolve()
-        Files.createDirectory(checkout.resolve('schemas'))
-        Files.writeString(checkout.resolve('schemas/old.schema.json'), '{}')
+        Files.createDirectories(schemaOutput())
+        Files.writeString(schemaOutput().resolve('old.schema.json'), '{}')
         def before = digests(checkout)
 
         when:
@@ -447,8 +542,8 @@ class SchemaExportSpec extends Specification {
         Path descriptor = checkout.resolve('schelm.yaml')
         Files.writeString(descriptor, Files.readString(descriptor).replace('id: order-service', 'id: "order-service\\nFORGED"'))
         resolve()
-        Files.createDirectory(checkout.resolve('schemas'))
-        Files.writeString(checkout.resolve('schemas/old.schema.json'), '{}')
+        Files.createDirectories(schemaOutput())
+        Files.writeString(schemaOutput().resolve('old.schema.json'), '{}')
         def before = digests(checkout)
 
         when:
@@ -469,8 +564,8 @@ class SchemaExportSpec extends Specification {
         given:
         prepare()
         ResolvedFixture.copyState(Path.of(System.getProperty('schelm.cli.fixtures'), 'order'), checkout)
-        Path output = Files.createDirectory(checkout.resolve('schemas'))
-        Path backup = checkout.resolve('.schemas.schelm-backup')
+        Path output = Files.createDirectories(schemaOutput())
+        Path backup = output.resolveSibling('.acme-order.schelm-backup')
         Files.writeString(output.resolve('old.txt'), 'old generated output')
         Files.setPosixFilePermissions(output, PosixFilePermissions.fromString('r-x------'))
 
@@ -484,7 +579,7 @@ class SchemaExportSpec extends Specification {
         result.err.contains('new destination is complete')
         Files.exists(output.resolve('io.schelm.cli.GitOpsDescriptor.schema.json'))
         Files.readString(backup.resolve('old.txt')) == 'old generated output'
-        !Files.exists(checkout.resolve('.schemas.schelm-staging'))
+        !Files.exists(output.resolveSibling('.acme-order.schelm-staging'))
 
         cleanup:
         [output, backup].findAll { Files.isDirectory(it) }.each {
@@ -499,19 +594,20 @@ class SchemaExportSpec extends Specification {
         switch (collision) {
             case 'Model path':
                 def descriptor = checkout.resolve('schelm.yaml')
-                Files.writeString(descriptor, Files.readString(descriptor).replace('models/application.', 'schemas/application.'))
+                Files.writeString(descriptor, Files.readString(descriptor).replace('models/application.', 'schemas/test/deployments/acme-order/application.'))
                 break
             case 'staging Model path':
             case 'backup Model path':
-                String sibling = collision.startsWith('staging') ? '.schemas.schelm-staging' : '.schemas.schelm-backup'
-                Files.createDirectory(checkout.resolve(sibling))
+                String sibling = collision.startsWith('staging')
+                        ? 'schemas/test/deployments/.acme-order.schelm-staging' : 'schemas/test/deployments/.acme-order.schelm-backup'
+                Files.createDirectories(checkout.resolve(sibling))
                 Files.writeString(checkout.resolve(sibling + '/model.yaml'), 'authored')
                 Path descriptor = checkout.resolve('schelm.yaml')
                 Files.writeString(descriptor, Files.readString(descriptor).replaceAll('application: models/.*', 'application: ' + sibling + '/model.yaml'))
                 break
             case 'retained backup':
-                Files.createDirectory(checkout.resolve('.schemas.schelm-backup'))
-                Files.writeString(checkout.resolve('.schemas.schelm-backup/retained.txt'), 'retained prior output')
+                Files.createDirectories(schemaOutput().resolveSibling('.acme-order.schelm-backup'))
+                Files.writeString(schemaOutput().resolveSibling('.acme-order.schelm-backup').resolve('retained.txt'), 'retained prior output')
                 break
             case 'checkout alias':
                 Files.createSymbolicLink(checkout.resolve('schemas'), checkout)

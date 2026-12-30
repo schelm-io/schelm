@@ -77,9 +77,11 @@ public final class RepositoryAuthentication {
         return Arrays.stream(uri.getRawPath().split("/", -1)).filter(segment -> !segment.isEmpty()).toList();
     }
 
-    void requireSelected(URI application, URI operator) {
+    void requireSelected(URI... selected) {
         try {
-            if (!(admits(application) | admits(operator))) throw new IllegalArgumentException("Scope covers no selected remote Package");
+            boolean admitted = false;
+            for (URI source : selected) admitted |= admits(source);
+            if (!admitted) throw new IllegalArgumentException("Scope covers no selected remote Package");
         } catch (RuntimeException failure) { throw new CredentialFailure(CredentialFailure.Kind.CONFIGURATION, failure); }
     }
 

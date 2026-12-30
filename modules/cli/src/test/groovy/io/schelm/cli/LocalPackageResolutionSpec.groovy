@@ -26,7 +26,7 @@ class LocalPackageResolutionSpec extends Specification {
         File fixture = new File(System.getProperty('schelm.cli.fixtures'), 'order')
         copyTree(new File(fixture, 'models'), new File(baseline, 'models'))
         copyTree(new File(fixture, 'packages'), new File(baseline, 'packages'))
-        new File(baseline, 'schelm.yaml').bytes = new File(fixture, 'schelm.yaml').bytes
+        ResolvedFixture.copyConfig(fixture.toPath(), baseline.toPath())
         def resolved = invoke(baseline, 'resolve')
         assert resolved.exit == 0 : resolved.stderr
     }
@@ -283,7 +283,7 @@ class LocalPackageResolutionSpec extends Specification {
         output.list().toList() == ['old.txt']
         target.text == 'tampered bytes'
         input != 'cache' || digestFailure(rejected, role, expected, sha256(target.bytes), '[LOCK]')
-        input != 'cache' || rejected.stderr.contains('cached archive ' + target)
+        input != 'cache' || rejected.stderr.contains('cached archive ' + target.canonicalPath)
 
         where:
         [role, input] << [['application', 'operator'], ['cache', 'prepared']].combinations()
@@ -350,7 +350,7 @@ println 'REPLACEMENT_SCRIPT_EXECUTED'""").getBytes('UTF-8')
         File stdout = new File(checkout.parentFile, UUID.randomUUID().toString() + '.out')
         File stderr = new File(checkout.parentFile, UUID.randomUUID().toString() + '.err')
         Process process = new ProcessBuilder(JourneyJava.command() + ['-jar', System.getProperty('schelm.cli.jar'),
-            verb, checkout.absolutePath] + options).directory(checkout.parentFile).redirectOutput(stdout).redirectError(stderr).start()
+            verb, checkout.absolutePath] + (verb in ['resolve', 'schemas'] ? ['-e', 'test'] : []) + options).directory(checkout.parentFile).redirectOutput(stdout).redirectError(stderr).start()
         try {
             assert process.waitFor(45, TimeUnit.SECONDS): 'CLI did not exit'
             [exit: process.exitValue(), stdout: stdout.getText('UTF-8'), stderr: stderr.getText('UTF-8')]

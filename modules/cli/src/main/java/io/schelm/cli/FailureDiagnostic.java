@@ -49,11 +49,8 @@ public final class FailureDiagnostic {
             if (operation.stage() == OperationFailure.Stage.DESCRIPTOR && operation.getCause() instanceof DescriptorProblem descriptor)
                 summary = descriptor.advice();
             if (operation.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
-                    && operation.getCause() instanceof CheckoutDeployment.NeighborPublicationProblem neighbor) {
-                summary = "Cannot determine protected paths for neighboring deployment " + identifier(neighbor.descriptor, 320);
-                if (!neighbor.descriptor.equals(neighbor.source))
-                    summary += " using Operations project " + identifier(neighbor.source, 320);
-            }
+                    && operation.getCause() instanceof CheckoutSelection.NeighborPublicationProblem neighbor)
+                summary = "Cannot determine protected paths for neighboring target " + identifier(neighbor.source, 320);
             if ((operation.stage() == OperationFailure.Stage.RESOLUTION || operation.stage() == OperationFailure.Stage.LOCK)
                     && operation.getCause() instanceof PackageVerificationException verification
                     && CredentialTechnicalDiagnostic.permitsVerificationAdvice(original, verification))
@@ -77,7 +74,11 @@ public final class FailureDiagnostic {
         // Keep bounded, typed phase facts. Unknown messages/codes are deliberately not projected.
         var visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
         Throwable current = failure;
+        boolean hostConfiguration = false;
         for (int depth = 0; current != null && depth < 12 && visited.add(current); depth++, current = current.getCause()) {
+            if (current instanceof DescriptorProblem) hostConfiguration = true;
+            if (current instanceof CheckoutProblem problem)
+                err.println("schelm: " + identifier(problem.getMessage(), 512));
             if (current instanceof WorkbenchProblem problem)
                 err.println("schelm: " + problem.getMessage());
             if (current instanceof io.schelm.api.FactRegistrationFailure fact)
@@ -147,7 +148,8 @@ public final class FailureDiagnostic {
                         + "; Package=" + identifier(origin.packageId()) + "; preparer=" + identifier(origin.preparer())
                         + "; relationship=" + identifier(origin.relationship()));
             }
-            if (current instanceof io.schelm.api.StructuredInputProblem input)
+            // DescriptorDiagnostics has already projected the safe location. Its parser pointer can contain authored keys.
+            if (!hostConfiguration && current instanceof io.schelm.api.StructuredInputProblem input)
                 err.println("schelm: parser source=" + identifier(input.source()) + "; pointer=" + identifier(input.pointer())
                         + "; line=" + input.line() + "; column=" + input.column());
             if (current instanceof io.schelm.distribution.CredentialFailure credential)

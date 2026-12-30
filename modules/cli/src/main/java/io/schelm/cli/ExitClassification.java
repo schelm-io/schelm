@@ -53,7 +53,8 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
             if (item instanceof OperationFailure operation) {
                 Throwable cause = path.getLast();
                 ExitStatus status = switch (operation.stage()) {
-                    case DESCRIPTOR -> path.stream().anyMatch(fact -> fact instanceof DescriptorProblem problem && problem.unavailable())
+                    case DESCRIPTOR -> cause instanceof java.nio.file.NoSuchFileException
+                            || path.stream().anyMatch(fact -> fact instanceof DescriptorProblem problem && problem.unavailable())
                             ? ExitStatus.INPUT : ExitStatus.CONFIGURATION;
                     case MODEL_SOURCES, RENDER_INPUTS -> ExitStatus.INPUT;
                     case OUTPUT_PROTECTION -> cause instanceof IOException ? ExitStatus.OUTPUT : ExitStatus.CONFIGURATION;
@@ -98,7 +99,7 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
                 || item instanceof io.schelm.postprocess.RenderPipeline.ProcessingFailure
                 || item instanceof io.schelm.renderscript.PackageScriptFailure
                 || item instanceof CredentialFailure || item instanceof OperationFailure || item instanceof DescriptorProblem
-                || item instanceof CheckoutDeployment.NeighborPublicationProblem
+                || item instanceof CheckoutSelection.NeighborPublicationProblem
                 || item instanceof ModelRenderFailure || item instanceof io.schelm.runtime.DeclaredInputFailure
                 || item instanceof PackageVerificationException
                 || item instanceof java.lang.reflect.InvocationTargetException

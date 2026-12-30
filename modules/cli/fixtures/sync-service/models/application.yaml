@@ -1,3 +1,3 @@
-# $schema: ../schemas/io.schelm.supplier.NeutralApplication.schema.json
+# $schema: ../schemas/test/deployments/neutral-sync-service/io.schelm.supplier.NeutralApplication.schema.json
 version: '1.0'
 config: {MESSAGE: neutral}

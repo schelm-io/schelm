@@ -71,6 +71,99 @@ public final class PackageResolver {
         }
     }
 
+    /** Resolve one finished Operator, creating its pin only after successful admission. */
+    public static PreparedProduct resolveOperator(Path checkout, Path lock, String repository, Selection operator,
+                                                  String context, String stage, String profile,
+                                                  RepositoryAuthentication authentication) {
+        return operator(checkout, lock, repository, operator, context, stage, profile, true, authentication);
+    }
+
+    /** Replay one owned Operator pin from the local cache without retrieving or writing a pin. */
+    public static PreparedProduct cachedOperator(Path checkout, Path lock, String repository, Selection operator,
+                                                 String context, String stage, String profile) {
+        return operator(checkout, lock, repository, operator, context, stage, profile, false, null);
+    }
+
+    private static PreparedProduct operator(Path checkout, Path lock, String repository, Selection selection,
+                                             String context, String stage, String profile, boolean resolve,
+                                             RepositoryAuthentication authentication) {
+        Path root = checkout.toAbsolutePath().normalize();
+        Path pin = lock.toAbsolutePath().normalize();
+        try {
+            checkOperatorPinPath(root, pin, false);
+            var headers = Map.of("format", ProductDescriptor.FORMAT, "runtime", ProductDescriptor.RUNTIME,
+                    "lockFormat", "1", "scope", "operator", "target", context, "stage", stage,
+                    "operator.profile", profile, "operator.id", selection.id(), "operator.version", selection.version());
+            boolean pinned = Files.exists(pin, LinkOption.NOFOLLOW_LINKS);
+            if (!pinned && !resolve)
+                throw new PackageVerificationException("Missing Operator lock " + safe(pin.toString()) + "; run schelm resolve --operations " + context);
+            String digest = pinned ? operatorDigest(pin, headers) : null;
+            URI source;
+            try {
+                source = source(root, repository, selection, authentication != null);
+                if (authentication != null) authentication.requireSelected(source);
+            } catch (CredentialFailure failure) { throw failure; }
+            catch (RuntimeException failure) {
+                if (authentication != null) throw new CredentialFailure(CredentialFailure.Kind.CONFIGURATION, failure);
+                throw failure;
+            }
+            var product = materialize(root, source, selection, "operator", digest, resolve,
+                    new ProductArchive.Budget(), resolve, Duration.ofSeconds(60), authentication);
+            selected(product, selection, "operator");
+            validateClasses(List.of(product));
+            if (!pinned) {
+                checkOperatorPinPath(root, pin, true);
+                var entries = new TreeMap<>(headers);
+                entries.put("operator.sha256", product.digest());
+                publishLock(pin, entries, "Schelm finished Operator lock; review and commit with schelm-repo.yaml.");
+            }
+            return product.prepared();
+        } catch (IOException failure) {
+            throw new PackageVerificationException("Cannot verify or write Operator lock " + safe(pin.toString()), failure);
+        }
+    }
+
+    private static String operatorDigest(Path path, Map<String, String> headers) throws IOException {
+        Properties properties;
+        try (InputStream stream = Files.newInputStream(path)) {
+            properties = readProperties(stream, "Operator lock");
+        } catch (IllegalArgumentException failure) {
+            throw new PackageVerificationException("Malformed Operator lock " + safe(path.toString()), failure);
+        }
+        var expected = new HashSet<>(headers.keySet());
+        expected.add("operator.sha256");
+        if (!properties.stringPropertyNames().equals(expected))
+            throw new PackageVerificationException("Invalid fields in Operator lock " + safe(path.toString()));
+        for (var entry : new TreeMap<>(headers).entrySet())
+            if (!entry.getValue().equals(properties.getProperty(entry.getKey())))
+                throw new PackageVerificationException("Operator lock " + safe(path.toString()) + " differs from the selection at " + entry.getKey());
+        String digest = properties.getProperty("operator.sha256");
+        if (!digest.matches("[0-9a-f]{64}"))
+            throw new PackageVerificationException("Invalid SHA-256 pin in Operator lock " + safe(path.toString()));
+        return digest;
+    }
+
+    private static void checkOperatorPinPath(Path root, Path pin, boolean createParents) throws IOException {
+        if (!pin.startsWith(root) || pin.equals(root))
+            throw new IllegalArgumentException("Operator lock must be inside the checkout");
+        Path current = root;
+        for (Path directory : root.relativize(pin.getParent())) {
+            current = current.resolve(directory);
+            if (createParents && Files.notExists(current, LinkOption.NOFOLLOW_LINKS)) {
+                try { Files.createDirectory(current); }
+                catch (FileAlreadyExistsException concurrentCreation) {
+                    // Both writers still verify the directory and contend for the same create-only lock.
+                }
+            }
+            if (Files.exists(current, LinkOption.NOFOLLOW_LINKS)
+                    && (!Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)
+                        || Files.exists(current.resolve(".git"), LinkOption.NOFOLLOW_LINKS)))
+                throw new PackageVerificationException("Operator lock directory must be an ordinary checkout directory: " + safe(current.toString()));
+        }
+        if (Files.exists(pin, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(pin, LinkOption.NOFOLLOW_LINKS))
+            throw new PackageVerificationException("Operator lock must be a regular file: " + safe(pin.toString()));
+    }
+
     private static Path lockPath(Path root, Path lock) throws IOException {
         Path path = lock.toAbsolutePath().normalize();
         if (!path.startsWith(root) || !path.getParent().toRealPath().startsWith(root.toRealPath()))
@@ -80,8 +173,8 @@ public final class PackageResolver {
         return path;
     }
 
-    private static IllegalArgumentException missingLock(Path lock) {
-        return new IllegalArgumentException("Missing " + lock + "; run 'schelm resolve <checkout>' and review/commit the lock");
+    private static PackageVerificationException missingLock(Path lock) {
+        return new PackageVerificationException("Missing " + safe(lock.getFileName().toString()) + "; run resolve and review the lock");
     }
 
     private static Resolved execute(Path checkout, Path lock, String applicationRepository, Selection application,
@@ -487,7 +580,11 @@ public final class PackageResolver {
     private static void writeLock(Path path, Selection application, Selection operator, String operatorProfile, String appHash, String opsHash) throws IOException {
         Map<String, String> entries = new TreeMap<>(headers(application, operator, operatorProfile));
         entries.put("application.sha256", appHash); entries.put("operator.sha256", opsHash);
-        StringBuilder text = new StringBuilder("# Schelm finished product lock; review and commit with schelm.yaml.\n");
+        publishLock(path, entries, "Schelm finished product lock; review and commit with schelm.yaml.");
+    }
+
+    private static void publishLock(Path path, Map<String, String> entries, String comment) throws IOException {
+        StringBuilder text = new StringBuilder("# ").append(comment).append('\n');
         entries.forEach((key, value) -> text.append(escape(key)).append('=').append(escape(value)).append('\n'));
         Path temporary = Files.createTempFile(path.getParent(), ".schelm-lock-", ".tmp");
         try {

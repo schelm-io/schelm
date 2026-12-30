@@ -2,17 +2,18 @@
 package io.schelm.cli.invocation;
 
 import com.blackbuild.klum.cli.KlumCli;
+import io.schelm.cli.GitOpsTarget;
 import org.slf4j.LoggerFactory;
 
-import java.io.File;
-import java.util.function.Consumer;
+import java.nio.file.Path;
+import java.util.function.Function;
 
-/** Resolves the selected checkout using the host's repository binding. */
+/** Resolves the selected GitOps scope using the host's repository binding. */
 public final class ResolveHandler implements InvocationCli.Handler {
     private final ResolveInvocation request;
-    private final Consumer<File> resolver;
+    private final Function<GitOpsTarget, Path> resolver;
 
-    public ResolveHandler(ResolveInvocation request, Consumer<File> resolver) {
+    public ResolveHandler(ResolveInvocation request, Function<GitOpsTarget, Path> resolver) {
         this.request = request;
         this.resolver = resolver;
     }
@@ -20,10 +21,10 @@ public final class ResolveHandler implements InvocationCli.Handler {
     @Override
     public void execute(InvocationCli.Context context) {
         KlumCli.checkCancellation();
-        resolver.accept(new File(request.getCheckout()));
-        if (context.level() != DiagnosticLevel.ERROR) {
+        Path pin = resolver.apply(GitOpsTarget.from(request));
+        if (context.level() != DiagnosticLevel.ERROR)
             LoggerFactory.getLogger(ResolveHandler.class)
-                    .info("Verified Package products and schelm.lock; local sources checked, HTTP sources may use pinned cache");
-        }
+                    .info("Verified Package products{}; local sources checked, HTTP sources may use pinned cache",
+                            pin == null ? "" : " and " + pin);
     }
 }

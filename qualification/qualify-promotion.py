@@ -162,17 +162,35 @@ def main():
     records.append({'check': 'normal-promoted-application-and-operator-consumption', 'resource': resource,
                     'sourceAndConsumerInputsPreserved': True})
 
-    selection.write_text(selection_original.replace('models/application.yaml', 'models/trap.groovy'))
-    # Stale digest with correct selected identity; reject before executing that Model.
-    lock.write_text(lock_bytes.decode().replace(digest(app_path), digest(candidate)))
-    command('stale-consumer-pin', 'render', checkout, '-e', 'test', success=False)
-    assert not marker.exists()
-    lock.write_bytes(lock_bytes)
-    # A different Operator version must not silently reuse the reviewed lock.
-    selection.write_text(selection.read_text().replace('version: 3.2.0', 'version: 3.2.0-rc.1'))
-    command('changed-operator-selection', 'resolve', checkout, success=False)
-    assert not marker.exists() and lock.read_bytes() == lock_bytes
-    selection.write_text(selection_original)
+    operator_project = checkout / 'ops.schelm.yaml'
+    original_project = operator_project.read_bytes()
+    trap_selection = selection_original.replace('models/application.yaml', 'models/trap.groovy').encode()
+    selection.write_bytes(trap_selection)
+    try:
+        # Stale digest with correct selected identity; reject before executing that Model.
+        lock.write_text(lock_bytes.decode().replace(digest(app_path), digest(candidate)))
+        command('stale-consumer-pin', 'render', checkout, '-e', 'test', success=False)
+        assert not marker.exists()
+        lock.write_bytes(lock_bytes)
+
+        # A different Operator version must not silently reuse the reviewed lock.
+        project = yaml.safe_load(original_project)
+        selected_operator = project['operatorProfiles']['default']['package']
+        assert selected_operator['version'] == '3.2.0'
+        assert (checkout / selected_operator['location']).is_file()
+        selected_operator['version'] = '3.2.0-rc.1'
+        changed_project = yaml.safe_dump(project).encode()
+        operator_project.write_bytes(changed_project)
+        command('changed-operator-selection', 'resolve', checkout, '--stacktrace', success=False)
+        diagnostic = (output / 'changed-operator-selection.stderr').read_text()
+        assert '[RESOLUTION]' in diagnostic
+        assert "schelm.lock differs from descriptor/contract at 'operator.version'" in diagnostic
+        assert not marker.exists() and lock.read_bytes() == lock_bytes
+        assert operator_project.read_bytes() == changed_project and selection.read_bytes() == trap_selection
+    finally:
+        operator_project.write_bytes(original_project)
+        selection.write_bytes(selection_bytes)
+        lock.write_bytes(lock_bytes)
 
     malformed = output / 'malformed.zip'; malformed.write_text('not a ZIP')
     def changed_descriptor(files, mutate):
