@@ -654,6 +654,178 @@ class RepositorySelectionSpec extends Specification {
         failure14.cause.message.contains('same file')
     }
 
+    def 'explicit scope forests select declared ancestry and allow sharing between deployments'() {
+        given:
+        catalog(['orders', 'billing', 'sandbox'], ['central'])
+        file('defaults/shared.yaml', [:])
+        file('defaults/leaf.yaml', [:])
+        file('schelm-repo.yaml', [
+            stages: [test: [production: false]],
+            operationsProjects: [central: [project: 'ops/central/project.yaml']],
+            deployments: [
+                orders: [descriptor: 'workloads/orders/descriptor.yaml', operationsContext: 'central', scope: 'service'],
+                billing: [descriptor: 'workloads/billing/descriptor.yaml', operationsContext: 'central', scope: 'other'],
+                sandbox: [descriptor: 'workloads/sandbox/descriptor.yaml', operationsContext: 'central']
+            ],
+            scopes: [
+                service: [parent: 'division', defaults: 'defaults/leaf.yaml'],
+                other: [defaults: 'defaults/shared.yaml'],
+                division: [parent: 'company'],
+                company: [defaults: 'defaults/shared.yaml']
+            ]
+        ])
+        // Selection needs neighbouring path declarations, even when their Models are absent or invalid.
+        Files.writeString(root.resolve('workloads/billing/app.yaml'), 'unrelated: [')
+
+        expect:
+        select(target: 'workloads/orders').lineage()*.id() == ['company', 'division', 'service']
+        select(deployment: 'orders').defaults() == [Path.of('defaults/shared.yaml'), Path.of('defaults/leaf.yaml')]
+        select(deployment: 'billing').defaults() == [Path.of('defaults/shared.yaml')]
+        select(deployment: 'sandbox').lineage().empty
+        select(operations: 'central').lineage().empty
+    }
+
+    def 'static scope catalogue rejects #problem'() {
+        given:
+        catalog(['orders'], ['central'])
+        Path config = root.resolve('schelm-repo.yaml')
+        Files.writeString(config, """stages: {test: {production: false}}
+operationsProjects:
+  central: {project: ops/central/project.yaml}
+deployments:
+  orders:
+    descriptor: workloads/orders/descriptor.yaml
+    operationsContext: central${membership}
+scopes: ${scopes}
+""")
+
+        when:
+        select(operations: 'central')
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.stage() == OperationFailure.Stage.DESCRIPTOR
+        def diagnostic = failure.cause
+        (diagnostic instanceof DescriptorProblem ? diagnostic.advice() : diagnostic.message).contains(expected)
+
+        where:
+        problem                 | scopes                                | membership              | expected
+        'invalid scope IDs'     | '{bad.name: {}}'                      | ''                      | 'scopes'
+        'an unknown parent'     | '{leaf: {parent: missing}}'           | ''                      | 'scopes.leaf.parent'
+        'an unknown membership' | '{}'                                  | '\n    scope: missing'  | 'deployments.orders.scope'
+        'a cycle'               | '{a: {parent: b}, b: {parent: a}}'     | ''                      | 'cycle in scope parents'
+        'duplicate IDs'         | '{leaf: {}, leaf: {}}'                | ''                      | 'duplicate members'
+        'a non-map graph'       | '[]'                                  | ''                      | 'scopes'
+        'a blank file name'     | '{a: {defaults: " "}}'                | ''                      | 'scopes.a.defaults'
+        'a null file name'      | '{a: {defaults: null}}'               | ''                      | 'scopes'
+        'a missing file'        | '{a: {defaults: missing.yaml}}'       | ''                      | 'scopes.a.defaults'
+        'traversal'             | '{a: {defaults: defaults/../a.yaml}}' | ''                      | 'scopes.a.defaults'
+        'an absolute path'      | '{a: {defaults: /a.yaml}}'            | ''                      | 'scopes.a.defaults'
+    }
+
+    def 'defaults may not alias checkout paths or repeat one physical file on a selected lineage'() {
+        given:
+        catalog(['orders'], ['central'])
+        Path config = root.resolve('schelm-repo.yaml')
+        String catalog = '''stages: {test: {production: false}}
+operationsProjects:
+  central: {project: ops/central/project.yaml}
+deployments:
+  orders: {descriptor: workloads/orders/descriptor.yaml, operationsContext: central, scope: service}
+'''
+        file('default.yaml', [:])
+        Path source = root.resolve('default.yaml')
+        Path link = root.resolve('linked.yaml')
+        Files.createSymbolicLink(link, source)
+        String scopes = '\nscopes: {company: {defaults: default.yaml}, service: {parent: company, defaults: linked.yaml}}\n'
+        Files.writeString(config, catalog + scopes)
+
+        when:
+        select()
+
+        then:
+        def alias = thrown(OperationFailure)
+        alias.cause.message.contains('scopes.service.defaults')
+
+        when:
+        Files.delete(link)
+        Files.createSymbolicLink(link, Files.writeString(temp.resolve('outside.yaml'), '{}'))
+        select()
+
+        then:
+        def escape = thrown(OperationFailure)
+        escape.cause.cause.message.contains('outside the checkout')
+
+        when:
+        Files.delete(link)
+        Files.createLink(link, source)
+        select()
+
+        then:
+        def repeated = thrown(OperationFailure)
+        repeated.cause.message.contains('same file')
+
+        when:
+        Files.writeString(config, catalog + scopes.replace('linked.yaml', './default.yaml'))
+        select()
+
+        then:
+        def duplicate = thrown(OperationFailure)
+        duplicate.cause.message.contains('same file')
+    }
+
+    def 'an unselected defaults file must be physically separate from another deployment Model'() {
+        given:
+        catalog(['orders', 'billing'], ['central'], [scopes: [other: [defaults: 'linked.yaml']]])
+        file('workloads/billing/app.yaml', [:])
+        Files.createLink(root.resolve('linked.yaml'), root.resolve('workloads/billing/app.yaml'))
+
+        when:
+        select(deployment: 'orders')
+
+        then:
+        def failure = thrown(OperationFailure)
+        def collision = failure.cause
+        collision.message.contains('same file')
+        collision.source().path == 'linked.yaml'
+        collision.relatedSource().path == 'workloads/billing/app.yaml'
+    }
+
+    def 'an unselected defaults file cannot alias the Operator lock during publication'() {
+        given:
+        catalog(['orders'], ['central'], [scopes: [other: [defaults: 'linked.yaml']]])
+        file('locks/test/operations/central.lock', [previous: 'publication'])
+        Path lock = root.resolve('locks/test/operations/central.lock')
+        Path layer = Files.createLink(root.resolve('linked.yaml'), lock)
+        byte[] previous = Files.readAllBytes(lock)
+        def request = new GitOpsTarget(root, null, null, null, 'central', 'test')
+
+        when:
+        GitOpsRenderer.resolve(request, null, true)
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        failure.cause.message.contains('linked.yaml')
+        Files.readAllBytes(lock) == previous
+        Files.isSameFile(lock, layer)
+    }
+
+    def 'defaults may not be stored in the technical Package state'() {
+        given:
+        catalog(['orders'], ['central'], [scopes: [other: [defaults: 'defaults/input.yaml']]])
+        file('defaults/input.yaml', [:])
+        Files.createSymbolicLink(root.resolve('.schelm'), root.resolve('defaults'))
+
+        when:
+        select(operations: 'central')
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.cause.message.contains('scopes.other.defaults')
+        failure.cause.cause.message.contains('managed checkout state')
+    }
+
     private CheckoutSelection select(Map options = [:], boolean allowOperations = true) {
         CheckoutRepository.select(new GitOpsTarget(options.cwd ?: root, options.checkout, options.target,
                 options.deployment, options.operations, options.stage), allowOperations)

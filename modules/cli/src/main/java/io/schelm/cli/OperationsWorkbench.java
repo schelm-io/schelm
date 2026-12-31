@@ -60,6 +60,7 @@ final class OperationsWorkbench {
     }
 
     private static ExitStatus inspect(CheckoutSelection selection, OpsFormat format, PrintWriter out) {
+        selection.requireApplicationCompletion();
         var admission = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, selection::cached);
         var application = admission.application().product();
         var operator = admission.operator().product();

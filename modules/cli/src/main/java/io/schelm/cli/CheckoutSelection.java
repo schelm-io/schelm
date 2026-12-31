@@ -10,6 +10,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,7 +20,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                          GitOpsDescriptor deployment, CheckoutRepository.Operations context,
                          OperationsProject project, boolean explicitRoutes, RepositoryStage stage,
                          PackageResolver.Selection application, PackageResolver.Selection operator,
-                         ApplicationOperationsPlan applicationOperations) {
+                         ApplicationOperationsPlan applicationOperations, List<CheckoutScopes.Scope> lineage) {
     static CheckoutSelection create(CheckoutRepository repository, CheckoutRepository.Deployment registration,
                                     GitOpsDescriptor deployment, CheckoutRepository.Operations context,
                                     CheckoutRepository.Authored<OperationsProject> project,
@@ -28,7 +29,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 project.input().containsKey("routes"), stage,
                 deployment == null ? null : selection(repository.paths, deployment.getApplicationPackage()),
                 selection(repository.paths, operator),
-                ApplicationOperationsPlan.select(repository, registration, deployment, project.model(), stage.getName()));
+                ApplicationOperationsPlan.select(repository, registration, deployment, project.model(), stage.getName()),
+                repository.scopes.lineage(registration == null ? null : registration.scope()));
         selection.checkSelectedPaths();
         return selection;
     }
@@ -83,6 +85,17 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
 
     Path assignment() { return applicationOperations.assignment(); }
 
+    List<Path> defaults() { return CheckoutScopes.defaults(lineage); }
+
+    void requireApplicationCompletion() {
+        for (var scope : lineage)
+            if (scope.defaults() != null)
+                throw new OperationFailure(OperationFailure.Stage.MODEL_SOURCES,
+                        new CheckoutProblem("Application defaults execution is unavailable for deployment "
+                                + registration.id() + ": " + CheckoutPaths.CONFIG + " / scopes."
+                                + scope.id() + ".defaults selects " + scope.defaults()));
+    }
+
     Path local(String value) throws IOException { return repository.paths.local(value); }
 
     Path operationsSource(String value) throws IOException {
@@ -121,25 +134,31 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         var inputs = selectedPaths();
         GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             OperationsFilePlan.requireDistinct(inputs);
-            checkGrantInputIdentities();
+            OperationsFilePlan.requireDistinct(defaults().stream().map(checkout()::resolve).toList());
+            checkRegisteredInputIdentities(inputs);
             return null;
         });
     }
 
-    private void checkGrantInputIdentities() throws IOException {
+    private void checkRegisteredInputIdentities(List<Path> selected) throws IOException {
         var granted = new ArrayList<Path>();
         applicationOperations.fragments().forEach(fragment -> granted.add(fragment.source().toPath()));
         if (assignment() != null && !registration.assignments().containsKey(stageName())) granted.add(assignment());
         granted.removeIf(file -> !Files.isRegularFile(file));
-        if (granted.isEmpty()) return;
+        var defaults = repository.scopes.registeredDefaults(checkout());
+        if (granted.isEmpty() && defaults.isEmpty()) return;
 
         var registeredInputs = new LinkedHashSet<Path>();
+        var defaultsOnly = new ArrayList<Path>();
         for (var registered : repository.operations.values()) {
             registeredInputs.add(registered.project());
             try {
                 var model = registered.equals(context) ? project : repository.readProject(registered).model();
                 for (String value : operationsInputs(model))
                     addKnownInput(registeredInputs, () -> operationsSource(registered, value));
+                if (!defaults.isEmpty())
+                    for (var profile : model.getOperatorProfiles().values())
+                        addKnownPackage(defaultsOnly, profile.getSelection(), model.getRepository());
             } catch (IOException | CheckoutProblem | DescriptorProblem ignored) {
                 // Unavailable configuration in another scope has no known sources to compare here.
             }
@@ -152,11 +171,27 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 addKnownInput(registeredInputs, () -> local(model.getModels().getApplication()));
                 for (String value : model.getModels().getInputs().values()) addKnownInput(registeredInputs, () -> local(value));
                 if (!registered.equals(registration)) addKnownGrantInputs(registeredInputs, registered, model);
+                if (!defaults.isEmpty()) {
+                    if (model.getRender() != null && model.getRender().getInputs() != null)
+                        addKnownInput(defaultsOnly, () -> local(model.getRender().getInputs()));
+                    addKnownPackage(defaultsOnly, model.getApplicationPackage(), model.getRepository());
+                }
             } catch (IOException | CheckoutProblem | DescriptorProblem ignored) {
                 // Selection keeps descriptor errors in their owning scope.
             }
         }
         OperationsFilePlan.requireSeparateInputs(checkout(), granted, registeredInputs);
+        registeredInputs.addAll(selected);
+        registeredInputs.addAll(defaultsOnly);
+        OperationsFilePlan.requireSeparateInputs(checkout(), defaults, registeredInputs);
+    }
+
+    private void addKnownPackage(List<Path> inputs, PackageSelection selection, String repositoryUrl) {
+        try {
+            addPackageSource(inputs, selection, repositoryUrl);
+        } catch (IOException | IllegalArgumentException ignored) {
+            // An unselected invalid source is diagnosed when its own target is selected.
+        }
     }
 
     private void addKnownGrantInputs(Set<Path> inputs, CheckoutRepository.Deployment registered, GitOpsDescriptor model) {
@@ -180,7 +215,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         }
     }
 
-    private static void addKnownInput(Set<Path> paths, InputPath location) {
+    private static void addKnownInput(Collection<Path> paths, InputPath location) {
         try {
             Path file = location.read();
             if (Files.isRegularFile(file)) paths.add(file);
@@ -208,13 +243,16 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         var ops = operatorPin();
         var app = paired ? applicationPin() : null;
         var selected = selectedPaths();
+        var locks = new ArrayList<Path>();
         repository.paths.ownPath(ops.path());
-        selected.add(ops.path());
+        locks.add(ops.path());
         if (paired) {
             repository.paths.ownPath(app.path());
-            selected.add(app.path());
+            locks.add(app.path());
         }
+        selected.addAll(locks);
         OperationsFilePlan.requireDistinct(selected);
+        OperationsFilePlan.requireSeparateInputs(checkout(), repository.scopes.registeredDefaults(checkout()), locks);
         return PackageResolver.admit(checkout(), stageName(), lockMode() == LockMode.REQUIRED
                         ? PackageResolver.LockPolicy.REQUIRED : PackageResolver.LockPolicy.OPTIONAL,
                 app, ops, action, authentication, beforeWrite,
@@ -241,6 +279,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         Path template = publication == Publication.TEMPLATE ? destination : null;
         var paths = new ArrayList<>(List.of(repository.source, checkout().resolve(".git"), checkout().resolve(".schelm"),
                 checkout().resolve(".idea"), checkout().resolve(".vscode")));
+        paths.addAll(repository.scopes.registeredDefaults(checkout()));
         // The resolver is the only publisher allowed to write its selected lock.
         if (!lockWrite) paths.add(repository.lockDirectory);
         if (publication != Publication.SCHEMAS) paths.add(checkout().resolve("schemas"));

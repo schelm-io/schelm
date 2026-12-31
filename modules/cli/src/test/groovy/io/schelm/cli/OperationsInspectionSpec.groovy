@@ -2,6 +2,7 @@
 package io.schelm.cli
 
 import groovy.json.JsonSlurper
+import io.schelm.api.ModelFileLoader
 import io.schelm.cli.invocation.OpsInvocation
 import io.schelm.runtime.OperationsInspection
 import io.schelm.targets.yaml.ManifestYaml
@@ -15,6 +16,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import java.util.jar.JarOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -103,6 +107,69 @@ class OperationsInspectionSpec extends Specification {
 
         and: 'ordinary render succeeds with the original LINK context and the same scope'
         invoke('render', '-e', 'test', '-o', checkout.resolve('output').toString()).status == 0
+    }
+
+    def 'grouping-only membership leaves #suffix Application completion and assessment unchanged'() {
+        given:
+        configure()
+        if (suffix == 'groovy') {
+            write('schelm.yaml', Files.readString(checkout.resolve('schelm.yaml')).replace(APPLICATION, 'models/orders.groovy'))
+            write('models/orders.groovy', "version '1'\nrecords { label 'current' }\n")
+        }
+        resolveTest()
+        def events = []
+        def trace = new Handler() {
+            @Override void publish(LogRecord record) { events.add(record.message) }
+            @Override void flush() {}
+            @Override void close() {}
+        }
+        def logger = Logger.getLogger('schelm.inspection.fixture')
+        logger.addHandler(trace)
+        def original = invoke('ops', 'inspect', '--format', 'json')
+        assert original.status == 0 : original.err
+        assert events.count('application') == 1
+        events.clear()
+
+        and:
+        Path catalog = checkout.resolve('schelm-repo.yaml')
+        def grouped = ModelFileLoader.readYaml(catalog.toFile())
+        grouped.deployments.orders.scope = 'orders'
+        grouped.scopes = [orders: [parent: 'fulfillment'], fulfillment: [:]]
+        Files.writeString(catalog, ManifestYaml.dump(grouped))
+
+        expect:
+        def inspected = invoke('ops', 'inspect', '--format', 'json')
+        inspected.status == 0
+        inspected.out == original.out
+        events.count('application') == 1
+
+        when:
+        events.clear()
+        def rendered = invoke('render', '-o', checkout.resolve('output').toString())
+
+        then:
+        rendered.status == 0
+        events.count('application') == 1
+
+        when:
+        events.clear()
+        write('defaults.yaml', '{}\n')
+        grouped.scopes.fulfillment.defaults = 'defaults.yaml'
+        Files.writeString(catalog, ManifestYaml.dump(grouped))
+
+        then:
+        def deniedInspection = invoke('ops', 'inspect', '--format', 'json')
+        def deniedRender = invoke('render', '-o', '-')
+        [deniedInspection, deniedRender].every {
+            it.status == ExitStatus.INPUT.code() && it.out.empty && it.err.contains('defaults execution is unavailable')
+        }
+        events.empty
+
+        cleanup:
+        logger?.removeHandler(trace)
+
+        where:
+        suffix << ['yaml', 'groovy']
     }
 
     def 'completed report outcome reaches callable streams and the executable with known blockers winning'() {

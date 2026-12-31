@@ -56,6 +56,106 @@ class ExecutableJarSpec extends Specification {
         'worker'    | 'prod'      | 1
     }
 
+    @Tag('documentary')
+    @Issue('https://github.com/schelm-io/schelm/issues/147')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#grouping-deployments-with-scopes')
+    def 'group an Orders deployment and distinguish a referenced file from a grouping scope'() {
+        given:
+        File checkout = resolvedOrderCheckout { it }
+        File catalog = new File(checkout, 'schelm-repo.yaml')
+        def ordinary = runJar(checkout, 'test', ['--output', '-'])
+        def ordinaryInspection = invoke(checkout, ['ops', 'inspect', '--checkout', checkout.absolutePath,
+            '-e', 'test', '--format', 'json'])
+        assert ordinary.exitCode == 0 : ordinary.stderr
+        assert ordinaryInspection.exitCode == 0 : ordinaryInspection.stderr
+
+        and:
+        catalog.text = '''stages:
+  test: {production: false}
+operationsProjects:
+  default: {project: ops.schelm.yaml}
+deployments:
+  acme-order: {descriptor: schelm.yaml, operationsContext: default, scope: orders}
+scopes:
+  fulfillment: {}
+  orders: {parent: fulfillment}
+'''
+        def target = ['--checkout', checkout.absolutePath, '--deployment', 'acme-order']
+
+        expect:
+        invoke(checkout, ['resolve'] + target).exitCode == 0
+        def grouped = invoke(checkout, ['render', '--output', '-'] + target)
+        grouped.exitCode == 0
+        grouped.stdout == ordinary.stdout
+        def inspected = invoke(checkout, ['ops', 'inspect', '--format', 'json'] + target)
+        inspected.exitCode == 0
+        inspected.stdout == ordinaryInspection.stdout
+        invoke(checkout, ['render', '--output', 'published'] + target).exitCode == 0
+        def publication = new File(workingDirectory, 'published/application.yaml')
+        byte[] previous = publication.bytes
+
+        when:
+        new File(checkout, 'defaults').mkdir()
+        new File(checkout, 'defaults/fulfillment.yaml').text = '{}\n'
+        catalog.text = catalog.text.replace('fulfillment: {}', 'fulfillment: {defaults: defaults/fulfillment.yaml}')
+        // A corrupt Model can only take precedence if the guard runs too late.
+        new File(checkout, 'models/application.acme-order-application.yaml').text = 'version: ['
+
+        then:
+        invoke(checkout, ['resolve'] + target).exitCode == 0
+        invoke(checkout, ['ops', 'validate'] + target).exitCode == 0
+        [
+            ['render', '--output', '-'],
+            ['render', '--output', 'published'],
+            ['ops', 'inspect', '--format', 'json']
+        ].each { command ->
+            def unavailable = invoke(checkout, command + target)
+            assert unavailable.exitCode == ExitStatus.INPUT.code()
+            assert unavailable.stdout.empty
+            assert unavailable.stderr.contains('scopes.fulfillment.defaults selects defaults/fulfillment.yaml')
+            assert unavailable.stderr.contains('Application defaults execution is unavailable')
+        }
+        publication.bytes == previous
+    }
+
+    def 'an unselected deployment protects defaults within the #area publication footprint'() {
+        given:
+        File checkout = resolvedOrderCheckout { it + '\n  output: published\n' }
+        new File(checkout, 'sandbox.yaml').text = new File(checkout, 'schelm.yaml').text
+            .replace('deploymentId: acme-order', 'deploymentId: sandbox').replace('  output: published', '  output: sandbox-output')
+        new File(checkout, 'schelm-repo.yaml').text = """stages:
+  test: {production: false}
+operationsProjects:
+  default: {project: ops.schelm.yaml}
+deployments:
+  acme-order: {descriptor: schelm.yaml, operationsContext: default}
+  sandbox: {descriptor: sandbox.yaml, operationsContext: default, scope: sandbox}
+scopes:
+  sandbox: {defaults: ${source}}
+"""
+        def layer = new File(checkout, source)
+        layer.parentFile.mkdirs()
+        layer.text = '{}\n'
+
+        when:
+        def blocked = invoke(checkout, command + ['--checkout', checkout.absolutePath, '--deployment', 'acme-order'])
+
+        then:
+        blocked.exitCode == ExitStatus.CONFIGURATION.code()
+        blocked.stdout.empty
+        blocked.stderr.contains('OUTPUT_PROTECTION')
+        blocked.stderr.contains(source)
+        layer.text == '{}\n'
+
+        where:
+        area             | command            | source
+        'render'         | ['render']         | 'published/test/defaults.yaml'
+        'render staging' | ['render']         | 'published/.test.schelm-staging/defaults.yaml'
+        'render backup'  | ['render']         | 'published/.test.schelm-backup/defaults.yaml'
+        'schemas'        | ['schemas']        | 'schemas/test/deployments/acme-order/defaults.yaml'
+        'ops schemas'    | ['ops', 'schemas'] | 'ops-schemas/test/deployments/acme-order/defaults.yaml'
+    }
+
     def 'packaged Worker binds and renders a configured Domain below its services Provider'() {
         given:
         File original = fixture('worker')

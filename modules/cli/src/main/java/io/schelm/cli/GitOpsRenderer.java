@@ -92,7 +92,9 @@ public final class GitOpsRenderer {
     }
 
     public static ArtifactSnapshot render(GitOpsTarget request) {
-        return render(CheckoutRepository.select(request, false));
+        var input = CheckoutRepository.select(request, false);
+        input.requireApplicationCompletion();
+        return render(input);
     }
 
     private static GitOpsTarget request(File checkout, String deployment, String stage) {
@@ -102,6 +104,7 @@ public final class GitOpsRenderer {
     public static void renderTo(GitOpsTarget request, String output, PrintWriter out,
                          RenderOutputPolicy publisher) throws IOException {
         var input = CheckoutRepository.select(request, false);
+        input.requireApplicationCompletion();
         Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
             if (output == null) return input.configuredOutput();
             if (RenderOutputPolicy.selectsStdout(output)) return null;

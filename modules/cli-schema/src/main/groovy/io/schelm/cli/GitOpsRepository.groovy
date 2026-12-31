@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Size
 class GitOpsRepository {
     Map<String, RegisteredDeployment> deployments
     Map<String, RegisteredOperations> operationsProjects
+    Map<String, RegisteredScope> scopes
     /** Grants indexed by Operations context, deployment ID and stage. */
     @Struct.RawData Map<String, Object> applicationOperations
 
@@ -45,11 +46,24 @@ class RegisteredDeployment {
     @Key String name
     @MandatoryInput String descriptor
     @MandatoryInput String operationsContext
+    String scope
     Map<String, String> assignments
 
     @Validate
     void validName() {
         assert GitOpsRepository.validName(name): 'Invalid deployment name'
+    }
+}
+
+@DSL
+class RegisteredScope {
+    @Key String name
+    String parent
+    String defaults
+
+    @Validate
+    void validName() {
+        assert GitOpsRepository.validName(name): 'Invalid scope name'
     }
 }
 
