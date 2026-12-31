@@ -50,6 +50,14 @@ published consumers with those finished artifacts, including the
 [Supplier/Application binding check](../../integration/projection/README.md#finished-supplier-and-application-binding-check).
 The runner records source revisions, local artifact hashes, phase logs and JUnit results.
 
+After the CLI distribution check, the Independent Operations archive gate
+overlaps the external producer, author testing, declared inputs, promotion,
+Keycloak and Kafka checks. Each lane uses at most two Gradle workers. The
+archive gate has its own Maven staging copy, Gradle home and generated
+projects. Both lanes must pass before coverage reporting. The runner retains
+the phase logs and writes exit statuses and durations to
+`qualification-tails.json` in the output directory.
+
 Use `--fresh-cache` only for an explicit public dependency resolution check. It
 also records source/dependency hashes and uses a new Gradle home. Standard checks
 reuse the ordinary Gradle dependency cache. A new local baseline is distinct

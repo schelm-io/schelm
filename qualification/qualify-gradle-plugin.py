@@ -905,7 +905,7 @@ public final class Contract {
 }
 """)
     run('thin-java-consumer', [app / 'gradlew', '-p', consumer, 'check', '--offline', '--configuration-cache',
-                               '-Dmaven.repo.local=' + str(repository)], consumer)
+                               '--max-workers=2', '-Dmaven.repo.local=' + str(repository)], consumer)
     results.append({'check': 'published-thin-schema-java-consumer', 'publicSchemaAndBuilderTypes': True, 'directDependencies': ['example.schelm:example-application:9.0.0']})
 
     gitops = checkout / 'gitops'
@@ -1160,7 +1160,8 @@ public final class Contract {
     help_build.mkdir()
     shutil.copy2(checkout / 'operator/settings.gradle', help_build / 'settings.gradle')
     (help_build / 'build.gradle').write_text("plugins { id 'java'; id 'io.schelm.package' version \"${schelmEngineVersion}\" }\nconfigurations.configureEach { incoming.beforeResolve { throw new GradleException('Unexpected producer resolution during help') } }\n")
-    run('lazy-help', [checkout / 'operator/gradlew', '-p', help_build, 'help', '--offline', '--configuration-cache', '-Dmaven.repo.local=' + str(repository)])
+    run('lazy-help', [checkout / 'operator/gradlew', '-p', help_build, 'help', '--offline', '--configuration-cache',
+                      '--max-workers=2', '-Dmaven.repo.local=' + str(repository)])
     results.append({'check': 'publication-collision-classifier-and-lazy-help', 'passed': True})
     (output / 'results.json').write_text(json.dumps(results, indent=2) + '\n')
     print('Published Gradle plugin / external producer qualification passed: ' + str(output), flush=True)

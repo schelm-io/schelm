@@ -77,6 +77,14 @@ retain_artifacts() {
         find "$evidence/maven-local" -type f -exec shasum -a 256 {} + \
             | sort > "$evidence/schelm-artifact-sha256.txt"
     fi
+    if [[ -d "$evidence/independent-operations-maven" ]]; then
+        find "$evidence/independent-operations-maven" -type f -exec shasum -a 256 {} + \
+            | sort > "$evidence/independent-operations-artifact-sha256.txt"
+    fi
+    if [[ "$fresh_cache" == true && -d "$evidence/independent-operations-gradle/caches/modules-2/files-2.1" ]]; then
+        find "$evidence/independent-operations-gradle/caches/modules-2/files-2.1" -type f -exec shasum -a 256 {} + \
+            | sort > "$evidence/independent-operations-public-artifact-sha256.txt"
+    fi
 }
 trap retain_artifacts EXIT
 
@@ -128,37 +136,20 @@ cli="$root/modules/cli/build/libs/schelm-cli.jar"
     "$root/modules/cli/build/distributions/schelm-$engine_version.tar.gz" "$cli" \
     "$evidence/maven-local" "$evidence/cli-distribution" \
     2>&1 | tee "$evidence/cli-distribution.log"
-"$SCHELM_TARGETS_PYTHON" qualification/qualify-independent-operations.py \
-    "$root/modules/cli/build/distributions/schelm-$engine_version.tar.gz" "$evidence/maven-local" \
-    "$evidence/independent-operations" "$engine_version" "$manifests_version" \
-    --thin-cli "$root/modules/cli/build/install/schelm/bin/schelm" \
-    2>&1 | tee "$evidence/independent-operations.log"
-"$JAVA_HOME/bin/java" -cp "$cli" groovy.ui.GroovyMain \
-    -e "assert GroovySystem.version == '5.1.3'; println GroovySystem.version" \
-    2>&1 | tee "$evidence/cli-groovy.txt"
-
-SCHELM_PLUGIN_COVERAGE_AGENT="$coverage_agent" \
-"$SCHELM_TARGETS_PYTHON" qualification/qualify-gradle-plugin.py \
-    "$evidence/maven-local" "$cli" "$evidence/gradle-plugin" \
-    2>&1 | tee "$evidence/gradle-plugin.log"
-
-"$SCHELM_TARGETS_PYTHON" qualification/qualify-author-testing.py \
-    "$evidence/maven-local" "$evidence/author-testing" "$evidence/gradle-plugin/producer" \
-    2>&1 | tee "$evidence/author-testing.log"
-
-"$SCHELM_TARGETS_PYTHON" qualification/qualify-checkout-inputs.py \
-    "$evidence/maven-local" "$cli" "$evidence/gradle-plugin/producer" "$evidence/checkout-inputs" \
-    2>&1 | tee "$evidence/checkout-inputs.log"
-
-"$SCHELM_TARGETS_PYTHON" qualification/qualify-promotion.py \
-    "$evidence/maven-local" "$cli" "$evidence/promotion" \
-    2>&1 | tee "$evidence/promotion.log"
-
-bash examples/keycloak/qualify.sh "$cli" "$upstream" "$evidence/keycloak" \
-    2>&1 | tee "$evidence/keycloak.log"
-
-bash integration/fixtures/kafka-access/qualify.sh "$cli" "$evidence/kafka-access" \
-    2>&1 | tee "$evidence/kafka-access.log"
+"$SCHELM_TARGETS_PYTHON" qualification/qualify-tails.py \
+    "$evidence" "$upstream" "$engine_version" "$manifests_version" "$coverage_agent" &
+tails_pid=$!
+# Bash can be the sole recipient of a runner cancellation signal.
+trap 'kill -TERM "$tails_pid" 2>/dev/null || true' INT TERM
+tails_status=0
+wait "$tails_pid" || tails_status=$?
+if (( tails_status > 128 )); then
+    wait "$tails_pid" || true
+fi
+trap - INT TERM
+if (( tails_status != 0 )); then
+    exit "$tails_status"
+fi
 
 "$SCHELM_TARGETS_PYTHON" qualification/report-test-time.py "$evidence/junit-directories.txt" "$SCHELM_MANIFESTS_DIR" | tee "$evidence/test-time.txt"
 
