@@ -86,14 +86,21 @@ public final class RenderOutputPolicy {
     }
 
     static void protectPath(Path affected, List<Path> protectedInputs) throws IOException {
+        Path conflict = conflictingProtectedPath(affected, protectedInputs);
+        if (conflict != null)
+            throw new CheckoutProblem("Output publication overlaps a protected checkout path: " + conflict);
+    }
+
+    static Path conflictingProtectedPath(Path affected, List<Path> protectedInputs) throws IOException {
         Path selected = resolvedPath(affected);
         for (Path protectedInput : protectedInputs) {
             Path original = protectedInput.toAbsolutePath().normalize();
             Path resolved = resolvedPath(original);
             if (overlaps(affected, original) || overlaps(selected, resolved)
                     || Files.exists(selected) && Files.exists(resolved) && Files.isSameFile(selected, resolved))
-                throw new CheckoutProblem("Output publication overlaps a protected checkout path: " + original);
+                return original;
         }
+        return null;
     }
 
     static boolean samePortablePath(Path first, Path second) {

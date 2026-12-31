@@ -98,8 +98,6 @@ scopes:
         new File(checkout, 'defaults').mkdir()
         new File(checkout, 'defaults/fulfillment.yaml').text = '{}\n'
         catalog.text = catalog.text.replace('fulfillment: {}', 'fulfillment: {defaults: defaults/fulfillment.yaml}')
-        // A corrupt Model can only take precedence if the guard runs too late.
-        new File(checkout, 'models/application.acme-order-application.yaml').text = 'version: ['
 
         then:
         invoke(checkout, ['resolve'] + target).exitCode == 0
@@ -118,7 +116,52 @@ scopes:
         publication.bytes == previous
     }
 
-    def 'an unselected deployment protects defaults within the #area publication footprint'() {
+    def 'render and inspect admit selected defaults and service YAML before evaluation'() {
+        given:
+        File checkout = resolvedOrderCheckout { it }
+        def target = ['--checkout', checkout.absolutePath, '--deployment', 'acme-order']
+        def render = ['render', '--output', 'published'] + target
+        def inspect = ['ops', 'inspect', '--format', 'json'] + target
+        assert invoke(checkout, render).exitCode == 0
+        def publication = new File(workingDirectory, 'published/application.yaml')
+        byte[] previous = publication.bytes
+        new File(checkout, 'schelm-repo.yaml').text = '''stages:
+  test: {production: false}
+operationsProjects:
+  default: {project: ops.schelm.yaml}
+deployments:
+  acme-order: {descriptor: schelm.yaml, operationsContext: default, scope: orders}
+scopes:
+  orders: {parent: fulfillment, defaults: orders.yml}
+  fulfillment: {defaults: fulfillment.yaml}
+  unrelated: {defaults: unrelated.yaml}
+'''
+        new File(checkout, 'fulfillment.yaml').text = '{}\n'
+        new File(checkout, 'orders.yml').text = '{}\n'
+        new File(checkout, 'unrelated.yaml').text = 'broken: ['
+        new File(checkout, badSource).text = 'options: {format: private-canary, format: duplicate}\n'
+
+        expect:
+        [render, inspect].each { command ->
+            def blocked = invoke(checkout, command)
+            assert blocked.exitCode == ExitStatus.INPUT.code()
+            assert blocked.stdout.empty
+            assert blocked.stderr.contains(declaration)
+            assert blocked.stderr.contains(badSource)
+            assert blocked.stderr.contains('duplicate key')
+            assert !blocked.stderr.contains('private-canary')
+            assert !blocked.stderr.contains('unrelated.yaml')
+        }
+        publication.bytes == previous
+
+        where:
+        badSource                                       | declaration
+        'fulfillment.yaml'                               | 'scopes.fulfillment.defaults'
+        'orders.yml'                                     | 'scopes.orders.defaults'
+        'models/application.acme-order-application.yaml' | 'models.application'
+    }
+
+    def 'selection rejects defaults within the #area publication footprint before resolve'() {
         given:
         File checkout = resolvedOrderCheckout { it + '\n  output: published\n' }
         new File(checkout, 'sandbox.yaml').text = new File(checkout, 'schelm.yaml').text
@@ -138,22 +181,60 @@ scopes:
         layer.text = '{}\n'
 
         when:
-        def blocked = invoke(checkout, command + ['--checkout', checkout.absolutePath, '--deployment', 'acme-order'])
+        def blocked = invoke(checkout, ['resolve', '--checkout', checkout.absolutePath, '--deployment', 'acme-order'])
+
+        then:
+        blocked.exitCode == ExitStatus.CONFIGURATION.code()
+        blocked.stdout.empty
+        blocked.stderr.contains('DESCRIPTOR')
+        blocked.stderr.contains('scopes.sandbox.defaults')
+        blocked.stderr.contains(source)
+        blocked.stderr.contains("managed publication path ${destination}")
+        layer.text == '{}\n'
+
+        where:
+        area             | destination
+        'render'         | 'published/test'
+        'render staging' | 'published/.test.schelm-staging'
+        'render backup'  | 'published/.test.schelm-backup'
+        'schemas'        | 'schemas/test/deployments/acme-order'
+        'ops schemas'    | 'ops-schemas/test/deployments/acme-order'
+        source = "${destination}/defaults.yaml"
+    }
+
+    def 'publication still protects another deployment defaults from an explicit render destination'() {
+        given:
+        File checkout = resolvedOrderCheckout { it }
+        def orders = new File(checkout, 'workloads/orders/schelm.yaml')
+        orders.parentFile.mkdirs()
+        orders.text = new File(checkout, 'schelm.yaml').text
+        def sandbox = new File(checkout, 'workloads/sandbox/schelm.yaml')
+        sandbox.parentFile.mkdirs()
+        sandbox.text = orders.text.replace('deploymentId: acme-order', 'deploymentId: sandbox')
+        new File(checkout, 'schelm-repo.yaml').text = '''stages:
+  test: {production: false}
+operationsProjects:
+  default: {project: ops.schelm.yaml}
+deployments:
+  acme-order: {descriptor: workloads/orders/schelm.yaml, operationsContext: default}
+  sandbox: {descriptor: workloads/sandbox/schelm.yaml, operationsContext: default, scope: sandbox}
+scopes:
+  sandbox: {defaults: workloads/orders/manual-output/defaults.yaml}
+'''
+        def layer = new File(checkout, 'workloads/orders/manual-output/defaults.yaml')
+        layer.parentFile.mkdirs()
+        layer.text = '{}\n'
+
+        when:
+        def target = ['--checkout', checkout.absolutePath, '--deployment', 'acme-order']
+        def blocked = invoke(checkout, ['render', '--output', layer.parent] + target)
 
         then:
         blocked.exitCode == ExitStatus.CONFIGURATION.code()
         blocked.stdout.empty
         blocked.stderr.contains('OUTPUT_PROTECTION')
-        blocked.stderr.contains(source)
+        blocked.stderr.contains('manual-output/defaults.yaml')
         layer.text == '{}\n'
-
-        where:
-        area             | command            | source
-        'render'         | ['render']         | 'published/test/defaults.yaml'
-        'render staging' | ['render']         | 'published/.test.schelm-staging/defaults.yaml'
-        'render backup'  | ['render']         | 'published/.test.schelm-backup/defaults.yaml'
-        'schemas'        | ['schemas']        | 'schemas/test/deployments/acme-order/defaults.yaml'
-        'ops schemas'    | ['ops', 'schemas'] | 'ops-schemas/test/deployments/acme-order/defaults.yaml'
     }
 
     def 'packaged Worker binds and renders a configured Domain below its services Provider'() {

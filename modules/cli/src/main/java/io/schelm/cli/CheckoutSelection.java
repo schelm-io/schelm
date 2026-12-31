@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
+import io.schelm.api.ModelFileLoader;
+import io.schelm.api.StructuredInputProblem;
 import io.schelm.distribution.ArtifactCoordinate;
 import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackageResolver.AdmissionAction;
@@ -14,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 /** Checked GitOps plan, independent of artifact acquisition and Model completion. */
 record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deployment registration,
@@ -46,13 +49,17 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     Path projectFile() { return context.project(); }
     String stageName() { return stage.getName(); }
     LockMode lockMode() { return stage.effectiveLock(); }
-    Path operatorLock() { return repository.lockDirectory.resolve(stageName()).resolve("operations").resolve(context.id() + ".lock"); }
+    Path operatorLock() { return operatorLock(stageName(), context.id()); }
     Path applicationLock() {
         return registration == null ? null : applicationLock(stageName(), registration.id());
     }
 
     private Path applicationLock(String stage, String id) {
         return repository.lockDirectory.resolve(stage).resolve("deployments").resolve(id + ".lock");
+    }
+
+    private Path operatorLock(String stage, String id) {
+        return repository.lockDirectory.resolve(stage).resolve("operations").resolve(id + ".lock");
     }
 
     Path ownedLock() { return registration == null ? operatorLock() : applicationLock(); }
@@ -88,12 +95,35 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     List<Path> defaults() { return CheckoutScopes.defaults(lineage); }
 
     void requireApplicationCompletion() {
-        for (var scope : lineage)
-            if (scope.defaults() != null)
-                throw new OperationFailure(OperationFailure.Stage.MODEL_SOURCES,
-                        new CheckoutProblem("Application defaults execution is unavailable for deployment "
-                                + registration.id() + ": " + CheckoutPaths.CONFIG + " / scopes."
-                                + scope.id() + ".defaults selects " + scope.defaults()));
+        var layers = lineage.stream().filter(scope -> scope.defaults() != null).toList();
+        if (layers.isEmpty()) return;
+
+        GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
+            var admitted = new ArrayList<ScopedYaml>();
+            for (var scope : layers) admitted.add(readScopedYaml(scope.defaults(), scope.defaultsDeclaration()));
+            var service = checkout().relativize(local(deployment.getModels().getApplication()));
+            String declaration = checkout().relativize(descriptor()) + " / models.application";
+            admitted.add(readScopedYaml(service, declaration));
+            throw new CheckoutProblem("Application defaults execution is unavailable for deployment "
+                    + registration.id() + ": " + String.join("; ", admitted.stream().map(ScopedYaml::selection).toList()));
+        });
+    }
+
+    private record ScopedYaml(Path source, String declaration, Map<?, ?> body) {
+        String selection() { return declaration + " selects " + source; }
+    }
+
+    private ScopedYaml readScopedYaml(Path source, String declaration) {
+        try {
+            var file = CheckoutPaths.requireInput(local(source.toString()));
+            if (!ModelFileLoader.isYaml(file))
+                throw new CheckoutProblem("Scoped Application sources require .yaml or .yml");
+            return new ScopedYaml(source, declaration, ModelFileLoader.readYaml(file));
+        } catch (StructuredInputProblem failure) {
+            throw new CheckoutProblem(declaration + ": " + failure.getMessage(), failure);
+        } catch (IOException | IllegalArgumentException failure) {
+            throw new CheckoutProblem(declaration + ": invalid scoped YAML source " + source, failure);
+        }
     }
 
     Path local(String value) throws IOException { return repository.paths.local(value); }
@@ -147,6 +177,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         granted.removeIf(file -> !Files.isRegularFile(file));
         var defaults = repository.scopes.registeredDefaults(checkout());
         if (granted.isEmpty() && defaults.isEmpty()) return;
+        if (!defaults.isEmpty()) checkManagedDefaultsPaths(defaults);
 
         var registeredInputs = new LinkedHashSet<Path>();
         var defaultsOnly = new ArrayList<Path>();
@@ -176,6 +207,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                     if (model.getRender() != null && model.getRender().getInputs() != null)
                         addKnownInput(defaultsOnly, () -> local(model.getRender().getInputs()));
                     addKnownPackage(defaultsOnly, model.getApplicationPackage(), model.getRepository());
+                    checkConfiguredRenderPaths(defaults, registered, model);
                 }
             } catch (IOException | CheckoutProblem | DescriptorProblem ignored) {
                 // Selection keeps descriptor errors in their owning scope.
@@ -185,6 +217,47 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         registeredInputs.addAll(selected);
         registeredInputs.addAll(defaultsOnly);
         OperationsFilePlan.requireSeparateInputs(checkout(), defaults, registeredInputs);
+    }
+
+    private void checkManagedDefaultsPaths(List<Path> defaults) throws IOException {
+        for (String stage : repository.policy.getStages().keySet()) {
+            for (var registered : repository.deployments.values()) {
+                checkDefaultsDirectory(defaults, schemaDirectory(stage, registered.id()));
+                checkDefaultsDirectory(defaults, operationsSchemaDirectory(stage, "deployments", registered.id()));
+                checkDefaultsPath(defaults, applicationLock(stage, registered.id()));
+            }
+            for (var registered : repository.operations.values()) {
+                checkDefaultsDirectory(defaults, operationsSchemaDirectory(stage, "operations", registered.id()));
+                checkDefaultsPath(defaults, operatorLock(stage, registered.id()));
+            }
+        }
+    }
+
+    private void checkConfiguredRenderPaths(List<Path> defaults, CheckoutRepository.Deployment registered,
+                                            GitOpsDescriptor model) throws IOException {
+        for (String stage : repository.policy.getStages().keySet()) {
+            Path destination = output(registered.id(), model, stage);
+            if (destination != null) checkDefaultsDirectory(defaults, destination);
+        }
+    }
+
+    private void checkDefaultsDirectory(List<Path> defaults, Path destination) throws IOException {
+        for (Path affected : RenderOutputPolicy.publicationFootprint(destination)) checkDefaultsPath(defaults, affected);
+    }
+
+    private void checkDefaultsPath(List<Path> defaults, Path affected) {
+        Path conflicting;
+        try {
+            conflicting = RenderOutputPolicy.conflictingProtectedPath(affected, defaults);
+        } catch (IOException unavailable) {
+            // An unresolvable footprint still goes through the owning publication guard.
+            return;
+        }
+        if (conflicting == null) return;
+        var source = checkout().relativize(conflicting);
+        throw new OperationFailure(OperationFailure.Stage.DESCRIPTOR, new CheckoutProblem(
+                repository.scopes.defaultsDeclaration(source) + " selects " + source
+                        + " within managed publication path " + checkout().relativize(affected)));
     }
 
     private void addKnownPackage(List<Path> inputs, PackageSelection selection, String repositoryUrl) {
@@ -385,7 +458,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         for (String name : repository.policy.getStages().keySet()) {
             addPublication(paths, operationsSchemaDirectory(name, "operations", registered.id()), destination,
                     publication == Publication.OPERATIONS_SCHEMAS && registration == null && registered.equals(context));
-            Path pin = repository.lockDirectory.resolve(name).resolve("operations").resolve(registered.id() + ".lock");
+            Path pin = operatorLock(name, registered.id());
             if (publication != Publication.LOCK || !pin.equals(destination)) paths.add(pin);
         }
 

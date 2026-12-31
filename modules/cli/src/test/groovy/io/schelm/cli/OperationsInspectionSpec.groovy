@@ -160,8 +160,9 @@ class OperationsInspectionSpec extends Specification {
         then:
         def deniedInspection = invoke('ops', 'inspect', '--format', 'json')
         def deniedRender = invoke('render', '-o', '-')
+        String diagnostic = suffix == 'yaml' ? 'defaults execution is unavailable' : 'Scoped Application sources require .yaml or .yml'
         [deniedInspection, deniedRender].every {
-            it.status == ExitStatus.INPUT.code() && it.out.empty && it.err.contains('defaults execution is unavailable')
+            it.status == ExitStatus.INPUT.code() && it.out.empty && it.err.contains(diagnostic)
         }
         events.empty
 

@@ -837,7 +837,7 @@ deployments:
         failure.cause.relatedSource().path == 'repository/example/orders/1/orders-1.zip'
     }
 
-    def 'an unselected defaults file cannot alias the Operator lock during publication'() {
+    def 'selection diagnoses unselected defaults that physically alias the Operator lock'() {
         given:
         catalog(['orders'], ['central'], [scopes: [other: [defaults: 'linked.yaml']]])
         file('locks/test/operations/central.lock', [previous: 'publication'])
@@ -851,8 +851,10 @@ deployments:
 
         then:
         def failure = thrown(OperationFailure)
-        failure.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        failure.stage() == OperationFailure.Stage.DESCRIPTOR
+        failure.cause.message.contains('scopes.other.defaults')
         failure.cause.message.contains('linked.yaml')
+        failure.cause.message.contains('locks/test/operations/central.lock')
         Files.readAllBytes(lock) == previous
         Files.isSameFile(lock, layer)
     }

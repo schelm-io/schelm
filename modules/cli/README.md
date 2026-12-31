@@ -206,11 +206,16 @@ and use its own checkout location. Separate deployments can share a file,
 but a selected lineage may reference each physical file only once.
 Publication protects these sources across deployments.
 
-Application defaults execution is unavailable in this slice. With the
-`defaults` declaration above and a file containing `{}`, `resolve` and
-`ops validate` still work. `render` and `ops inspect` report the selected
-defaults source and exit before Model evaluation, leaving previous output
-in place. See “group an Orders deployment and distinguish a referenced file
+A defaults file must be outside known schema, lock and configured render
+publication paths, including staging and backup directories. Selection
+reports the defaults declaration and the conflicting path.
+
+With the `defaults` declaration above and a file containing `{}`, `resolve`
+and `ops validate` still work. `render` and `ops inspect` read the selected
+defaults and Application sources as YAML mappings and reject duplicate keys.
+For well-formed YAML they report the selected sources and exit because scoped
+Application execution is unavailable. Existing output stays in place. See
+“group an Orders deployment and distinguish a referenced file
 from a grouping scope” in the [executable example](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
 
 ### Package pins and stage policy
