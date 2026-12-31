@@ -2,6 +2,8 @@
 package io.schelm.runtime;
 
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -14,5 +16,10 @@ public record ScopedApplication(List<Yaml> defaults, Yaml service) {
         Objects.requireNonNull(service);
     }
 
-    public record Yaml(Path source, String declaration, Map<?, ?> body) {}
+    public record Yaml(Path source, String declaration, Map<?, ?> body) {
+        public Yaml {
+            // Reservation applies to root commands. Keep their set stable until construction.
+            body = Collections.unmodifiableMap(new LinkedHashMap<>(body));
+        }
+    }
 }

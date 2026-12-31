@@ -179,6 +179,19 @@ class OperationsInspectionSpec extends Specification {
         caller?.join(10_000)
     }
 
+    def 'decoded scoped root commands are stable and retain explicit null'() {
+        given:
+        def commands = [example: null]
+        def input = new ScopedApplication.Yaml(Path.of('example.yaml'), 'test source', commands)
+
+        when:
+        commands.remove('example')
+        commands.put('late', 'value')
+
+        then:
+        input.body() == [example: null]
+    }
+
     def 'pending publications and an unavailable source remain visible despite satisfied assignments'() {
         given:
         def admitted = admit()

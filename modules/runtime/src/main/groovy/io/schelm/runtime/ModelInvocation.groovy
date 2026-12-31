@@ -115,10 +115,10 @@ final class ModelInvocation {
     ScopedConstruction admitScopedApplication(Class<?> type, ScopedApplication scoped, DeclaredInputs inputs) {
         if (scoped == null) return null
         stage = APPLICATION_MODEL
+        requireReservedCommandAdmission(type, scoped, inputs)
         KlumFactory<?> factory = type.Create
         if (factory.getModelType() !== type)
             throw new IllegalArgumentException('Factory effective root differs from admitted Application Class')
-        requireReservedCommandAdmission(type, scoped, inputs)
         new ScopedConstruction(scoped, factory, inputs)
     }
 
