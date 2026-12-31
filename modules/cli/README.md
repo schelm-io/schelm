@@ -355,6 +355,12 @@ Inspect complete the Application with records labeled `team` and version `1`.
 Keep the Application version in the service YAML. See “fold fulfillment and
 Orders defaults before completing the Application” in the [executable example](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy).
 
+The [GitOps repository guide](../../docs/adopter-journey/gitops-repositories.md#share-typed-application-defaults)
+shows a shared edit flowing to Orders and Billing, an Orders-only override,
+and a Returns deployment outside the scope. See “share an Order timeout and
+isolate a service override across three deployments” in the
+[published-Package example](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
+
 The selected Package must supply an Application root and its Schema hierarchy
 compiled with KlumAST 4.3.0-rc.2. The scoped loader reserves each declared data
 LINK's native name and explicit alias in the defaults and service YAML. This
@@ -373,6 +379,9 @@ the root of the defaults file.
 
 This reservation check reads the RC.2 generated-only Builder contract. A
 change to the KlumAST dependency requires qualifying that contract again.
+[Engine #177](https://github.com/schelm-io/schelm/issues/177) tracks replacing
+this reader with qualified KlumAST metadata from
+[KlumAST #1115](https://github.com/klum-dsl/klum-ast/issues/1115).
 
 #### Editor support for scoped defaults
 
@@ -382,6 +391,14 @@ and a partial service view are unavailable. A required field supplied at
 runtime by a defaults recipe may still appear as missing in the editor.
 See “warn about scoped editor limits while preserving original schema export”
 in the [executable schema export example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy).
+
+The runtime-first delivery has two editor follow-ups. [Engine #178](https://github.com/schelm-io/schelm/issues/178)
+tracks Template-specific schemas and file associations pending the qualified
+[KlumAST #1238 capability](https://github.com/klum-dsl/klum-ast/issues/1238)
+on the 4.4 line. [Engine #179](https://github.com/schelm-io/schelm/issues/179)
+tracks the contextual service Model view for host and defaults inputs, with a
+shared design coordinated with [Engine #148](https://github.com/schelm-io/schelm/issues/148).
+The managed-version authoring view and runtime parity remain part of #148.
 
 ### Package pins and stage policy
 
