@@ -250,7 +250,7 @@ class OperationsInspectionSpec extends Specification {
     @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#fold-application-defaults')
     @Issue('https://github.com/schelm-io/schelm/issues/147')
-    def 'fold fulfillment and Orders defaults before completing the Application'() {
+    def 'fold fulfillment and Orders defaults before completing the Application in #caller'() {
         given:
         configure()
         Path catalog = checkout.resolve('schelm-repo.yaml')
@@ -274,7 +274,9 @@ class OperationsInspectionSpec extends Specification {
         logger.addHandler(trace)
 
         when:
-        def result = invoke(*command)
+        def result = caller == 'render'
+            ? invoke('render', '-o', checkout.resolve('output').toString())
+            : invoke('ops', 'inspect', '--format', 'json')
 
         then:
         assert result.status == 0 : result.err
@@ -289,7 +291,7 @@ class OperationsInspectionSpec extends Specification {
         logger?.removeHandler(trace)
 
         where:
-        command << [['render'], ['ops', 'inspect', '--format', 'json']]
+        caller << ['render', 'inspect']
     }
 
     def 'completed report outcome reaches callable streams and the executable with known blockers winning'() {
