@@ -91,6 +91,9 @@ trap retain_artifacts EXIT
 "$SCHELM_TARGETS_PYTHON" -m unittest discover -s qualification/security -p 'test_*.py' \
     2>&1 | tee "$evidence/security-regression.log"
 
+"$SCHELM_TARGETS_PYTHON" -m unittest discover -s qualification -p 'test_qualify_tails.py' \
+    2>&1 | tee "$evidence/tail-orchestration-regression.log"
+
 # Keep the preflighted agent outside the Engine build directory that the boundary runner cleans.
 coverage_agent=
 if [[ "${ORG_GRADLE_PROJECT_schelmCoverage:-}" == true ]]; then

@@ -194,6 +194,9 @@ jobs:
           if-no-files-found: ignore
           path: |
             ${{ runner.temp }}/schelm-regression/qualification-tails.json
+            ${{ runner.temp }}/schelm-regression/tail-orchestration-regression.log
+            ${{ runner.temp }}/schelm-regression/schelm-artifact-sha256.txt
+            ${{ runner.temp }}/schelm-regression/independent-operations-artifact-sha256.txt
             ${{ runner.temp }}/schelm-regression/independent-operations.log
             ${{ runner.temp }}/schelm-regression/independent-operations-gradle-stop.log
             ${{ runner.temp }}/schelm-regression/cli-groovy.txt
