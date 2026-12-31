@@ -197,8 +197,10 @@ final class FactBindings {
                                                 SelectionSource source, String key, Object fact,
                                                 Class<?> contract, List<String> choices, String factOrigin = null) {
         Object model = source.model()?.get()
+        String factLocation = factOrigin ?: (fact != null && fact.is(inventory.facts[key])
+            ? inventory.origin(key) : fact instanceof Fact || fact instanceof Environment ? location(fact) : null)
         new FactSelectionFailure(reason, role, source.domainPath(), model == null ? null : location(model),
-            key, factOrigin ?: (fact != null && fact.is(inventory.facts[key]) ? inventory.origin(key) : fact instanceof Fact || fact instanceof Environment ? location(fact) : null),
+            key, FactInventory.diagnosticOrigin(factLocation),
             assignmentOrigin,
             assignments.containsKey(role) ? "/roles/$role".toString() : null,
             contract?.name, fact instanceof Fact ? fact.class.name : null, choices, source.member())

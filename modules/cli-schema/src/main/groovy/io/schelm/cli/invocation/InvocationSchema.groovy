@@ -143,10 +143,10 @@ class RenderInvocation extends TargetOperation {
     String output
 }
 
-/** Validate or author Operations from the selected deployment or Operations context. */
+/** Inspect declared bindings, validate inventory or author Operations for the selected target. */
 @DSL
 class OpsInvocation extends CheckoutOperation {
-    /** Select validate, template, schemas or ide. */
+    /** Select inspect, validate, template, schemas or ide. Inspect requires an Application deployment. */
     @CliSyntax(position = 0)
     @Struct.Required @Required
     OpsAction action
@@ -163,18 +163,28 @@ class OpsInvocation extends CheckoutOperation {
     /** Reviewable association output for vscode or intellij. Required by ide. */
     OpsEditor editor
 
+    /** Inspection report format: text (default) or versioned JSON. */
+    OpsFormat format
+
     @Validate
     void optionsForAction() {
         assert file == null || action == OpsAction.TEMPLATE: 'Use --file with template'
         assert (editor != null) == (action == OpsAction.IDE): 'Select --editor for ide'
+        assert format == null || action == OpsAction.INSPECT: 'Use --format with inspect'
     }
 }
 
 enum OpsAction {
+    @Struct.Name('inspect') INSPECT,
     @Struct.Name('validate') VALIDATE,
     @Struct.Name('template') TEMPLATE,
     @Struct.Name('schemas') SCHEMAS,
     @Struct.Name('ide') IDE
+}
+
+enum OpsFormat {
+    @Struct.Name('text') TEXT,
+    @Struct.Name('json') JSON
 }
 
 enum OpsEditor {

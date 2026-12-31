@@ -4,6 +4,7 @@ package io.schelm.cli;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackageResolver.AdmissionAction;
+import io.schelm.distribution.ProductDescriptor;
 import io.schelm.distribution.RepositoryAuthentication;
 import io.schelm.cli.invocation.OpsInvocation;
 import io.schelm.runtime.RenderRuntime;
@@ -126,9 +127,14 @@ public final class GitOpsRenderer {
         }
     }
 
-    /** Runs an intrinsic Operations command using the same selectors as the CLI. */
+    /** Runs an Operations command using the same selectors as the CLI. */
     public static void operations(OpsInvocation request, PrintWriter out) throws IOException {
-        new OperationsWorkbench().execute(request, out);
+        operationsWithStatus(request, out);
+    }
+
+    /** Runs the command and returns its completed status. Owned failures propagate. */
+    public static ExitStatus operationsWithStatus(OpsInvocation request, PrintWriter out) throws IOException {
+        return new OperationsWorkbench().execute(request, out);
     }
 
     private static ArtifactSnapshot render(CheckoutSelection input) {
@@ -139,14 +145,7 @@ public final class GitOpsRenderer {
         var metadata = application.metadata();
         var models = input.deployment().getModels();
 
-        var sources = stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
-            var applicationModel = CheckoutPaths.requireInput(input.local(models.getApplication()));
-            var operations = new OperationsFilePlan(input, operator.descriptor()).select(environmentName);
-            operations.requireFiles();
-            Path assignment = input.assignment();
-            File assignments = assignment == null ? null : CheckoutPaths.requireInput(assignment);
-            return new ModelFiles(applicationModel, operations.sources(), assignments);
-        });
+        var sources = modelFiles(input, operator.descriptor());
 
         var render = input.deployment().getRender();
         var context = stage(OperationFailure.Stage.RENDER_INPUTS, () -> {
@@ -160,7 +159,18 @@ public final class GitOpsRenderer {
                         input.deployment().getDeploymentId(), metadata.getId(), metadata.getVersion(), environmentName)).step()));
     }
 
-    private record ModelFiles(File application, OperationsSources operations, File assignments) {}
+    static ModelFiles modelFiles(CheckoutSelection input, ProductDescriptor operator) {
+        return stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
+            var application = CheckoutPaths.requireInput(input.local(input.deployment().getModels().getApplication()));
+            var operations = new OperationsFilePlan(input, operator).select(input.stageName());
+            operations.requireFiles();
+            Path assignment = input.assignment();
+            return new ModelFiles(application, operations.sources(),
+                    assignment == null ? null : CheckoutPaths.requireInput(assignment));
+        });
+    }
+
+    record ModelFiles(File application, OperationsSources operations, File assignments) {}
 
     static <T> T stage(OperationFailure.Stage phase, Callable<T> action) {
         try {

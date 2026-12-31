@@ -101,6 +101,37 @@ class FactInventorySpec extends Specification {
         failure.secondOrigin == 'inventory/other.yaml#/entry~1~0second'
     }
 
+    def 'structured origins retain the full source and member while diagnostics stay bounded'() {
+        given:
+        def prefix = ['a' * 180, 'b' * 180, 'c' * 180].join('/')
+        String shared = "${prefix}/shared%#source.yaml"
+        String stage = "${prefix}/prod.yaml"
+        String declaration = "${prefix}/ops.schelm.yaml"
+        String member = ('x' * 540) + '/~tail'
+        def original = InventoryEndpoint.Create.With('primary') { host 'database.test' }
+        def replacement = InventoryEndpoint.Create.With('primary') { host 'database.prod' }
+        def collector = FactInventory.Collector.forInspection(false)
+        collector.shared(shared, [FactEntry.named('primary', original, [member], InventoryEndpoint)])
+        collector.stage(stage, [FactEntry.named('primary', replacement, [member], InventoryEndpoint)],
+            ['primary'], null, declaration, ['stages', 'prod', 'fragments', '0', 'replaces'])
+        def inventory = collector.finish()
+
+        expect:
+        inventory.origin('primary') == "${stage}#/${'x' * 540}~1~0tail"
+        inventory.publications('primary').first().origin() == inventory.origin('primary')
+        inventory.replacedOrigin('primary') == "${prefix}/shared%25%23source.yaml#/${'x' * 540}~1~0tail"
+        inventory.replacementDeclaration('primary') == "${declaration}#/stages/prod/fragments/0/replaces/0"
+
+        when:
+        collector.stage('other.yaml', [FactEntry.model('also-primary', replacement, [])], [])
+
+        then:
+        def failure = thrown(FactRegistrationFailure)
+        failure.repeatedInstance
+        failure.firstOrigin == stage.take(512) + '#/' + ('x' * 512)
+        failure.secondOrigin == 'other.yaml#/'
+    }
+
     def 'a matching Fact type name from a foreign loader cannot select an original Fact'() {
         given:
         def environment = ModelFileLoader.loadYaml(InventoryEnvironment,

@@ -1,0 +1,517 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.cli
+
+import groovy.json.JsonSlurper
+import io.schelm.runtime.OperationsInspection
+import io.schelm.targets.yaml.ManifestYaml
+import spock.lang.Issue
+import spock.lang.See
+import spock.lang.Specification
+import spock.lang.Tag
+import spock.lang.TempDir
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import java.util.jar.JarOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+class OperationsInspectionSpec extends Specification {
+    private static final String APP_JAR = 'lib/application.jar'
+    private static final String OPERATOR_JAR = 'lib/operator.jar'
+    private static final String CONTRACT_JAR = 'lib/endpoint-1.jar'
+    private static final String APP_ZIP = 'packages/orders.zip'
+    private static final String OPERATOR_ZIP = 'packages/platform.zip'
+    private static final String APPLICATION = 'models/orders.yaml'
+    private static final String PROJECT = 'ops/ops.schelm.yaml'
+    private static final String ENVIRONMENT = 'ops/environment.yaml'
+    private static final String CATALOG = 'models/catalog.yaml'
+    private static final String ASSIGNMENT = 'models/roles.yaml'
+
+    @TempDir Path checkout
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#inspect-a-deployments-declared-operations')
+    @Issue('https://github.com/schelm-io/schelm/issues/138')
+    def 'inspect admitted Orders from a finished pair and keep mixed proof and exact binding identity'() {
+        given:
+        configure()
+        assert invoke('resolve', '--operations', 'default', '-e', 'test', '--write-lock', '-st').status == 0
+        assert invoke('resolve', '--deployment', 'orders', '-e', 'test', '-st').status == 0
+
+        when:
+        def text = call(['ops', 'inspect', checkout.resolve('schelm.yaml').toString(), '-e', 'test'])
+        def json = invoke('ops', 'inspect', '--deployment', 'orders', '-e', 'test', '--format', 'json')
+        def report = jsonObject(json)
+        def rows = report.bindings.collectEntries { [(it.role): it] }
+
+        then:
+        text.status == 0
+        text.out.contains('Declared scope  satisfied · 3/3 mounted roles · 2/2 Model inputs · 0 unverified assignments')
+        text.out.contains('satisfied  database  inspection.contract.Endpoint')
+        text.out.contains('databaseKey = inventory.alias → primary')
+        text.out.contains('Joint preparation and checks  unassessed')
+        text.out.contains('Imperative demand  unassessed')
+        text.out.contains('Rendering  unassessed')
+        json.status == 0
+        json.err.empty
+        report.schemaVersion == 1
+        report.scope.deploymentId == 'orders'
+        report.scope.descriptor == 'schelm.yaml'
+        report.scope.policySource == 'schelm-repo.yaml'
+        report.scope.application.modelFile == APPLICATION
+        report.scope.operator.projectSource == PROJECT
+        report.scope.operator.environmentFile == ENVIRONMENT
+        report.scope.stage == 'test'
+        !report.scope.production
+        report.scope.lockMode == 'optional'
+        report.scope.application.proof == [source: 'verified-local-selection', lockPath: null]
+        report.scope.operator.proof == [source: 'verified-lock', lockPath: 'locks/test/operations/default.lock']
+        report.scope.application.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(APP_ZIP)))
+        report.scope.operator.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(OPERATOR_ZIP)))
+        report.scope.application.descriptorSha256 == memberDigest(APP_ZIP, 'package.yaml')
+        report.scope.operator.descriptorSha256 == memberDigest(OPERATOR_ZIP, 'package.yaml')
+        report.declaredSelection.status == 'satisfied'
+        report.jointPreparation == report.imperativeDemand && report.imperativeDemand == report.rendering
+        report.rendering == 'unassessed'
+        rows.keySet().toList() == ['archive.endpoint', 'current.endpoint', 'database']
+        rows.database.evaluatedKey == 'inventory.alias'
+        rows.database.resolution.handle == 'primary'
+        rows.database.resolution.matchedKey == 'inventory.alias'
+        rows.database.contract.member == [path: CONTRACT_JAR, sha256: memberDigest(OPERATOR_ZIP, CONTRACT_JAR)]
+        rows['archive.endpoint'].declaration == rows['current.endpoint'].declaration
+        rows['archive.endpoint'].occurrence != rows['current.endpoint'].occurrence
+        rows.database.declaration.jarSha256 == memberDigest(APP_ZIP, APP_JAR)
+        report.occurrences.find { it.mount == 'current' }.sourceMember == 'records'
+        report.occurrences.find { it.mount == 'current' }.viewJar.sha256 == memberDigest(APP_ZIP, APP_JAR)
+        report.sources.every { it.status == 'satisfied' && it.constructionPath?.startsWith('$/') }
+        report.inventory.originals*.handle == ['primary']
+        report.inventory.originals.first().aliases*.key == ['inventory.alias', 'inventory.primary']
+        report.inventory.originals.first().origin.startsWith(ENVIRONMENT + '#/')
+        !json.out.contains(checkout.toString())
+
+        and: 'the default deployment and active stage resolve to the same evidence'
+        invoke('ops', 'inspect', '--format', 'json').out == json.out
+        call(['-q', 'ops', 'inspect', '--checkout', checkout.toString(), '--format', 'json']).out == json.out
+
+        and: 'ordinary render succeeds with the original LINK context and the same scope'
+        invoke('render', '-e', 'test', '-o', checkout.resolve('output').toString()).status == 0
+    }
+
+    def 'completed report outcome reaches callable streams and the executable with known blockers winning'() {
+        given:
+        configure(assignments: true)
+        write(ENVIRONMENT, 'zone: local\nprimary: {host: primary.test}\npending: {host: pending.test}\n')
+        write(APPLICATION, 'version: "1"\n')
+        write(ASSIGNMENT, "roles: {database: ${target}, archive.endpoint: primary, current.endpoint: primary, unclaimed: primary}\n")
+        resolveTest()
+
+        when:
+        def runtime = callableReport()
+        def process = executable('ops', 'inspect', '--format', 'json', '-v')
+        def json = jsonObject(process)
+        def text = invoke('ops', 'inspect')
+
+        then:
+        runtime.assessment().name().toLowerCase(Locale.ROOT) == status
+        process.status == text.status && text.status == code
+        process.err.contains('Starting selected operation')
+        !process.out.contains('Starting selected operation')
+        !process.err.contains('computed publication')
+        !process.err.contains('preparer constructor')
+        !process.err.contains('renderer constructor')
+        json.declaredSelection.status == status
+        json.inventory.pending.find { it.handle == 'pending' }.key == null
+        json.inventory.pending.find { it.handle == 'pending' }.effective
+        json.sources*.status == ['pending', 'pending']
+        json.unverifiedAssignments == [[role: 'unclaimed', status: 'unverified',
+            assignment: [handle: 'primary', origin: ASSIGNMENT, member: '/roles/unclaimed']]]
+        json.bindings.find { it.role == 'database' }.status == binding
+        json.bindings.find { it.role == 'archive.endpoint' }.resolution.mode == 'assignment'
+        json.bindings.find { it.role == 'archive.endpoint' }.resolution.matchedKey == null
+        text.out.contains("Declared scope  ${status}")
+        text.out.contains('unverified  unclaimed → primary')
+        text.out.contains('pending publication pending')
+        text.out.contains('Rendering  unassessed')
+
+        where:
+        target    | binding     | status       | code
+        'primary' | 'satisfied' | 'partial'    | 14
+        'absent'  | 'missing'   | 'incomplete' | 13
+    }
+
+    def 'a zero-declaration report retains both Package proofs and a typed trivial assignment blocker'() {
+        given:
+        configure(trivial: true, assignments: assigned)
+        if (assigned) write(ASSIGNMENT, 'roles: {unexpected: primary}\n')
+        resolveTest()
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+        def report = jsonObject(result)
+
+        then:
+        result.status == code
+        report.declaredSelection.status == status
+        report.bindings.empty && report.sources.empty && report.occurrences.empty
+        report.scope.application.id == 'orders'
+        report.scope.operator.id == 'platform'
+        report.scope.application.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(APP_ZIP)))
+        report.scope.operator.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(OPERATOR_ZIP)))
+        report.scope.application.proof.source == 'verified-local-selection'
+        report.scope.operator.proof.source == 'verified-local-selection'
+        report.problems*.code == (assigned ? ['trivial-assignments'] : [])
+
+        where:
+        assigned | status       | code
+        false    | 'satisfied'  | 0
+        true     | 'incomplete' | 13
+    }
+
+    def 'JSON retains exact handles across assignment resolution and pending inventory evidence'() {
+        given:
+        configure(assignments: true)
+        String prefix = 'pg-' + ('x' * 512)
+        String available = prefix + '-available '
+        String waiting = prefix + '-waiting\t\u007f\u200b'
+        write(ENVIRONMENT, ManifestYaml.dump([zone: 'local', endpoints: [
+            availableHandle: available, available: [host: 'available.test'],
+            pendingHandle: waiting, undecided: [host: 'pending.test']
+        ]]))
+        write(ASSIGNMENT, ManifestYaml.dump([roles: [database: available, extra: waiting]]))
+        resolveTest()
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+        def report = jsonObject(result)
+        def role = report.bindings.find { it.role == 'database' }
+        def originals = report.inventory.originals.collectEntries { [(it.handle): it] }
+
+        then:
+        result.status == 14
+        originals.keySet() == [available, waiting] as Set
+        role.assignment.handle == available && role.resolution.handle == available
+        originals[role.resolution.handle].aliases*.key == ['inventory.alias', 'inventory.primary']
+        report.inventory.pending*.handle == [waiting]
+        originals[report.inventory.pending.first().handle].concreteType.name == 'inspection.operator.PendingEndpoint'
+        report.unverifiedAssignments.first().assignment.handle == waiting
+        !result.out.contains('\t') && !result.out.contains('\u007f') && !result.out.contains('\u200b')
+        def text = invoke('ops', 'inspect')
+        text.status == 14 && text.out.contains('…') && !text.out.contains(prefix)
+    }
+
+    def 'JSON retains deep checkout-relative inventory, publication and assignment origins'() {
+        given:
+        def deep = ['a' * 180, 'b' * 180, 'c' * 180].join('/')
+        String environment = "ops/${deep}/environment%#source.yaml"
+        String assignment = "models/${deep}/roles.yaml"
+        configure(assignments: true, environmentPath: environment, assignmentPath: assignment)
+        write(assignment, 'roles: {}\n')
+        resolveTest()
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+        def report = jsonObject(result)
+        String expectedOrigin = "ops/${deep}/environment%25%23source.yaml#/primary"
+
+        then:
+        result.status == 0
+        report.scope.operator.environmentFile == environment
+        report.inventory.originals.first().origin == expectedOrigin
+        report.inventory.originals.first().aliases*.origin.unique() == [expectedOrigin]
+        report.bindings*.resolution*.publicationOrigin.unique() == [expectedOrigin]
+        !result.out.contains(checkout.toString())
+
+        when:
+        write(assignment, 'roles: {database: primary}\n')
+        def assigned = invoke('ops', 'inspect', '--format', 'json')
+        def row = jsonObject(assigned).bindings.find { it.role == 'database' }
+
+        then:
+        assigned.status == 0
+        row.assignment.origin == assignment
+        row.assignment.member == '/roles/database'
+        row.resolution.publicationOrigin == null
+    }
+
+    def 'a file-qualified Groovy construction path leaves only the checkout-relative Model source'() {
+        given:
+        configure()
+        String script = 'models/orders.groovy'
+        write(script, "version '1'\nrecords { label 'current' }\n")
+        Path descriptor = checkout.resolve('schelm.yaml')
+        write('schelm.yaml', Files.readString(descriptor).replace(APPLICATION, script))
+        resolveTest()
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+        def report = jsonObject(result)
+
+        then:
+        result.status == 0
+        report.scope.application.modelFile == script
+        report.sources.size() == 2 && report.sources.every { it.status == 'satisfied' && it.constructionPath == null }
+        report.bindings.every { it.constructionPath == null }
+        !result.out.contains(checkout.toRealPath().toString())
+        !result.out.contains(':file(')
+    }
+
+    def 'inspect requires a deployment and independently enforces both required Prod pins'() {
+        given:
+        configure(activeStage: 'prod')
+        assert invoke('resolve', '--operations', 'default', '-e', 'prod', '--write-lock').status == 0
+        assert invoke('resolve', '--deployment', 'orders', '-e', 'prod', '--write-lock').status == 0
+        def admitted = invoke('ops', 'inspect', '--format', 'json')
+        assert admitted.status == 0
+        def rejectedStage = invoke('ops', 'inspect', '-e', 'test')
+        def rejectedContext = invoke('ops', 'inspect', '--operations', 'default')
+        def rejectedPath = call(['ops', 'inspect', checkout.resolve(PROJECT).toString()])
+        def missingPath = call(['ops', 'inspect', checkout.resolve('absent.yaml').toString()])
+
+        expect:
+        def report = jsonObject(admitted)
+        report.scope.production && report.scope.lockMode == 'required'
+        report.scope.application.proof == [source: 'verified-lock', lockPath: 'locks/prod/deployments/orders.lock']
+        report.scope.operator.proof == [source: 'verified-lock', lockPath: 'locks/prod/operations/default.lock']
+        rejectedStage.status == 3 && rejectedStage.out.empty && rejectedStage.err.contains('activeStage')
+        rejectedContext.status == 3 && rejectedContext.out.empty
+        rejectedPath.status == 3 && rejectedPath.out.empty
+        missingPath.status == 4 && missingPath.out.empty
+
+        and:
+        for (def proof : [report.scope.application.proof, report.scope.operator.proof]) {
+            Path pin = checkout.resolve(proof.lockPath)
+            byte[] original = Files.readAllBytes(pin)
+            Files.delete(pin)
+            try {
+                def rejected = invoke('ops', 'inspect', '--format', 'json')
+                assert rejected.status == 6 && rejected.out.empty && rejected.err.contains('LOCK')
+            } finally {
+                Files.write(pin, original)
+            }
+        }
+        invoke('ops', 'inspect', '--format', 'json').out == admitted.out
+        invoke('ops', 'validate', '--operations', 'default').status == 0
+
+        when: 'an applicable pin differs from the selected version'
+        Path pin = checkout.resolve(report.scope.application.proof.lockPath)
+        String original = Files.readString(pin)
+        Files.writeString(pin, original.replace('application.version=1', 'application.version=2'))
+        def stale = invoke('ops', 'inspect', '--format', 'json')
+        Files.writeString(pin, original)
+
+        then:
+        stale.status == 6 && stale.out.empty && stale.err.contains('LOCK')
+    }
+
+    def 'a completed inspection retains both origins of inventory conflicts'() {
+        given:
+        configure()
+        write(ENVIRONMENT, 'zone: local\nprimary: {host: primary.test}\nduplicate: {host: duplicate.test}\n')
+        resolveTest()
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+        def report = jsonObject(result)
+
+        then:
+        result.status == 13
+        report.declaredSelection.status == 'incomplete'
+        report.intrinsicOperations.inventory == 'conflicting'
+        report.inventory.conflicts*.key == ['inventory.alias', 'inventory.primary']
+        report.inventory.conflicts.every {
+            it.effective && [it.firstOrigin, it.secondOrigin].toSet() ==
+                [ENVIRONMENT + '#/primary', ENVIRONMENT + '#/duplicate'].toSet()
+        }
+        invoke('ops', 'validate').status == 5
+    }
+
+    def 'app-authored assignments use the shared repository grant and report the authored origin'() {
+        given:
+        configure(grant: true)
+        write(ASSIGNMENT, 'roles: {database: primary}\n')
+        resolveTest()
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+        def assigned = jsonObject(result).bindings.find { it.role == 'database' }
+
+        then:
+        result.status == 0
+        assigned.assignment == [handle: 'primary', origin: ASSIGNMENT, member: '/roles/database']
+        assigned.resolution.mode == 'assignment'
+
+        when:
+        def policy = checkout.resolve('schelm-repo.yaml')
+        Files.writeString(policy, Files.readString(policy).replace('assignments: true', 'assignments: false'))
+        def denied = invoke('ops', 'inspect', '--format', 'json')
+
+        then:
+        denied.status == 3 && denied.out.empty && denied.err.contains('assignment denied')
+    }
+
+    def 'owned input and Model failures do not produce an assessment'() {
+        given:
+        configure()
+        resolveTest()
+        if (content == null) Files.delete(checkout.resolve(source))
+        else write(source, content)
+
+        when:
+        def result = invoke('ops', 'inspect', '--format', 'json')
+
+        then:
+        result.status == code
+        result.out.empty
+        result.err.contains(phase)
+
+        where:
+        source      | content                        | code | phase
+        APPLICATION | null                           | 4    | 'MODEL_SOURCES'
+        CATALOG     | null                           | 4    | 'DATA_INPUTS'
+        CATALOG     | 'databaseKey: [unexpected]\n'  | 5    | 'DATA_INPUTS'
+        ENVIRONMENT | 'primary: {host: primary.test}' | 5    | 'ENVIRONMENT_MODEL'
+    }
+
+    private void configure(Map options = [:]) {
+        String environmentPath = options.environmentPath ?: ENVIRONMENT
+        String assignmentPath = options.assignmentPath ?: ASSIGNMENT
+        def config = [stages: [test: [production: false], prod: [production: true]],
+            activeStage: options.activeStage ?: 'test',
+            defaultDeployment: 'orders',
+            deployments: [orders: [descriptor: 'schelm.yaml', operationsContext: 'default']],
+            operationsProjects: [default: [project: PROJECT]]]
+        if (options.assignments) config.deployments.orders.assignments = [test: assignmentPath]
+        if (options.grant) config.applicationOperations = [default: [orders: [test: [sourceRoot: 'models', assignments: true]]]]
+        write('schelm-repo.yaml', ManifestYaml.dump(config))
+
+        def deployment = [deploymentId: 'orders', applicationPackage: selection('orders', APP_ZIP),
+            models: [application: APPLICATION, inputs: [catalog: CATALOG]]]
+        if (options.grant) deployment.operationsChanges = [test: [assignments: assignmentPath]]
+        write('schelm.yaml', ManifestYaml.dump(deployment))
+        write(PROJECT, ManifestYaml.dump([operatorProfiles: [default: [package: selection('platform', OPERATOR_ZIP)]],
+            stages: [test: [environment: environmentPath], prod: [environment: environmentPath]]]))
+        write(APPLICATION, 'version: "1"\nrecords: {label: current}\n')
+        write(environmentPath, 'zone: local\nprimary: {host: primary.test}\n')
+        write(CATALOG, 'databaseKey: inventory.alias\n')
+
+        def appJar = component('application')
+        def operatorJar = component('operator')
+        def contractJar = component('contract')
+        def contract = [artifact: 'inspection:endpoint:1', types: ['inspection.contract.Endpoint']]
+        def preparation = options.trivial ? [mode: 'trivial'] :
+            [mode: 'joint', type: 'inspection.application.OrdersPreparer', jar: APP_JAR, views: [
+                [type: 'inspection.application.OrderView', jar: APP_JAR],
+                [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: 'current', sourceMember: 'records'],
+                [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: 'archive', sourceMember: 'records']]]
+        archive(APP_ZIP, 'application', 'orders', [
+            jars: [APP_JAR], roots: [application: [type: 'inspection.application.Orders', jar: APP_JAR]],
+            preparation: preparation, requiresContracts: [database: contract + [sha256: digest(contractJar)]],
+            inputs: [catalog: [type: 'inspection.application.Catalog', jar: APP_JAR, required: true,
+                schemas: ['inspection.application.Catalog.schema.json']]],
+            renderer: [type: 'inspection.application.OrdersRenderer', jar: APP_JAR]
+        ], [(APP_JAR): appJar])
+        archive(OPERATOR_ZIP, 'operator', 'platform', [
+            jars: [OPERATOR_JAR, CONTRACT_JAR], roots: [environment: [type: 'inspection.operator.Stage', jar: OPERATOR_JAR]],
+            providesContracts: [database: contract + [jar: CONTRACT_JAR]]
+        ], [(OPERATOR_JAR): operatorJar, (CONTRACT_JAR): contractJar])
+    }
+
+    private void resolveTest() {
+        def resolved = invoke('resolve', '--deployment', 'orders', '-e', 'test', '-st')
+        assert resolved.status == 0 : resolved.err
+    }
+
+    private def callableReport() {
+        def target = new GitOpsTarget(checkout, null, null, 'orders', null, 'test')
+        def selection = CheckoutRepository.select(target, false)
+        def admitted = selection.cached()
+        def operator = admitted.operator().product()
+        def files = GitOpsRenderer.modelFiles(selection, operator.descriptor())
+        OperationsInspection.inspect(admitted.application().product(), operator, files.operations(), files.assignments(),
+            files.application(), selection.checkout(), selection.deployment().models.inputs, selection.stageName())
+    }
+
+    private static Map selection(String id, String path) { [id: id, version: '1', location: path] }
+
+    private def invoke(String... argv) {
+        call(argv.toList() + ['--checkout', checkout.toString()])
+    }
+
+    private static def call(List<String> argv) {
+        def out = new ByteArrayOutputStream(), err = new ByteArrayOutputStream()
+        int status = SchelmCli.run(argv as String[], new PrintStream(out), new PrintStream(err), [:])
+        [status: status, out: out.toString('UTF-8'), err: err.toString('UTF-8')]
+    }
+
+    private def executable(String... argv) {
+        def stdout = checkout.resolve('process.stdout').toFile()
+        def stderr = checkout.resolve('process.stderr').toFile()
+        def command = JourneyJava.command() + ['-jar', System.getProperty('schelm.cli.jar')] + argv.toList()
+        def builder = new ProcessBuilder(command).directory(checkout.toFile()).redirectOutput(stdout).redirectError(stderr)
+        builder.environment().remove('SCHELM_VERBOSITY')
+        def process = builder.start()
+        try {
+            assert process.waitFor(45, TimeUnit.SECONDS) : 'CLI process timed out'
+            [status: process.exitValue(), out: stdout.getText('UTF-8'), err: stderr.getText('UTF-8')]
+        } finally {
+            if (process.alive) process.destroyForcibly()
+        }
+    }
+
+    private static Map jsonObject(Map result) {
+        assert !result.out.empty : result.err
+        new JsonSlurper().parseText(result.out) as Map
+    }
+
+    private void write(String name, String content) {
+        Path path = checkout.resolve(name)
+        Files.createDirectories(path.parent)
+        Files.writeString(path, content)
+    }
+
+    private void archive(String name, String kind, String id, Map descriptor, Map<String, byte[]> contents) {
+        Path path = checkout.resolve(name)
+        Files.createDirectories(path.parent)
+        new ZipOutputStream(Files.newOutputStream(path)).withCloseable { zip ->
+            def identity = [format: '2', representation: 'compiled', runtime: '2', kind: kind, id: id, version: '1']
+            entry(zip, 'package.yaml', ManifestYaml.dump(identity + descriptor).getBytes('UTF-8'))
+            contents.each { member, bytes -> entry(zip, member, bytes) }
+        }
+    }
+
+    private static byte[] component(String name) {
+        Path classes = Path.of(System.getProperty('schelm.inspection.fixtures'))
+        def bytes = new ByteArrayOutputStream()
+        new JarOutputStream(bytes).withCloseable { jar ->
+            Files.walk(classes.resolve('inspection').resolve(name)).withCloseable { paths ->
+                paths.filter(Files::isRegularFile).sorted().forEach { path ->
+                    entry(jar, classes.relativize(path).toString().replace(File.separatorChar, '/' as char), Files.readAllBytes(path))
+                }
+            }
+            if (name == 'application')
+                entry(jar, 'META-INF/schelm/json-schema/inspection.application.Catalog.schema.json',
+                    '{"type":"object","properties":{"databaseKey":{"type":"string"}},"required":["databaseKey"]}'.bytes)
+        }
+        bytes.toByteArray()
+    }
+
+    private String memberDigest(String archive, String name) {
+        new ZipFile(checkout.resolve(archive).toFile()).withCloseable { zip ->
+            zip.getInputStream(zip.getEntry(name)).withCloseable { digest(it.bytes) }
+        }
+    }
+
+    private static void entry(ZipOutputStream zip, String path, byte[] bytes) {
+        zip.putNextEntry(new ZipEntry(path))
+        zip.write(bytes)
+        zip.closeEntry()
+    }
+
+    private static String digest(byte[] bytes) {
+        HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(bytes))
+    }
+}
