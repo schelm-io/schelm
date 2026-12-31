@@ -256,8 +256,8 @@ input. An Application hierarchy using `@Struct.Naming(KEBAB_CASE)` must give
 each declared LINK an explicit `@Struct.Name`. For example,
 `@Struct.Name("deployment-catalog")` reserves both `deployment-catalog` and
 the LINK's native field name. Choose aliases that are distinct from other
-root writers. The loader rejects an alias when it cannot rule out a collision
-with a profile-derived name. Conflicting profiles, unsupported protocol
+potential root writers. The loader rejects an alias when it cannot rule out a
+collision, including with a profile-derived name. Conflicting profiles, unsupported protocol
 versions and missing LINK associations return MODEL (5) before evaluating
 authored commands. Keys inside `@Struct.RawData` values remain payload. The
 [“grouping-only membership leaves Application completion and assessment unchanged” example](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)

@@ -277,7 +277,7 @@ class OperationsInspectionSpec extends Specification {
         def result = invoke(*command)
 
         then:
-        result.status == 0
+        assert result.status == 0 : result.err
         events.take(2)*.message == ['recipe', 'recipe']
         events.findAll { it.message == 'recipe' }.collect { it.parameters[0] } == ['fulfillment', 'orders']
         def completed = events.findAll { it.message == 'application' }.collect { it.parameters[0] }
@@ -289,7 +289,7 @@ class OperationsInspectionSpec extends Specification {
         logger?.removeHandler(trace)
 
         where:
-        command << [['render', '-o', '-'], ['ops', 'inspect', '--format', 'json']]
+        command << [['render'], ['ops', 'inspect', '--format', 'json']]
     }
 
     def 'completed report outcome reaches callable streams and the executable with known blockers winning'() {
