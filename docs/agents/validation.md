@@ -7,6 +7,10 @@ See the [dependency policy and lock update procedure](dependencies.md).
 ## Product versions and IDE preparation
 
 The root builds use the independent Takt 0.2.2 plugins from the Gradle Plugin Portal.
+Paired CI explicitly selects Takt's Git-only mode after admitting both exact
+Git contexts. The job's GitHub event belongs to only one repository; it must
+not be applied to the companion or the later Sonar source checkout. Existing
+event/SHA checks and the tested synthetic PR-merge checkout remain authoritative.
 Run `./gradlew -q :printVersion` in each repository to read the version for
 its own Git context. Engine modules, plugin markers and the CLI distribution
 share the Engine value. The three Manifests libraries share their own value.
