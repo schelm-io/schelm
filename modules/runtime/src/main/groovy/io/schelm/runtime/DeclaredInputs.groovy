@@ -67,7 +67,7 @@ final class DeclaredInputs {
             Object expected = context.get(name)
             Object actual = field.get(completed)
             Object exposed = InvokerHelper.getProperty(completed, name)
-            expected == null ? actual != null || exposed != null : !expected.is(actual) || !expected.is(exposed)
+            expected !== actual || expected !== exposed
         }?.key
     }
 

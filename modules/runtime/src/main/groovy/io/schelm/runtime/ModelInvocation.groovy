@@ -53,6 +53,14 @@ final class ModelInvocation {
             return task.get()
         } catch (InterruptedException interrupted) {
             worker.interrupt()
+            // Return after the Package action and its lexical scopes have unwound.
+            while (worker.isAlive()) {
+                try {
+                    worker.join()
+                } catch (InterruptedException repeated) {
+                    worker.interrupt()
+                }
+            }
             Thread.currentThread().interrupt()
             throw interrupted
         } catch (ExecutionException failure) {
@@ -108,7 +116,7 @@ final class ModelInvocation {
         if (scoped == null) return null
         stage = APPLICATION_MODEL
         KlumFactory<?> factory = type.Create
-        if (!factory.modelType.is(type))
+        if (factory.getModelType() !== type)
             throw new IllegalArgumentException('Factory effective root differs from admitted Application Class')
         requireReservedCommandAdmission(type, scoped, inputs)
         new ScopedConstruction(scoped, factory, inputs)
@@ -155,7 +163,7 @@ final class ModelInvocation {
         Application completed = type.Template.With(folded) {
             KlumConstruction.withRootInitializer(factory, bindLinks, construct)
         } as Application
-        if (!completed.getClass().is(type))
+        if (completed.getClass() !== type)
             throw new IllegalArgumentException('Completed Application Class differs from admitted Class')
         String changed = scoped.inputs().changedBinding(completed, context)
         if (changed != null) {
