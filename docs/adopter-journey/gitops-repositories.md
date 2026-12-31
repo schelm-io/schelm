@@ -418,17 +418,21 @@ distinct physical files from the grant-owned inputs.
 ```sh
 schelm resolve --deployment orders -e test
 schelm ops validate --deployment orders -e test
+schelm ops inspect --deployment orders -e test --format json
 schelm ops schemas --deployment orders -e test
 schelm render --deployment orders -e test
 schelm ops validate --operations platform -e test
 ```
 
-The deployment render uses `dedicated.test.internal` and
-`archive.fast.test.internal`. Standalone validation sees the shared inventory
-with its original archive. The archived
+Inspection reports the effective Orders inventory for Test, including the
+granted addition `orders-dedicated`, the replacement of `pg-archive` and the
+assignment of `primaryRecords.audit` to `orders-dedicated`. The deployment
+render uses `dedicated.test.internal` and `archive.fast.test.internal`.
+Standalone `ops validate --operations platform -e test` strictly checks the
+shared inventory, including the original archive. The archived
 [`exercise_mixed_stock` check](../../qualification/qualify-independent-operations.py)
-asserts both rendered endpoints and checks the deployment and standalone
-scopes. The [repository selection example](../../modules/cli/src/test/groovy/io/schelm/cli/RepositorySelectionSpec.groovy)
+asserts the declared evidence and both rendered endpoints, and checks the
+standalone scope. The [repository selection example](../../modules/cli/src/test/groovy/io/schelm/cli/RepositorySelectionSpec.groovy)
 “a deployment uses its repository grant and standalone Operations uses the
 shared plan” checks the effective inputs in both selections. See
 [the grants contract](../contracts/independent-operations.md#granting-application-operations-changes)

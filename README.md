@@ -63,9 +63,10 @@ to bind two occurrences of one view to independent Operations YAML.
 - **Operations teams** maintain shared infrastructure facts for each stage
   across applications. A deployment file can focus on the version and
   application-specific overrides while the shared environment supplies the
-  Kafka endpoint or database host. Review those settings with the generated
-  input schema and validate the selected stage with the
-  [Operations workbench](modules/cli/README.md#operations-workbench).
+  Kafka endpoint or database host. Before promoting a shared Operator update,
+  [inspect each affected deployment's declared bindings](docs/adopter-journey/independent-delivery.md#4-upgrade-a-shared-operator)
+  to see which Facts it would select and which requirements are missing or
+  still uncertain.
 - **Supplier authors** implement, test and version an integration with its
   domain types, naming rules, permissions and renderers. Order and Worker,
   for example, reuse the same Kafka rendering code. Building and maintaining
@@ -235,11 +236,17 @@ any custom shared Fact contracts the deployment uses. The CLI admits those
 contracts by exact artifact. Production reviews the Application pin for the
 deployment and the Operator pin shared by its Operations context alongside the
 authored Models and assignments.
-`ops validate` checks the selected Operations Model and inventory in isolation.
-When you render, ScHelm completes both Models and runs any Fact binding and
-joint checks required by the Application before generating output. Inspect that
-output before your deployment tooling applies it. See the
-[CLI contract](modules/cli/README.md) and [domain vocabulary](CONTEXT.md).
+
+- `ops validate` completes the selected Operations Model and strictly checks
+  its intrinsic inventory and publications.
+- `ops inspect` completes both Models for one deployment and stage. It reports
+  declared requirements, the selected Facts and assignments, and pending or
+  unverified evidence. Joint preparation and rendering remain unassessed.
+- `render` exercises actual Fact binding and joint checks before generating
+  output. Review that output before your deployment tooling applies it.
+
+See the [Operations workbench](modules/cli/README.md#operations-workbench)
+and [domain vocabulary](CONTEXT.md).
 
 ## Build from source
 

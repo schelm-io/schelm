@@ -2,6 +2,7 @@
 package io.schelm.cli
 
 import groovy.json.JsonSlurper
+import io.schelm.cli.invocation.OpsInvocation
 import io.schelm.runtime.OperationsInspection
 import io.schelm.targets.yaml.ManifestYaml
 import spock.lang.Issue
@@ -45,6 +46,7 @@ class OperationsInspectionSpec extends Specification {
         when:
         def text = call(['ops', 'inspect', checkout.resolve('schelm.yaml').toString(), '-e', 'test'])
         def json = invoke('ops', 'inspect', '--deployment', 'orders', '-e', 'test', '--format', 'json')
+        def direct = callableInspection()
         def report = jsonObject(json)
         def rows = report.bindings.collectEntries { [(it.role): it] }
 
@@ -57,6 +59,8 @@ class OperationsInspectionSpec extends Specification {
         text.out.contains('Imperative demand  unassessed')
         text.out.contains('Rendering  unassessed')
         json.status == 0
+        direct.status == ExitStatus.SUCCESS
+        direct.out == json.out
         json.err.empty
         report.schemaVersion == 1
         report.scope.deploymentId == 'orders'
@@ -111,6 +115,7 @@ class OperationsInspectionSpec extends Specification {
 
         when:
         def runtime = callableReport()
+        def direct = callableInspection()
         def process = executable('ops', 'inspect', '--format', 'json', '-v')
         def json = jsonObject(process)
         def text = invoke('ops', 'inspect')
@@ -118,6 +123,8 @@ class OperationsInspectionSpec extends Specification {
         then:
         runtime.assessment().name().toLowerCase(Locale.ROOT) == status
         process.status == text.status && text.status == code
+        direct.status == callableStatus && direct.status.code() == process.status
+        direct.out == process.out
         process.err.contains('Starting selected operation')
         !process.out.contains('Starting selected operation')
         !process.err.contains('computed publication')
@@ -138,9 +145,9 @@ class OperationsInspectionSpec extends Specification {
         text.out.contains('Rendering  unassessed')
 
         where:
-        target    | binding     | status       | code
-        'primary' | 'satisfied' | 'partial'    | 14
-        'absent'  | 'missing'   | 'incomplete' | 13
+        target    | binding     | status       | code | callableStatus
+        'primary' | 'satisfied' | 'partial'    | 14   | ExitStatus.PARTIAL
+        'absent'  | 'missing'   | 'incomplete' | 13   | ExitStatus.INCOMPLETE
     }
 
     def 'a zero-declaration report retains both Package proofs and a typed trivial assignment blocker'() {
@@ -423,6 +430,15 @@ class OperationsInspectionSpec extends Specification {
     private void resolveTest() {
         def resolved = invoke('resolve', '--deployment', 'orders', '-e', 'test', '-st')
         assert resolved.status == 0 : resolved.err
+    }
+
+    private Map callableInspection() {
+        var request = OpsInvocation.Create.FromStruct([
+            action: 'inspect', checkout: checkout.toString(), deployment: 'orders', environment: 'test', format: 'json'
+        ])
+        var out = new StringWriter()
+        ExitStatus status = GitOpsRenderer.operations(request, new PrintWriter(out))
+        [status: status, out: out.toString()]
     }
 
     private def callableReport() {

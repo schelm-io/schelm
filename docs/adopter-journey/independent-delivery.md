@@ -75,18 +75,24 @@ standalone resolve admits the finished Operator artifact. Standalone
 schelm resolve --operations platform -e test --write-lock
 schelm ops validate --operations platform -e test
 schelm resolve --deployment orders -e test
+schelm ops inspect --deployment orders -e test
 schelm render --deployment orders -e test
 schelm resolve --deployment billing -e test
+schelm ops inspect --deployment billing -e test
 schelm render --deployment billing -e test
 ```
 
-Run the paired resolve and render for every affected deployment in that stage.
-Each resolve admits that deployment's exact Application and Operator pair,
-including any shared contract JARs. Each render exercises its Models, Fact
-roles, joint checks and output. A standalone pass gives evidence about the
-Operator. Each pair still needs its own checks. The
+For every affected deployment in that stage, resolve its exact Application
+and Operator pair, including any shared contract JARs. Review its declared
+bindings, assignments and unresolved evidence with `ops inspect`. Each
+invocation covers one deployment and stage. Then exercise actual joint
+preparation, checks and output with `render`. The
 [shared Operator upgrade example](../contracts/independent-operations.md#upgrade-a-shared-operator)
-demonstrates both outcomes with two deployments and an incompatible Sync pair.
+demonstrates admission with two deployments and an incompatible Sync pair.
+In the [archived Orders and Billing replay](../../qualification/qualify-independent-operations.py),
+the `a2` case in `exercise` inspects both deployments with the same reviewed
+Operator pin. Orders reports `satisfied`. Billing reports `partial` because
+its `database` assignment is outside the selected declarations.
 
 To stage a move to a new Environment root or typed Operations layout,
 register a separate context selecting the new profile. Use a separate project
@@ -115,12 +121,16 @@ repeat occurrences of the same original, and publications with the same scope,
 exact Class and publication key. Multiple aliases can advertise one original.
 See the [binding vocabulary](../../CONTEXT.md#binding-vocabulary).
 
-A pair can pass artifact admission and intrinsic Operations validation yet
-fail when Orders prepares it. For example, an endpoint suitable for the primary
-database can fail the archive policy. Joint preparation checks that policy
-even when the render Script reads only the primary connection. Missing or
-wrong-type assignments and ambiguous bindings also fail before rendering. The
-archive control checks for local diagnostics and preservation of prior output.
+Resolve the Orders deployment and stage, then run `ops inspect` for that same
+selection. Review the `records.audit` binding and its assignment to the
+original Fact. A missing declared binding can appear here even after strict
+Operations validation succeeds. Run `render` for the same pair to exercise
+joint preparation. An endpoint suitable for the primary database can fail
+the archive policy even when declared inspection is satisfied. The
+[Stock Records archive checks](../../qualification/qualify-independent-operations.py)
+`exercise_stock_records` and `exercise_stock_inspection` cover strict
+validation with the missing publication, the reported missing binding, and
+the separate joint policy rejection with prior output preserved.
 The assignment and stage data are versioned checkout inputs. They require no
 new lock when the selected profile and Package artifacts stay the same.
 Billing and operators that have yet to adopt can continue independently.
@@ -152,7 +162,8 @@ selection evidence. It validates with a deployment or standalone context
 selected. Use
 `ops schemas` to verify selected schema resources, ownership, file paths and
 the applicable overlay Builder metadata. Use `ops validate` for compiled
-roles, factories, Model completion and inventory checks. Use `render` for
-the selected pair's Fact assignments and joint checks. `ops ide` prints
+roles, factories, Model completion and inventory checks. Use `ops inspect`
+for the pair's declared binding and assignment evidence, then `render` for
+actual joint checks. `ops ide` prints
 associations for review. Editor behavior depends on applying and verifying those
 associations in the editor.

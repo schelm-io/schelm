@@ -7,6 +7,8 @@ API, which owns `RenderOutput`, `ArtifactSnapshot` and JDK-only artifact/provena
 Packages return deferred `RenderOutput`; the runtime applies [postprocessing](POSTPROCESSING.md),
 forms artifacts and runs every required check before returning a snapshot.
 
+## Render a selected deployment
+
 `RenderRuntime.render(...)` receives two `PreparedProduct` values from verified outer descriptors,
 the complete stage Environment, Application and optional assignment sources,
 the stage key and `PackageRenderContext`, and returns `ArtifactSnapshot`.
@@ -38,3 +40,46 @@ normal caches and a clean isolated Maven repository. Its separately compiled
 [Java runtime consumer](../../integration/java-consumers/runtime/build.gradle) uses real
 Package archives/Models and checks repeated calls, renderer/target artifact and class
 identities, intended failure phases, source identity/value stability and cleanup.
+
+## Inspect selected Operations
+
+Use [`OperationsInspection.inspect`](src/main/groovy/io/schelm/runtime/OperationsInspection.groovy)
+after admitting the exact Application and Operator Packages as verified
+`PreparedProduct` values and selecting the checkout files for one deployment
+and stage. `OperationsSources` carries the selected Environment, overlay and
+Fact fragments. Pass the selected assignment file, or `null` when the
+deployment has no assignments. Pass the Application Model file, the checkout
+root, the declared-input selections keyed by input name, and the stage.
+
+```java
+PreparationCompleteness.Report report = OperationsInspection.inspect(
+        application, operator, operationsSources, assignmentFile, applicationFile,
+        checkout, inputSelections, stage);
+PreparationCompleteness.Assessment assessment = report.assessment();
+```
+
+- `SATISFIED` means the declared scope was resolved with the available evidence.
+- `INCOMPLETE` means inspection found a known blocker, even if some evidence is pending.
+- `PARTIAL` means some evidence is pending or unverified and no known blocker was found.
+
+The host completes declared inputs, Operations, assignments and the Application
+once in one Package class space. It closes the loader and restores the thread
+context class loader on success or failure. Package linkage and Model completion
+failures during inspection surface as `ModelRenderFailure` with their owning
+phase. Checkout selection and Package verification belong to the caller.
+
+Inspection skips selected view construction, the preparer and the renderer.
+The report leaves joint preparation and checks, imperative demand and rendering
+unassessed. Ordinary Model completion may execute trusted authored Groovy code
+and runs without a sandbox.
+
+For callers with their own admitted class space, `PreparationCompleteness.admit`
+followed by `declarations(stage)` reads compiled declarations and member
+metadata without completing Models. `PreparationCompleteness.inventoryOnly`
+reports supplied inventory evidence when the Application scope is unavailable.
+The [runtime documentary test](src/test/groovy/io/schelm/runtime/OperationsInspectionSpec.groovy)
+“inspection and render complete the same declared LINK and use the exact original Package types”
+gets `SATISFIED`, observes one completion per selected Model and verifies loader
+cleanup. The [finished-Package documentary example](../../qualification/fixtures/PreparationCompletenessDocumentaryTest.groovy)
+“Inspect compiled Orders and Records inputs before delivering any originals”
+exercises declaration-only and inventory-only evidence.

@@ -351,8 +351,10 @@ deployment and stage.
 `schelm ops validate --deployment orders` includes the granted fragments in
 the Operator inventory, and `schelm ops schemas --deployment orders` exports
 their payload associations and the selected assignment schema association.
-`schelm ops validate --operations central` reports the shared inventory,
-including the original archive Fact. Role binding runs during paired rendering.
+`schelm ops validate --operations central` strictly checks the shared inventory,
+including the original archive Fact. Paired `ops inspect` reports declared
+bindings against the deployment inventory and includes evidence about its
+selected assignments. Paired `render` exercises actual binding and joint checks.
 The [documentary selection test](../../modules/cli/src/test/groovy/io/schelm/cli/RepositorySelectionSpec.groovy),
 “a deployment uses its repository grant and standalone Operations uses the
 shared plan,” exercises these scopes and the selected origins. The
@@ -494,8 +496,14 @@ Operations context share the Operator's proof. To write the Prod pin directly,
 run `schelm resolve --operations platform -e prod --write-lock` and review
 `locks/prod/operations/platform.lock`. The workbench uses the Operator ZIP and
 the stage's applicable evidence.
-`ops validate` admits and completes the Operator Models and checks the effective
-inventory. Pair-specific assignments and joint checks run when rendering.
+`ops validate` admits and completes the Operator Models and strictly checks the
+effective inventory. A standalone selection checks the shared stage inventory.
+With a deployment selected, validation includes its permitted fragments.
+[Paired `ops inspect`](../../modules/cli/README.md#inspect-a-deployments-declared-operations)
+completes both Models and reports selected declarations, inventory and assignment
+evidence. The report can contain pending publications or unverified assignments.
+`render` runs actual Fact binding and joint preparation and checks, then renders
+the selected deployment.
 `ops schemas` exports Operator authoring resources and path
 associations with the same data-only boundary as full schema export.
 `ops template` also links the compiled roots without initializing them before

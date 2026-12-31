@@ -1423,7 +1423,12 @@ def exercise_documented_inspection(args, cli, checkout, application, operator):
 
 
 def exercise_stock_inspection(args, cli, checkout, application, operator, archive_path):
-    """Execute docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage."""
+    """Witness the Stock Records journey, CLI automation outcomes and independent delivery requirement check.
+
+    See docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage,
+    modules/cli/README.md#inspect-a-deployments-declared-operations and
+    docs/adopter-journey/independent-delivery.md#5-meet-a-new-application-requirement-locally.
+    """
     app_lock = "locks/test/deployments/orders.lock"
     ops_lock = "locks/test/operations/platform.lock"
     model_path = checkout / "models/orders.yaml"
@@ -2198,16 +2203,18 @@ def exercise_stage_branches(args, cli, application, patch, operator):
 
 
 def exercise_mixed_stock(args, cli, control):
-    """Execute docs/contracts/independent-operations.md#granting-application-operations-changes."""
+    """Witness docs/adopter-journey/gitops-repositories.md#central-operations-with-bounded-application-inputs."""
     checkout = args.output / "mixed-operations"
     shutil.copytree(control, checkout, ignore=shutil.ignore_patterns(".git", ".schelm", "locks", "published", "schemas", "ops-schemas"))
     policy_path = checkout / "schelm-repo.yaml"
     policy = yaml.safe_load(policy_path.read_text())
     policy["activeStage"] = "test"
+    policy["operationsProjects"]["platform"] = policy["operationsProjects"].pop("shared")
+    policy["deployments"]["orders"]["operationsContext"] = "platform"
     del policy["deployments"]["orders"]["assignments"]["test"]
     grant_root = "workloads/orders/ops-inputs"
     grant = dict(sourceRoot=grant_root, additions=True, replacements=True, assignments=True, replaceHandles=["pg-archive"])
-    policy["applicationOperations"] = {"shared": {"orders": {"test": grant}}}
+    policy["applicationOperations"] = {"platform": {"orders": {"test": grant}}}
     write_yaml(policy_path, policy)
     deployment_path = checkout / "workloads/orders/deployment.yaml"
     deployment = yaml.safe_load(deployment_path.read_text())
@@ -2223,8 +2230,8 @@ def exercise_mixed_stock(args, cli, control):
     sentinel = "UNADMITTED-GRANT-KEY"
     for label, claims, member, expected in [
             ("context", {sentinel: {}}, "applicationOperations[1]", "registered Operations context"),
-            ("deployment", {"shared": {sentinel: {}}}, "applicationOperations.shared[1]", "registered deployment"),
-            ("stage", {"shared": {"orders": {sentinel: grant}}}, "applicationOperations.shared.orders[1]", "configured repository stage")]:
+            ("deployment", {"platform": {sentinel: {}}}, "applicationOperations.platform[1]", "registered deployment"),
+            ("stage", {"platform": {"orders": {sentinel: grant}}}, "applicationOperations.platform.orders[1]", "configured repository stage")]:
         write_yaml(policy_path, dict(policy, applicationOperations=claims))
         invoke("unknown-" + label, "resolve", expected=3, contains=(member, expected))
         assert sentinel not in (args.output / f"mixed-unknown-{label}.stderr").read_text()
@@ -2242,18 +2249,20 @@ def exercise_mixed_stock(args, cli, control):
     changes["fragments"].append(dict(path=replacement, key="pg-archive", replaces=["pg-archive"]))
     changes["assignments"] = assignments
     write_yaml(deployment_path, deployment)
-    invoke("render", "render")
-    rendered = yaml.safe_load((checkout / "published/orders/test/application.yaml").read_text())
-    assert rendered["data"] == dict(archiveHost="archive.fast.test.internal", primaryHost="dedicated.test.internal")
-    selected = inspect_deployment(args, "mixed-inspect", cli, checkout, "--deployment", "orders")
+    selected = inspect_deployment(args, "mixed-inspect", cli, checkout, "--deployment", "orders", "-e", "test")
     rows = bindings_by_role(selected)
     assert rows["records.audit"]["resolution"]["publicationOrigin"] == replacement + "#/"
     assert rows["primaryRecords.audit"]["assignment"] == dict(
         handle="orders-dedicated", origin=assignments, member="/roles/primaryRecords.audit")
+    assert rows["primaryRecords.audit"]["resolution"]["handle"] == "orders-dedicated"
     archive = next(row for row in selected["inventory"]["originals"] if row["handle"] == "pg-archive")
     assert archive["replacementDeclaration"] == "workloads/orders/deployment.yaml#/operationsChanges/test/fragments/1/replaces/0"
-    run(args, "mixed-standalone-resolve", cli, "resolve", "--checkout", checkout, "--operations", "shared")
-    standalone = yaml.safe_load(invoke("standalone-validate", "ops", "validate", target=("--operations", "shared")))
+    invoke("render", "render")
+    rendered = yaml.safe_load((checkout / "published/orders/test/application.yaml").read_text())
+    assert rendered["data"] == dict(archiveHost="archive.fast.test.internal", primaryHost="dedicated.test.internal")
+    run(args, "mixed-standalone-resolve", cli, "resolve", "--checkout", checkout, "--operations", "platform")
+    standalone = yaml.safe_load(invoke("standalone-validate", "ops", "validate", "-e", "test",
+                                      target=("--operations", "platform")))
     assert "orders-dedicated" not in standalone["factKeys"] and "pg-archive" in standalone["factKeys"]
     invoke("schemas", "ops", "schemas")
     output = checkout / "ops-schemas/test/deployments/orders"
@@ -2286,7 +2295,7 @@ def exercise_mixed_stock(args, cli, control):
     validator = Draft202012Validator(json.loads((output / files["schelm-repo.yaml"]).read_text()))
     validator.validate(policy)
     assert not validator.is_valid(policy | {
-        "applicationOperations": {"shared": {"orders": {"test": dict(grant, additions="yes")}}},
+        "applicationOperations": {"platform": {"orders": {"test": dict(grant, additions="yes")}}},
     })
     Draft202012Validator(json.loads((output / files["workloads/orders/deployment.yaml"]).read_text())).validate(deployment)
 
@@ -2299,7 +2308,7 @@ def exercise_mixed_stock(args, cli, control):
                            expected=3, contains=tokens)
 
     restricted = copy.deepcopy(policy)
-    restricted_grant = restricted["applicationOperations"]["shared"]["orders"]["test"]
+    restricted_grant = restricted["applicationOperations"]["platform"]["orders"]["test"]
     del restricted_grant["replaceHandles"]
     restricted_grant["replacements"] = False
     denied("replacement-denied", restricted, "replacement of pg-archive denied", "/operationsChanges/test/fragments/1/replaces")
@@ -2307,17 +2316,19 @@ def exercise_mixed_stock(args, cli, control):
     restricted_grant["assignments"] = False
     denied("assignment-denied", restricted, "assignment denied", "/operationsChanges/test/assignments")
     moved = copy.deepcopy(policy)
-    moved["operationsProjects"]["alternate"] = dict(moved["operationsProjects"]["shared"])
+    moved["operationsProjects"]["alternate"] = dict(moved["operationsProjects"]["platform"])
     moved["deployments"]["orders"]["operationsContext"] = "alternate"
     denied("context-denied", moved, "addition of orders-dedicated denied", "applicationOperations.alternate.orders.test")
     write_yaml(policy_path, policy)
     invalid = copy.deepcopy(deployment)
     invalid["operationsChanges"]["test"]["fragments"][0]["path"] = "../invalid.database.yaml"
     write_yaml(deployment_path, invalid)
-    invoke("standalone-schema-publication", "ops", "schemas", target=("--operations", "shared"))
-    standalone_output = checkout / "ops-schemas/test/operations/shared/associations.yaml"
-    assert file not in yaml.safe_load(standalone_output.read_text())["files"]
-    invoke("standalone-pin-write", "resolve", "--write-lock", target=("--operations", "shared"))
+    invoke("standalone-schema-publication", "ops", "schemas", target=("--operations", "platform"))
+    standalone_output = checkout / "ops-schemas/test/operations/platform/associations.yaml"
+    standalone_files = yaml.safe_load(standalone_output.read_text())["files"]
+    assert "ops/shared/archive.database.yaml" in standalone_files
+    assert not {file, replacement, assignments}.intersection(standalone_files)
+    invoke("standalone-pin-write", "resolve", "--write-lock", target=("--operations", "platform"))
     write_yaml(deployment_path, deployment)
 
     metadata_package = project(args, "tenant-metadata", "1.0", """package records.apps
@@ -2329,7 +2340,7 @@ import io.schelm.manifests.kubernetes.configuration.ConfigMap
 String tenant = model.name
 render(ConfigMap) { metadata { name tenant } }
 """), contract_version=None, joint=False)
-    policy["deployments"]["tenant"] = dict(descriptor="workloads/tenant/deployment.yaml", operationsContext="shared")
+    policy["deployments"]["tenant"] = dict(descriptor="workloads/tenant/deployment.yaml", operationsContext="platform")
     write_yaml(policy_path, policy)
     write_yaml(checkout / "workloads/tenant/deployment.yaml", dict(
         deploymentId="tenant", applicationPackage=dict(id="tenant-metadata", version="1.0", location=metadata_package.as_uri()),
@@ -2371,6 +2382,18 @@ def exercise(args, cli, apps, operators, frozen):
         if selection:
             billing = ["--deployment", "billing"]
             run(args, name + "-billing-resolve", cli, "resolve", "-e", "test", "--checkout", checkout, *billing, "--write-lock")
+            if name == "a2":
+                # docs/adopter-journey/independent-delivery.md#4-upgrade-a-shared-operator
+                for deployment, expected in [("orders", 0), ("billing", 14)]:
+                    selected = inspect_deployment(args, f"upgrade-inspect-{deployment}", cli, checkout,
+                                                  "--deployment", deployment, "-e", "test",
+                                                  expected=expected, text=True)
+                    assert selected["scope"]["deploymentId"] == deployment
+                    verify_inspected_package(selected, "application", apps[deployment],
+                                             f"locks/test/deployments/{deployment}.lock")
+                    verify_inspected_package(selected, "operator", operators[name][0], "locks/test/operations/platform.lock")
+                    if deployment == "billing":
+                        assert [row["role"] for row in selected["unverifiedAssignments"]] == ["database"]
             run(args, name + "-billing-render", cli, "render", "--checkout", checkout, *billing, "-e", "test")
             orders_lock = (checkout / "locks/test/deployments/orders.lock").read_text()
             billing_lock = (checkout / "locks/test/deployments/billing.lock").read_text()
