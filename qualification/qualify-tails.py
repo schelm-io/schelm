@@ -146,9 +146,10 @@ async def run_tails(evidence, lanes, sequential, copy_elapsed):
 
     for (name, *_), status in zip(lanes, statuses):
         outcomes[name]['status'] = status
+    mode = 'single' if len(lanes) == 1 else 'sequential' if sequential else 'parallel'
     summary = {
-        'mode': 'sequential' if sequential else 'parallel',
-        'gradleWorkers': {'independentOperations': 2, 'externalProducers': 2, 'totalLimit': 4},
+        'mode': mode,
+        'gradleWorkers': {**{name: 2 for name, *_ in lanes}, 'totalLimit': 2 if sequential else 2 * len(lanes)},
         'copySeconds': copy_elapsed,
         'wallSeconds': round(time.monotonic() - started + copy_elapsed, 3),
         'interruptedBy': interrupted,
@@ -169,6 +170,7 @@ def main():
     parser.add_argument('engine')
     parser.add_argument('manifests')
     parser.add_argument('coverage_agent')
+    parser.add_argument('--lane', choices=['independentOperations', 'externalProducers'])
     parser.add_argument('--sequential', action='store_true', help='Run the same two lanes in order for a timing control')
     args = parser.parse_args()
     evidence = args.evidence.resolve()
@@ -178,7 +180,13 @@ def main():
     cli_build = ROOT / 'modules/cli/build'
     cli = cli_build / 'libs/schelm-cli.jar'
 
-    ops_repository, ops_gradle_home, copy_elapsed = prepare_operations(evidence, repository)
+    if args.lane == 'independentOperations':
+        # A snapshot consumer already owns its Maven stage and Gradle home.
+        ops_repository, ops_gradle_home, copy_elapsed = repository, Path(os.environ['GRADLE_USER_HOME']), 0
+    elif args.lane is None:
+        ops_repository, ops_gradle_home, copy_elapsed = prepare_operations(evidence, repository)
+    else:
+        ops_repository, ops_gradle_home, copy_elapsed = repository, None, 0
     ops_environment = dict(
         os.environ, GRADLE_USER_HOME=str(ops_gradle_home),
         # setup-gradle records job summaries in the runner's shared temp directory.
@@ -219,9 +227,12 @@ def main():
         ('keycloak.log', ['bash', 'examples/keycloak/qualify.sh', cli, args.upstream.resolve(), evidence / 'keycloak']),
         ('kafka-access.log', ['bash', 'integration/fixtures/kafka-access/qualify.sh', cli, evidence / 'kafka-access']),
     ]
-    return asyncio.run(run_tails(evidence, [
+    lanes = [
         ('independentOperations', operations, ops_environment, [ROOT / 'gradlew', '--stop']),
         ('externalProducers', external, external_environment),
+    ]
+    return asyncio.run(run_tails(evidence, [
+        lane for lane in lanes if args.lane is None or lane[0] == args.lane
     ], args.sequential, copy_elapsed))
 
 

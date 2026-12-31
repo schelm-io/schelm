@@ -26,7 +26,11 @@ def main():
     records = []
 
     def run(name, args, success=True, status=None):
-        process = subprocess.run([str(arg) for arg in args], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        argv = [str(arg) for arg in args]
+        process = subprocess.run(argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with (output / 'commands.jsonl').open('a') as ledger:
+            ledger.write(json.dumps({'check': name, 'argv': argv, 'status': process.returncode,
+                                     'expectedSuccess': success, 'expectedCode': status}) + '\n')
         (output / (name + '.stdout')).write_text(process.stdout)
         (output / (name + '.stderr')).write_text(process.stderr)
         assert (process.returncode == 0) == success, name + '\n' + process.stdout[-6000:] + process.stderr[-6000:]

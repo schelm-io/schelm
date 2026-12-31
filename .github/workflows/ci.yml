@@ -64,6 +64,11 @@ jobs:
     with:
       sonar: true
       sonar-stack: ${{ needs.sonar-context.outputs.stack }}
+      runner-probe: >-
+        ${{ github.event_name == 'pull_request' &&
+        github.repository == 'schelm-io/schelm' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.head_ref == 'codex/engine5-separate-runner-probe' }}
 
   check-without-oidc:
     needs: sonar-context
@@ -71,3 +76,9 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/qualify.yml
+    with:
+      runner-probe: >-
+        ${{ github.event_name == 'pull_request' &&
+        github.repository == 'schelm-io/schelm' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.head_ref == 'codex/engine5-separate-runner-probe' }}
