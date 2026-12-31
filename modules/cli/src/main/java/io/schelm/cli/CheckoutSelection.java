@@ -83,11 +83,16 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     }
 
     private Path output(String id, GitOpsDescriptor descriptorModel, String stage) throws IOException {
+        Path base = outputBase(id, descriptorModel);
+        return base == null ? null : base.resolve(stage);
+    }
+
+    private Path outputBase(String id, GitOpsDescriptor descriptorModel) throws IOException {
         var render = descriptorModel.getRender();
         if (render == null || render.getOutput() == null) return null;
         Path base = local(render.getOutput());
         if (base.equals(checkout())) throw new CheckoutProblem("render.output must be a directory below the checkout for " + id);
-        return base.resolve(stage);
+        return base;
     }
 
     Path assignment() { return applicationOperations.assignment(); }
@@ -235,10 +240,16 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
 
     private void checkConfiguredRenderPaths(List<Path> defaults, CheckoutRepository.Deployment registered,
                                             GitOpsDescriptor model) throws IOException {
-        for (String stage : repository.policy.getStages().keySet()) {
-            Path destination = output(registered.id(), model, stage);
-            if (destination != null) checkDefaultsDirectory(defaults, destination);
+        Path base;
+        try {
+            base = outputBase(registered.id(), model);
+        } catch (IOException | IllegalArgumentException unavailable) {
+            // Admit only determinable render paths here. Publication still checks the configured output.
+            return;
         }
+        if (base == null) return;
+        for (String stage : repository.policy.getStages().keySet()) checkDefaultsDirectory(defaults, base.resolve(stage));
+        checkDefaultsPath(defaults, base);
     }
 
     private void checkDefaultsDirectory(List<Path> defaults, Path destination) throws IOException {

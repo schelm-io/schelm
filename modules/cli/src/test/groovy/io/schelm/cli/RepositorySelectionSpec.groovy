@@ -859,6 +859,16 @@ deployments:
         Files.isSameFile(lock, layer)
     }
 
+    def 'an unresolvable neighboring render path does not prevent defaults selection'() {
+        given:
+        catalog(['orders', 'billing'], ['central'], [scopes: [company: [defaults: 'defaults.yaml']]])
+        deployment('billing', 'workloads/billing/descriptor.yaml', [render: [output: 'bad' + Character.toString(0) + 'path']])
+        file('defaults.yaml', [:])
+
+        expect:
+        select(deployment: 'orders').registration().id() == 'orders'
+    }
+
     def 'defaults may not be stored in the technical Package state'() {
         given:
         catalog(['orders'], ['central'], [scopes: [other: [defaults: 'defaults/input.yaml']]])

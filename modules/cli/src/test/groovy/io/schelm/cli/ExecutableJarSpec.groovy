@@ -116,10 +116,13 @@ scopes:
         publication.bytes == previous
     }
 
+    @Tag('documentary')
+    @Issue('https://github.com/schelm-io/schelm/issues/147')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#grouping-deployments-with-scopes')
     def 'render and inspect admit selected defaults and service YAML before evaluation'() {
         given:
         File checkout = resolvedOrderCheckout { it }
-        def target = ['--checkout', checkout.absolutePath, '--deployment', 'acme-order']
+        def target = ['--checkout', checkout.absolutePath, '--deployment', 'acme-order', '-e', 'test']
         def render = ['render', '--output', 'published'] + target
         def inspect = ['ops', 'inspect', '--format', 'json'] + target
         assert invoke(checkout, render).exitCode == 0
@@ -139,7 +142,7 @@ scopes:
         new File(checkout, 'fulfillment.yaml').text = '{}\n'
         new File(checkout, 'orders.yml').text = '{}\n'
         new File(checkout, 'unrelated.yaml').text = 'broken: ['
-        new File(checkout, badSource).text = 'options: {format: private-canary, format: duplicate}\n'
+        new File(checkout, badSource).text = 'options: {format: json, format: text}\n'
 
         expect:
         [render, inspect].each { command ->
@@ -149,7 +152,7 @@ scopes:
             assert blocked.stderr.contains(declaration)
             assert blocked.stderr.contains(badSource)
             assert blocked.stderr.contains('duplicate key')
-            assert !blocked.stderr.contains('private-canary')
+            assert !blocked.stderr.contains('format: json')
             assert !blocked.stderr.contains('unrelated.yaml')
         }
         publication.bytes == previous
@@ -161,6 +164,9 @@ scopes:
         'models/application.acme-order-application.yaml' | 'models.application'
     }
 
+    @Tag('documentary')
+    @Issue('https://github.com/schelm-io/schelm/issues/147')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#grouping-deployments-with-scopes')
     def 'selection rejects defaults within the #area publication footprint before resolve'() {
         given:
         File checkout = resolvedOrderCheckout { it + '\n  output: published\n' }
@@ -197,6 +203,7 @@ scopes:
         'render'         | 'published/test'
         'render staging' | 'published/.test.schelm-staging'
         'render backup'  | 'published/.test.schelm-backup'
+        'render base'    | 'published'
         'schemas'        | 'schemas/test/deployments/acme-order'
         'ops schemas'    | 'ops-schemas/test/deployments/acme-order'
         source = "${destination}/defaults.yaml"
