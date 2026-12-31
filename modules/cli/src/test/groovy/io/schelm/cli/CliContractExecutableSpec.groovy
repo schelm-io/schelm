@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli
 
+import spock.lang.Issue
+import spock.lang.Requires
+import spock.lang.See
 import spock.lang.Shared
 import spock.lang.Specification
+import spock.lang.Tag
 import spock.lang.TempDir
 
 import java.nio.file.Files
@@ -101,8 +105,8 @@ class CliContractExecutableSpec extends Specification {
         result.out.contains('-e, --environment=<environment>')
         result.out.contains("Select a stage, or assert agreement with the repository's activeStage.")
         result.out.contains('-o, --output=<output>')
-        result.out.contains("Override the deployment's output directory.")
-        result.out.replaceAll(/\s+/, ' ').contains('one YAML artifact on stdout.')
+        result.out.replaceAll(/\s+/, ' ').contains(
+                "Output directory overriding render.output. Use '-' to force stdout. With neither setting, emit one YAML artifact on stdout.")
         result.out.contains('Diagnostics' + System.lineSeparator() + 'Shared diagnostic inputs')
         result.out.indexOf('Diagnostics') < result.out.indexOf('--stacktrace')
         result.out.count('--stacktrace') == 1
@@ -118,7 +122,6 @@ class CliContractExecutableSpec extends Specification {
         then:
         result.code == 0
         result.out.empty
-        // Real backend selection includes validator startup, before Model construction.
         quiet ? !result.err.contains('Verified Package products') : result.err.contains('Verified Package products')
         (result.err =~ /(?m)^DEBUG .+ProcessLogging - Starting selected operation$/).find() == (detail != null)
         (result.err =~ /(?m)^TRACE .+ProcessLogging - Invocation model validated$/).find() == (detail == 'trace')
@@ -242,6 +245,104 @@ class CliContractExecutableSpec extends Specification {
         result.bytes == result.out.getBytes(java.nio.charset.StandardCharsets.UTF_8)
     }
 
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#render-output')
+    @Issue('https://github.com/schelm-io/schelm/issues/152')
+    def 'configured directory reports publication and explicit dash selects exact stdout at #flags'() {
+        given:
+        File descriptor = new File(checkout, 'schelm.yaml')
+        String original = descriptor.getText('UTF-8')
+        descriptor.setText(original + '  output: published-status\n', 'UTF-8')
+        File base = new File(checkout, 'published-status')
+        File directory = new File(base, 'test')
+        List<String> render = flags + ['render', checkout.name, '-e', 'test']
+
+        when:
+        def published = invoke(render)
+
+        then:
+        published.code == 0
+        published.out.empty
+        base.list().toList() == ['test']
+        directory.list().toList() == ['application.yaml']
+        if (flags == ['-q']) assert published.err.empty
+        else {
+            def progress = published.err.readLines().findAll { it.contains('Rendering deployment ') || it.contains('Published ') }
+            assert progress.size() == 2
+            assert progress[0].endsWith('Rendering deployment acme-worker, stage test')
+            assert progress[1].endsWith("Published 1 artifact to ${directory.toPath().toRealPath()}")
+        }
+
+        when:
+        byte[] expected = new File(directory, 'application.yaml').bytes
+        File retained = new File(directory, 'retained.txt')
+        retained.text = 'configured output stays intact'
+        def stdout = invoke(render + option)
+
+        then:
+        stdout.code == 0
+        stdout.bytes == expected
+        !stdout.err.contains('Rendering deployment ')
+        !stdout.err.contains('Published ')
+        if (flags == ['-q']) assert stdout.err.empty
+        retained.text == 'configured output stays intact'
+        !new File(cwd, '-').exists()
+        !new File(checkout, '-').exists()
+
+        cleanup:
+        descriptor.setText(original, 'UTF-8')
+        base.deleteDir()
+
+        where:
+        flags  | option
+        []     | ['--output', '-']
+        ['-v'] | ['-o', '-']
+        ['-q'] | ['--output=-']
+    }
+
+    def 'an explicit output directory replaces the configured selection without appending a stage'() {
+        given:
+        File descriptor = new File(checkout, 'schelm.yaml')
+        String original = descriptor.getText('UTF-8')
+        descriptor.setText(original + '  output: configured-output\n', 'UTF-8')
+        File override = new File(cwd, 'explicit-output')
+
+        when:
+        def result = invoke(['render', checkout.name, '-e', 'test', '-o', override.name])
+
+        then:
+        result.code == 0
+        result.out.empty
+        override.list().toList() == ['application.yaml']
+        result.err.readLines().contains("INFO Published 1 artifact to ${override.toPath().toRealPath()}".toString())
+        !new File(checkout, 'configured-output').exists()
+
+        cleanup:
+        descriptor.setText(original, 'UTF-8')
+        override.deleteDir()
+    }
+
+    @Requires({ os.linux || os.macOs })
+    def 'publication displays a single status line for a path containing line separators'() {
+        given:
+        File directory = new File(cwd, 'rendered\non\u2028disk\u2029here')
+        def display = cwd.toPath().toRealPath().resolve('rendered?on?disk?here')
+
+        when:
+        def result = invoke(['render', checkout.name, '-e', 'test', '-o', directory.name])
+
+        then:
+        result.code == 0
+        result.out.empty
+        new File(directory, 'application.yaml').text.startsWith('---\n')
+        result.err.readLines() == [
+                'INFO Rendering deployment acme-worker, stage test',
+                "INFO Published 1 artifact to $display".toString()]
+
+        cleanup:
+        directory.deleteDir()
+    }
+
     def 'process promotion failure is OS 20 with old backup retained and destination absent'() {
         given:
         File directory = new File(cwd, 'promotion failure')
@@ -259,6 +360,7 @@ class CliContractExecutableSpec extends Specification {
         result.code == 20
         result.out.empty
         result.err.contains('destination may be absent')
+        !result.err.contains('Published ')
         !result.err.contains('injected rename step 2')
         !result.err.contains('SECRET_PUBLICATION_SENTINEL')
         !directory.exists()
@@ -281,6 +383,7 @@ class CliContractExecutableSpec extends Specification {
         result.code == 21
         result.out.empty
         result.err.contains('new destination is complete; backup remains')
+        !result.err.contains('Published ')
         !result.err.contains('SECRET_PUBLICATION_SENTINEL')
         new File(directory, 'application.yaml').text.startsWith('---\n')
         !new File(directory, 'old.txt').exists()
@@ -303,6 +406,12 @@ java.util.logging.Logger.getLogger('example.package.inputs').info('JUL input val
 java.util.logging.Logger.getLogger('example.package.inputs').severe('JUL observable error event')
 org.slf4j.LoggerFactory.getLogger('example.package.inputs').debug('Selected {} render targets', 42)
 org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer context prepared', new IllegalStateException('SECRET_THROWABLE_SENTINEL'))
+org.slf4j.LoggerFactory.getLogger('org.hibernate.validator.probe').info('VALIDATOR_INTERNAL_INFO')
+org.slf4j.LoggerFactory.getLogger('org.hibernate.validator.probe').debug('VALIDATOR_INTERNAL_DEBUG')
+org.slf4j.LoggerFactory.getLogger('org.hibernate.validator.probe').trace('VALIDATOR_INTERNAL_TRACE')
+org.slf4j.LoggerFactory.getLogger('org.hibernate.validator.probe').warn('Validator warning retained')
+org.slf4j.LoggerFactory.getLogger('org.jboss.logging').debug('PROVIDER_BOOTSTRAP_DEBUG')
+org.slf4j.LoggerFactory.getLogger('org.jboss.logging').error('Provider error retained')
 """ + original, 'UTF-8')
 
         when:
@@ -315,11 +424,17 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
         result.out.startsWith('---\n')
         !result.out.contains('JUL input')
         !result.err.contains('SECRET_THROWABLE_SENTINEL')
+        !result.err.contains('HV000001')
+        !result.err.contains('VALIDATOR_INTERNAL_')
+        !result.err.contains('Logging Provider:')
+        !result.err.contains('PROVIDER_BOOTSTRAP_DEBUG')
+        result.err.contains('Validator warning retained') == (flags != ['-q'])
+        result.err.count('Provider error retained') == 1
         result.err.contains('JUL input validation completed') == (flags != ['-q'])
         result.err.contains('Selected 42 render targets') == (flags in [['-v'], ['-vv']])
         result.err.contains('Renderer context prepared') == (flags == ['-vv'])
         result.err.count('JUL observable error event') == 1
-        if (flags == ['-q']) assert result.err == 'ERROR JUL observable error event\n'
+        if (flags == ['-q']) assert result.err.readLines() == ['ERROR JUL observable error event', 'ERROR Provider error retained']
         if (flags in [['-v'], ['-vv']]) {
             assert (result.err =~ /(?m)^INFO example.package.inputs - JUL input validation completed$/).find()
             assert (result.err =~ /(?m)^ERROR example.package.inputs - JUL observable error event$/).find()
@@ -327,8 +442,6 @@ org.slf4j.LoggerFactory.getLogger('example.package.inputs').trace('Renderer cont
         } else if (flags.empty) {
             assert result.err.contains('INFO JUL input validation completed\n')
             assert !result.err.contains('example.package.inputs')
-            assert result.err.contains('HV000001: Hibernate Validator ' + System.getProperty('schelm.cli.validator.version'))
-            assert !result.err.contains("Hibernate Validator ${System.getProperty('schelm.cli.version')}")
         }
         (result.err =~ /(?m)^TRACE .+RenderRuntime - Selected application Model completed$/).find() == (flags == ['-vv'])
 

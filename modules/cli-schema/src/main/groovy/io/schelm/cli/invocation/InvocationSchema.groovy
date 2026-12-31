@@ -138,7 +138,7 @@ class SchemasInvocation extends TargetOperation {}
 @DSL
 @CliPolicy(shortAliases = CliSetting.ENABLED)
 class RenderInvocation extends TargetOperation {
-    /** Override the deployment's output directory. With no destination, emit one YAML artifact on stdout. */
+    /** Output directory overriding render.output. Use '-' to force stdout. With neither setting, emit one YAML artifact on stdout. */
     @Validate({ it == null || !it.isBlank() })
     String output
 }

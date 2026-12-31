@@ -3,6 +3,9 @@ package io.schelm.cli;
 
 import io.schelm.artifact.ArtifactPublisher;
 import io.schelm.artifact.ArtifactSnapshot;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -16,16 +19,37 @@ import java.util.function.Supplier;
 
 /** Completed-invocation output policy; Package rendering must finish before publication starts. */
 public final class RenderOutputPolicy {
+    private static final Logger LOG = LoggerFactory.getLogger(RenderOutputPolicy.class);
+
     public RenderOutputPolicy() { this(ArtifactPublisher::new); }
     @FunctionalInterface interface PublisherFactory { ArtifactPublisher open(Path directory) throws IOException; }
     private final PublisherFactory publishers;
+    private final boolean reportStatus;
     // Package-private fault seam; production always uses the existing publisher.
-    RenderOutputPolicy(PublisherFactory publishers) { this.publishers = publishers; }
+    RenderOutputPolicy(PublisherFactory publishers) { this(publishers, true); }
+
+    private RenderOutputPolicy(PublisherFactory publishers, boolean reportStatus) {
+        this.publishers = publishers;
+        this.reportStatus = reportStatus;
+    }
+
+    /** Returns an invocation's quiet policy with the same publisher factory. */
+    public RenderOutputPolicy withoutStatus() {
+        return new RenderOutputPolicy(publishers, false);
+    }
+
+    void reportSelection(String deployment, String stage) {
+        if (reportStatus) LOG.info("Rendering deployment {}, stage {}", deployment, stage);
+    }
 
     public void execute(File checkout, String environment, String output, PrintWriter out,
                         BiFunction<File, String, ArtifactSnapshot> renderer) throws IOException {
-        publish(checkout.toPath(), output == null ? null : Path.of(output), List.of(), out,
+        publish(checkout.toPath(), output == null || selectsStdout(output) ? null : Path.of(output), List.of(), out,
                 () -> renderer.apply(checkout, environment));
+    }
+
+    static boolean selectsStdout(String output) {
+        return "-".equals(output);
     }
 
     void publish(Path checkout, Path output, List<Path> protectedInputs, PrintWriter out,
@@ -44,6 +68,11 @@ public final class RenderOutputPolicy {
             else publisher.publish(snapshot, List.of());
         } catch (ArtifactPublisher.FatalPublicationException failure) { throw failure; }
         catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT, failure); }
+        if (output != null && reportStatus) {
+            int count = snapshot.artifacts().size();
+            String displayedDestination = publisher.destination().toString().replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", "?");
+            LOG.info("Published {} {} to {}", count, count == 1 ? "artifact" : "artifacts", displayedDestination);
+        }
     }
 
     static void protectPaths(Path checkout, Path output, List<Path> protectedInputs) throws IOException {

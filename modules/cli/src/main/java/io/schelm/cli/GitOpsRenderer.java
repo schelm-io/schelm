@@ -103,6 +103,7 @@ public final class GitOpsRenderer {
         var input = CheckoutRepository.select(request, false);
         Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
             if (output == null) return input.configuredOutput();
+            if (RenderOutputPolicy.selectsStdout(output)) return null;
             if (output.isBlank()) throw new CheckoutProblem("An explicit output path must not be blank");
             return input.repository().paths.invocationPath(request.cwd().resolve(output).normalize());
         });
@@ -112,6 +113,8 @@ public final class GitOpsRenderer {
             input.protectPublication(destination, exclusions);
             return exclusions;
         });
+        if (destination != null)
+            publisher.reportSelection(input.deployment().getDeploymentId(), input.stageName());
         if (destination != null && output == null && Files.notExists(destination.getParent())) {
             // A cold declared destination has no publisher state to prepare before rendering.
             // Avoid leaving a new stage directory after a failed render.
