@@ -367,6 +367,7 @@ jobs:
       SNAPSHOT_SHA256: ${{ needs.check.outputs.snapshot }}
     steps:
       - name: Require the successful producer and both consumers
+        working-directory: .
         env:
           PRODUCT_RESULT: ${{ needs.check.result }}
           TAIL_RESULT: ${{ needs.tails.result }}
