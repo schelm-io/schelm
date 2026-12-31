@@ -168,7 +168,7 @@ class RepositorySelectionSpec extends Specification {
         Files.writeString(prior, 'reviewed output')
         Path input = root.resolve('workloads/orders/output/billing-input.yaml')
         def before = Files.readString(input)
-        def request = new GitOpsTarget(temp, root.toString(), null, 'orders', null, 'test')
+        def request = new GitOpsTarget(temp, root.toString(), null, 'orders', null, null, 'test')
 
         when:
         GitOpsRenderer.renderTo(request, 'checkout/workloads/orders/output', new PrintWriter(new StringWriter()),
@@ -195,7 +195,7 @@ class RepositorySelectionSpec extends Specification {
             operationsProjects: [central: [project: 'ops.schelm.yaml']],
             stages: [test: [production: false]]
         ])
-        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+        def request = new GitOpsTarget(root, null, null, 'orders', null, null, 'test')
 
         when:
         GitOpsRenderer.renderTo(request, destination, new PrintWriter(new StringWriter()), new RenderOutputPolicy())
@@ -218,7 +218,7 @@ class RepositorySelectionSpec extends Specification {
         Path prior = root.resolve('workloads/billing/legacy/test/application.yaml')
         Files.createDirectories(prior.parent)
         Files.writeString(prior, 'reviewed billing output')
-        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+        def request = new GitOpsTarget(root, null, null, 'orders', null, null, 'test')
 
         when:
         GitOpsRenderer.renderTo(request, null, new PrintWriter(new StringWriter()), new RenderOutputPolicy())
@@ -235,7 +235,7 @@ class RepositorySelectionSpec extends Specification {
         Path marker = root.resolve("workloads/orders/${directory}/nested/.git")
         Files.createDirectories(marker.parent)
         Files.writeString(marker, 'gitdir: /test/fixture/worktrees/nested')
-        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+        def request = new GitOpsTarget(root, null, null, 'orders', null, null, 'test')
 
         when:
         GitOpsRenderer.renderTo(request, 'workloads/orders/output', new PrintWriter(new StringWriter()),
@@ -254,7 +254,7 @@ class RepositorySelectionSpec extends Specification {
     def 'the callable host rejects an explicitly blank path'() {
         given:
         catalog(['orders'], ['central'])
-        def request = new GitOpsTarget(temp, root.toString(), null, 'orders', null, 'test')
+        def request = new GitOpsTarget(temp, root.toString(), null, 'orders', null, null, 'test')
 
         when:
         select(checkout: ' ')
@@ -362,7 +362,7 @@ class RepositorySelectionSpec extends Specification {
         given:
         mixed(grant, context, repositoryAssignment, stageClaims)
         deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: changes]])
-        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+        def request = new GitOpsTarget(root, null, null, 'orders', null, null, 'test')
 
         when:
         GitOpsRenderer.resolve(request, null)
@@ -495,7 +495,7 @@ class RepositorySelectionSpec extends Specification {
         deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: [
                 fragments: [[path: input, key: 'reviewed']]
         ]]])
-        def request = new GitOpsTarget(root, null, null, 'orders', null, 'test')
+        def request = new GitOpsTarget(root, null, null, 'orders', null, null, 'test')
 
         when:
         GitOpsRenderer.renderTo(request, 'workloads/orders/ops-inputs', new PrintWriter(new StringWriter()),
@@ -844,7 +844,7 @@ deployments:
         Path lock = root.resolve('locks/test/operations/central.lock')
         Path layer = Files.createLink(root.resolve('linked.yaml'), lock)
         byte[] previous = Files.readAllBytes(lock)
-        def request = new GitOpsTarget(root, null, null, null, 'central', 'test')
+        def request = new GitOpsTarget(root, null, null, null, 'central', null, 'test')
 
         when:
         GitOpsRenderer.resolve(request, null, true)
@@ -886,7 +886,8 @@ deployments:
 
     private CheckoutSelection select(Map options = [:], boolean allowOperations = true) {
         CheckoutRepository.select(new GitOpsTarget(options.cwd ?: root, options.checkout, options.target,
-                options.deployment, options.operations, options.stage), allowOperations)
+                options.deployment, options.operations, null, options.stage),
+                allowOperations ? CheckoutRepository.Command.RESOLVE : CheckoutRepository.Command.SCHEMAS).selected()
     }
 
     private void catalog(List<String> deployments, List<String> operations, Map extra = [:]) {

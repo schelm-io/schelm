@@ -84,6 +84,11 @@ abstract class CheckoutOperation extends Operation {
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
     String operations
 
+    /** Select a release registered in schelm-repo.yaml for resolve. */
+    @CliSyntax(options = ['--release'])
+    @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
+    String release
+
     /** Select a stage, or assert agreement with the repository's activeStage. */
     @CliSyntax(options = ['-e', '--environment'])
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
@@ -93,8 +98,8 @@ abstract class CheckoutOperation extends Operation {
 
     @Validate
     void oneTarget() {
-        assert [getTarget(), deployment, operations].count { it != null } <= 1:
-            'Select one positional target, --deployment or --operations'
+        assert [getTarget(), deployment, operations, release].count { it != null } <= 1:
+            'Select one positional target, --deployment, --operations or --release'
     }
 }
 

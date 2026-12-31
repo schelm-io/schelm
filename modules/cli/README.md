@@ -150,6 +150,7 @@ uses `deployments: {}`.
 | --- | --- |
 | `[TARGET]` | Select a registered descriptor, Operations project or containing directory. The checkout root supplies context and uses the default selection rules. |
 | `--deployment NAME` or `--operations NAME` | Select by catalog key. Use `--checkout DIR` to supply a root from outside the checkout. |
+| `--release NAME` | Select a registered local release for `resolve`. |
 | No target | Use `defaultDeployment` or the sole deployment. Multiple deployments need a selection. With zero deployments, `resolve` and intrinsic `ops` commands can select the sole Operations context. |
 | `-e STAGE` | Select a stage listed in the repository and supported by the Operations project. Confirm `activeStage` if set. If both are absent, use the sole eligible stage. |
 
@@ -168,6 +169,108 @@ through filesystem aliases.
 
 For Application-owned Facts or role assignments, see
 [granting Application Operations changes](../../docs/contracts/independent-operations.md#granting-application-operations-changes).
+
+### Selecting a local release
+
+The Records checkout registers API and Sync in one release. Preview is a
+separate deployment and selects its own finished Application Package.
+
+```yaml
+# schelm-repo.yaml
+stages:
+  test: {production: false}
+  prod: {production: true}
+activeStage: test
+defaultDeployment: records-api
+deployments:
+  records-api: {descriptor: workloads/api/deployment.yaml, operationsContext: platform}
+  records-sync: {descriptor: workloads/sync/deployment.yaml, operationsContext: platform}
+  records-preview: {descriptor: workloads/preview/deployment.yaml, operationsContext: platform}
+operationsProjects:
+  platform: {project: ops/project.yaml, profile: default}
+releases:
+  records:
+    selection: releases/records.yaml
+    members: [records-api, records-sync]
+```
+
+```yaml
+# releases/records.yaml
+version: '2.7.4'
+repository: https://packages.example.invalid/releases/
+members:
+  records-api: {id: records-api, module: 'example.records:api'}
+  records-sync: {id: records-sync, module: 'example.records:sync'}
+```
+
+```yaml
+# workloads/api/deployment.yaml
+deploymentId: records-api
+models: {application: workloads/api/application.yaml}
+render: {defaultNamespace: records}
+```
+
+```yaml
+# workloads/sync/deployment.yaml
+deploymentId: records-sync
+models: {application: workloads/sync/application.yaml}
+render: {defaultNamespace: records}
+```
+
+```yaml
+# workloads/preview/deployment.yaml
+deploymentId: records-preview
+applicationPackage: {id: records-api, version: '2.7.3', location: artifacts/api-2.7.3.zip}
+models: {application: workloads/preview/application.yaml}
+render: {defaultNamespace: records-preview, output: published/records-preview}
+```
+
+```yaml
+# ops/project.yaml
+operatorProfiles:
+  default:
+    package:
+      id: records-platform
+      version: '1.6.0'
+      location: https://packages.example.invalid/operator/records-platform-1.6.0.zip
+stages:
+  test: {environment: ops/test.yaml}
+  prod: {environment: ops/prod.yaml}
+```
+
+The catalog owns the exact nonempty set. Each member is a registered deployment
+and belongs to one release at most. A release can span scopes. Its selection
+file must list exactly the catalog members, each with a Package ID and either
+`module` or `location`. The shortcut expands API to
+`maven:example.records:api:2.7.4`, using the release's repository. An explicit
+Maven coordinate uses the same repository and must agree with the release
+version. Locations also accept checkout-relative ZIP paths and absolute
+`file:`, HTTP and HTTPS URLs.
+
+Members declare YAML Application sources. The group preflight checks the
+declared source kind for every member without opening their Models. Keep the
+Application Package selection in the release file and omit per-member
+`render.output` and independent Application locks.
+
+This slice implements release selection and preflight. Grouped resolve,
+schema export and inspection stop before Package acquisition until group
+admission is available in [#148](https://github.com/schelm-io/schelm/issues/148).
+
+| Command | Selection |
+| --- | --- |
+| `schelm resolve --release records -e test` | Selects both members at Test and their shared Operator context. The group pin path is `locks/test/releases/records.lock` and the Operator pin path is `locks/test/operations/platform.lock`. |
+| `schelm resolve` or `schelm resolve releases/records.yaml` | Asks for `resolve --release records`. |
+| `schelm schemas workloads/api/deployment.yaml` | Selects API for export to `schemas/test/deployments/records-api/` after both pairs are admitted. |
+| `schelm ops inspect --deployment records-sync` | Selects Sync for inspection after both pairs are admitted. |
+| `schelm ops validate` | Uses the default API deployment's Operations plan with the Operator only. |
+| `schelm ops schemas --operations platform` | Selects the Platform context alone. |
+| `schelm resolve --deployment records-preview` | Selects Preview's independent pair at Application version `2.7.3`. |
+
+Group selection uses one stage supported by every member's Operations context.
+The checkout's default and sole-deployment rules still select a deployment.
+Grouped rendering, including `--output -`, is tracked in [#149](https://github.com/schelm-io/schelm/issues/149).
+See the executable example “Records selects a release explicitly and keeps
+member and Operations scopes” in [ReleaseSelectionSpec](src/test/groovy/io/schelm/cli/ReleaseSelectionSpec.groovy).
 
 ### Grouping deployments with scopes
 
