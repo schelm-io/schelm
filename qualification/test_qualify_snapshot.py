@@ -109,6 +109,25 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             snapshot.restore(self.args, self.roots('missing'), self.identity)
 
+    def test_requires_both_original_standard_application_archives(self):
+        examples = 'examples/standard-applications'
+        paths = {
+            f'{examples}/{name}/build/distributions/{name}-package-0.1.0-SNAPSHOT.zip'
+            for name in ('api-service', 'sync-service')
+        }
+        manifest = json.loads(self.args.manifest.read_text())
+        self.assertTrue({f'engine/{path}' for path in paths} <= manifest['files'].keys())
+        for path in sorted(paths):
+            with self.subTest(path=path):
+                artifact = self.source['engine'] / path
+                contents = artifact.read_bytes()
+                artifact.unlink()
+                try:
+                    with self.assertRaisesRegex(ValueError, 'Missing product stage file'):
+                        snapshot.validate_products(self.source, self.version)
+                finally:
+                    artifact.write_bytes(contents)
+
     def test_rejects_source_or_version_mismatch(self):
         with self.assertRaisesRegex(ValueError, 'source, ref or event mismatch'):
             snapshot.restore(self.args, self.roots('wrong-source'), {**self.identity, 'event': {}})

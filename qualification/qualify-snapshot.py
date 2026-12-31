@@ -21,6 +21,8 @@ FIXTURES = (
     'examples/keycloak/keycloak-package/build/distributions/keycloak-package-0.1.0-SNAPSHOT.zip',
     'examples/keycloak/keycloak-operator-package/build/distributions/keycloak-operator-package-0.1.0-SNAPSHOT.zip',
     'examples/reference-operator/build/distributions/ops-package-0.1.0-SNAPSHOT.zip',
+    'examples/standard-applications/api-service/build/distributions/api-service-package-0.1.0-SNAPSHOT.zip',
+    'examples/standard-applications/sync-service/build/distributions/sync-service-package-0.1.0-SNAPSHOT.zip',
     'integration/fixtures/kafka-access/application-package/build/distributions/neutral-source-package-0.1.0-SNAPSHOT.zip',
 )
 VERSION = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9.+-]*')
