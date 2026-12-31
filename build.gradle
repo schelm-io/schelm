@@ -9,7 +9,7 @@ plugins {
     id 'com.gradleup.shadow' version '9.6.1' apply false
 }
 
-// KlumAST RC.1 wires source mirrors and configured JSON schemas into root prepareIde.
+// KlumAST wires source mirrors and configured JSON schemas into root prepareIde.
 
 subprojects {
     group = 'io.schelm'

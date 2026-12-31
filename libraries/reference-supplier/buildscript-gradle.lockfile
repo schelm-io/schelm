@@ -3,8 +3,8 @@
 # This file is expected to be part of source control.
 # To regenerate this file, run: ./gradlew dependencies --write-locks
 com.blackbuild.annodocimal:anno-docimal-gradle-plugin:1.0.2=classpath
-com.blackbuild.convention.groovy:com.blackbuild.convention.groovy.gradle.plugin:4.3.0-rc.1=classpath
-com.blackbuild.klum.ast:klum-ast-gdsl-metadata:4.3.0-rc.1=classpath
-com.blackbuild.klum.ast:klum-ast-gradle-plugin:4.3.0-rc.1=classpath
+com.blackbuild.convention.groovy:com.blackbuild.convention.groovy.gradle.plugin:4.3.0-rc.2=classpath
+com.blackbuild.klum.ast:klum-ast-gdsl-metadata:4.3.0-rc.2=classpath
+com.blackbuild.klum.ast:klum-ast-gradle-plugin:4.3.0-rc.2=classpath
 org.ow2.asm:asm:9.9.1=classpath
 empty=

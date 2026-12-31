@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 plugins {
-    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.2'
     id 'groovy'
     id 'application'
 }
@@ -10,7 +10,7 @@ groovyDependencies {
 }
 
 // Keep the qualified published Spock variant explicit for this build.
-// KlumAST RC.1 also maps Groovy 5.1 to the supported groovy-5.0 family.
+// KlumAST maps Groovy 5.1 to the supported groovy-5.0 family.
 dependencies { spock 'org.spockframework:spock-core:2.4-groovy-5.0' }
 
 java {
@@ -39,7 +39,7 @@ dependencies {
     testImplementation(testFixtures("io.schelm:schelm-reference-supplier:${schelmEngineVersion}"))
     testImplementation 'org.apache.groovy:groovy-yaml'
     testImplementation 'org.apache.groovy:groovy-json'
-    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-rc.1'
+    testCompileOnly 'com.blackbuild.klum.ast:klum-ast:4.3.0-rc.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
