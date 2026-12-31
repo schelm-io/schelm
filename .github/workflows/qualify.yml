@@ -6,49 +6,59 @@ on:
       sonar:
         type: boolean
         default: false
+      split-runners:
+        type: boolean
+        default: false
       sonar-stack:
         type: string
         default: ''
 
 jobs:
   check:
-    name: Build and test
+    name: ${{ inputs.split-runners && 'Shared product' || 'Build and test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    defaults:
+    env:
+      MANIFESTS_REVISION: ${{ vars.SCHELM_MANIFESTS_REVISION }}
+      MANIFESTS_REF: ${{ vars.SCHELM_MANIFESTS_QUALIFICATION_REF || 'refs/heads/main' }}
+    outputs:
+      manifests: ${{ env.MANIFESTS_REVISION }}
+      manifests-ref: ${{ env.MANIFESTS_REF }}
+      snapshot: ${{ steps.snapshot.outputs.sha256 }}
+    defaults: &engine-defaults
       run:
         working-directory: engine
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           path: engine
           fetch-depth: 0
 
-      - name: Require an exact manifests revision
-        env:
-          MANIFESTS_REVISION: ${{ vars.SCHELM_MANIFESTS_REVISION }}
+      - &require-manifests
+        name: Require an exact manifests revision
         run: '[[ "$MANIFESTS_REVISION" =~ ^[0-9a-f]{40}$ ]]'
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-manifests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: schelm-io/schelm-manifests
-          ref: ${{ vars.SCHELM_MANIFESTS_REVISION }}
+          ref: ${{ env.MANIFESTS_REVISION }}
           fetch-depth: 0
           path: manifests
           persist-credentials: false
 
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      - &java
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
           java-version: '21'
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - name: Admit exact Git version inputs
-        env:
-          MANIFESTS_REVISION: ${{ vars.SCHELM_MANIFESTS_REVISION }}
-          MANIFESTS_REF: ${{ vars.SCHELM_MANIFESTS_QUALIFICATION_REF || 'refs/heads/main' }}
+      - &admit
+        name: Admit exact Git version inputs
         run: |
           engine_branch=$(bash .github/scripts/takt-checkout-context.sh . "$GITHUB_SHA" "$GITHUB_REF")
           manifests_branch=$(bash .github/scripts/takt-checkout-context.sh "$GITHUB_WORKSPACE/manifests" \
@@ -60,26 +70,32 @@ jobs:
           printf 'GRADLE_OPTS=%s -Dorg.gradle.project.takt.version.ci=off\n' \
             "${GRADLE_OPTS:-}" >> "$GITHUB_ENV"
 
-      - name: Prepare pinned offline Keycloak contracts
+      - &kubeconform
+        name: Prepare pinned kubeconform
         shell: bash
         run: |
-          tools="${{ runner.temp }}/schelm-tools"
-          upstream="${{ runner.temp }}/keycloak-upstream"
-          mkdir -p "$tools" "$upstream"
+          tools="$RUNNER_TEMP/schelm-tools"
+          mkdir -p "$tools"
           cd "$tools"
           curl -fsSLO https://github.com/yannh/kubeconform/releases/download/v0.7.0/CHECKSUMS
           curl -fsSLO https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz
           grep 'kubeconform-linux-amd64.tar.gz' CHECKSUMS | sha256sum -c
           tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
           echo "$tools" >> "$GITHUB_PATH"
-          cd "$GITHUB_WORKSPACE/engine"
+
+      - name: Prepare pinned offline Keycloak contracts
+        shell: bash
+        run: |
+          upstream="$RUNNER_TEMP/keycloak-upstream"
+          mkdir -p "$upstream"
           while read -r _checksum file; do
             mkdir -p "$upstream/${file%%/*}"
             curl -fsSL "https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources/${file%%/*}/kubernetes/${file#*/}" \
               -o "$upstream/$file"
           done < examples/keycloak/upstream.sha256
 
-      - name: Prepare offline target-schema validator
+      - &validator
+        name: Prepare offline target-schema validator
         shell: bash
         run: |
           python3 -m venv "${{ runner.temp }}/schelm-target-validator"
@@ -91,28 +107,62 @@ jobs:
         id: functional
         env:
           ORG_GRADLE_PROJECT_schelmCoverage: 'true'
+          SPLIT: ${{ inputs.split-runners }}
         run: |
-          bash qualification/qualify.sh \
+          args=()
+          [[ "$SPLIT" != true ]] || args+=(--product-stage-only)
+          bash qualification/qualify.sh "${args[@]}" \
             "${{ runner.temp }}/schelm-regression" \
             "${{ runner.temp }}/keycloak-upstream" "$GITHUB_WORKSPACE/manifests"
 
-      - name: Report coverage from the engine test workers
+      - name: Pack the finished product
+        if: inputs.split-runners
+        id: snapshot
+        run: |
+          ./gradlew --stop
+          bash qualification/split-snapshot.sh pack
+
+      - name: Upload the admitted product
+        if: inputs.split-runners
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qualification-product
+          path: ${{ runner.temp }}/qualification-inputs/product.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - &coverage
+        name: Report coverage from the engine test workers
         id: coverage
-        continue-on-error: true
+        if: ${{ !inputs.split-runners || env.QUALIFICATION_JOIN == 'true' }}
+        continue-on-error: ${{ !inputs.split-runners }}
         shell: bash
+        env:
+          SPLIT: ${{ inputs.split-runners }}
         run: |
           evidence="$RUNNER_TEMP/schelm-regression"
-          /usr/bin/time -p ./gradlew --console=plain -PschelmCoverage=true \
-            "-Dmaven.repo.local=$evidence/maven-local" \
+          args=(--console=plain "-Dmaven.repo.local=$evidence/maven-local"
+                "-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH")
+          if [[ "$SPLIT" == true ]]; then
+            args+=(--max-workers=2)
+            test "$(./gradlew "${args[@]}" -q :printVersion)" = "$ORG_GRADLE_PROJECT_schelmEngineVersion"
+          fi
+          /usr/bin/time -p ./gradlew "${args[@]}" -PschelmCoverage=true \
             "-PschelmPluginCoverageData=$evidence/gradle-plugin" \
-            "-PschelmKlumCliCoverageData=$evidence/klum-cli-standalone.exec" \
-            "-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH" :engineCoverage
+            "-PschelmKlumCliCoverageData=$evidence/klum-cli-standalone.exec" :engineCoverage \
+            2>&1 | tee "$evidence/coverage-report.log"
+          if [[ "$SPLIT" == true ]] && grep -Ei 'Execution data for class .* does not match|Classes in bundle .* do not match' \
+              "$evidence/coverage-report.log"; then
+            exit 1
+          fi
           reports=(build/reports/jacoco/engineCoverage/*.xml)
           wc -c "${reports[@]}"
           mkdir "$evidence/engine-coverage"
           cp "${reports[@]}" "$evidence/engine-coverage/"
 
-      - name: Prepare the qualified tree for Sonar analysis
+      - &sonar-source
+        name: Prepare the qualified tree for Sonar analysis
         id: sonar-source
         if: >-
           inputs.sonar && steps.coverage.outcome == 'success'
@@ -140,7 +190,8 @@ jobs:
             echo "revision=$qualified" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Authenticate to SonarQube Cloud
+      - &sonar-auth
+        name: Authenticate to SonarQube Cloud
         id: sonar-auth
         if: steps.sonar-source.outputs.revision != ''
         continue-on-error: true
@@ -148,7 +199,8 @@ jobs:
         with:
           export-env: false
 
-      - name: Submit advisory SonarQube Cloud analysis
+      - &sonar-submit
+        name: Submit advisory SonarQube Cloud analysis
         if: steps.sonar-auth.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 10
@@ -177,11 +229,13 @@ jobs:
             "-Dsonar.scm.revision=$ANALYZED_REVISION" "${pr_args[@]}" \
             "-Dsonar.scanner.metadataFilePath=$evidence/sonar-report-task.txt" sonar
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - &upload-coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.coverage.outcome == 'success'
-        continue-on-error: true
+        continue-on-error: ${{ !inputs.split-runners }}
         with:
           name: engine-coverage
+          if-no-files-found: ${{ inputs.split-runners && 'error' || 'warn' }}
           path: |
             ${{ runner.temp }}/schelm-regression/engine-coverage/*.xml
             ${{ runner.temp }}/schelm-regression/source-revisions.txt
@@ -212,3 +266,159 @@ jobs:
             ${{ runner.temp }}/schelm-regression/kafka-access.log
             ${{ runner.temp }}/schelm-regression/source-revisions.txt
             ${{ runner.temp }}/schelm-regression/product-versions.txt
+
+  tails:
+    name: Qualification / ${{ matrix.lane }}
+    needs: check
+    if: inputs.split-runners
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [independentOperations, externalProducers]
+    defaults: *engine-defaults
+    env:
+      MANIFESTS_REVISION: ${{ needs.check.outputs.manifests }}
+      MANIFESTS_REF: ${{ needs.check.outputs.manifests-ref }}
+      SNAPSHOT_SHA256: ${{ needs.check.outputs.snapshot }}
+    steps:
+      - *checkout-engine
+      - *require-manifests
+      - *checkout-manifests
+      - *java
+      - *admit
+      - *kubeconform
+      - *validator
+
+      - &download-product
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qualification-product
+          path: ${{ runner.temp }}/qualification-inputs
+
+      - &restore-product
+        name: Verify and restore the original product and coverage inputs
+        run: bash qualification/split-snapshot.sh restore
+
+      - name: Run the original qualification lane
+        id: tail
+        shell: bash
+        env:
+          LANE: ${{ matrix.lane }}
+          ORG_GRADLE_PROJECT_schelmCoverage: 'true'
+        run: |
+          evidence="$RUNNER_TEMP/schelm-regression"
+          printf '%s\n' "$SNAPSHOT_SHA256" > "$evidence/snapshot-sha256.txt"
+          {
+            printf 'image=%s %s\n' "${ImageOS:-}" "${ImageVersion:-}"
+            java -version
+            lscpu | grep -E '^CPU\(s\):|^Model name:'
+          } 2>&1 | tee "$evidence/runner.txt"
+          export GRADLE_OPTS="${GRADLE_OPTS:-} -Dmaven.repo.local=$evidence/maven-local"
+          exec "$SCHELM_TARGETS_PYTHON" qualification/qualify-tails.py \
+            "$evidence" "$RUNNER_TEMP/keycloak-upstream" \
+            "$ORG_GRADLE_PROJECT_schelmEngineVersion" "$ORG_GRADLE_PROJECT_schelmManifestsVersion" \
+            "$evidence/jacocoagent.jar" --lane "$LANE"
+
+      - name: Record lane publications
+        if: ${{ !cancelled() && steps.tail.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/schelm-regression"
+          find maven-local -type f -exec sha256sum {} + | sort > lane-maven-sha256.txt
+
+      - name: Retain the original lane outcome and logs
+        if: always() && steps.tail.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qualification-tail-${{ matrix.lane }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/schelm-regression/qualification-tails.json
+            ${{ runner.temp }}/schelm-regression/snapshot-sha256.txt
+            ${{ runner.temp }}/schelm-regression/runner.txt
+            ${{ runner.temp }}/schelm-regression/lane-maven-sha256.txt
+            ${{ runner.temp }}/schelm-regression/independent-operations*.log
+            ${{ runner.temp }}/schelm-regression/independent-operations/commands.jsonl
+            ${{ runner.temp }}/schelm-regression/cli-groovy.txt
+            ${{ runner.temp }}/schelm-regression/gradle-plugin.log
+            ${{ runner.temp }}/schelm-regression/gradle-plugin/results.json
+            ${{ runner.temp }}/schelm-regression/gradle-plugin/plugin-coverage-*.exec
+            ${{ runner.temp }}/schelm-regression/author-testing.log
+            ${{ runner.temp }}/schelm-regression/checkout-inputs.log
+            ${{ runner.temp }}/schelm-regression/promotion.log
+            ${{ runner.temp }}/schelm-regression/keycloak.log
+            ${{ runner.temp }}/schelm-regression/kafka-access.log
+
+  join:
+    name: ${{ inputs.split-runners && 'Build and test' || 'Split qualification join' }}
+    needs: [check, tails]
+    if: ${{ inputs.split-runners && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults: *engine-defaults
+    env:
+      QUALIFICATION_JOIN: 'true'
+      MANIFESTS_REVISION: ${{ needs.check.outputs.manifests }}
+      MANIFESTS_REF: ${{ needs.check.outputs.manifests-ref }}
+      SNAPSHOT_SHA256: ${{ needs.check.outputs.snapshot }}
+    steps:
+      - name: Require the successful producer and both consumers
+        env:
+          PRODUCT_RESULT: ${{ needs.check.result }}
+          TAIL_RESULT: ${{ needs.tails.result }}
+        run: |
+          test "$PRODUCT_RESULT" = success
+          test "$TAIL_RESULT" = success
+
+      - *checkout-engine
+      - *require-manifests
+      - *checkout-manifests
+      - *java
+      - *admit
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: qualification-tail-*
+          path: ${{ runner.temp }}/qualification-tail-receipts
+
+      - name: Require both original lane receipts
+        shell: bash
+        run: |
+          for lane in independentOperations externalProducers; do
+            receipt="$RUNNER_TEMP/qualification-tail-receipts/qualification-tail-$lane"
+            test "$(cat "$receipt/snapshot-sha256.txt")" = "$SNAPSHOT_SHA256"
+            test -s "$receipt/lane-maven-sha256.txt"
+            jq -e --arg lane "$lane" '
+              .interruptedBy == null and (.lanes | keys == [$lane]) and
+              (.lanes[$lane] | .status == 0 and
+                (if $lane == "independentOperations" then .gradleStopStatus == 0 else true end) and
+                ([.phases[].log] ==
+                  (if $lane == "independentOperations" then ["independent-operations.log"]
+                   else ["cli-groovy.txt", "gradle-plugin.log", "author-testing.log", "checkout-inputs.log", "promotion.log", "keycloak.log", "kafka-access.log"] end)) and
+                all(.phases[]; .status == 0))
+            ' "$receipt/qualification-tails.json"
+          done
+
+      - *download-product
+      - *restore-product
+
+      - name: Restore coverage witnesses from the external lane
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/schelm-regression"
+          source="$RUNNER_TEMP/qualification-tail-receipts/qualification-tail-externalProducers/gradle-plugin"
+          mkdir "$evidence/gradle-plugin"
+          for probe in supplier application render-ide; do
+            test -s "$source/plugin-coverage-$probe.exec"
+            cp "$source/plugin-coverage-$probe.exec" "$evidence/gradle-plugin/"
+          done
+
+      - *coverage
+      - *sonar-source
+      - *sonar-auth
+      - *sonar-submit
+      - *upload-coverage
