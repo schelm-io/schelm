@@ -220,11 +220,14 @@ defaults and Application sources as YAML mappings. For example,
 `options: {format: json, format: text}` in a selected source causes both
 commands to return MODEL (5) with the source, declaration and parser position.
 Invalid YAML syntax also returns MODEL (5), including in the same Application
-file with no defaults selected. With defaults selected, a readable source in
-another format also returns MODEL (5). A missing or unreadable source returns
-INPUT (4). These failures leave stdout empty and preserve existing output.
+file with no defaults selected. A missing or unreadable source returns INPUT
+(4). These failures leave stdout empty and preserve existing output.
 See “render and inspect preserve the failure phase” in the
 [executable examples](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
+
+With defaults selected, a readable source in another format also returns
+MODEL (5). The [Operations inspection tests](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
+cover a Groovy Model with and without selected defaults.
 
 For well-formed YAML they report the selected sources and return INPUT (4)
 because scoped Application execution is unavailable. See

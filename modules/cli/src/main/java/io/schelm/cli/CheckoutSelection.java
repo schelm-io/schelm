@@ -11,7 +11,6 @@ import io.schelm.runtime.ModelRenderFailure;
 
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -139,18 +138,11 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             throw ModelRenderFailure.applicationModel(
                     new CheckoutProblem(selection + ": Scoped Application sources require .yaml or .yml"));
 
-        String text;
         try {
-            text = Files.readString(file.toPath());
-        } catch (CharacterCodingException failure) {
-            throw ModelRenderFailure.applicationModel(new CheckoutProblem(selection + ": invalid UTF-8", failure));
+            return new ScopedYaml(source, declaration, ModelFileLoader.readYaml(file.toPath(), source.toString()));
         } catch (IOException failure) {
             throw new OperationFailure(OperationFailure.Stage.MODEL_SOURCES,
                     new CheckoutProblem(declaration + " cannot read " + source, failure));
-        }
-
-        try {
-            return new ScopedYaml(source, declaration, ModelFileLoader.readYaml(text, source.toString()));
         } catch (StructuredInputProblem failure) {
             throw ModelRenderFailure.applicationModel(new CheckoutProblem(selection + ": " + failure.getMessage(), failure));
         } catch (RuntimeException | LinkageError | AssertionError failure) {

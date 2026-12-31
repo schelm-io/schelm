@@ -13,7 +13,9 @@ import com.fasterxml.jackson.core.io.IOContext;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
 import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.error.YAMLException;
 import org.yaml.snakeyaml.events.CollectionStartEvent;
+import org.yaml.snakeyaml.events.Event;
 import org.yaml.snakeyaml.events.NodeEvent;
 import org.yaml.snakeyaml.events.ScalarEvent;
 import org.yaml.snakeyaml.nodes.NodeId;
@@ -25,8 +27,10 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -46,11 +50,16 @@ final class StructuredFileReader {
     private StructuredFileReader() { }
 
     static Map<String, Object> read(File source, boolean json) {
-        // This method owns and closes the UTF-8 file Reader.
-        try (Reader input = Files.newBufferedReader(source.toPath(), StandardCharsets.UTF_8)) {
-            return read(input, source.getAbsolutePath(), json);
+        try {
+            return read(source.toPath(), source.getAbsolutePath(), json);
         } catch (IOException failure) {
             throw new IllegalArgumentException("Cannot read " + (json ? "JSON" : "YAML") + " input '" + safe(source.getAbsolutePath()) + "'");
+        }
+    }
+
+    static Map<String, Object> read(Path source, String sourceName, boolean json) throws IOException {
+        try (Reader input = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
+            return read(input, java.util.Objects.requireNonNull(sourceName, "source name"), json);
         }
     }
 
@@ -63,7 +72,7 @@ final class StructuredFileReader {
         }
     }
 
-    private static Map<String, Object> read(Reader input, String source, boolean json) {
+    private static Map<String, Object> read(Reader input, String source, boolean json) throws IOException {
         String format = json ? "JSON" : "YAML";
         try (JsonParser parser = (json ? JSON : YAML).createParser(input)) {
             try {
@@ -81,8 +90,6 @@ final class StructuredFileReader {
                 // Keep location/context, but never expose their message or retain that unsafe cause.
                 throw invalid(source, parser, "invalid " + format + " syntax, duplicate key or numeric value");
             }
-        } catch (IOException failure) {
-            throw new IllegalArgumentException("Cannot read " + format + " input '" + safe(source) + "'");
         }
     }
 
@@ -161,6 +168,17 @@ final class StructuredFileReader {
 
         ModelParser(IOContext context, int features, int yamlFeatures, LoaderOptions options, ObjectCodec codec, Reader input) {
             super(context, features, yamlFeatures, options, codec, input);
+        }
+
+        @Override
+        protected Event getEvent() throws IOException {
+            try {
+                return super.getEvent();
+            } catch (YAMLException failure) {
+                // SnakeYAML wraps Reader failures. Preserve source access before Jackson turns it into syntax advice.
+                if (failure.getCause() instanceof IOException io && !(io instanceof CharacterCodingException)) throw io;
+                throw failure;
+            }
         }
 
         void checkConstruct(String source, JsonToken token) {
