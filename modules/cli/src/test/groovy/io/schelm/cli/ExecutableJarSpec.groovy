@@ -2,6 +2,7 @@
 package io.schelm.cli
 
 import io.schelm.artifact.ArtifactPublisher
+import groovy.json.JsonSlurper
 import groovy.yaml.YamlSlurper
 import spock.lang.Issue
 import spock.lang.See
@@ -69,6 +70,7 @@ class ExecutableJarSpec extends Specification {
             '-e', 'test', '--format', 'json'])
         assert ordinary.exitCode == 0 : ordinary.stderr
         assert ordinaryInspection.exitCode == 0 : ordinaryInspection.stderr
+        def ordinaryReport = new JsonSlurper().parseText(ordinaryInspection.stdout)
 
         and:
         catalog.text = '''stages:
@@ -90,7 +92,9 @@ scopes:
         grouped.stdout == ordinary.stdout
         def inspected = invoke(checkout, ['ops', 'inspect', '--format', 'json'] + target)
         inspected.exitCode == 0
-        inspected.stdout == ordinaryInspection.stdout
+        def groupingReport = new JsonSlurper().parseText(inspected.stdout)
+        groupingReport.declaredSelection == ordinaryReport.declaredSelection
+        groupingReport.scope.application.defaultsMode == 'grouping-only'
         invoke(checkout, ['render', '--output', 'published'] + target).exitCode == 0
         def publication = new File(workingDirectory, 'published/application.yaml')
         byte[] previous = publication.bytes
@@ -109,7 +113,11 @@ scopes:
         invoke(checkout, ['render', '--output', 'published'] + target).exitCode == 0
         def scopedInspection = invoke(checkout, ['ops', 'inspect', '--format', 'json'] + target)
         scopedInspection.exitCode == 0
-        scopedInspection.stdout == ordinaryInspection.stdout
+        def scopedReport = new JsonSlurper().parseText(scopedInspection.stdout)
+        scopedReport.declaredSelection == ordinaryReport.declaredSelection
+        scopedReport.scope.application.defaultsMode == 'active'
+        scopedReport.scope.application.scopeLineage == [
+            [id: 'fulfillment', defaultsFile: 'defaults/fulfillment.yaml'], [id: 'orders', defaultsFile: null]]
         publication.bytes == previous
     }
 

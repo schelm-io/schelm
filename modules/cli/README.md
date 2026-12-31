@@ -199,6 +199,10 @@ defaults file, so the existing YAML or Groovy Application Model completes
 as usual. The rendered YAML and inspection assessment are identical to the
 same deployment without membership. Scopes may have separate roots, and
 deployments may omit membership. Only the catalogue defines these relationships.
+The text report shows `Application scope  grouping-only · fulfillment → orders`.
+JSON reports the same selection in `scope.application`. Its `defaultsMode` is
+`unscoped`, `grouping-only` or `active`, and `scopeLineage` lists the scope IDs
+from broad to narrow with each checkout-relative `defaultsFile` or `null`.
 
 A scope can declare a checkout-relative file with
 `fulfillment: {defaults: defaults/fulfillment.yaml}`. The file must exist
@@ -266,6 +270,15 @@ the root of the defaults file.
 
 This reservation check reads the RC.2 generated-only Builder contract. A
 change to the KlumAST dependency requires qualifying that contract again.
+
+#### Editor support for scoped defaults
+
+`schelm schemas` preserves the original complete Model schema for the service
+YAML. For a deployment with selected defaults it reports that Template schemas
+and a partial service view are unavailable. A required field supplied at
+runtime by a defaults recipe may still appear as missing in the editor.
+See “warn about scoped editor limits while preserving original schema export”
+in the [executable schema export example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy).
 
 ### Package pins and stage policy
 

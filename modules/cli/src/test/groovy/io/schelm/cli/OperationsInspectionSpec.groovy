@@ -2,6 +2,11 @@
 package io.schelm.cli
 
 import groovy.json.JsonSlurper
+import groovyjarjarasm.asm.AnnotationVisitor
+import groovyjarjarasm.asm.ClassReader
+import groovyjarjarasm.asm.ClassVisitor
+import groovyjarjarasm.asm.ClassWriter
+import groovyjarjarasm.asm.Opcodes
 import io.schelm.api.ModelFileLoader
 import io.schelm.cli.invocation.OpsInvocation
 import io.schelm.runtime.OperationsInspection
@@ -71,6 +76,8 @@ class OperationsInspectionSpec extends Specification {
         report.scope.descriptor == 'schelm.yaml'
         report.scope.policySource == 'schelm-repo.yaml'
         report.scope.application.modelFile == APPLICATION
+        report.scope.application.defaultsMode == 'unscoped'
+        report.scope.application.scopeLineage == []
         report.scope.operator.projectSource == PROJECT
         report.scope.operator.environmentFile == ENVIRONMENT
         report.scope.stage == 'test'
@@ -130,6 +137,7 @@ class OperationsInspectionSpec extends Specification {
         logger.addHandler(trace)
         def original = invoke('ops', 'inspect', '--format', 'json')
         assert original.status == 0 : original.err
+        def originalReport = jsonObject(original)
         assert events.count('application') == 1
         events.clear()
 
@@ -143,8 +151,13 @@ class OperationsInspectionSpec extends Specification {
         expect:
         def inspected = invoke('ops', 'inspect', '--format', 'json')
         inspected.status == 0
-        inspected.out == original.out
+        def groupedReport = jsonObject(inspected)
+        groupedReport.declaredSelection == originalReport.declaredSelection
+        groupedReport.scope.application.defaultsMode == 'grouping-only'
+        groupedReport.scope.application.scopeLineage == [
+            [id: 'fulfillment', defaultsFile: null], [id: 'orders', defaultsFile: null]]
         events.count('application') == 1
+        invoke('ops', 'inspect').out.contains('Application scope  grouping-only · fulfillment → orders')
 
         when:
         events.clear()
@@ -165,9 +178,15 @@ class OperationsInspectionSpec extends Specification {
         def renderRecipe = invoke('render', '-o', checkout.resolve('output').toString())
         if (suffix == 'yaml') {
             assert withRecipe.status == 0
-            assert withRecipe.out == original.out
+            def recipeReport = jsonObject(withRecipe)
+            assert recipeReport.declaredSelection == originalReport.declaredSelection
+            assert recipeReport.scope.application.defaultsMode == 'active'
+            assert recipeReport.scope.application.scopeLineage == [
+                [id: 'fulfillment', defaultsFile: 'defaults.yaml'], [id: 'orders', defaultsFile: null]]
             assert renderRecipe.status == 0
             assert events.count('application') == 2
+            assert invoke('ops', 'inspect').out.contains(
+                'Application scope  active · fulfillment (defaults.yaml) → orders')
 
             events.clear()
             write('defaults.yaml', 'catalog-source: null\n')
@@ -221,6 +240,101 @@ class OperationsInspectionSpec extends Specification {
 
         cleanup:
         logger?.removeHandler(trace)
+    }
+
+    def 'reject #defect before any scoped callback and preserve the previous output'() {
+        given:
+        configure(profiledLink: profiled, missingNamingFact: builder)
+        configureScopedDefaults()
+        if (service != null) write(APPLICATION, service)
+        write('published/prior.yaml', 'earlier: publication\n')
+        Path publication = checkout.resolve('published/prior.yaml')
+        byte[] previous = Files.readAllBytes(publication)
+        def events = []
+        def trace = recordEvents(events)
+        def logger = Logger.getLogger('schelm.inspection.fixture')
+        logger.addHandler(trace)
+
+        when:
+        def render = invoke('render', '-o', publication.parent.toString(), '-st')
+        def inspect = invoke('ops', 'inspect', '--format', 'json', '-st')
+
+        then:
+        [render, inspect].every {
+            it.status == ExitStatus.MODEL.code() && it.out.empty &&
+                it.err.contains('APPLICATION_MODEL') && it.err.contains(diagnostic) && it.err.contains(source)
+        }
+        events.empty
+        Files.readAllBytes(publication) == previous
+        Files.list(publication.parent).withCloseable { it.toList() } == [publication]
+        Files.readString(checkout.resolve('fulfillment.yaml')) == 'observeRecipe: fulfillment\n'
+        service == null || Files.readString(checkout.resolve(APPLICATION)) == service
+
+        cleanup:
+        logger?.removeHandler(trace)
+
+        where:
+        defect                          | profiled | builder               | service                                         | source                                | diagnostic
+        'missing Root naming metadata'  | false    | 'Orders_DSL$Builder'  | null                                            | 'fulfillment.yaml'                    | 'Invalid or incomplete naming metadata'
+        'missing Child naming metadata' | false    | 'Records_DSL$Builder' | null                                            | "at '/records'"                       | 'Invalid or incomplete naming metadata'
+        'alias in the last source'      | false    | null                  | 'version: "1"\noptional-catalog-source: null\n' | 'models/orders.yaml#/optional-catalog-source' | 'Reserved scoped Application member'
+        'profiled LINK without alias'   | true     | null                  | null                                            | 'ProfiledOrders#unaliasedCatalog'     | 'An explicit @Struct.Name is required for profiled LINK'
+    }
+
+    def 'keep the original required and #presence optional LINK through one scoped completion'() {
+        given:
+        configure(optionalCatalog: supplied)
+        configureScopedDefaults()
+        write(CATALOG, 'databaseKey: inventory.alias\nobserveRootLinks: true\n')
+        write(APPLICATION, 'version: "1"\n')
+        def events = []
+        def trace = recordEvents(events)
+        def logger = Logger.getLogger('schelm.inspection.fixture')
+        logger.addHandler(trace)
+
+        expect:
+        [['render', '-o', checkout.resolve('published').toString()], ['ops', 'inspect', '--format', 'json']].each { command ->
+            events.clear()
+            def result = invoke(*command)
+            assert result.status == 0 : result.err
+            def catalogs = events.findAll { it.message == 'data' }.collect { it.parameters[0] }
+            assert catalogs.size() == (supplied ? 2 : 1)
+            def required = catalogs.find { it.databaseKey == 'inventory.alias' }
+            def optional = catalogs.find { it.databaseKey == 'optional' }
+            def created = events.findAll { it.message == 'root links' }.collect { it.parameters[0] }
+            def completed = events.findAll { it.message == 'application' }.collect { it.parameters[0] }
+            assert created == [['inventory.alias', supplied ? 'optional' : null]]
+            assert completed.size() == 1
+            assert required != null && completed.first().catalog === required
+            assert (optional != null) == supplied
+            assert completed.first().optionalCatalog === optional
+        }
+
+        cleanup:
+        logger?.removeHandler(trace)
+
+        where:
+        supplied << [true, false]
+        presence = supplied ? 'supplied' : 'absent'
+    }
+
+    private void configureScopedDefaults() {
+        def catalog = ModelFileLoader.readYaml(checkout.resolve('schelm-repo.yaml').toFile())
+        catalog.deployments.orders.scope = 'orders'
+        catalog.scopes = [fulfillment: [defaults: 'fulfillment.yaml'],
+                          orders: [parent: 'fulfillment', defaults: 'orders.yml']]
+        write('schelm-repo.yaml', ManifestYaml.dump(catalog))
+        write('fulfillment.yaml', 'observeRecipe: fulfillment\n')
+        write('orders.yml', 'records: {label: team}\n')
+        resolveTest()
+    }
+
+    private static Handler recordEvents(List<LogRecord> events) {
+        new Handler() {
+            @Override void publish(LogRecord record) { events.add(record) }
+            @Override void flush() {}
+            @Override void close() {}
+        }
     }
 
     def 'scoped admission retains the decoded defaults and service in lineage order'() {
@@ -286,6 +400,10 @@ class OperationsInspectionSpec extends Specification {
         completed.size() == 1
         completed.first().records.label == 'team'
         completed.first().version == '1'
+        if (caller == 'inspect') {
+            assert jsonObject(result).scope.application.scopeLineage == [
+                [id: 'fulfillment', defaultsFile: 'fulfillment.yaml'], [id: 'orders', defaultsFile: 'orders.yml']]
+        }
 
         cleanup:
         logger?.removeHandler(trace)
@@ -587,6 +705,10 @@ class OperationsInspectionSpec extends Specification {
         def deployment = [deploymentId: 'orders', applicationPackage: selection('orders', APP_ZIP),
             models: [application: APPLICATION, inputs: [catalog: CATALOG]]]
         if (options.grant) deployment.operationsChanges = [test: [assignments: assignmentPath]]
+        if (options.optionalCatalog) {
+            deployment.models.inputs.optionalCatalog = 'models/optional-catalog.yaml'
+            write('models/optional-catalog.yaml', 'databaseKey: optional\n')
+        }
         write('schelm.yaml', ManifestYaml.dump(deployment))
         write(PROJECT, ManifestYaml.dump([operatorProfiles: [default: [package: selection('platform', OPERATOR_ZIP)]],
             stages: [test: [environment: environmentPath], prod: [environment: environmentPath]]]))
@@ -594,7 +716,7 @@ class OperationsInspectionSpec extends Specification {
         write(environmentPath, 'zone: local\nprimary: {host: primary.test}\n')
         write(CATALOG, 'databaseKey: inventory.alias\n')
 
-        def appJar = component('application')
+        def appJar = component('application', options.missingNamingFact as String)
         def operatorJar = component('operator')
         def contractJar = component('contract')
         def contract = [artifact: 'inspection:endpoint:1', types: ['inspection.contract.Endpoint']]
@@ -604,12 +726,17 @@ class OperationsInspectionSpec extends Specification {
                 [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: 'current', sourceMember: 'records'],
                 [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: 'archive', sourceMember: 'records']]]
         def applicationDescriptor = [
-            jars: [APP_JAR], roots: [application: [type: 'inspection.application.Orders', jar: APP_JAR]],
+            jars: [APP_JAR], roots: [application: [
+                type: options.profiledLink ? 'inspection.application.ProfiledOrders' : 'inspection.application.Orders',
+                jar: APP_JAR]],
             preparation: preparation, requiresContracts: [database: contract + [sha256: digest(contractJar)]],
             inputs: [catalog: [type: 'inspection.application.Catalog', jar: APP_JAR, required: true,
-                schemas: ['inspection.application.Catalog.schema.json']]],
+                schemas: ['inspection.application.Catalog.schema.json']],
+                optionalCatalog: [type: 'inspection.application.Catalog', jar: APP_JAR, required: false,
+                    schemas: ['inspection.application.Catalog.schema.json']]],
             renderer: [type: 'inspection.application.OrdersRenderer', jar: APP_JAR]
         ]
+        if (options.profiledLink) applicationDescriptor.inputs.unaliasedCatalog = applicationDescriptor.inputs.optionalCatalog
         def contents = [(APP_JAR): appJar]
         if (options.scriptTarget) {
             applicationDescriptor.renderer = [script: [bundle: 'result.yaml']]
@@ -697,13 +824,15 @@ class OperationsInspectionSpec extends Specification {
         }
     }
 
-    private static byte[] component(String name) {
+    private static byte[] component(String name, String missingNamingFact = null) {
         Path classes = Path.of(System.getProperty('schelm.inspection.fixtures'))
         def bytes = new ByteArrayOutputStream()
         new JarOutputStream(bytes).withCloseable { jar ->
             Files.walk(classes.resolve('inspection').resolve(name)).withCloseable { paths ->
                 paths.filter(Files::isRegularFile).sorted().forEach { path ->
-                    entry(jar, classes.relativize(path).toString().replace(File.separatorChar, '/' as char), Files.readAllBytes(path))
+                    byte[] content = Files.readAllBytes(path)
+                    if (path.fileName.toString() == "${missingNamingFact}.class") content = withoutNamingPresence(content)
+                    entry(jar, classes.relativize(path).toString().replace(File.separatorChar, '/' as char), content)
                 }
             }
             if (name == 'application')
@@ -711,6 +840,30 @@ class OperationsInspectionSpec extends Specification {
                     '{"type":"object","properties":{"databaseKey":{"type":"string"}},"required":["databaseKey"]}'.bytes)
         }
         bytes.toByteArray()
+    }
+
+    private static byte[] withoutNamingPresence(byte[] content) {
+        def reader = new ClassReader(content)
+        def writer = new ClassWriter(reader, 0)
+        boolean removed = false
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                def downstream = super.visitAnnotation(descriptor, visible)
+                if (descriptor != 'Lcom/blackbuild/klum/ast/runtime/generated/GeneratedInput$Schema;') return downstream
+                new AnnotationVisitor(Opcodes.ASM9, downstream) {
+                    @Override void visit(String name, Object value) {
+                        if (name == 'namingExplicit') {
+                            assert value == false
+                            removed = true
+                        } else {
+                            super.visit(name, value)
+                        }
+                    }
+                }
+            }
+        }, 0)
+        assert removed : 'The RC.2 fixture must emit an explicit naming member before it is removed'
+        writer.toByteArray()
     }
 
     private String memberDigest(String archive, String name) {

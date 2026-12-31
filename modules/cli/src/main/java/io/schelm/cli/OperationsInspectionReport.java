@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static java.util.Comparator.comparing;
@@ -150,6 +151,13 @@ final class OperationsInspectionReport {
         json.writeObjectFieldStart("application");
         writePackage(json, report.application(), admission.application());
         json.writeStringField("modelFile", selectedPath(files.application().toPath()));
+        json.writeStringField("defaultsMode", defaultsMode());
+        array(json, "scopeLineage", selection.lineage(), (out, scope) -> {
+            out.writeStartObject();
+            out.writeStringField("id", scope.id());
+            out.writeStringField("defaultsFile", defaultsFile(scope));
+            out.writeEndObject();
+        });
         json.writeEndObject();
         json.writeObjectFieldStart("operator");
         writePackage(json, report.inventory().operator(), admission.operator());
@@ -159,6 +167,15 @@ final class OperationsInspectionReport {
         json.writeStringField("overlayFile", overlay == null ? null : selectedPath(overlay.toPath()));
         json.writeEndObject();
         json.writeEndObject();
+    }
+
+    private String defaultsMode() {
+        if (selection.lineage().isEmpty()) return "unscoped";
+        return selection.defaults().isEmpty() ? "grouping-only" : "active";
+    }
+
+    private String defaultsFile(CheckoutScopes.Scope scope) {
+        return scope.defaults() == null ? null : selectedPath(selection.checkout().resolve(scope.defaults()));
     }
 
     private void writePackage(JsonGenerator json, PackageId id, AdmittedPackage admitted) throws IOException {
@@ -352,6 +369,13 @@ final class OperationsInspectionReport {
                 .append(" · ").append(display(selectedPath(files.operations().environment().toPath()))).append('\n');
         out.append("Package proof (").append(token(admission.lockPolicy())).append(" locks)  Application: ")
                 .append(textProof(admission.application())).append(" · Operator: ").append(textProof(admission.operator())).append('\n');
+        if (!selection.lineage().isEmpty()) {
+            String lineage = selection.lineage().stream().map(scope -> {
+                String defaults = defaultsFile(scope);
+                return humanIdentity(scope.id()) + (defaults == null ? "" : " (" + display(defaults) + ")");
+            }).collect(Collectors.joining(" → "));
+            out.append("Application scope  ").append(defaultsMode()).append(" · ").append(lineage).append('\n');
+        }
         out.append("Intrinsic Operations inspection  Models completed, inventory ")
                 .append(token(report.inventory().status())).append('\n');
         out.append("Declared scope  ").append(token(assessment))

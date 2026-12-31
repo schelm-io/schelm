@@ -9,6 +9,8 @@ import io.schelm.distribution.PackagedSchemas;
 import io.schelm.distribution.PreparedProduct;
 import io.schelm.runtime.OperationsModels;
 import io.schelm.runtime.OperationsSourceFailure;
+import org.slf4j.LoggerFactory;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -44,6 +46,12 @@ public final class SchemaExportService {
         boolean overlays = associateOperations(deployment, plan, files, physical);
         if (overlays) OperationsModels.verifyOverlay(resolved.operator().product());
         publish(output, PackagedSchemas.extract(resolved, hostSchemas(), overlays), files, false);
+        if (!deployment.defaults().isEmpty()) {
+            LoggerFactory.getLogger(SchemaExportService.class).warn(
+                    "Scoped Application editor support is limited. The service uses the original complete Model schema. "
+                    + "Template schemas and a partial service view are unavailable. "
+                    + "Defaults can supply fields that the editor marks as missing.");
+        }
     }
 
     record OperationsExport(ArtifactSnapshot resources, Map<String, String> files) {}

@@ -175,6 +175,42 @@ class SchemaExportSpec extends Specification {
     }
 
     @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#editor-support-for-scoped-defaults')
+    @Issue('https://github.com/schelm-io/schelm/issues/147')
+    def 'warn about scoped editor limits while preserving original schema export'() {
+        given:
+        prepare()
+        resolve()
+        def ordinary = command('schemas')
+        assert ordinary.status == 0 : ordinary.err
+        assert !ordinary.err.contains('Scoped Application editor support')
+        def original = digests(schemaOutput())
+
+        and:
+        Path catalogFile = checkout.resolve('schelm-repo.yaml')
+        Map catalog = new YamlSlurper().parse(catalogFile.toFile())
+        catalog.operationsProjects = [default: [project: 'ops.schelm.yaml']]
+        catalog.deployments = ['acme-order': [descriptor: 'schelm.yaml', operationsContext: 'default', scope: 'fulfillment']]
+        catalog.scopes = [fulfillment: [defaults: 'defaults.yaml']]
+        writeYaml(catalogFile, catalog)
+        Files.writeString(checkout.resolve('defaults.yaml'), '{}\n')
+
+        when:
+        def scoped = command('schemas')
+        def operations = invoke(['ops', 'schemas', '--checkout', checkout.toString(), '-e', 'test'])
+
+        then:
+        scoped.status == 0
+        scoped.out.empty
+        scoped.err.contains('The service uses the original complete Model schema')
+        scoped.err.contains('Template schemas and a partial service view are unavailable')
+        scoped.err.contains('Defaults can supply fields that the editor marks as missing')
+        digests(schemaOutput()) == original
+        operations.status == 0
+        !operations.err.contains('Scoped Application editor support')
+    }
+
+    @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#operations-workbench')
     @Issue('https://github.com/schelm-io/schelm/issues/116')
     def 'author and validate Operations with a shared Operator pin and no Application archive'() {
