@@ -289,7 +289,7 @@ consumer's root build:
 
 ```groovy
 plugins {
-    id 'com.blackbuild.takt.ide' version '0.1.1'
+    id 'com.blackbuild.takt.ide' version '0.2.2'
 }
 ```
 

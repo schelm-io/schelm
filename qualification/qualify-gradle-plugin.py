@@ -266,15 +266,15 @@ afterEvaluate {
     original_lock = script_lock.read_text()
     original_operator = operator_build.read_text()
     build.write_text(original_build.replace("plugins {", """plugins {
-    id 'com.blackbuild.takt.ide' version '0.1.1'""", 1) + """
+    id 'com.blackbuild.takt.ide' version '0.2.2'""", 1) + """
 assert !plugins.hasPlugin('com.blackbuild.takt.version')
 tasks.named('prepareIde') {
     assert actions.empty
 }
 assert version == '9.0.0'
 """)
-    script_lock.write_text(original_lock.replace('empty=', 'com.blackbuild.takt.ide:com.blackbuild.takt.ide.gradle.plugin:0.1.1=classpath\n'
-                                                 'com.blackbuild.takt:takt-ide:0.1.1=classpath\nempty='))
+    script_lock.write_text(original_lock.replace('empty=', 'com.blackbuild.takt.ide:com.blackbuild.takt.ide.gradle.plugin:0.2.2=classpath\n'
+                                                 'com.blackbuild.takt:takt-ide:0.2.2=classpath\nempty='))
     operator_build.write_text(original_operator + """
 schelmRender.ideGdsl = providers.gradleProperty('fixtureEditor').present
 """)
