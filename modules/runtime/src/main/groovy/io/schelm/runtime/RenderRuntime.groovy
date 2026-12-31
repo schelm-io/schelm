@@ -43,12 +43,13 @@ final class RenderRuntime {
         String environmentName,
         PackageRenderContext renderContext,
         List<io.schelm.postprocess.ContributionProcessor.Step> operations,
-        List<io.schelm.postprocess.ContributionProcessor.Step> schelm
+        List<io.schelm.postprocess.ContributionProcessor.Step> schelm,
+        ScopedApplication scoped = null
     ) {
         File environmentSource = operationsSources.environment()
         org.slf4j.LoggerFactory.getLogger(RenderRuntime).debug('Rendering selected Package and Models')
         PackageMetadata applicationPackage = applicationProduct.metadata()
-        ModelInvocation.withPackages(applicationProduct, operatorProduct) { invocation ->
+        ModelInvocation.withPackages(applicationProduct, operatorProduct, scoped) { invocation ->
             def loader = invocation.loader
             PackageRendererLoader.requireRendererSelection(applicationProduct, renderContext.rendererArtifact())
             Class<?> applicationType = applicationPackage.rootType('application', Application, loader)
@@ -68,6 +69,7 @@ final class RenderRuntime {
             def preparerFactory = AppOpPreparation.admit(applicationProduct, loader)
             def preparation = SelectedPreparation.admit(applicationProduct, applicationType, loader, admittedContract)
             DeclaredInputs inputs = DeclaredInputs.admit(applicationProduct, applicationType, loader)
+            def scopedConstruction = invocation.admitScopedApplication(applicationType, scoped, inputs)
             // Admit the fixed host's target factories before reading any Models. The original Scripts execute later.
             ApplicationPackageRenderer scriptRenderer = applicationProduct.descriptor().scriptRenderer()
                 ? PackageRendererLoader.loadScript(applicationProduct, loader) : null
@@ -79,7 +81,7 @@ final class RenderRuntime {
             FactBindings bindings = FactBindings.forPackage(selected, applicationPackage.id, assignments,
                 environmentSource.absolutePath, admittedContract,
                 assignmentSource == null ? null : OperationsModels.origin(checkout, assignmentSource))
-            Application application = invocation.completeApplication(applicationType, applicationSource, inputContext)
+            Application application = invocation.completeApplication(applicationType, applicationSource, inputContext, scopedConstruction)
             org.slf4j.LoggerFactory.getLogger(RenderRuntime).trace('Selected application Model completed')
             invocation.startPreparation(applicationSource, environmentSource)
             bindings = preparation.construct(application, bindings)

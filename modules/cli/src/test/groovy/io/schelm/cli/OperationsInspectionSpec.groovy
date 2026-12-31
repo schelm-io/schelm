@@ -162,7 +162,7 @@ class OperationsInspectionSpec extends Specification {
         def deniedRender = invoke('render', '-o', '-')
         String diagnostic = suffix == 'yaml' ? 'defaults execution is unavailable' : 'Scoped Application sources require .yaml or .yml'
         [deniedInspection, deniedRender].every {
-            it.status == (suffix == 'yaml' ? ExitStatus.INPUT : ExitStatus.MODEL).code() &&
+            it.status == ExitStatus.MODEL.code() &&
                 it.out.empty && it.err.contains(diagnostic)
         }
         events.empty
@@ -192,8 +192,10 @@ class OperationsInspectionSpec extends Specification {
         def admitted = selected.readScopedApplication()
 
         then:
-        admitted*.source() == ['fulfillment.yaml', 'orders.yml', APPLICATION].collect { Path.of(it) }
-        admitted*.body() == [[records: [label: 'common']], [:], [version: '1', records: [label: 'service']]]
+        admitted.defaults()*.source() == ['fulfillment.yaml', 'orders.yml'].collect { Path.of(it) }
+        admitted.defaults()*.body() == [[records: [label: 'common']], [:]]
+        admitted.service().source() == Path.of(APPLICATION)
+        admitted.service().body() == [version: '1', records: [label: 'service']]
     }
 
     def 'completed report outcome reaches callable streams and the executable with known blockers winning'() {
@@ -537,9 +539,10 @@ class OperationsInspectionSpec extends Specification {
         def selection = CheckoutRepository.select(target, false)
         def admitted = selection.cached()
         def operator = admitted.operator().product()
-        def files = GitOpsRenderer.modelFiles(selection, operator.descriptor())
+        def scoped = selection.readScopedApplication()
+        def files = GitOpsRenderer.modelFiles(selection, operator.descriptor(), scoped)
         OperationsInspection.inspect(admitted.application().product(), operator, files.operations(), files.assignments(),
-            files.application(), selection.checkout(), selection.deployment().models.inputs, selection.stageName())
+            files.application(), selection.checkout(), selection.deployment().models.inputs, selection.stageName(), scoped)
     }
 
     private static Map selection(String id, String path) { [id: id, version: '1', location: path] }

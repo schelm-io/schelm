@@ -229,8 +229,8 @@ With defaults selected, a readable source in another format also returns
 MODEL (5). The [Operations inspection tests](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
 cover a Groovy Model with and without selected defaults.
 
-For well-formed YAML they report the selected sources and return INPUT (4)
-because scoped Application execution is unavailable. See
+For well-formed YAML and verified Packages, they report the selected defaults
+source and return MODEL (5) while reserved input admission is unavailable. See
 “group an Orders deployment and distinguish a referenced file
 from a grouping scope” in the [executable example](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
 

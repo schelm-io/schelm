@@ -5,10 +5,13 @@ import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.FieldType
+import com.blackbuild.klum.ast.runtime.KlumBuilder
+import io.schelm.api.Application
 import io.schelm.api.ModelFileLoader
 import io.schelm.distribution.PreparedProduct
 import java.lang.reflect.Modifier
 import java.nio.file.Path
+import org.codehaus.groovy.runtime.InvokerHelper
 import static io.schelm.runtime.DeclaredInputFailure.Kind.*
 
 /** Fixed declared-data admission and construction; contains no adapter dispatch. */
@@ -19,17 +22,17 @@ final class DeclaredInputs {
     /** Both values are immutable and available before Application construction. */
     record Construction(List<Dependency> dependencies, Map<String, Object> context) {}
     private final PreparedProduct product
-    private final Map<String, Class<?>> types
+    private final Map<String, java.lang.reflect.Field> links
 
-    private DeclaredInputs(PreparedProduct product, Map<String, Class<?>> types) {
+    private DeclaredInputs(PreparedProduct product, Map<String, java.lang.reflect.Field> links) {
         this.product = product
-        this.types = Collections.unmodifiableMap(new LinkedHashMap<>(types))
+        this.links = Collections.unmodifiableMap(new LinkedHashMap<>(links))
     }
 
     /** Admit all trusted declaration contracts before inspecting checkout selections. */
     static DeclaredInputs admit(PreparedProduct product, Class<?> application, ClassLoader loader) {
         Map declarations = product.descriptor().inputs()
-        Map<String, Class<?>> types = [:]
+        Map<String, java.lang.reflect.Field> links = [:]
         declarations.each { name, declaration ->
             Class<?> type = Class.forName(declaration.type, false, loader)
             if (type.getAnnotation(DSL) == null || type.interface || Modifier.isAbstract(type.modifiers) ||
@@ -45,20 +48,38 @@ final class DeclaredInputs {
             if ([com.blackbuild.klum.ast.Default, com.blackbuild.klum.ast.layer3.LinkTo,
                     com.blackbuild.klum.ast.layer3.AutoCreate].any { field.getAnnotation(it) != null })
                 throw new IllegalArgumentException("Declared input '$name' cannot have automatic field defaults or resolution")
-            types[name] = type
+            links[name] = field
         }
-        new DeclaredInputs(product, types)
+        new DeclaredInputs(product, links)
+    }
+
+    void bind(KlumBuilder<?> builder, Map<String, Object> context) {
+        links.each { name, field ->
+            // Select the LINK setter by its exact Model parameter, even when the argument is null.
+            def setter = builder.getClass().getMethod(name, field.type)
+            setter.invoke(builder, [context.get(name)] as Object[])
+        }
+    }
+
+    String changedBinding(Application completed, Map<String, Object> context) {
+        links.find { name, field ->
+            field.setAccessible(true)
+            Object expected = context.get(name)
+            Object actual = field.get(completed)
+            Object exposed = InvokerHelper.getProperty(completed, name)
+            expected == null ? actual != null || exposed != null : !expected.is(actual) || !expected.is(exposed)
+        }?.key
     }
 
     Construction construct(Path checkout, Map<String, String> selections) {
         Map declarations = product.descriptor().inputs()
-        Set unknown = selections.keySet() - types.keySet()
+        Set unknown = selections.keySet() - links.keySet()
         if (!unknown.empty) {
             String name = unknown.sort().first()
-            throw new DeclaredInputFailure(UNKNOWN_SELECTION, name, null, types.keySet().sort(), new IllegalArgumentException(
-                "Unknown models.inputs declaration '$name'; allowed: ${types.keySet().sort()}"))
+            throw new DeclaredInputFailure(UNKNOWN_SELECTION, name, null, links.keySet().sort(), new IllegalArgumentException(
+                "Unknown models.inputs declaration '$name'; allowed: ${links.keySet().sort()}"))
         }
-        types.each { name, type ->
+        links.keySet().each { name ->
             if (!selections.containsKey(name) && declarations[name].required)
                 throw new DeclaredInputFailure(REQUIRED_SELECTION, name, null, new IllegalArgumentException("Missing required models.inputs.$name"))
         }
@@ -76,7 +97,7 @@ final class DeclaredInputs {
                 throw new DeclaredInputFailure(SOURCE_SELECTION, name, null, failure)
             }
         }
-        types.each { name, type ->
+        links.keySet().each { name ->
             File source = sources[name]
             if (source != null) {
                 if (!ModelFileLoader.isYaml(source) && !source.name.endsWith('.json'))
@@ -87,15 +108,15 @@ final class DeclaredInputs {
                     throw new DeclaredInputFailure(SOURCE_SELECTION, name, source, new IllegalArgumentException('Input alias escapes the checkout'))
             }
         }
-        List<Dependency> dependencies = types.collect { name, type ->
+        List<Dependency> dependencies = links.collect { name, field ->
             File source = sources[name]
             new Dependency(name, product.descriptor().id(), product.descriptor().version(), product.source(),
-                type.name, declarations[name].jar, source?.toPath(),
+                field.type.name, declarations[name].jar, source?.toPath(),
                 source == null ? null : ModelFileLoader.isYaml(source) ? 'yaml' : 'json')
         }.asImmutable()
         Map<String, Object> context = [:]
-        types.each { name, type ->
-            try { context[name] = sources[name] == null ? null : ModelFileLoader.loadData(type, sources[name]) }
+        links.each { name, field ->
+            try { context[name] = sources[name] == null ? null : ModelFileLoader.loadData(field.type, sources[name]) }
             catch (Exception | LinkageError | AssertionError failure) { throw new DeclaredInputFailure(CONSTRUCTION, name, sources[name], failure) }
         }
         new Construction(dependencies, Collections.unmodifiableMap(context))

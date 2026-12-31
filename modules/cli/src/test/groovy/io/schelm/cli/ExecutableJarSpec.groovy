@@ -109,7 +109,7 @@ scopes:
             ['ops', 'inspect', '--format', 'json']
         ].each { command ->
             def unavailable = invoke(checkout, command + target)
-            assert unavailable.exitCode == ExitStatus.INPUT.code()
+            assert unavailable.exitCode == ExitStatus.MODEL.code()
             assert unavailable.stdout.empty
             assert unavailable.stderr.contains('scopes.fulfillment.defaults selects defaults/fulfillment.yaml')
             assert unavailable.stderr.contains('Application defaults execution is unavailable')

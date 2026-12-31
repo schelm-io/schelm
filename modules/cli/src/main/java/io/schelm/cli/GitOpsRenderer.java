@@ -8,6 +8,7 @@ import io.schelm.distribution.ProductDescriptor;
 import io.schelm.distribution.RepositoryAuthentication;
 import io.schelm.cli.invocation.OpsInvocation;
 import io.schelm.runtime.RenderRuntime;
+import io.schelm.runtime.ScopedApplication;
 import io.schelm.runtime.OperationsSources;
 import io.schelm.targets.yaml.KubernetesOwnership;
 
@@ -93,8 +94,7 @@ public final class GitOpsRenderer {
 
     public static ArtifactSnapshot render(GitOpsTarget request) {
         var input = CheckoutRepository.select(request, false);
-        input.requireApplicationCompletion();
-        return render(input);
+        return render(input, input.readScopedApplication());
     }
 
     private static GitOpsTarget request(File checkout, String deployment, String stage) {
@@ -104,7 +104,7 @@ public final class GitOpsRenderer {
     public static void renderTo(GitOpsTarget request, String output, PrintWriter out,
                          RenderOutputPolicy publisher) throws IOException {
         var input = CheckoutRepository.select(request, false);
-        input.requireApplicationCompletion();
+        var scoped = input.readScopedApplication();
         Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
             if (output == null) return input.configuredOutput();
             if (RenderOutputPolicy.selectsStdout(output)) return null;
@@ -122,11 +122,11 @@ public final class GitOpsRenderer {
         if (destination != null && output == null && Files.notExists(destination.getParent())) {
             // A cold declared destination has no publisher state to prepare before rendering.
             // Avoid leaving a new stage directory after a failed render.
-            var snapshot = render(input);
+            var snapshot = render(input, scoped);
             stage(OperationFailure.Stage.OUTPUT_PREPARATION, () -> Files.createDirectories(destination.getParent()));
             publisher.publish(input.checkout(), destination, protectedInputs, out, () -> snapshot);
         } else {
-            publisher.publish(input.checkout(), destination, protectedInputs, out, () -> render(input));
+            publisher.publish(input.checkout(), destination, protectedInputs, out, () -> render(input, scoped));
         }
     }
 
@@ -135,7 +135,7 @@ public final class GitOpsRenderer {
         return new OperationsWorkbench().execute(request, out);
     }
 
-    private static ArtifactSnapshot render(CheckoutSelection input) {
+    private static ArtifactSnapshot render(CheckoutSelection input, ScopedApplication scoped) {
         String environmentName = input.stageName();
         var resolved = stage(OperationFailure.Stage.LOCK, input::cached);
         var application = resolved.application().product();
@@ -143,7 +143,7 @@ public final class GitOpsRenderer {
         var metadata = application.metadata();
         var models = input.deployment().getModels();
 
-        var sources = modelFiles(input, operator.descriptor());
+        var sources = modelFiles(input, operator.descriptor(), scoped);
 
         var render = input.deployment().getRender();
         var context = stage(OperationFailure.Stage.RENDER_INPUTS, () -> {
@@ -154,12 +154,15 @@ public final class GitOpsRenderer {
         return RenderRuntime.render(application, operator, sources.operations(), sources.assignments(),
                 sources.application(), input.checkout(), models.getInputs(), environmentName, context, List.of(),
                 List.of(new KubernetesOwnership(new KubernetesOwnership.Context(
-                        input.deployment().getDeploymentId(), metadata.getId(), metadata.getVersion(), environmentName)).step()));
+                        input.deployment().getDeploymentId(), metadata.getId(), metadata.getVersion(), environmentName)).step()),
+                scoped);
     }
 
-    static ModelFiles modelFiles(CheckoutSelection input, ProductDescriptor operator) {
+    static ModelFiles modelFiles(CheckoutSelection input, ProductDescriptor operator, ScopedApplication scoped) {
         return stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
-            var application = CheckoutPaths.requireInput(input.local(input.deployment().getModels().getApplication()));
+            var application = scoped == null
+                    ? CheckoutPaths.requireInput(input.local(input.deployment().getModels().getApplication()))
+                    : input.checkout().resolve(scoped.service().source()).toFile();
             var operations = new OperationsFilePlan(input, operator).select(input.stageName());
             operations.requireFiles();
             Path assignment = input.assignment();
