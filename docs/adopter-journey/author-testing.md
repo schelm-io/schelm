@@ -185,7 +185,7 @@ takes that interface type. Declare each rule as a public parameterless instance
 method. The getters supply Model values. KlumAST invokes the nested rule on the
 completed Model and runs a declaration once even when several inheritance paths
 reach it. The same lifecycle works when a Schema compiles against the published
-interface JAR. [KlumAST interface validation](https://github.com/klum-dsl/klum-ast/blob/v4.3.0-rc.1/docs/user/Validation.md#validation-classes-in-interfaces)
+interface JAR. [KlumAST interface validation](https://github.com/klum-dsl/klum-ast/blob/v4.3.0-rc.2/docs/user/Validation.md#validation-classes-in-interfaces)
 
 The [`KafkaTopic` Schema](../../modules/api/src/main/groovy/io/schelm/api/Kafka.groovy)
 implements the interface through its Model properties. Its `@DSL` subtypes
