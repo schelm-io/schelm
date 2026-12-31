@@ -162,7 +162,8 @@ class OperationsInspectionSpec extends Specification {
         def deniedRender = invoke('render', '-o', '-')
         String diagnostic = suffix == 'yaml' ? 'defaults execution is unavailable' : 'Scoped Application sources require .yaml or .yml'
         [deniedInspection, deniedRender].every {
-            it.status == ExitStatus.INPUT.code() && it.out.empty && it.err.contains(diagnostic)
+            it.status == (suffix == 'yaml' ? ExitStatus.INPUT : ExitStatus.MODEL).code() &&
+                it.out.empty && it.err.contains(diagnostic)
         }
         events.empty
 
@@ -171,6 +172,28 @@ class OperationsInspectionSpec extends Specification {
 
         where:
         suffix << ['yaml', 'groovy']
+    }
+
+    def 'scoped admission retains the decoded defaults and service in lineage order'() {
+        given:
+        configure()
+        Path catalog = checkout.resolve('schelm-repo.yaml')
+        def grouped = ModelFileLoader.readYaml(catalog.toFile())
+        grouped.deployments.orders.scope = 'orders'
+        grouped.scopes = [orders: [parent: 'fulfillment', defaults: 'orders.yml'],
+                          fulfillment: [defaults: 'fulfillment.yaml']]
+        Files.writeString(catalog, ManifestYaml.dump(grouped))
+        write('fulfillment.yaml', 'records: {label: common}\n')
+        write('orders.yml', '{}\n')
+        write(APPLICATION, 'version: "1"\nrecords: {label: service}\n')
+
+        when:
+        def selected = CheckoutRepository.select(new GitOpsTarget(checkout, null, null, 'orders', null, 'test'), false)
+        def admitted = selected.readScopedApplication()
+
+        then:
+        admitted*.source() == ['fulfillment.yaml', 'orders.yml', APPLICATION].collect { Path.of(it) }
+        admitted*.body() == [[records: [label: 'common']], [:], [version: '1', records: [label: 'service']]]
     }
 
     def 'completed report outcome reaches callable streams and the executable with known blockers winning'() {

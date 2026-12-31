@@ -9,6 +9,7 @@ import spock.lang.Shared
 import spock.lang.Specification
 import spock.lang.Tag
 import spock.lang.TempDir
+import spock.lang.Unroll
 
 import java.util.concurrent.TimeUnit
 import java.nio.file.Files
@@ -119,16 +120,18 @@ scopes:
     @Tag('documentary')
     @Issue('https://github.com/schelm-io/schelm/issues/147')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#grouping-deployments-with-scopes')
-    def 'render and inspect admit selected defaults and service YAML before evaluation'() {
+    @Unroll
+    def 'render and inspect preserve the failure phase for #problem in #badSource'() {
         given:
         File checkout = resolvedOrderCheckout { it }
+        def publication = new File(workingDirectory, 'published')
         def target = ['--checkout', checkout.absolutePath, '--deployment', 'acme-order', '-e', 'test']
-        def render = ['render', '--output', 'published'] + target
+        def render = ['render', '--output', publication.absolutePath] + target
         def inspect = ['ops', 'inspect', '--format', 'json'] + target
         assert invoke(checkout, render).exitCode == 0
-        def publication = new File(workingDirectory, 'published/application.yaml')
-        byte[] previous = publication.bytes
-        new File(checkout, 'schelm-repo.yaml').text = '''stages:
+        def previous = checkoutDigests(publication)
+        File catalog = new File(checkout, 'schelm-repo.yaml')
+        String scoped = '''stages:
   test: {production: false}
 operationsProjects:
   default: {project: ops.schelm.yaml}
@@ -142,23 +145,54 @@ scopes:
         new File(checkout, 'fulfillment.yaml').text = '{}\n'
         new File(checkout, 'orders.yml').text = '{}\n'
         new File(checkout, 'unrelated.yaml').text = 'broken: ['
-        new File(checkout, badSource).text = 'options: {format: json, format: text}\n'
+        File source = new File(checkout, badSource)
+        if (problem == 'missing file') Files.delete(source.toPath())
+        else if (problem == 'directory') {
+            Files.delete(source.toPath())
+            Files.createDirectory(source.toPath())
+        } else {
+            source.text = problem == 'duplicate key' ? 'options: {format: authored-first, format: authored-second}\n' :
+                'options: {format: authored-first, fallback: [authored-second }\n'
+        }
 
         expect:
-        [render, inspect].each { command ->
-            def blocked = invoke(checkout, command)
-            assert blocked.exitCode == ExitStatus.INPUT.code()
-            assert blocked.stdout.empty
-            assert blocked.stderr.contains(declaration)
-            assert blocked.stderr.contains(badSource)
-            assert blocked.stderr.contains('duplicate key')
-            assert !blocked.stderr.contains('format: json')
-            assert !blocked.stderr.contains('unrelated.yaml')
+        def catalogs = [scoped]
+        if (declaration == 'models.application' && status == ExitStatus.MODEL)
+            catalogs.add(scoped.replace(', defaults: orders.yml', '').replace('{defaults: fulfillment.yaml}', '{}'))
+        catalogs.each { configuration ->
+            catalog.text = configuration
+            def authored = checkoutDigests(checkout)
+            [render, inspect].each { command ->
+                def process = invoke(checkout, command)
+                def out = new ByteArrayOutputStream(), err = new ByteArrayOutputStream()
+                int callable = SchelmCli.run(command as String[], new PrintStream(out), new PrintStream(err), [:])
+                assert process.exitCode == status.code() : process.stderr
+                assert callable == process.exitCode : err.toString('UTF-8')
+                assert process.stdout.empty
+                assert out.size() == 0
+                [process.stderr, err.toString('UTF-8')].each { diagnostic ->
+                    assert diagnostic.contains(badSource)
+                    if (configuration == scoped) assert diagnostic.contains(declaration)
+                    assert diagnostic.contains(status == ExitStatus.MODEL ? 'APPLICATION_MODEL' : 'MODEL_SOURCES')
+                    assert !diagnostic.contains('execution is unavailable')
+                    assert !diagnostic.contains('authored-first')
+                    assert !diagnostic.contains('authored-second')
+                    assert !diagnostic.contains('unrelated.yaml')
+                    if (status == ExitStatus.MODEL)
+                        assert diagnostic =~ /line=1; column=[1-9][0-9]*/
+                }
+            }
+            assert checkoutDigests(checkout) == authored
+            assert checkoutDigests(publication) == previous
         }
-        publication.bytes == previous
 
         where:
-        badSource                                       | declaration
+        [problem, status] << [
+            ['duplicate key', ExitStatus.MODEL], ['invalid syntax', ExitStatus.MODEL],
+            ['missing file', ExitStatus.INPUT], ['directory', ExitStatus.INPUT]
+        ]
+        combined:
+        badSource                                        | declaration
         'fulfillment.yaml'                               | 'scopes.fulfillment.defaults'
         'orders.yml'                                     | 'scopes.orders.defaults'
         'models/application.acme-order-application.yaml' | 'models.application'
