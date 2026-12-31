@@ -103,17 +103,13 @@ scopes:
         then:
         invoke(checkout, ['resolve'] + target).exitCode == 0
         invoke(checkout, ['ops', 'validate'] + target).exitCode == 0
-        [
-            ['render', '--output', '-'],
-            ['render', '--output', 'published'],
-            ['ops', 'inspect', '--format', 'json']
-        ].each { command ->
-            def unavailable = invoke(checkout, command + target)
-            assert unavailable.exitCode == ExitStatus.MODEL.code()
-            assert unavailable.stdout.empty
-            assert unavailable.stderr.contains('scopes.fulfillment.defaults selects defaults/fulfillment.yaml')
-            assert unavailable.stderr.contains('Application defaults execution is unavailable')
-        }
+        def scopedRender = invoke(checkout, ['render', '--output', '-'] + target)
+        scopedRender.exitCode == 0
+        scopedRender.stdout == ordinary.stdout
+        invoke(checkout, ['render', '--output', 'published'] + target).exitCode == 0
+        def scopedInspection = invoke(checkout, ['ops', 'inspect', '--format', 'json'] + target)
+        scopedInspection.exitCode == 0
+        scopedInspection.stdout == ordinaryInspection.stdout
         publication.bytes == previous
     }
 

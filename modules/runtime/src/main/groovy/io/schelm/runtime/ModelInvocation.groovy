@@ -10,6 +10,7 @@ import io.schelm.api.FactAssignments
 import io.schelm.api.ModelFileLoader
 import io.schelm.distribution.PreparedProduct
 
+import java.lang.annotation.AnnotationFormatError
 import java.nio.file.Path
 import java.util.concurrent.Callable
 import java.util.concurrent.CancellationException
@@ -110,23 +111,62 @@ final class ModelInvocation {
             FactAssignments, ModelFileLoader.readYaml(source), source.absolutePath, applicationId)
     }
 
-    record ScopedConstruction(ScopedApplication sources, KlumFactory<?> factory, DeclaredInputs inputs) {}
+    record ScopedAdmission(ScopedApplication sources, KlumFactory<?> factory, DeclaredInputs inputs) {}
+    record ScopedConstruction(ScopedApplication.Yaml service, KlumFactory<?> factory,
+                              DeclaredInputs inputs, Application recipe) {}
 
-    ScopedConstruction admitScopedApplication(Class<?> type, ScopedApplication scoped, DeclaredInputs inputs) {
+    ScopedAdmission admitScopedApplication(Class<?> type, ScopedApplication scoped, DeclaredInputs inputs) {
         if (scoped == null) return null
+        def previousStage = stage
         stage = APPLICATION_MODEL
         requireReservedCommandAdmission(type, scoped, inputs)
         KlumFactory<?> factory = type.Create
         if (factory.getModelType() !== type)
             throw new IllegalArgumentException('Factory effective root differs from admitted Application Class')
-        new ScopedConstruction(scoped, factory, inputs)
+        stage = previousStage
+        new ScopedAdmission(scoped, factory, inputs)
+    }
+
+    ScopedConstruction prepareScopedApplication(ScopedAdmission admitted) {
+        if (admitted == null) return null
+        def previousStage = stage
+        stage = APPLICATION_MODEL
+        Class<?> type = admitted.factory().getModelType()
+        // Each real recipe applies the native Struct contract before other Models are completed.
+        Application folded = null
+        for (def input : admitted.sources().defaults()) {
+            scopedSource(input, 'Selected Application defaults source')
+            Closure<Application> define = { admitted.factory().Template.FromStruct(input.body(), input.source().toString()) }
+            folded = folded == null ? define.call() : type.Template.With(folded, define)
+        }
+        additionalDiagnostics = []
+        stage = previousStage
+        new ScopedConstruction(admitted.sources().service(), admitted.factory(), admitted.inputs(), folded)
     }
 
     private void requireReservedCommandAdmission(Class<?> type, ScopedApplication scoped, DeclaredInputs inputs) {
-        // F6 requires authoritative native and effective command identities, including excluded LINK writers.
-        scopedSource(scoped.defaults().first(),
-            'Application defaults execution is unavailable pending reserved Struct command admission')
-        throw new IllegalStateException('Scoped Application reserved command admission unavailable')
+        ScopedRootCommands.Reserved reserved
+        try {
+            reserved = ScopedRootCommands.read(type, inputs.scopedLinks())
+        } catch (IllegalArgumentException | ReflectiveOperationException failure) {
+            scopedSource(scoped.defaults().first(), ModelValidationDiagnostics.text(failure.message, 512))
+            throw failure
+        } catch (AnnotationFormatError failure) {
+            scopedSource(scoped.defaults().first(), 'Malformed generated input annotation')
+            throw new IllegalArgumentException('Malformed generated input annotation', failure)
+        }
+        for (def input : scoped.defaults()) requireUnreserved(input, reserved.links() + reserved.version())
+        requireUnreserved(scoped.service(), reserved.links())
+    }
+
+    private void requireUnreserved(ScopedApplication.Yaml input, Set<String> names) {
+        String reserved = names.findAll { input.body().containsKey(it) }.sort().find()
+        if (reserved == null) return
+        String pointer = reserved.replace('~', '~0').replace('/', '~1')
+        additionalDiagnostics = [new ModelRenderFailure.ValidationDiagnostic(
+            ModelValidationDiagnostics.text("${input.source()}#/${pointer}", 512),
+            'Reserved scoped Application member')]
+        throw new IllegalArgumentException('Reserved scoped Application member')
     }
 
     private void scopedSource(ScopedApplication.Yaml input, String advice) {
@@ -141,13 +181,7 @@ final class ModelInvocation {
         if (scoped == null) return ModelFileLoader.load(type, source, context, null, loader)
 
         KlumFactory<?> factory = scoped.factory()
-        def folded = null
-        for (def input : scoped.sources().defaults()) {
-            scopedSource(input, 'Selected Application defaults source')
-            Closure define = { factory.Template.FromStruct(input.body(), input.source().toString()) }
-            folded = folded == null ? define.call() : type.Template.With(folded, define)
-        }
-        def service = scoped.sources().service()
+        def service = scoped.service()
         scopedSource(service, 'Selected Application service source')
         String origin = service.source().toString()
         Consumer<KlumBuilder<?>> bindLinks = { root ->
@@ -160,7 +194,7 @@ final class ModelInvocation {
             }
             factory.FromStruct(service.body(), origin)
         } as Supplier<Application>
-        Application completed = type.Template.With(folded) {
+        Application completed = type.Template.With(scoped.recipe()) {
             KlumConstruction.withRootInitializer(factory, bindLinks, construct)
         } as Application
         if (completed.getClass() !== type)

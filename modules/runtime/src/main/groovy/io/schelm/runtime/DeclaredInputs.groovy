@@ -6,6 +6,7 @@ import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.Required
 import com.blackbuild.klum.ast.FieldType
 import com.blackbuild.klum.ast.runtime.KlumBuilder
+import groovy.transform.PackageScope
 import io.schelm.api.Application
 import io.schelm.api.ModelFileLoader
 import io.schelm.distribution.PreparedProduct
@@ -52,6 +53,9 @@ final class DeclaredInputs {
         }
         new DeclaredInputs(product, links)
     }
+
+    @PackageScope
+    List<java.lang.reflect.Field> scopedLinks() { List.copyOf(links.values()) }
 
     void bind(KlumBuilder<?> builder, Map<String, Object> context) {
         links.each { name, field ->

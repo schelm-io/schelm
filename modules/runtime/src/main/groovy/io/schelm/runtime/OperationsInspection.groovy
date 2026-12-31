@@ -21,7 +21,8 @@ final class OperationsInspection {
             def plan = PreparationCompleteness.admit(application, operator, loader)
             def operations = OperationsModels.admit(operator, loader, sources)
             def inputs = DeclaredInputs.admit(application, plan.applicationType(), loader)
-            def scopedConstruction = invocation.admitScopedApplication(plan.applicationType(), scoped, inputs)
+            def scopedAdmission = invocation.admitScopedApplication(plan.applicationType(), scoped, inputs)
+            def scopedConstruction = invocation.prepareScopedApplication(scopedAdmission)
 
             def context = invocation.completeInputs(inputs, checkout, inputSelections)
             def inventory = operations.inspectSelectedInventory(sources, checkout, stage, invocation)

@@ -109,6 +109,9 @@ class OperationsInspectionSpec extends Specification {
         invoke('render', '-e', 'test', '-o', checkout.resolve('output').toString()).status == 0
     }
 
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#grouping-deployments-with-scopes')
+    @Issue('https://github.com/schelm-io/schelm/issues/147')
     def 'grouping-only membership leaves #suffix Application completion and assessment unchanged'() {
         given:
         configure()
@@ -158,20 +161,66 @@ class OperationsInspectionSpec extends Specification {
         Files.writeString(catalog, ManifestYaml.dump(grouped))
 
         then:
-        def deniedInspection = invoke('ops', 'inspect', '--format', 'json')
-        def deniedRender = invoke('render', '-o', '-')
-        String diagnostic = suffix == 'yaml' ? 'defaults execution is unavailable' : 'Scoped Application sources require .yaml or .yml'
-        [deniedInspection, deniedRender].every {
-            it.status == ExitStatus.MODEL.code() &&
-                it.out.empty && it.err.contains(diagnostic)
+        def withRecipe = invoke('ops', 'inspect', '--format', 'json')
+        def renderRecipe = invoke('render', '-o', checkout.resolve('output').toString())
+        if (suffix == 'yaml') {
+            assert withRecipe.status == 0
+            assert withRecipe.out == original.out
+            assert renderRecipe.status == 0
+            assert events.count('application') == 2
+
+            events.clear()
+            write('defaults.yaml', 'catalog-source: null\n')
+            def reserved = [invoke('ops', 'inspect', '--format', 'json'), invoke('render', '-o', '-')]
+            assert reserved.every {
+                it.status == ExitStatus.MODEL.code() && it.out.empty &&
+                    it.err.contains('defaults.yaml#/catalog-source') && it.err.contains('Reserved scoped Application member')
+            }
+            assert events.empty
+        } else {
+            assert [withRecipe, renderRecipe].every {
+                it.status == ExitStatus.MODEL.code() && it.out.empty &&
+                    it.err.contains('Scoped Application sources require .yaml or .yml')
+            }
+            assert events.empty
         }
-        events.empty
 
         cleanup:
         logger?.removeHandler(trace)
 
         where:
         suffix << ['yaml', 'groovy']
+    }
+
+    def 'invalid Script target admission precedes execution of scoped defaults'() {
+        given:
+        configure(scriptTarget: 'inspection.application.Records')
+        var configuration = ModelFileLoader.readYaml(checkout.resolve('schelm-repo.yaml').toFile())
+        configuration.deployments.orders.scope = 'orders'
+        configuration.scopes = [orders: [defaults: 'defaults.yaml']]
+        write('schelm-repo.yaml', ManifestYaml.dump(configuration))
+        write('defaults.yaml', 'observeRecipe: should-not-run\n')
+        resolveTest()
+        def events = []
+        def trace = new Handler() {
+            @Override void publish(LogRecord record) { events.add(record.message) }
+            @Override void flush() {}
+            @Override void close() {}
+        }
+        def logger = Logger.getLogger('schelm.inspection.fixture')
+        logger.addHandler(trace)
+
+        when:
+        def rejected = invoke('render', '-o', '-', '-st')
+
+        then:
+        [rejected.status, events] == [ExitStatus.PACKAGE.code(), []]
+        rejected.err.contains('PACKAGE_LOADING')
+        rejected.err.contains('TargetResource')
+        rejected.out.empty
+
+        cleanup:
+        logger?.removeHandler(trace)
     }
 
     def 'scoped admission retains the decoded defaults and service in lineage order'() {
@@ -196,6 +245,51 @@ class OperationsInspectionSpec extends Specification {
         admitted.defaults()*.body() == [[records: [label: 'common']], [:]]
         admitted.service().source() == Path.of(APPLICATION)
         admitted.service().body() == [version: '1', records: [label: 'service']]
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#fold-application-defaults')
+    @Issue('https://github.com/schelm-io/schelm/issues/147')
+    def 'fold fulfillment and Orders defaults before completing the Application'() {
+        given:
+        configure()
+        Path catalog = checkout.resolve('schelm-repo.yaml')
+        def grouped = ModelFileLoader.readYaml(catalog.toFile())
+        grouped.deployments.orders.scope = 'orders'
+        grouped.scopes = [fulfillment: [defaults: 'fulfillment.yaml'],
+                          orders: [parent: 'fulfillment', defaults: 'orders.yml']]
+        Files.writeString(catalog, ManifestYaml.dump(grouped))
+        write('fulfillment.yaml', 'records: {label: common}\nobserveRecipe: fulfillment\n')
+        write('orders.yml', 'records: {label: team}\nobserveRecipe: orders\n')
+        write(APPLICATION, 'version: "1"\n')
+        resolveTest()
+
+        def events = []
+        def trace = new Handler() {
+            @Override void publish(LogRecord record) { events.add(record) }
+            @Override void flush() {}
+            @Override void close() {}
+        }
+        def logger = Logger.getLogger('schelm.inspection.fixture')
+        logger.addHandler(trace)
+
+        when:
+        def result = invoke(*command)
+
+        then:
+        result.status == 0
+        events.take(2)*.message == ['recipe', 'recipe']
+        events.findAll { it.message == 'recipe' }.collect { it.parameters[0] } == ['fulfillment', 'orders']
+        def completed = events.findAll { it.message == 'application' }.collect { it.parameters[0] }
+        completed.size() == 1
+        completed.first().records.label == 'team'
+        completed.first().version == '1'
+
+        cleanup:
+        logger?.removeHandler(trace)
+
+        where:
+        command << [['render', '-o', '-'], ['ops', 'inspect', '--format', 'json']]
     }
 
     def 'completed report outcome reaches callable streams and the executable with known blockers winning'() {
@@ -507,13 +601,21 @@ class OperationsInspectionSpec extends Specification {
                 [type: 'inspection.application.OrderView', jar: APP_JAR],
                 [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: 'current', sourceMember: 'records'],
                 [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: 'archive', sourceMember: 'records']]]
-        archive(APP_ZIP, 'application', 'orders', [
+        def applicationDescriptor = [
             jars: [APP_JAR], roots: [application: [type: 'inspection.application.Orders', jar: APP_JAR]],
             preparation: preparation, requiresContracts: [database: contract + [sha256: digest(contractJar)]],
             inputs: [catalog: [type: 'inspection.application.Catalog', jar: APP_JAR, required: true,
                 schemas: ['inspection.application.Catalog.schema.json']]],
             renderer: [type: 'inspection.application.OrdersRenderer', jar: APP_JAR]
-        ], [(APP_JAR): appJar])
+        ]
+        def contents = [(APP_JAR): appJar]
+        if (options.scriptTarget) {
+            applicationDescriptor.renderer = [script: [bundle: 'result.yaml']]
+            applicationDescriptor.targets = [[jar: APP_JAR, types: [options.scriptTarget]]]
+            applicationDescriptor.scripts = [directory: 'render', entries: ['main.render.groovy']]
+            contents['render/main.render.groovy'] = 'intentionally not evaluated {'.bytes
+        }
+        archive(APP_ZIP, 'application', 'orders', applicationDescriptor, contents)
         archive(OPERATOR_ZIP, 'operator', 'platform', [
             jars: [OPERATOR_JAR, CONTRACT_JAR], roots: [environment: [type: 'inspection.operator.Stage', jar: OPERATOR_JAR]],
             providesContracts: [database: contract + [jar: CONTRACT_JAR]]
