@@ -127,13 +127,8 @@ public final class GitOpsRenderer {
         }
     }
 
-    /** Runs an Operations command using the same selectors as the CLI. */
-    public static void operations(OpsInvocation request, PrintWriter out) throws IOException {
-        operationsWithStatus(request, out);
-    }
-
-    /** Runs the command and returns its completed status. Owned failures propagate. */
-    public static ExitStatus operationsWithStatus(OpsInvocation request, PrintWriter out) throws IOException {
+    /** Runs an Operations command and returns its completed status. Owned failures propagate. */
+    public static ExitStatus operations(OpsInvocation request, PrintWriter out) throws IOException {
         return new OperationsWorkbench().execute(request, out);
     }
 

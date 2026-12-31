@@ -28,7 +28,10 @@ import static io.schelm.runtime.PreparationCompleteness.Mode.ASSIGNMENT
 class PreparationCompletenessDocumentaryTest extends Specification {
     @TempDir Path scratch
 
-    @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-selected-preparation')
+    @See([
+        'https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-selected-preparation',
+        'https://github.com/schelm-io/schelm/blob/main/modules/runtime/README.md#inspect-selected-operations'
+    ])
     def 'Inspect compiled Orders and Records inputs before delivering any originals'() {
         given: 'the locked, independently sealed Application, Supplier, contract and Operator artifacts'
         def checkout = Path.of(System.getProperty('schelm.checkout'))

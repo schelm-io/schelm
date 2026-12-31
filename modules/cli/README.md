@@ -698,6 +698,27 @@ conservatively and allow additive fields. Compare declaration and source
 evidence across reports using their identity fields. Occurrence numbers are
 local to each report.
 
+In automation, capture the exit status before reading the JSON. Run this
+script with `sh` and `jq` in the resolved Stock Records Test checkout above. Process the
+three completed outcomes and treat other statuses as aborts. The script
+returns the original `schelm` exit status to its caller.
+
+```sh
+status=0
+schelm ops inspect --deployment orders -e test --format json > operations.json || status=$?
+case "$status" in
+  0|13|14) jq -r '.declaredSelection.status' operations.json ;;
+  *) printf 'Operations inspection failed (exit %s)\n' "$status" >&2 ;;
+esac
+exit "$status"
+```
+
+The [archived Stock Records check](../../qualification/qualify-independent-operations.py)
+`exercise_stock_inspection` verifies `satisfied`, `incomplete` and `partial`
+with their process statuses, and checks for empty report stdout on abort.
+Callers using `GitOpsRenderer.operations(request, out)` receive the completed
+`ExitStatus` directly. Owned failures propagate as exceptions.
+
 Inspection completes the selected Models and checks the declared evidence
 available to the inspection collector. Some publications may be pending. Use
 `ops validate` for strict intrinsic publication validation, or run `render`

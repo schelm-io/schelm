@@ -132,7 +132,7 @@ public final class SchelmCli {
                 return GitOpsRenderer.resolve(target, authentication, request.isWriteLock());
             });
             case OpsInvocation request -> (InvocationCli.StatusHandler) context ->
-                    GitOpsRenderer.operationsWithStatus(request, context.out());
+                    GitOpsRenderer.operations(request, context.out());
             case SchemasInvocation request -> new SchemasHandler(request, GitOpsRenderer::schemas);
             case RenderInvocation request -> new RenderHandler(request, GitOpsRenderer::renderTo, new RenderOutputPolicy());
             default -> throw new IllegalStateException("No explicitly bound handler");

@@ -7,7 +7,10 @@ import io.schelm.distribution.PackageResolver
 import io.schelm.distribution.PreparedProduct
 import io.schelm.renderer.PackageRenderContext
 import org.yaml.snakeyaml.Yaml
+import spock.lang.Issue
+import spock.lang.See
 import spock.lang.Specification
+import spock.lang.Tag
 import spock.lang.TempDir
 
 import java.nio.file.Files
@@ -64,6 +67,9 @@ class OperationsInspectionSpec extends Specification {
         logger.useParentHandlers = previousLogging
     }
 
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/runtime/README.md#inspect-selected-operations')
+    @Issue('https://github.com/schelm-io/schelm/issues/138')
     def 'inspection and render complete the same declared LINK and use the exact original Package types'() {
         given:
         def admitted = admit()
