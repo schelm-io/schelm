@@ -94,7 +94,6 @@ public final class SelectedPreparation {
 
     private static SelectedPreparation admit(ProductDescriptor descriptor, Function<String, Path> memberPath,
             Class<?> application, ClassLoader loader, Predicate<Class<?>> admittedContract, PreparedProduct product) throws ClassNotFoundException {
-        if (descriptor.preparationViews().isEmpty()) return new SelectedPreparation(List.of(), ignored -> false, product);
         var jars = descriptor.jars().stream().map(memberPath).map(path -> path.toAbsolutePath().normalize().toUri()).toList();
         Predicate<Class<?>> sourceAdmission = type -> {
             if (!sameClass(type, loader)) return false;
@@ -201,6 +200,7 @@ public final class SelectedPreparation {
 
     List<Occurrence> occurrences() { return occurrences; }
     PreparedProduct product() { return product; }
+    boolean admitsSource(Class<?> type) { return sourceAdmission.test(type); }
 
     List<Resolved> resolve(Application application, FactBindings bindings) {
         var values = new SourceValues(application, false);
@@ -272,7 +272,7 @@ public final class SelectedPreparation {
             return sources.computeIfAbsent(source, declared -> read(() -> {
                 if (inspect && application == null) return null;
                 Object value = declared.read(application, inspect);
-                if (value != null && !sourceAdmission.test(value.getClass()))
+                if (value != null && !admitsSource(value.getClass()))
                     throw source.invalid("completed Model is outside the admitted artifacts");
                 return value;
             })).get();

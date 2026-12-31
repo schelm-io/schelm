@@ -166,19 +166,23 @@ final class OperationsModels {
         complete(sources, checkout, stage, loader, new FactInventory.Collector())
     }
 
-    /** Complete the selected Operations Models and inspect supported publication properties in the supplied class space. */
+    /**
+     * Complete the selected Operations Models and inspect supported publications in the supplied class space.
+     * @throws ModelRenderFailure if Package admission, Model completion or inventory collection fails
+     */
     static FactInventory inspectInventory(PreparedProduct operator, OperationsSources sources, Path checkout,
                                           String stage, ClassLoader loader) {
-        Thread thread = Thread.currentThread()
-        ClassLoader previous = thread.contextClassLoader
-        thread.contextClassLoader = loader
-        try {
-            def models = admit(operator, loader, sources)
-            def selected = models.complete(sources, checkout, stage, loader, FactInventory.Collector.forInspection(false))
-            selected.inspectFactInventory(origin(checkout, sources.environment()))
-        } finally {
-            thread.contextClassLoader = previous
+        ModelInvocation.withLoader(loader, operator.jars()) { invocation ->
+            admit(operator, loader, sources).inspectSelectedInventory(sources, checkout, stage, invocation)
         }
+    }
+
+    @groovy.transform.PackageScope
+    FactInventory inspectSelectedInventory(OperationsSources sources, Path checkout, String stage, ModelInvocation invocation) {
+        invocation.startEnvironment()
+        def selected = complete(sources, checkout, stage, invocation.loader, FactInventory.Collector.forInspection(false))
+        invocation.startInventory()
+        selected.inspectFactInventory(origin(checkout, sources.environment()))
     }
 
     private Environment complete(OperationsSources sources, Path checkout, String stage, ClassLoader loader,

@@ -1,0 +1,448 @@
+// SPDX-License-Identifier: Apache-2.0
+package io.schelm.runtime
+
+import io.schelm.api.FactAssignments
+import io.schelm.api.ModelFileLoader
+import io.schelm.distribution.PackageResolver
+import io.schelm.distribution.PreparedProduct
+import io.schelm.renderer.PackageRenderContext
+import org.yaml.snakeyaml.Yaml
+import spock.lang.Specification
+import spock.lang.TempDir
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.logging.Handler
+import java.util.logging.Logger
+import java.util.logging.LogRecord
+import java.util.jar.JarOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+import static io.schelm.distribution.PackageResolver.AdmissionAction.*
+import static io.schelm.runtime.ModelRenderFailure.Stage.*
+import static io.schelm.runtime.PreparationCompleteness.Assessment.*
+import static io.schelm.runtime.PreparationCompleteness.ProblemKind.*
+
+class OperationsInspectionSpec extends Specification {
+    private static final String APP_JAR = 'lib/application.jar'
+    private static final String OPS_JAR = 'lib/operator.jar'
+    private static final String CONTRACT_JAR = 'lib/endpoint-1.jar'
+    private static final String STAGE = 'test'
+    private static final String CATALOG = 'catalog.yaml'
+
+    @TempDir Path checkout
+    private final List<Observation> events = []
+    private final Logger logger = Logger.getLogger('schelm.inspection.fixture')
+    private final Handler listener = new Handler() {
+        @Override void publish(LogRecord record) {
+            events.add(new Observation(record.message, record.parameters[0], Thread.currentThread().contextClassLoader))
+        }
+        @Override void flush() {}
+        @Override void close() {}
+    }
+    private record Observation(String phase, Object value, ClassLoader loader) {}
+    private boolean previousLogging
+    private byte[] applicationJar, operatorJar, contractJar
+    private File application, environment, assignment
+
+    def setup() {
+        previousLogging = logger.useParentHandlers
+        logger.useParentHandlers = false
+        logger.addHandler(listener)
+        applicationJar = jar('application')
+        operatorJar = jar('operator')
+        contractJar = jar('contract')
+        application = source('application.yaml', 'version: "1"\nrecords: {label: current}\n')
+        environment = source('environment.yaml', 'zone: local\nprimary: {host: primary.test}\n')
+        source(CATALOG, 'databaseKey: inventory.alias')
+    }
+
+    def cleanup() {
+        logger.removeHandler(listener)
+        logger.useParentHandlers = previousLogging
+    }
+
+    def 'inspection and render complete the same declared LINK and use the exact original Package types'() {
+        given:
+        def admitted = admit()
+        ClassLoader caller = Thread.currentThread().contextClassLoader
+
+        when:
+        def report = inspect(admitted)
+        def observed = events.collectEntries { [(it.phase()): it] }
+        def loader = observed.application.loader()
+        def original = observed.inventory.value().facts.primary
+        def rootRole = roles(report).database
+        def archiveRole = roles(report)['archive.endpoint']
+        def currentRole = roles(report)['current.endpoint']
+
+        then:
+        report.assessment() == SATISFIED
+        report.application().archiveSha256() == digest(Files.readAllBytes(checkout.resolve('orders.zip')))
+        report.application().descriptorSha256() == admitted.application().descriptorSha256()
+        report.inventory().operator().archiveSha256() == digest(Files.readAllBytes(checkout.resolve('platform.zip')))
+        report.inventory().operator().descriptorSha256() == admitted.operator().descriptorSha256()
+        report.imperativeDemand().name() == 'UNASSESSED'
+        report.jointPreparation().name() == 'UNASSESSED'
+        report.rendering().name() == 'UNASSESSED'
+        rootRole.evaluatedKey() == 'inventory.alias'
+        rootRole.resolution().matchedKey() == 'inventory.alias'
+        rootRole.resolution().handle() == 'primary'
+        rootRole.resolution().factOrigin() == 'environment.yaml#/primary'
+        rootRole.declaration().contract().member().sha256() == digest(contractJar)
+        rootRole.declaration().id().declaration().jarSha256() == digest(applicationJar)
+        report.inventory().facts().first().concreteType().member().sha256() == digest(operatorJar)
+        currentRole.declaration().id().declaration() == archiveRole.declaration().id().declaration()
+        currentRole.declaration().id().occurrence() != archiveRole.declaration().id().occurrence()
+        events*.phase() == ['data', 'environment', 'inventory', 'application']
+        events.every { it.loader().is(loader) }
+        observed.application.value().catalog.is(observed.data.value())
+        original.is(observed.environment.value().primary)
+        original.getClass().classLoader.is(loader)
+        loader.loadClass('inspection.contract.Endpoint').isInstance(original)
+        loader.loadClass('inspection.contract.Endpoint').classLoader.is(loader)
+        loader.findResource('inspection/operator/Stage.class') == null
+        Thread.currentThread().contextClassLoader.is(caller)
+
+        when:
+        events.clear()
+        render(admitted)
+
+        then:
+        events*.phase() == ['data', 'environment', 'strict inventory', 'application', 'view',
+                            'records view', 'records view', 'preparer constructor', 'prepare',
+                            'renderer constructor', 'render']
+        events.find { it.phase() == 'application' }.value().databaseKey == rootRole.evaluatedKey()
+        events.find { it.phase() == 'view' }.value().is(events.find { it.phase() == 'prepare' }.value())
+        Thread.currentThread().contextClassLoader.is(caller)
+    }
+
+    def 'pending publications and an unavailable source remain visible despite satisfied assignments'() {
+        given:
+        def admitted = admit()
+        environment.append('pending: {host: pending.test}\n')
+        application.text = 'version: "1"'
+        assignment = source('assignments/test.yaml',
+            'roles: {database: primary, current.endpoint: primary, archive.endpoint: primary, extra: primary}')
+
+        when:
+        def report = inspect(admitted)
+
+        then:
+        report.assessment() == PARTIAL
+        report.sources()*.status()*.name() == ['PENDING', 'PENDING']
+        report.bindings()*.status()*.name().unique() == ['SATISFIED']
+        report.inventory().pending()*.handle() == ['pending']
+        report.unverifiedAssignments()*.role() == ['extra']
+        roles(report).database.assignment().origin() == 'assignments/test.yaml'
+        roles(report).database.assignment().member() == '/roles/database'
+        events*.phase() == ['data', 'environment', 'inventory', 'application']
+
+        when: 'a known missing assignment is assessed alongside the pending evidence'
+        assignment.text = 'roles: {database: absent, extra: primary}'
+        def missing = inspect(admitted)
+
+        then:
+        missing.assessment() == INCOMPLETE
+        roles(missing).database.status().name() == 'MISSING'
+        missing.inventory().pending()*.handle() == ['pending']
+
+        when: 'strict Operations validation evaluates the deferred publication'
+        events.clear()
+        OperationsModels.validate(admitted.operator().product(), operations(), checkout, STAGE)
+
+        then:
+        events*.phase().containsAll(['strict inventory', 'computed publication'])
+    }
+
+    def 'known conflicting inventory blocks a report even when an assignment can choose an original'() {
+        given:
+        def admitted = admit()
+        environment.append('duplicate: {host: duplicate.test}\n')
+        assignment = source('assignments/test.yaml', 'roles: {database: primary}')
+
+        when:
+        def report = inspect(admitted)
+
+        then:
+        report.assessment() == INCOMPLETE
+        report.inventory().conflicts()*.key().toSet() == ['inventory.primary', 'inventory.alias'] as Set
+        roles(report).database.status().name() == 'SATISFIED'
+        roles(report)['archive.endpoint'].status().name() == 'CONFLICTING'
+    }
+
+    def 'different long mount names retain their role and occurrence identities'() {
+        given:
+        String prefix = 'records' + ('x' * 512)
+        Set<String> mounts = [prefix + '1', prefix + '2'] as Set
+        def preparation = joint()
+        preparation.views = mounts.collect { [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: it, sourceMember: 'records'] }
+        def admitted = admit(preparation)
+        String role = prefix + '1.endpoint'
+        assignment = source('assignments/test.yaml', "roles: {${role}: primary, extra: primary}")
+
+        when:
+        def report = inspect(admitted)
+
+        then:
+        report.assessment() == PARTIAL
+        report.inventory().status().name() == 'COMPLETE'
+        report.sources()*.status()*.name().unique() == ['SATISFIED']
+        report.bindings()*.status()*.name().unique() == ['SATISFIED']
+        report.bindings()*.declaration()*.id()*.occurrence()*.mount().toSet() == mounts
+        report.bindings()*.declaration()*.id()*.declaration().unique().size() == 1
+        roles(report)[role].assignment().member() == "/roles/${role}"
+        roles(report)[role].resolution().assignment() == roles(report)[role].assignment()
+        report.unverifiedAssignments()*.role() == ['extra']
+    }
+
+    def 'long Fact handles join assignments, resolutions and pending evidence to the exact original'() {
+        given:
+        def admitted = admit()
+        String prefix = 'pg-' + ('x' * 512)
+        String available = prefix + '-available '
+        String pending = prefix + '-pending\t\u200b'
+        def yaml = new Yaml()
+        environment.text = yaml.dump([zone: 'local', endpoints: [
+            availableHandle: available, available: [host: 'available.test'],
+            pendingHandle: pending, undecided: [host: 'pending.test']
+        ]])
+        assignment = source('assignments/test.yaml', yaml.dump([roles: [database: available, extra: pending]]))
+
+        when:
+        def report = inspect(admitted)
+        def selection = roles(report).database
+        def waiting = report.inventory().pending().first()
+        def originals = report.inventory().facts().collectEntries { [(it.handle()): it] }
+
+        then:
+        report.assessment() == PARTIAL
+        originals.keySet() == [available, pending] as Set
+        selection.status().name() == 'SATISFIED'
+        selection.assignment().handle() == available
+        selection.resolution().assignment().handle() == available
+        selection.resolution().handle() == available
+        originals[selection.resolution().handle()].aliases()*.key().toSet() == ['inventory.primary', 'inventory.alias'] as Set
+        waiting.handle() == pending
+        originals[waiting.handle()].concreteType().name() == 'inspection.operator.PendingEndpoint'
+        report.unverifiedAssignments().first().assignment().handle() == pending
+        !events*.phase().contains('computed publication')
+    }
+
+    def 'an authored description warning leaves a completed zero-declaration scope satisfied'() {
+        given:
+        def admitted = admit([mode: 'trivial'], true)
+        environment.text = 'zone: local\nprimary: {host: primary.test, failDescription: true}'
+
+        when:
+        def report = inspect(admitted)
+
+        then:
+        report.assessment() == SATISFIED
+        report.application().id() == 'orders'
+        report.application().archiveSha256() == admitted.application().product().archiveSha256()
+        report.inventory().operator().id() == 'platform'
+        report.sources().empty && report.bindings().empty
+        report.problems()*.kind() == [DESCRIPTION_UNAVAILABLE]
+        events*.phase() == ['data', 'environment', 'inventory', 'application']
+
+        when:
+        assignment = source('assignments/test.yaml', 'roles: {database: primary}')
+        def blocked = inspect(admitted)
+
+        then:
+        blocked.assessment() == INCOMPLETE
+        blocked.problems()*.kind().toSet() == [DESCRIPTION_UNAVAILABLE, TRIVIAL_ASSIGNMENTS] as Set
+        blocked.unverifiedAssignments()*.role() == ['database']
+    }
+
+    def 'callable evidence distinguishes unavailable required inputs from invalid ones'() {
+        given:
+        def admitted = admit([mode: 'trivial'])
+        def app = admitted.application().product()
+        def ops = admitted.operator().product()
+        def urls = (app.jars() + ops.jars()).collect { it.toURI().toURL() } as URL[]
+        def loader = new URLClassLoader(urls, getClass().classLoader)
+        def other = new URLClassLoader(urls, getClass().classLoader)
+        Path foreignJar = Files.write(checkout.resolve('unadmitted.jar'), jar('foreign'))
+        def descendant = new URLClassLoader([foreignJar.toUri().toURL()] as URL[], loader)
+        def plan = PreparationCompleteness.admit(app, ops, loader)
+        def inventory = OperationsModels.inspectInventory(ops, operations(), checkout, STAGE, loader)
+        def completed = loadOrders(app, loader)
+        def foreign = loadOrders(app, other)
+        def foreignType = descendant.loadClass('inspection.foreign.ForeignOrders')
+        def context = DeclaredInputs.admit(app, foreignType.superclass, loader).construct(checkout, [catalog: CATALOG]).context()
+        def foreignSubclass = ModelFileLoader.load(foreignType, application, context, null, descendant)
+        def foreignInventory = OperationsModels.inspectInventory(ops, operations(), checkout, STAGE, other)
+        def wrongAssignments = ModelFileLoader.loadYaml(FactAssignments, 'roles: {database: primary}', 'wrong.yaml', 'other')
+
+        expect:
+        plan.declarations(STAGE).assessment() == PARTIAL
+        plan.declarations(STAGE).application().id() == 'orders'
+        plan.inspect(STAGE, null, inventory, null).applicationInput().name() == 'UNAVAILABLE'
+        plan.inspect(STAGE, null, inventory, null).assessment() == PARTIAL
+        plan.inspect(STAGE, completed, null, null).assessment() == PARTIAL
+        PreparationCompleteness.inventoryOnly(STAGE, ops, inventory).assessment() == PARTIAL
+        PreparationCompleteness.inventoryOnly(STAGE, ops, inventory).application() == null
+        plan.inspect(STAGE, foreign, inventory, null).applicationInput().name() == 'INVALID'
+        plan.inspect(STAGE, foreign, inventory, null).assessment() == INCOMPLETE
+        completed.getClass().isInstance(foreignSubclass)
+        plan.inspect(STAGE, foreignSubclass, inventory, null).assessment() == INCOMPLETE
+        plan.inspect(STAGE, foreignSubclass, inventory, null).problems()*.kind() == [INVALID_APPLICATION]
+        plan.inspect(STAGE, completed, foreignInventory, null).problems()*.kind() == [INVALID_INVENTORY]
+        plan.inspect(STAGE, completed, foreignInventory, null).assessment() == INCOMPLETE
+        plan.inspect(STAGE, completed, inventory, wrongAssignments).problems()*.kind() == [INVALID_ASSIGNMENTS]
+        plan.inspect(STAGE, completed, inventory, wrongAssignments).assessment() == INCOMPLETE
+
+        cleanup:
+        descendant?.close()
+        other?.close()
+        loader?.close()
+    }
+
+    def 'host failure retains the owned #stage phase and restores the caller context'() {
+        given:
+        def admitted = admit(joint(), false, failureSite == 'data contract' ? 'unknownLink' : 'catalog')
+        Map<String, String> selections = [catalog: CATALOG]
+        ClassLoader caller = Thread.currentThread().contextClassLoader
+        switch (failureSite) {
+            case 'input access': selections.catalog = 'absent.yaml'; break
+            case 'input Model': source(CATALOG, '{}'); break
+            case 'environment': environment.text = '{}'; break
+            case 'inventory': environment.append('authored: {host: broken, address: "bad key"}\n'); break
+            case 'assignments': assignment = source('assignments/test.yaml', 'roles: [invalid]'); break
+            case 'application': application.text = '{}'; break
+        }
+
+        when:
+        inspect(admitted, selections)
+
+        then:
+        def failure = thrown(ModelRenderFailure)
+        failure.stage() == stage
+        if (diagnostic) assert failure.validationDiagnostics().any { it.location().contains(diagnostic) }
+        if (failureSite == 'input access') assert failure.cause.kind() == DeclaredInputFailure.Kind.SOURCE_ACCESS
+        if (!events.empty) assert events.first().loader().findResource('inspection/operator/Stage.class') == null
+        Thread.currentThread().contextClassLoader.is(caller)
+
+        where:
+        failureSite    | stage             | diagnostic
+        'data contract' | PACKAGE_LOADING   | null
+        'input access' | DATA_INPUTS       | null
+        'input Model'  | DATA_INPUTS       | '#databaseKey'
+        'environment'  | ENVIRONMENT_MODEL | '#zone'
+        'inventory'    | FACT_INVENTORY    | null
+        'assignments'  | FACT_ASSIGNMENTS  | null
+        'application'  | APPLICATION_MODEL | '#version'
+    }
+
+    private Object loadOrders(PreparedProduct product, ClassLoader loader) {
+        def type = product.metadata().rootType('application', io.schelm.api.Application, loader)
+        def context = DeclaredInputs.admit(product, type, loader).construct(checkout, [catalog: CATALOG]).context()
+        ModelFileLoader.load(type, application, context, null, loader)
+    }
+
+    private PreparationCompleteness.Report inspect(PackageResolver.Admission admitted, Map<String, String> selections = [catalog: CATALOG]) {
+        OperationsInspection.inspect(admitted.application().product(), admitted.operator().product(), operations(),
+            assignment, application, checkout, selections, STAGE)
+    }
+
+    private void render(PackageResolver.Admission admitted) {
+        def app = admitted.application().product()
+        def context = new PackageRenderContext(app.role('rendererJar'), app.targetOwners(), app.scriptDirectory(),
+            app.scriptEntries(), app.scriptHelpers(), app.source(), null, null, null, null)
+        RenderRuntime.render(app, admitted.operator().product(), operations(), assignment, application, checkout,
+            [catalog: CATALOG], STAGE, context, [], [])
+    }
+
+    private OperationsSources operations() { new OperationsSources(environment, null, [], []) }
+
+    private static Map roles(PreparationCompleteness.Report report) {
+        report.bindings().collectEntries { [(it.declaration().role()): it] }
+    }
+
+    private PackageResolver.Admission admit(Map preparation = joint(), boolean script = false, String dataLink = 'catalog') {
+        def contract = [artifact: 'inspection:endpoint:1', types: ['inspection.contract.Endpoint']]
+        def applicationDescriptor = descriptor('application', 'orders') + [
+            jars: [APP_JAR], roots: [application: [type: 'inspection.application.Orders', jar: APP_JAR]],
+            preparation: preparation, requiresContracts: [database: contract + [sha256: digest(contractJar)]],
+            inputs: [(dataLink): [type: 'inspection.application.Catalog', jar: APP_JAR, required: true,
+                schemas: ['inspection.application.Catalog.schema.json']]],
+            renderer: script ? [script: [bundle: 'result.yaml']] :
+                [type: 'inspection.application.OrdersRenderer', jar: APP_JAR]
+        ]
+        Map<String, byte[]> contents = [(APP_JAR): applicationJar]
+        if (script) {
+            applicationDescriptor.targets = [[jar: APP_JAR, types: ['inspection.application.Records']]]
+            applicationDescriptor.scripts = [directory: 'render', entries: ['main.render.groovy']]
+            contents['render/main.render.groovy'] = 'intentionally invalid Groovy {'.bytes
+        }
+        archive('orders', applicationDescriptor, contents)
+        archive('platform', descriptor('operator', 'platform') + [
+            jars: [OPS_JAR, CONTRACT_JAR], roots: [environment: [type: 'inspection.operator.Stage', jar: OPS_JAR]],
+            providesContracts: [database: contract + [jar: CONTRACT_JAR]]
+        ], [(OPS_JAR): operatorJar, (CONTRACT_JAR): contractJar])
+        def appPin = pin('orders', null)
+        def opsPin = pin('platform', 'default')
+        PackageResolver.admit(checkout, STAGE, PackageResolver.LockPolicy.OPTIONAL, appPin, opsPin, RESOLVE, null, null)
+        PackageResolver.admit(checkout, STAGE, PackageResolver.LockPolicy.OPTIONAL, appPin, opsPin, REPLAY, null, null)
+    }
+
+    private PackageResolver.PackagePin pin(String id, String profile) {
+        new PackageResolver.PackagePin(new PackageResolver.Selection(id, '1', "${id}.zip"),
+            null, checkout.resolve("locks/${id}.lock"), id, profile)
+    }
+
+    private static Map descriptor(String kind, String id) {
+        [format: '2', representation: 'compiled', runtime: '2', kind: kind, id: id, version: '1']
+    }
+
+    private static Map joint() {
+        [mode: 'joint', type: 'inspection.application.OrdersPreparer', jar: APP_JAR, views: [
+            [type: 'inspection.application.OrderView', jar: APP_JAR],
+            [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: 'archive', sourceMember: 'records'],
+            [type: 'inspection.application.RecordsView', jar: APP_JAR, mount: 'current', sourceMember: 'records']
+        ]]
+    }
+
+    private void archive(String id, Map descriptor, Map<String, byte[]> contents) {
+        new ZipOutputStream(Files.newOutputStream(checkout.resolve("${id}.zip"))).withCloseable { zip ->
+            entry(zip, 'package.yaml', new Yaml().dump(descriptor).getBytes('UTF-8'))
+            contents.each { path, bytes -> entry(zip, path, bytes) }
+        }
+    }
+
+    private static byte[] jar(String component) {
+        Path classes = Path.of(System.getProperty('schelm.inspection.fixtures'))
+        def bytes = new ByteArrayOutputStream()
+        new JarOutputStream(bytes).withCloseable { jar ->
+            Files.walk(classes.resolve('inspection').resolve(component)).withCloseable { paths ->
+                paths.filter(Files::isRegularFile).sorted().forEach { path ->
+                    entry(jar, classes.relativize(path).toString(), Files.readAllBytes(path))
+                }
+            }
+            if (component == 'application')
+                entry(jar, 'META-INF/schelm/json-schema/inspection.application.Catalog.schema.json',
+                    '{"type":"object","properties":{"databaseKey":{"type":"string"}},"required":["databaseKey"]}'.bytes)
+        }
+        bytes.toByteArray()
+    }
+
+    private static void entry(ZipOutputStream zip, String path, byte[] bytes) {
+        zip.putNextEntry(new ZipEntry(path))
+        zip.write(bytes)
+        zip.closeEntry()
+    }
+
+    private File source(String path, String content) {
+        Path file = checkout.resolve(path)
+        Files.createDirectories(file.parent)
+        Files.writeString(file, content).toFile()
+    }
+
+    private static String digest(byte[] bytes) {
+        HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(bytes))
+    }
+}
