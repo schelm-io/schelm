@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
+import io.schelm.distribution.ArtifactCoordinate;
 import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackageResolver.AdmissionAction;
 import io.schelm.distribution.RepositoryAuthentication;
@@ -13,7 +14,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 /** Checked GitOps plan, independent of artifact acquisition and Model completion. */
 record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deployment registration,
@@ -171,6 +171,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 addKnownInput(registeredInputs, () -> local(model.getModels().getApplication()));
                 for (String value : model.getModels().getInputs().values()) addKnownInput(registeredInputs, () -> local(value));
                 if (!registered.equals(registration)) addKnownGrantInputs(registeredInputs, registered, model);
+                else if (!defaults.isEmpty()) addKnownGrantInputs(defaultsOnly, registered, model);
                 if (!defaults.isEmpty()) {
                     if (model.getRender() != null && model.getRender().getInputs() != null)
                         addKnownInput(defaultsOnly, () -> local(model.getRender().getInputs()));
@@ -188,13 +189,20 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
 
     private void addKnownPackage(List<Path> inputs, PackageSelection selection, String repositoryUrl) {
         try {
-            addPackageSource(inputs, selection, repositoryUrl);
+            String location = selection.getLocation();
+            if (location.startsWith("maven:") && repositoryUrl != null && repositoryUrl.startsWith("file:")) {
+                var coordinate = ArtifactCoordinate.parse(location.substring("maven:".length()));
+                if (coordinate.version().equals(selection.getVersion()))
+                    inputs.add(Path.of(URI.create(repositoryUrl)).resolve(coordinate.repositoryPath("zip")));
+            } else {
+                addPackageSource(inputs, selection, repositoryUrl);
+            }
         } catch (IOException | IllegalArgumentException ignored) {
             // An unselected invalid source is diagnosed when its own target is selected.
         }
     }
 
-    private void addKnownGrantInputs(Set<Path> inputs, CheckoutRepository.Deployment registered, GitOpsDescriptor model) {
+    private void addKnownGrantInputs(Collection<Path> inputs, CheckoutRepository.Deployment registered, GitOpsDescriptor model) {
         for (var changes : model.getOperationsChanges().values()) {
             var scope = new ApplicationOperationsPolicy.Scope(registered.context(), registered.id(), changes.getStage());
             var grant = repository.grants.get(scope);

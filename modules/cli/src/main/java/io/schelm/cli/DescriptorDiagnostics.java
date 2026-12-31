@@ -23,7 +23,7 @@ import java.util.Set;
 final class DescriptorDiagnostics {
     private static final Set<Class<?>> SECTIONS = Set.of(GitOpsDescriptor.class, PackageSelection.class,
             ModelSources.class, RenderSelection.class, GitOpsRepository.class, RegisteredDeployment.class,
-            RegisteredOperations.class, RepositoryStage.class, OperationsProject.class, OperatorProfile.class,
+            RegisteredScope.class, RegisteredOperations.class, RepositoryStage.class, OperationsProject.class, OperatorProfile.class,
             OperationsStage.class, SharedOperationsFragment.class, StageOperationsFragment.class, OperationsRoute.class,
             ApplicationOperationsGrant.class, ApplicationOperationsChanges.class);
     private static final int MAX_FACTS = 16;
@@ -159,5 +159,7 @@ final class DescriptorDiagnostics {
             facts.add("activeStage must name a configured stage");
         if (schema == OperationsRoute.class && (input.get("fileName") == null) == (input.get("suffix") == null))
             facts.add(member + " requires exactly one of fileName and suffix");
+        if (schema == RegisteredScope.class && input.containsKey("defaults") && input.get("defaults") == null)
+            facts.add(member + ".defaults must be text");
     }
 }

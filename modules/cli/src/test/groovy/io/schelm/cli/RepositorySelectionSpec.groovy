@@ -710,14 +710,14 @@ scopes: ${scopes}
 
         where:
         problem                 | scopes                                | membership              | expected
-        'invalid scope IDs'     | '{bad.name: {}}'                      | ''                      | 'scopes'
+        'invalid scope IDs'     | '{bad.name: {}}'                      | ''                      | 'scopes[1] has an invalid name'
         'an unknown parent'     | '{leaf: {parent: missing}}'           | ''                      | 'scopes.leaf.parent'
         'an unknown membership' | '{}'                                  | '\n    scope: missing'  | 'deployments.orders.scope'
         'a cycle'               | '{a: {parent: b}, b: {parent: a}}'     | ''                      | 'cycle in scope parents'
         'duplicate IDs'         | '{leaf: {}, leaf: {}}'                | ''                      | 'duplicate members'
         'a non-map graph'       | '[]'                                  | ''                      | 'scopes'
         'a blank file name'     | '{a: {defaults: " "}}'                | ''                      | 'scopes.a.defaults'
-        'a null file name'      | '{a: {defaults: null}}'               | ''                      | 'scopes'
+        'a null file name'      | '{a: {defaults: null}}'               | ''                      | 'scopes[1].defaults must be text'
         'a missing file'        | '{a: {defaults: missing.yaml}}'       | ''                      | 'scopes.a.defaults'
         'traversal'             | '{a: {defaults: defaults/../a.yaml}}' | ''                      | 'scopes.a.defaults'
         'an absolute path'      | '{a: {defaults: /a.yaml}}'            | ''                      | 'scopes.a.defaults'
@@ -789,6 +789,52 @@ deployments:
         collision.message.contains('same file')
         collision.source().path == 'linked.yaml'
         collision.relatedSource().path == 'workloads/billing/app.yaml'
+    }
+
+    def 'defaults may not alias another stage grant of the selected deployment'() {
+        given:
+        catalog(['orders'], ['central'], [
+            stages: [test: [production: false], staging: [production: false]],
+            scopes: [other: [defaults: 'linked.yaml']],
+            applicationOperations: [central: [orders: [staging: [
+                sourceRoot: 'workloads/orders/grant', assignments: true
+            ]]]]
+        ])
+        project('ops/central/project.yaml', ['test', 'staging'])
+        String grant = 'workloads/orders/grant/assignments.yaml'
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [staging: [assignments: grant]]])
+        file(grant, [:])
+        Files.createLink(root.resolve('linked.yaml'), root.resolve(grant))
+
+        when:
+        select(deployment: 'orders', stage: 'test')
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.stage() == OperationFailure.Stage.MODEL_SOURCES
+        failure.cause.source().path == 'linked.yaml'
+        failure.cause.relatedSource().path == grant
+    }
+
+    def 'defaults may not alias an archive declared in a local Maven repository'() {
+        given:
+        catalog(['orders'], ['central'], [scopes: [other: [defaults: 'linked.yaml']]])
+        deployment('orders', 'workloads/orders/descriptor.yaml', [
+            applicationPackage: [id: 'orders', version: '1', location: 'maven:example:orders:1'],
+            repository: root.resolve('repository').toUri().toString()
+        ])
+        Path archive = root.resolve('repository/example/orders/1/orders-1.zip')
+        Files.createDirectories(archive.parent)
+        Files.createLink(root.resolve('linked.yaml'), Files.writeString(archive, 'archive payload is never read'))
+
+        when:
+        select(operations: 'central')
+
+        then:
+        def failure = thrown(OperationFailure)
+        failure.stage() == OperationFailure.Stage.MODEL_SOURCES
+        failure.cause.source().path == 'linked.yaml'
+        failure.cause.relatedSource().path == 'repository/example/orders/1/orders-1.zip'
     }
 
     def 'an unselected defaults file cannot alias the Operator lock during publication'() {
