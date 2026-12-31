@@ -84,6 +84,7 @@ jobs:
           echo "SCHELM_TARGETS_PYTHON=${{ runner.temp }}/schelm-target-validator/bin/python" >> "$GITHUB_ENV"
 
       - name: Qualify current published artifacts and Packages
+        id: functional
         env:
           ORG_GRADLE_PROJECT_schelmCoverage: 'true'
         run: |
@@ -183,3 +184,27 @@ jobs:
             ${{ runner.temp }}/schelm-regression/product-versions.txt
             ${{ runner.temp }}/schelm-regression/sonar-source-revisions.txt
             ${{ runner.temp }}/schelm-regression/sonar-report-task.txt
+
+      - name: Retain qualification tail outcomes
+        if: always() && steps.functional.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qualification-tails
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/schelm-regression/qualification-tails.json
+            ${{ runner.temp }}/schelm-regression/tail-orchestration-regression.log
+            ${{ runner.temp }}/schelm-regression/schelm-artifact-sha256.txt
+            ${{ runner.temp }}/schelm-regression/independent-operations-artifact-sha256.txt
+            ${{ runner.temp }}/schelm-regression/independent-operations.log
+            ${{ runner.temp }}/schelm-regression/independent-operations-gradle-stop.log
+            ${{ runner.temp }}/schelm-regression/cli-groovy.txt
+            ${{ runner.temp }}/schelm-regression/gradle-plugin.log
+            ${{ runner.temp }}/schelm-regression/author-testing.log
+            ${{ runner.temp }}/schelm-regression/checkout-inputs.log
+            ${{ runner.temp }}/schelm-regression/promotion.log
+            ${{ runner.temp }}/schelm-regression/keycloak.log
+            ${{ runner.temp }}/schelm-regression/kafka-access.log
+            ${{ runner.temp }}/schelm-regression/source-revisions.txt
+            ${{ runner.temp }}/schelm-regression/product-versions.txt
