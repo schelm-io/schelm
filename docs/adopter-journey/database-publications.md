@@ -185,9 +185,7 @@ report stdout. An applicable stale pin also fails admission. Optional stages
 can use verified local evidence for either role without a pin.
 
 See the [workbench report guide](../../modules/cli/README.md#inspect-a-deployments-declared-operations)
-for the versioned format. The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
-uses the same Stock Records Packages and Models in `exercise_stock_records`,
-where the context is named `default`.
+for the versioned format.
 
 With the approved Packages and selected files, the callable host can inspect
 the declarations and independently completed Models before constructing the
@@ -226,9 +224,14 @@ data:
 ```
 
 The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
-asserts these values, the Prod replacement and role assignment, the Test replay,
-and preserved output on failure. Of the two ConfigMap data entries, only
-`primaryHost` changes in Prod, first to
+executes this journey from `exercise_stock_records`. It checks the reported
+roles against the finished Package bytes and checks the exit statuses for
+satisfied, missing and pending evidence. Leaving both declared bindings
+satisfied while changing the archive endpoint to `blocked.test.internal`
+still yields inspection exit `0`. Render then rejects the archive endpoint
+and preserves the previous output.
+
+Of the two ConfigMap data entries, only `primaryHost` changes in Prod, first to
 `primary.prod.internal` with replacement alone and then to
 `dedicated.prod.internal` with the assignment.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build once, then run independently compiled Operations products against the installed CLI."""
 import argparse
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 import copy
 import hashlib
 import io
@@ -145,6 +145,9 @@ tasks.register('verifyDocumentationCapture') {
         contract = f"{GROUP}:records-contract:{contract_version}"
         extra_roots = product.get("fragments", {})
         root_types = [root] + [fragment["type"] for fragment in extra_roots.values()]
+        catalog = product.get("catalog")
+        if catalog:
+            root_types.append(catalog)
         body_types = [] if app else [root] + [fragment["type"] for fragment in extra_roots.values() if fragment["keyed"]]
         quoted = lambda names: ", ".join(f"'{name}'" for name in names)
         preparation = "[mode: 'joint', type: 'records.apps.Preparer']" if joint else "[mode: 'trivial']"
@@ -182,6 +185,9 @@ schelmPackage {{
 """
             elif contract_version is not None:
                 build += f"    project.dependencies.add('compileOnly', '{contract}')\n"
+            if catalog:
+                build += f"""    schema.inputs = [catalog: [type: '{catalog}', jar: 'lib/{name}-{version}.jar', required: false]]
+"""
             build += f"""
     schema.preparation = {preparation}
     schema.renderer = [script: [:]]
@@ -235,13 +241,15 @@ render(ConfigMap) { metadata { name applicationName } }
     return args.repository.joinpath(*GROUP.split("."), f"{name}-package", product["version"], filename)
 
 
-def run(args, label, *command, expected=0, contains=(), render_failure=True, environment=None):
-    result = subprocess.run(command, cwd=args.output, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+def run(args, label, *command, expected=0, contains=(), render_failure=True, environment=None, cwd=None):
+    working_directory = cwd or args.output
+    result = subprocess.run(command, cwd=working_directory, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             timeout=360, env=environment)
     (args.output / f"{label}.stdout").write_bytes(result.stdout)
     (args.output / f"{label}.stderr").write_bytes(result.stderr)
     with (args.output / "commands.jsonl").open("a") as log:
-        log.write(json.dumps(dict(label=label, command=list(map(str, command)), status=result.returncode)) + "\n")
+        log.write(json.dumps(dict(label=label, cwd=str(working_directory), command=list(map(str, command)),
+                                  status=result.returncode)) + "\n")
     assert result.returncode == expected, (label, result.returncode, result.stderr.decode(errors="replace")[-2000:])
     if expected and render_failure:
         assert not result.stdout
@@ -329,10 +337,31 @@ final class Checked {{
 """
 
 
-def ops_source(package, root, group, attribute, member):
+def ops_source(package, root, group, attribute, member, *, admission_probe=False):
     aliased = package == "a1"
     publication = "@Provides(type = AuditFacts, from = 'keys')\n" if aliased else ""
-    keys = "    List<String> keys\n    String description\n" if aliased else ""
+    probe_import = "import records.EndpointView\n" if admission_probe else ""
+    probe_interface = " implements EndpointView" if admission_probe else ""
+    if admission_probe:
+        publication += """@Provides(type = EndpointView, from = 'keys')
+@Provides(type = GroovyObject, from = 'keys')
+@Provides(type = Object, from = 'keys')
+"""
+    description = """@DSL abstract class DescribedEndpoint extends AuditFacts {
+    String description
+}
+
+""" if aliased else ""
+    superclass = "DescribedEndpoint" if aliased else "AuditFacts"
+    keys = """    List<String> keys
+    boolean failDescription
+
+    @Override
+    String getDescription() {
+        if (failDescription) throw new IllegalStateException('Archived description tripwire')
+        super.getDescription()
+    }
+""" if aliased else ""
     pending = """
 @DSL
 @Provides(type = AuditFacts, from = 'possibleKey')
@@ -342,6 +371,8 @@ class PendingEndpoint extends AuditFacts {
 }
 """ if aliased else ""
     pending_member = "    PendingEndpoint pending\n" if aliased else ""
+    deferred = "    String deferredHandle\n    PendingEndpoint deferred\n" if aliased else ""
+    deferred_entry = "if (deferred != null) entries.add(FactEntry.model(deferredHandle, deferred, ['deferred']))" if aliased else ""
     entry = (f"FactEntry.model(key, fact, ['{member}', key])" if aliased
              else f"FactEntry.named(key, fact, ['{member}', key], AuditFacts)")
     return f"""package records.ops.{package}
@@ -351,8 +382,8 @@ import jakarta.validation.constraints.NotBlank
 import io.schelm.api.*
 import io.schelm.binding.Provides
 import records.AuditFacts
-
-{publication}@DSL class Endpoint extends AuditFacts {{
+{probe_import}
+{description}{publication}@DSL class Endpoint extends {superclass}{probe_interface} {{
     @Key String inventoryKey
 {keys}    @NotBlank String {attribute}
 }}
@@ -360,9 +391,12 @@ import records.AuditFacts
 
 @DSL class {group} implements FactProvider {{
     Map<String, Endpoint> {member}
+{deferred}
 
     Iterable<FactEntry> factEntries() {{
-        {member}.collect {{ key, fact -> {entry} }}
+        def entries = {member}.collect {{ key, fact -> {entry} }}
+        {deferred_entry}
+        entries
     }}
 }}
 
@@ -532,12 +566,7 @@ def exercise_contract_admission(args, archived, thin):
                 break
         }
         new Checked(primary)""")
-    operator_source = ops_source("a1", "StandardStage", "Databases", "host", "databases").replace(
-        "import records.AuditFacts", "import records.AuditFacts\nimport records.EndpointView").replace(
-        "@DSL class Endpoint extends AuditFacts", """@Provides(type = EndpointView, from = 'keys')
-@Provides(type = GroovyObject, from = 'keys')
-@Provides(type = Object, from = 'keys')
-@DSL class Endpoint extends AuditFacts implements EndpointView""")
+    operator_source = ops_source("a1", "StandardStage", "Databases", "host", "databases", admission_probe=True)
     application = project(args, "admission-app", ORDERS_VERSION, application_source, [contract], app_info)
     operator = project(args, "admission-operator", "1.0", operator_source, [contract], ops_info)
     for layout, launcher in (("archived", archived), ("separate", thin)):
@@ -1278,6 +1307,429 @@ def read_tree(directory):
     return {entry.relative_to(directory): entry.read_bytes() for entry in directory.rglob("*") if entry.is_file()}
 
 
+def inspect_deployment(args, label, cli, checkout, *selection, expected=0, contains=(),
+                       text=False, repeat=False, cold=False, environment=None):
+    command = (cli, "-q", "ops", "inspect", "--checkout", checkout, *selection)
+    status = {0: "satisfied", 13: "incomplete", 14: "partial"}.get(expected)
+
+    def snapshot():
+        return {path: content for path, content in read_tree(checkout).items()
+                if not cold or not path.is_relative_to(".schelm/prepared")}
+
+    before = snapshot()
+    payload = run(args, label, *command, "--format", "json", expected=expected, contains=contains,
+                  render_failure=status is None, environment=environment)
+    assert snapshot() == before, label
+    if status is None:
+        return
+    assert (args.output / f"{label}.stderr").read_bytes() == b"", label
+    report = json.loads(payload)
+    assert report["schemaVersion"] == 1
+    assert report["declaredSelection"]["status"] == status, report["declaredSelection"]
+    assert all(report[phase] == "unassessed" for phase in ("jointPreparation", "imperativeDemand", "rendering"))
+    if text:
+        human = run(args, label + "-text", *command, expected=expected, render_failure=False, environment=environment)
+        assert f"Declared scope  {status}".encode() in human, human
+        assert b"Joint preparation and checks  unassessed" in human, human
+        assert (args.output / f"{label}-text.stderr").read_bytes() == b"", label
+    if repeat:
+        repeated = run(args, label + "-repeat", *command, "--format", "json", expected=expected,
+                       render_failure=False, environment=environment)
+        assert repeated == payload
+        assert (args.output / f"{label}-repeat.stderr").read_bytes() == b"", label
+    assert snapshot() == before, label
+    return report
+
+
+def verify_inspected_package(report, role, package, lock=None):
+    with ZipFile(package) as archive:
+        raw_descriptor = archive.read("package.yaml")
+        descriptor = yaml.safe_load(raw_descriptor)
+    admitted = report["scope"][role]
+    assert admitted["id"] == descriptor["id"] and admitted["version"] == descriptor["version"]
+    assert admitted["archiveSha256"] == digest(package.read_bytes())
+    assert admitted["descriptorSha256"] == digest(raw_descriptor)
+    proof = "verified-lock" if lock else "verified-local-selection"
+    assert admitted["proof"] == dict(source=proof, lockPath=lock), admitted
+
+
+def verify_inspected_member(archive, member, type_name):
+    jar = archive.read(member["path"])
+    assert member["sha256"] == digest(jar), member
+    with ZipFile(io.BytesIO(jar)) as contents:
+        assert type_name.replace(".", "/") + ".class" in contents.namelist(), type_name
+
+
+def bindings_by_role(report):
+    return {entry["role"]: entry for entry in report["bindings"]}
+
+
+def verify_stock_inspection(report, application, operator, app_lock, ops_lock):
+    verify_inspected_package(report, "application", application, app_lock)
+    verify_inspected_package(report, "operator", operator, ops_lock)
+    occurrences = {row["id"]: row for row in report["occurrences"]}
+    sources = {row["occurrence"]: row for row in report["sources"]}
+    assert len(occurrences) == len(sources) == 2
+    with ZipFile(application) as archive:
+        views = {row["mount"]: row for row in yaml.safe_load(archive.read("package.yaml"))["preparation"]["views"]}
+        for role, binding in bindings_by_role(report).items():
+            occurrence = occurrences[binding["occurrence"]]
+            source = sources[occurrence["id"]]
+            mount = role.removesuffix(".audit")
+            view = views[mount]
+            member = occurrence["viewJar"]
+            assert (occurrence["mount"], occurrence["sourceMember"]) == (mount, view["sourceMember"])
+            assert member["path"] == view["jar"]
+            verify_inspected_member(archive, member, view["type"])
+            verify_inspected_member(archive, occurrence["sourceType"]["member"], "records.supplier.RecordsSettings")
+            assert source["type"] == occurrence["sourceType"]
+            assert source["constructionPath"] == binding["constructionPath"]
+            assert source["constructionPath"].endswith("/" + view["sourceMember"])
+            assert binding["declaration"] == dict(owner=view["type"], member="audit", argument=1,
+                                                   jarSha256=member["sha256"])
+            assert source["declaration"] == dict(binding["declaration"], member="source", argument=0)
+    with ZipFile(operator) as archive:
+        for original in report["inventory"]["originals"]:
+            concrete = original["concreteType"]
+            assert concrete["name"] == "io.schelm.ops.ReferencePostgres"
+            verify_inspected_member(archive, concrete["member"], concrete["name"])
+
+
+def exercise_documented_inspection(args, cli, checkout, application, operator):
+    """Run the mixed-proof commands shown in modules/cli/README.md from the Stock Records checkout."""
+    run(args, "stock-guide-operator", cli, "resolve", "--operations", "platform", "-e", "test", "--write-lock",
+        cwd=checkout)
+    run(args, "stock-guide-application", cli, "resolve", "--deployment", "orders", "-e", "test", cwd=checkout)
+    before = read_tree(checkout)
+    human = run(args, "stock-guide-text", cli, "ops", "inspect", "./schelm.yaml", "-e", "test", cwd=checkout).decode()
+    description = " · “Storage selected by this Records integration.”"
+    for line in [
+        "Declared scope  satisfied · 2/2 mounted roles · 2/2 Model inputs · 0 unverified assignments",
+        "  satisfied  primaryRecords.audit  io.schelm.api.PostgresFacts",
+        "    models/orders.yaml · primaryRecords.publicationKey = orders.database → pg-main" + description,
+        "  satisfied  records.audit  io.schelm.api.PostgresFacts",
+        "    models/orders.yaml · records.publicationKey = orders.audit → pg-archive" + description,
+        "Joint preparation and checks  unassessed",
+        "Imperative demand  unassessed",
+        "Rendering  unassessed",
+    ]:
+        assert line in human.splitlines()
+    machine = run(args, "stock-guide-json", cli, "ops", "inspect", "--deployment", "orders",
+                  "-e", "test", "--format", "json", cwd=checkout)
+    report = json.loads(machine)
+    assert report["declaredSelection"]["status"] == "satisfied"
+    verify_stock_inspection(report, application, operator, None, "locks/test/operations/platform.lock")
+    assert read_tree(checkout) == before
+
+
+def exercise_stock_inspection(args, cli, checkout, application, operator, archive_path):
+    """Execute docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage."""
+    app_lock = "locks/test/deployments/orders.lock"
+    ops_lock = "locks/test/operations/platform.lock"
+    model_path = checkout / "models/orders.yaml"
+    archive_fact = archive_path.read_bytes()
+    model = model_path.read_bytes()
+
+    def inspect(label, stage="test", **options):
+        return inspect_deployment(args, "stock-inspect-" + label, cli, checkout, "-e", stage, **options)
+
+    def assignments(report):
+        return {role: row["resolution"]["handle"] for role, row in bindings_by_role(report).items()}
+
+    satisfied = inspect("test", text=True, repeat=True)
+    verify_stock_inspection(satisfied, application, operator, app_lock, ops_lock)
+    assert assignments(satisfied) == {"records.audit": "pg-archive", "primaryRecords.audit": "pg-main"}
+    assert len(satisfied["inventory"]["originals"]) == 2
+    assert sum(len(row["aliases"]) for row in satisfied["inventory"]["originals"]) == 3
+    assert bindings_by_role(satisfied)["records.audit"]["resolution"]["publicationOrigin"] == "inventory/archive.database.yaml#/"
+    traps = [
+        ("noSelectedConstruction", 5, "APP_OP_PREPARATION", "noSelectedConstruction"),
+        ("noImperativePreparation", 5, "APP_OP_PREPARATION", "Archived imperative preparer tripwire"),
+        ("noRendererExecution", 9, "RENDER", "Archived renderer tripwire"),
+    ]
+    options = os.environ.get("SCHELM_OPTS", "")
+    armed = " ".join(f"-Dschelm.qualify.{property_name}=true" for property_name, *_ in traps)
+    armed_report = inspect("all-execution-traps-armed", environment=dict(os.environ, SCHELM_OPTS=f"{options} {armed}"))
+    assert armed_report == satisfied
+    before = read_tree(checkout)
+    for property_name, code, phase, message in traps:
+        environment = dict(os.environ, SCHELM_OPTS=f"{options} -Dschelm.qualify.{property_name}=true")
+        run(args, "stock-render-trap-" + property_name, cli, "render", "--checkout", checkout, "-e", "test",
+            "--stacktrace", expected=code, contains=(phase, message), environment=environment)
+        assert read_tree(checkout) == before
+    for role, pin, other in [("application", app_lock, ops_lock), ("operator", ops_lock, app_lock)]:
+        path = checkout / pin
+        original = path.read_bytes()
+        path.unlink()
+        try:
+            if role == "operator":
+                run(args, "stock-inspect-optional-operator-resolve", cli, "resolve", "--checkout", checkout,
+                    "--operations", "platform", "-e", "test")
+            optional = inspect("optional-" + role)
+            verify_inspected_package(optional, role, application if role == "application" else operator)
+            verify_inspected_package(optional, "operator" if role == "application" else "application",
+                                     operator if role == "application" else application, other)
+        finally:
+            path.write_bytes(original)
+
+    prod = inspect("prod", "prod")
+    prod_locks = ("locks/prod/deployments/orders.lock", "locks/prod/operations/platform.lock")
+    verify_stock_inspection(prod, application, operator, *prod_locks)
+    primary = bindings_by_role(prod)["primaryRecords.audit"]
+    assert assignments(prod) == {"records.audit": "pg-archive", "primaryRecords.audit": "pg-dedicated"}
+    assert primary["assignment"] == dict(handle="pg-dedicated", origin="assignments/orders-prod.yaml",
+                                         member="/roles/primaryRecords.audit")
+    assert primary["resolution"]["matchedKey"] is None
+    replaced = next(row for row in prod["inventory"]["originals"] if row["handle"] == "pg-main")
+    assert replaced["origin"] == "inventory/primary-prod.database.yaml#/"
+    assert replaced["replacedOrigin"] == "inventory/primary.database.yaml#/"
+    assert replaced["replacementDeclaration"] == "ops.schelm.yaml#/stages/prod/fragments/0/replaces/0"
+    for role, pin in zip(("application", "operator"), prod_locks):
+        path = checkout / pin
+        original = path.read_bytes()
+        path.unlink()
+        try:
+            inspect("missing-" + role + "-pin", "prod", expected=6, contains=("LOCK", Path(pin).name))
+        finally:
+            path.write_bytes(original)
+    app_pin = checkout / prod_locks[0]
+    original_pin = app_pin.read_bytes()
+    try:
+        sha = digest(application.read_bytes()).encode()
+        assert sha in original_pin
+        app_pin.write_bytes(original_pin.replace(sha, b"0" * 64))
+        inspect("changed-pin", "prod", expected=6, contains=("LOCK", "Missing locally resolved Package archive"))
+    finally:
+        app_pin.write_bytes(original_pin)
+
+    try:
+        absent = yaml.safe_load(model)
+        del absent["primaryRecords"]
+        write_yaml(model_path, absent)
+        partial = inspect("pending-source", expected=14, text=True, repeat=True)
+        assert partial["intrinsicOperations"]["inventory"] == "complete"
+        assert {role: row["status"] for role, row in bindings_by_role(partial).items()} == {
+            "records.audit": "satisfied", "primaryRecords.audit": "pending"}
+        assert partial["declaredSelection"]["sourceInputs"] == dict(satisfied=1, pending=1)
+        assert b"pending  primaryRecords.audit" in (args.output / "stock-inspect-pending-source-text.stdout").read_bytes()
+        write_yaml(archive_path, dict(yaml.safe_load(archive_fact), keys=["another.audit"]))
+        blocked = inspect("known-blocker-with-pending", expected=13)
+        assert bindings_by_role(blocked)["records.audit"]["status"] == "missing"
+        assert bindings_by_role(blocked)["primaryRecords.audit"]["status"] == "pending"
+        model_path.write_bytes(model)
+        missing = inspect("missing", expected=13, text=True, repeat=True)
+        assert bindings_by_role(missing)["primaryRecords.audit"]["resolution"]["handle"] == "pg-main"
+        assert bindings_by_role(missing)["records.audit"]["status"] == "missing"
+        assert any(row["handle"] == "pg-archive" for row in missing["inventory"]["originals"])
+        assert b"missing  records.audit" in (args.output / "stock-inspect-missing-text.stdout").read_bytes()
+        write_yaml(archive_path, dict(yaml.safe_load(archive_fact), keys=["orders.database"]))
+        conflict = inspect("conflicting", expected=13)
+        assert [row["status"] for row in conflict["bindings"]] == ["conflicting", "missing"]
+        duplicate, = conflict["inventory"]["conflicts"]
+        assert duplicate["effective"] and duplicate["key"] == "orders.database"
+        assert {duplicate["firstOrigin"], duplicate["secondOrigin"]} == {
+            "inventory/primary.database.yaml#/", "inventory/archive.database.yaml#/"}
+        run(args, "stock-inspect-conflict-validate", cli, "ops", "validate", "--checkout", checkout,
+            "-e", "test", expected=5, contains=("orders.database",))
+        write_yaml(archive_path, dict(yaml.safe_load(archive_fact), host="blocked.test.internal"))
+        inspect("declared-satisfied-before-joint-rejection")
+        before = read_tree(checkout)
+        run(args, "stock-inspect-joint-rejection", cli, "render", "--checkout", checkout, "-e", "test",
+            "--stacktrace", expected=5, contains=("APP_OP_PREPARATION", "Archive endpoint policy"))
+        assert read_tree(checkout) == before
+    finally:
+        archive_path.write_bytes(archive_fact)
+        model_path.write_bytes(model)
+
+    cold_checkout = args.output / "stock-inspect-cold"
+    shutil.copytree(checkout, cold_checkout)
+    prepared = cold_checkout / ".schelm/prepared"
+    shutil.rmtree(prepared)
+    cold = inspect_deployment(args, "stock-inspect-cold", cli, cold_checkout, "-e", "test", cold=True)
+    assert cold == satisfied
+    assert {path.name for path in prepared.iterdir()} == {
+        digest(application.read_bytes()), digest(operator.read_bytes())}
+    cached_app = cold_checkout / ".schelm/packages" / digest(application.read_bytes()) / "product.zip"
+    cached_app.unlink()
+    inspect_deployment(args, "stock-inspect-missing-cached-application", cli, cold_checkout,
+                       "-e", "test", expected=6, contains=("LOCK", "Missing locally resolved Package archive"))
+    run(args, "stock-validate-only-operator-cached", cli, "ops", "validate", "--checkout", cold_checkout,
+        "--operations", "platform", "-e", "test")
+
+
+def exercise_inspected_origins(args, cli, checkout):
+    scratch = args.output / "stock-inspect-deep-origins"
+    shutil.copytree(checkout, scratch)
+    operators = scratch / "ops.schelm.yaml"
+    policy_path = scratch / "schelm-repo.yaml"
+    settings = yaml.safe_load(operators.read_text())
+    policy = yaml.safe_load(policy_path.read_text())
+    prefix = "/".join([("long-component-" + str(i)) * 8 for i in range(5)])
+    for row in settings["shared"]:
+        old_path = scratch / row["path"]
+        row["path"] = f"{prefix}/{old_path.name}"
+        destination = scratch / row["path"]
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(old_path, destination)
+    assignments = policy["deployments"]["orders"]["assignments"]
+    old_assignment = scratch / assignments["prod"]
+    assignments["prod"] = f"{prefix}/{old_assignment.name}"
+    shutil.copyfile(old_assignment, scratch / assignments["prod"])
+    write_yaml(operators, settings)
+    write_yaml(policy_path, policy)
+
+    report = inspect_deployment(args, "stock-inspect-deep-origins", cli, scratch, "-e", "prod", repeat=True)
+    assert report["scope"]["stage"] == "prod"
+    originals = {row["handle"]: row for row in report["inventory"]["originals"]}
+    archive = originals["pg-archive"]
+    roles = bindings_by_role(report)
+    expected_archive = f"{prefix}/archive.database.yaml#/"
+    expected_replaced = f"{prefix}/primary.database.yaml#/"
+    assert len(expected_archive) > 512 and len(assignments["prod"]) > 512
+    for origin, expected in [
+        (archive["origin"], expected_archive),
+        (archive["aliases"][0]["origin"], expected_archive),
+        (roles["records.audit"]["resolution"]["publicationOrigin"], expected_archive),
+        (originals["pg-main"]["replacedOrigin"], expected_replaced),
+        (roles["primaryRecords.audit"]["assignment"]["origin"], assignments["prod"]),
+    ]:
+        assert origin in (expected, None), (origin, expected)
+    assert originals["pg-main"]["replacementDeclaration"] == "ops.schelm.yaml#/stages/prod/fragments/0/replaces/0"
+
+
+def exercise_inspected_catalog(args, cli, checkout):
+    descriptor = checkout / "schelm.yaml"
+    original = descriptor.read_bytes()
+    catalog = checkout / "models/catalog.yaml"
+    config = yaml.safe_load(original)
+    config["models"]["inputs"] = {"catalog": "models/catalog.yaml"}
+    write_yaml(descriptor, config)
+    selection = ("-e", "test")
+    try:
+        for key, handle, host in [("billing.database", "pg-main", "primary.test.internal"),
+                                  ("orders.audit", "pg-archive", "archive.test.internal")]:
+            write_yaml(catalog, {"publicationKey": key})
+            evidence = inspect_deployment(args, "stock-catalog-" + handle, cli, checkout, *selection)
+            primary = bindings_by_role(evidence)["primaryRecords.audit"]
+            assert primary["evaluatedKey"] == key and primary["resolution"]["handle"] == handle
+            run(args, "stock-catalog-render-" + handle, cli, "render", "--checkout", checkout, *selection)
+            manifest = yaml.safe_load((checkout / "published/orders/test/application.yaml").read_text())
+            assert manifest["data"]["primaryHost"] == host
+
+        catalog.unlink()
+        inspect_deployment(args, "stock-catalog-missing", cli, checkout, *selection,
+                           expected=4, contains=("DATA_INPUTS",))
+        catalog.mkdir()
+        inspect_deployment(args, "stock-catalog-not-file", cli, checkout, *selection,
+                           expected=4, contains=("DATA_INPUTS",))
+        catalog.rmdir()
+        write_yaml(catalog, {"publicationKey": ""})
+        inspect_deployment(args, "stock-catalog-invalid", cli, checkout, *selection,
+                           expected=5, contains=("DATA_INPUTS", "publicationKey"))
+    finally:
+        descriptor.write_bytes(original)
+        if catalog.is_dir():
+            catalog.rmdir()
+        else:
+            catalog.unlink(missing_ok=True)
+    run(args, "stock-catalog-original-render", cli, "render", "--checkout", checkout, *selection)
+
+
+def reject_inspected_catalog_contract(args, cli, checkout, application):
+    scratch = args.output / "stock-inspect-wrong-catalog"
+    shutil.copytree(checkout, scratch, ignore=shutil.ignore_patterns(".schelm", "locks"))
+    altered = scratch / "packages" / application.name
+    with ZipFile(application) as original, ZipFile(altered, "w") as archive:
+        descriptor = yaml.safe_load(original.read("package.yaml"))
+        wrong_type = descriptor["roots"]["application"]["type"]
+        descriptor["inputs"]["catalog"].update(type=wrong_type, schemas=[wrong_type + ".schema.json"])
+        for entry in original.infolist():
+            content = yaml.safe_dump(descriptor).encode() if entry.filename == "package.yaml" else original.read(entry)
+            archive.writestr(entry, content)
+    run(args, "stock-wrong-catalog-resolve", cli, "resolve", "--checkout", scratch, "-e", "test")
+    inspect_deployment(args, "stock-wrong-catalog-inspect", cli, scratch, "-e", "test", "--stacktrace",
+                       expected=6, contains=("PACKAGE_LOADING", "same-named direct LINK"))
+
+
+def exercise_inspected_inventory(args, cli, checkout, operator):
+    stage = checkout / "stages/test.yaml"
+    assignment = checkout / "assignments/orders-test.yaml"
+    original_stage = stage.read_bytes()
+    original_assignment = assignment.read_bytes()
+    target = ("-e", "test")
+    common = "pg-" + "x" * 512
+    available = common + "-available "
+    deferred = common + "-deferred\t\u200b"
+    try:
+        environment = yaml.safe_load(original_stage)
+        inventory = environment["inventory"]
+        primary = inventory["databases"]["primary"]
+        primary["failDescription"] = True
+        write_yaml(stage, environment)
+        warning = inspect_deployment(args, "a1-inspect-description-warning", cli, checkout, *target)
+        assert any(row["code"] == "description-unavailable" for row in warning["problems"])
+        original = next(row for row in warning["inventory"]["originals"] if row["handle"] == "primary")
+        assert original["description"] is None
+
+        inventory["databases"][available] = inventory["databases"].pop("primary")
+        inventory.update(deferredHandle=deferred, deferred={"host": "unknown.test.internal"})
+        write_yaml(stage, environment)
+        write_yaml(assignment, {"roles": {"database": available, "dedicatedArchive": deferred}})
+        result = inspect_deployment(args, "a1-inspect-exact-handles", cli, checkout, *target,
+                                    expected=14, repeat=True)
+        originals = {row["handle"]: row for row in result["inventory"]["originals"]}
+        assert available in originals and deferred in originals
+        selected = bindings_by_role(result)["database"]
+        assert selected["resolution"]["handle"] == selected["assignment"]["handle"] == available
+        assert selected["assignment"] == dict(handle=available, origin="assignments/orders-test.yaml", member="/roles/database")
+        expected_origin = f"stages/test.yaml#/inventory/databases/{available}"
+        assert originals[available]["origin"] in (expected_origin, None)
+        assert {alias["key"] for alias in originals[available]["aliases"]} == {"orders.database", "billing.database"}
+        contract = selected["contract"]
+        assert contract["name"] == API
+        with ZipFile(operator) as archive:
+            verify_inspected_member(archive, contract["member"], API)
+        assert result["intrinsicOperations"] == dict(mode="inspection", models="completed", inventory="pending")
+        unresolved = next(row for row in result["inventory"]["pending"] if row["handle"] == deferred)
+        assert unresolved["key"] is None and unresolved["origin"] == "stages/test.yaml#/inventory/deferred"
+        assert originals[unresolved["handle"]]["concreteType"]["name"] == "records.ops.a1.PendingEndpoint"
+        unverified, = result["unverifiedAssignments"]
+        assert unverified["role"] == "dedicatedArchive" and unverified["assignment"]["handle"] == deferred
+        encoded = (args.output / "a1-inspect-exact-handles.stdout").read_bytes()
+        assert b"\\t\\u200b" in encoded.lower()
+        run(args, "a1-inspect-unknown-publication-validate", cli, "ops", "validate", "--checkout", checkout,
+            *target, expected=5, contains=("FACT_INVENTORY", "selector getter failed", "PendingEndpoint via getPossibleKey"))
+
+        write_yaml(assignment, {"roles": {"database": deferred}})
+        result = inspect_deployment(args, "a1-inspect-pending-target", cli, checkout, *target, expected=14)
+        waiting = bindings_by_role(result)["database"]
+        assert waiting["status"] == "pending" and waiting["resolution"] is None
+        assert waiting["assignment"]["handle"] == deferred
+    finally:
+        stage.write_bytes(original_stage)
+        assignment.write_bytes(original_assignment)
+
+
+def exercise_inspection_model_failures(args, cli, checkout):
+    cases = [
+        ("application-missing", "models/orders.yaml", None, 4, "MODEL_SOURCES"),
+        ("application-invalid", "models/orders.yaml", b"name: ''\n", 5, "APPLICATION_MODEL"),
+        ("environment-invalid", "stages/common.yaml", b"unknown: 42\n", 5, "ENVIRONMENT_MODEL"),
+    ]
+    for label, relative, changed, status, phase in cases:
+        source = checkout / relative
+        original = source.read_bytes()
+        try:
+            if changed is None:
+                source.unlink()
+            else:
+                source.write_bytes(changed)
+            inspect_deployment(args, "stock-inspect-" + label, cli, checkout, "-e", "test",
+                               expected=status, contains=(phase,))
+        finally:
+            source.write_bytes(original)
+
+
 def inspect_preparation(args, checkout, stock_checkout):
     consumer = args.output / "preparation-completeness"
     source = consumer / "src/test/groovy"
@@ -1317,7 +1769,8 @@ tasks.named('test') {{
         f"-Dmaven.repo.local={args.repository}", f"-PfinishedCheckout={checkout}", f"-PstockCheckout={stock_checkout}", "check")
 
 
-def inspect_without_producer_sources(args, checkout, stock_checkout):
+@contextmanager
+def without_producer_sources(args):
     sources = sorted((args.output / "producers").glob("*/src"))
     assert sources, "Expected generated producer sources before documentary qualification"
     temporary = Path(mkdtemp(prefix="producer-sources-", dir=args.output))
@@ -1330,7 +1783,7 @@ def inspect_without_producer_sources(args, checkout, stock_checkout):
             for source in sources:
                 assert not source.exists(), f"Producer sources still present: {source}"
             print(f"Inspect finished Packages with {len(sources)} producer source directories unavailable", flush=True)
-            inspect_preparation(args, checkout, stock_checkout)
+            yield
     finally:
         # Leave any sources that could not be restored available for recovery.
         if not any(temporary.iterdir()):
@@ -1338,10 +1791,12 @@ def inspect_without_producer_sources(args, checkout, stock_checkout):
 
 
 def exercise_stock_records(args, cli):
+    """Execute the Stock Records example in modules/cli/README.md#inspect-a-deployments-declared-operations."""
     supplier = build_records_supplier(args, "3.0", "io.schelm.api.PostgresFacts")
     views = [dict(type="records.supplier.RecordsView", mount=member, sourceMember=member)
              for member in ("records", "primaryRecords")]
     product = dict(definition("application", "orders", STOCK_ORDERS_VERSION, "records.apps.Orders"), views=views,
+                   catalog="records.apps.RecordsCatalog",
                    script=(ROOT / "qualification/fixtures/stock-records.render.groovy").read_text())
     source = (ROOT / "qualification/fixtures/StockOrders.groovy").read_text().removeprefix(HEADER)
     application = project(args, "orders", STOCK_ORDERS_VERSION, source,
@@ -1381,7 +1836,9 @@ def exercise_stock_records(args, cli):
     )
     write_yaml(deployment_path, deployment)
     policy_path = checkout / "schelm-repo.yaml"
-    policy = dict(stages={"test": {"production": False}, "prod": {"production": True}})
+    policy = dict(stages={"test": {"production": False}, "prod": {"production": True}},
+                  deployments={"orders": dict(descriptor="schelm.yaml", operationsContext="platform")},
+                  operationsProjects={"platform": {"project": "ops.schelm.yaml"}})
     write_yaml(policy_path, policy)
     write_yaml(checkout / "models/orders.yaml", dict(version=STOCK_ORDERS_VERSION, name="orders",
                records={"publicationKey": "orders.audit"}, primaryRecords={"publicationKey": "orders.database"}))
@@ -1393,8 +1850,14 @@ def exercise_stock_records(args, cli):
     ]:
         write_yaml(checkout / f"inventory/{name}.database.yaml", dict(keys=keys, description=description, host=host, port=5432))
 
-    for stage in ("test", "prod"):
-        write_pins(args, "stock-records-" + stage, cli, checkout, stage, "default")
+    with without_producer_sources(args):
+        exercise_documented_inspection(args, cli, checkout, application, operator)
+    run(args, "stock-records-test-application", cli, "resolve", "--checkout", checkout, "-e", "test",
+        "--deployment", "orders", "--write-lock")
+    run(args, "stock-records-prod-operator", cli, "resolve", "--operations", "platform",
+        "-e", "prod", "--write-lock", cwd=checkout)
+    run(args, "stock-records-prod-application", cli, "resolve", "--deployment", "orders",
+        "-e", "prod", "--write-lock", cwd=checkout)
     app_pin = checkout / "locks/test/deployments/orders.lock"
     lock = app_pin.read_bytes()
     run(args, "stock-records-schemas", cli, "schemas", "-e", "test", "--checkout", checkout)
@@ -1412,15 +1875,19 @@ def exercise_stock_records(args, cli):
     render("stock-records-test", "test", "primary.test.internal")
     render("stock-records-replacement", "prod", "primary.prod.internal")
     assignment = "assignments/orders-prod.yaml"
-    policy["deployments"] = {"orders": dict(descriptor="schelm.yaml", operationsContext="default",
-                                            assignments={"prod": assignment})}
-    policy["operationsProjects"] = {"default": {"project": "ops.schelm.yaml"}}
+    policy["deployments"]["orders"]["assignments"] = {"prod": assignment}
     write_yaml(policy_path, policy)
     write_yaml(checkout / assignment, {"roles": {"primaryRecords.audit": "pg-dedicated"}})
     render("stock-records-assignment", "prod", "dedicated.prod.internal")
     render("stock-records-replay", "test", "primary.test.internal")
     assert app_pin.read_bytes() == lock
     archive_path = checkout / fragments[1]["path"]
+    with without_producer_sources(args):
+        exercise_stock_inspection(args, cli, checkout, application, operator, archive_path)
+        exercise_inspected_origins(args, cli, checkout)
+        exercise_inspected_catalog(args, cli, checkout)
+        reject_inspected_catalog_contract(args, cli, checkout, application)
+        exercise_inspection_model_failures(args, cli, checkout)
     original = archive_path.read_bytes()
     try:
         write_yaml(archive_path, dict(yaml.safe_load(original), keys=["another.audit"]))
@@ -1641,6 +2108,9 @@ def exercise_stage_branches(args, cli, application, patch, operator):
             previous, old_app_pin, operator_pin = read_tree(out), app_lock.read_bytes(), ops_lock.read_bytes()
             invoke("production-stale-resolve", "resolve", stage=stage, expected=6, contains=("RESOLUTION", "application.version"))
             invoke("production-stale-render", "render", stage=stage, expected=6, contains=("LOCK", "application.version"))
+            inspect_deployment(args, "stage-production-stale-inspect", cli, checkout,
+                               "--deployment", "orders", "-e", stage, expected=6,
+                               contains=("LOCK", "application.version"))
             app_lock.unlink()
             invoke("production-missing-pin", "render", stage=stage, expected=6, contains=("LOCK", "orders.lock"))
             assert read_tree(out) == previous
@@ -1653,6 +2123,8 @@ def exercise_stage_branches(args, cli, application, patch, operator):
                       "operator": "lock locks/prod/operations/shared.lock"}
         else:
             invoke(stage + "-wrong-assertion", "resolve", stage="prod", expected=3, contains=("conflicts with activeStage",))
+            inspect_deployment(args, "stage-" + stage + "-wrong-inspection-stage", cli, checkout,
+                               "--deployment", "orders", "-e", "prod", expected=3, contains=("conflicts with activeStage",))
             assert not (checkout / "locks" / stage).exists()
             proofs = dict(application="local selection", operator="local selection")
         # Record what the successful ordinary resolve actually admitted, before using it.
@@ -1689,6 +2161,18 @@ def exercise_stage_branches(args, cli, application, patch, operator):
         parked = release_source.with_suffix(".offline")
         release_source.rename(parked)
         try:
+            report = inspect_deployment(args, "stage-" + stage + "-inspect", cli, checkout,
+                                        "--deployment", "orders", "-e", stage)
+            assert report["scope"]["stage"] == stage and report["scope"]["lockMode"] == lock_policy
+            assert report["scope"]["application"]["modelFile"] == app_model
+            assert report["scope"]["operator"]["environmentFile"] == f"ops/shared/{stage}/environment.yaml"
+            for role, product in [("application", parked), ("operator", operator)]:
+                lock = proofs[role].removeprefix("lock ") if stage == "prod" else None
+                verify_inspected_package(report, role, product, lock)
+            chosen = bindings_by_role(report)["primaryRecords.audit"]
+            assert chosen["resolution"]["handle"] == f"preferred-{stage}"
+            assert chosen["assignment"] == dict(handle=f"preferred-{stage}",
+                origin=f"ops/shared/{stage}/assignments.yaml", member="/roles/primaryRecords.audit")
             endpoint = render(stage + "-cache-replay", stage, STOCK_ORDERS_PATCH, stage=stage)
             assert render(stage + "-implicit-stage", stage, STOCK_ORDERS_PATCH) == endpoint
         finally:
@@ -1761,6 +2245,13 @@ def exercise_mixed_stock(args, cli, control):
     invoke("render", "render")
     rendered = yaml.safe_load((checkout / "published/orders/test/application.yaml").read_text())
     assert rendered["data"] == dict(archiveHost="archive.fast.test.internal", primaryHost="dedicated.test.internal")
+    selected = inspect_deployment(args, "mixed-inspect", cli, checkout, "--deployment", "orders")
+    rows = bindings_by_role(selected)
+    assert rows["records.audit"]["resolution"]["publicationOrigin"] == replacement + "#/"
+    assert rows["primaryRecords.audit"]["assignment"] == dict(
+        handle="orders-dedicated", origin=assignments, member="/roles/primaryRecords.audit")
+    archive = next(row for row in selected["inventory"]["originals"] if row["handle"] == "pg-archive")
+    assert archive["replacementDeclaration"] == "workloads/orders/deployment.yaml#/operationsChanges/test/fragments/1/replaces/0"
     run(args, "mixed-standalone-resolve", cli, "resolve", "--checkout", checkout, "--operations", "shared")
     standalone = yaml.safe_load(invoke("standalone-validate", "ops", "validate", target=("--operations", "shared")))
     assert "orders-dedicated" not in standalone["factKeys"] and "pg-archive" in standalone["factKeys"]
@@ -1804,6 +2295,8 @@ def exercise_mixed_stock(args, cli, control):
         before = read_tree(checkout)
         invoke(label, "resolve", expected=3, contains=tokens)
         assert read_tree(checkout) == before
+        inspect_deployment(args, "mixed-inspect-" + label, cli, checkout, "--deployment", "orders",
+                           expected=3, contains=tokens)
 
     restricted = copy.deepcopy(policy)
     restricted_grant = restricted["applicationOperations"]["shared"]["orders"]["test"]
@@ -1845,6 +2338,11 @@ render(ConfigMap) { metadata { name tenant } }
     prior = read_tree(checkout / "published/orders")
     invoke("tenant-resolve", "resolve", target=("--deployment", "tenant"))
     invoke("tenant-render", "render", target=("--deployment", "tenant"))
+    tenant = inspect_deployment(args, "mixed-inspect-tenant", cli, checkout, "--deployment", "tenant")
+    assert tenant["scope"]["deploymentId"] == "tenant"
+    assert tenant["bindings"] == tenant["occurrences"] == tenant["sources"] == []
+    assert "orders-dedicated" not in {row["handle"] for row in tenant["inventory"]["originals"]}
+    assert "orders-dedicated" in {row["handle"] for row in selected["inventory"]["originals"]}
     manifest = yaml.safe_load((checkout / "published/tenant/test/application.yaml").read_text())
     assert manifest["kind"] == "ConfigMap" and manifest["metadata"]["name"] == "orders"
     assert read_tree(checkout / "published/orders") == prior
@@ -1865,6 +2363,10 @@ def exercise(args, cli, apps, operators, frozen):
             if stage in equivalent:
                 assert equivalent[stage] == rendered
             equivalent[stage] = rendered
+
+        if name == "a1":
+            with without_producer_sources(args):
+                exercise_inspected_inventory(args, cli, checkout, operators[name][0])
 
         if selection:
             billing = ["--deployment", "billing"]
@@ -2041,9 +2543,19 @@ def exercise(args, cli, apps, operators, frozen):
     write_yaml(policy_path, config)
     run(args, "zero-consumers-resolve", cli, "resolve", "-e", "test", "--checkout", zero, "--deployment", "orders")
     run(args, "zero-consumers-valid", cli, "render", "--checkout", zero, "--deployment", "orders", "-e", "test")
+    target = ("--deployment", "orders", "-e", "test")
+    complete = inspect_deployment(args, "zero-consumers-inspect", cli, zero, *target)
+    verify_inspected_package(complete, "application", apps["inventory-only"])
+    verify_inspected_package(complete, "operator", operators["b1"][0])
+    assert complete["occurrences"] == complete["sources"] == complete["bindings"] == []
+    assert complete["intrinsicOperations"]["inventory"] == "complete"
     prior = read_tree(zero / "published/orders")
     config["deployments"]["orders"]["assignments"] = {"test": "assignments/orders-test.yaml"}
     write_yaml(policy_path, config)
+    blocked = inspect_deployment(args, "zero-consumers-inspect-assignment", cli, zero, *target, expected=13)
+    assert [row["code"] for row in blocked["problems"]] == ["trivial-assignments"]
+    authored = yaml.safe_load((zero / "assignments/orders-test.yaml").read_text())["roles"]
+    assert {row["role"]: row["assignment"]["handle"] for row in blocked["unverifiedAssignments"]} == authored
     run(args, "zero-consumers-reject-assignment", cli, "render", "--checkout", zero, "--deployment", "orders", "-e", "test",
         "--stacktrace", expected=5, contains=("APP_OP_PREPARATION", "cannot consume Fact assignments"))
     assert read_tree(zero / "published/orders") == prior
@@ -2096,12 +2608,22 @@ def exercise_imperative_assignment(args, cli, checkout, *selection):
     try:
         write_yaml(model, dict(yaml.safe_load(authored_model), checkDedicatedArchive=True))
         write_yaml(assignment, {"roles": roles})
+        report = inspect_deployment(args, "selected-inspect-imperative-assignment", cli, checkout,
+                                    *selection, "-e", "test", expected=14)
+        assert all(row["status"] == "satisfied" for row in report["bindings"])
+        unverified, = report["unverifiedAssignments"]
+        assert unverified["role"] == "dedicatedArchive"
+        assert unverified["assignment"] == dict(handle="audit", origin="assignments/orders-test.yaml",
+                                                member="/roles/dedicatedArchive")
         published = read_tree(checkout / "published")
         run(args, "selected-imperative-assignment", cli, "render", "--checkout", checkout, *selection, "-e", "test")
         assert read_tree(checkout / "published") == published
 
         roles["recrods.audit"] = "audit"
         write_yaml(assignment, {"roles": roles})
+        unknown = inspect_deployment(args, "selected-inspect-unclaimed-assignment", cli, checkout,
+                                     *selection, "-e", "test", expected=14)
+        assert {row["role"] for row in unknown["unverifiedAssignments"]} == {"dedicatedArchive", "recrods.audit"}
         before = read_tree(checkout)
         run(args, "selected-unclaimed-assignment", cli, "render", "--checkout", checkout, *selection, "-e", "test", expected=5,
             contains=("APP_OP_PREPARATION", "UNKNOWN_ROLE", "recrods.audit", "/roles/recrods.audit"))
@@ -2213,7 +2735,8 @@ def main():
             exercise_contract_admission(args, launcher, args.thin_cli.resolve())
         exercise(args, launcher, apps, operators, frozen)
         stock_checkout = exercise_stock_records(args, launcher)
-        inspect_without_producer_sources(args, args.output / "a1", stock_checkout)
+        with without_producer_sources(args):
+            inspect_preparation(args, args.output / "a1", stock_checkout)
         equivalent = {stage: (args.output / f"a1-{stage}.yaml").read_bytes() for stage in ("test", "prod")}
     else:
         control = args.typed_files_from.resolve()

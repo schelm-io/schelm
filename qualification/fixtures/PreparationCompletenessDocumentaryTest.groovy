@@ -279,11 +279,12 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         'https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage',
         'https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#inspect-a-deployments-declared-operations'
     ])
+    @Issue('https://github.com/schelm-io/schelm/issues/138')
     def 'Bind two Records occurrences to stock Operations YAML'() {
         given: 'the locked stock reference Operator and the independently built Orders Package'
         def checkout = Path.of(System.getProperty('schelm.stockCheckout'))
         def version = System.getProperty('schelm.stockOrdersVersion')
-        def products = admit(checkout, 'default',
+        def products = admit(checkout, 'platform',
             new PackageResolver.Selection('orders', version, "packages/orders-package-${version}.zip"),
             new PackageResolver.Selection('reference-ops', '0.1.0-SNAPSHOT', 'packages/ops-package-0.1.0-SNAPSHOT.zip'))
         def appPackage = products.application().product()
@@ -306,6 +307,8 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         def rows = roles(result)
 
         then:
+        result.assessment() == PreparationCompleteness.Assessment.SATISFIED
+        result.jointPreparation() == PreparationCompleteness.ExecutionAssessment.UNASSESSED
         rows['records.audit'].resolution().handle() == 'pg-archive'
         rows['primaryRecords.audit'].resolution().handle() == 'pg-main'
         rows['records.audit'].declaration().prose() == 'Storage selected by this Records integration.'
