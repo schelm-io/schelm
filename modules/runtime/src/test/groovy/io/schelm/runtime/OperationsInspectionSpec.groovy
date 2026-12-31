@@ -144,10 +144,10 @@ class OperationsInspectionSpec extends Specification {
                 ModelInvocation.withPackages(admitted.application().product(), admitted.operator().product(), scoped) {
                     started.countDown()
                     try {
-                        assert release.await(10, SECONDS)
+                        if (!release.await(10, SECONDS)) throw new IllegalStateException('Package action was not released')
                     } catch (InterruptedException ignored) {
                         interrupted.countDown()
-                        assert release.await(10, SECONDS)
+                        if (!release.await(10, SECONDS)) throw new IllegalStateException('Package action was not released')
                     }
                 }
             } catch (Throwable failure) {
