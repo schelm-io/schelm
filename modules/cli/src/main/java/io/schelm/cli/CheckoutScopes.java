@@ -14,7 +14,9 @@ import java.util.Set;
 
 /** Explicit catalogue ancestry. Defaults paths are checkout-relative. */
 final class CheckoutScopes {
-    record Scope(String id, String parent, Path defaults) {}
+    record Scope(String id, String parent, Path defaults) {
+        String defaultsDeclaration() { return member(id, "defaults"); }
+    }
 
     private final Map<String, Scope> scopes;
 
@@ -81,6 +83,11 @@ final class CheckoutScopes {
     List<Path> registeredDefaults(Path checkout) {
         return scopes.values().stream().map(Scope::defaults).filter(Objects::nonNull)
                 .map(checkout::resolve).distinct().toList();
+    }
+
+    String defaultsDeclaration(Path source) {
+        return scopes.values().stream().filter(scope -> source.equals(scope.defaults()))
+                .findFirst().orElseThrow().defaultsDeclaration();
     }
 
     private static String member(String id, String field) {

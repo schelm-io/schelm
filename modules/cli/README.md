@@ -206,11 +206,25 @@ and use its own checkout location. Separate deployments can share a file,
 but a selected lineage may reference each physical file only once.
 Publication protects these sources across deployments.
 
-Application defaults execution is unavailable in this slice. With the
-`defaults` declaration above and a file containing `{}`, `resolve` and
-`ops validate` still work. `render` and `ops inspect` report the selected
-defaults source and exit before Model evaluation, leaving previous output
-in place. See “group an Orders deployment and distinguish a referenced file
+A defaults file must be outside known schema, lock and configured render
+publication paths, including staging and backup directories. For example,
+when `render.output` is `published`, a defaults declaration for
+`published/.test.schelm-staging/defaults.yaml` makes even `resolve` fail at
+selection. The diagnostic names the declaration and the staging directory,
+and the file stays in place. See “selection rejects defaults within the
+publication footprint before resolve” in the [executable examples](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
+
+With the `defaults` declaration above and a file containing `{}`, `resolve`
+and `ops validate` still work. `render` and `ops inspect` read the selected
+defaults and Application sources as YAML mappings and reject duplicate keys.
+For example, `options: {format: json, format: text}` in either source causes
+both commands to report that source and exit without producing output. See
+“render and inspect admit selected defaults and service YAML before evaluation”
+in the [executable examples](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
+
+For well-formed YAML they report the selected sources and exit because scoped
+Application execution is unavailable. Existing output stays in place. See
+“group an Orders deployment and distinguish a referenced file
 from a grouping scope” in the [executable example](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
 
 ### Package pins and stage policy
