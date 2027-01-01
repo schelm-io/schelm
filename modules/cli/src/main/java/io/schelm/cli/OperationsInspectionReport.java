@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
 import io.schelm.distribution.PackageResolver.Admission;
 import io.schelm.distribution.PackageResolver.AdmittedPackage;
+import io.schelm.runtime.ManagedMember;
 import io.schelm.runtime.PreparationCompleteness.*;
 
 import java.io.IOException;
@@ -42,6 +43,7 @@ final class OperationsInspectionReport {
             .thenComparing(Alias::key, STRINGS).thenComparing(Alias::publicationOrigin, STRINGS);
 
     private final CheckoutSelection selection;
+    private final CheckoutRelease release;
     private final Admission admission;
     private final GitOpsRenderer.ModelFiles files;
     private final Report report;
@@ -57,9 +59,10 @@ final class OperationsInspectionReport {
     private final Map<Status, Long> bindingCounts;
     private final Map<Status, Long> sourceCounts;
 
-    OperationsInspectionReport(CheckoutSelection selection, Admission admission, GitOpsRenderer.ModelFiles files,
-                               Report report) {
+    OperationsInspectionReport(CheckoutSelection selection, CheckoutRelease release, Admission admission,
+                               GitOpsRenderer.ModelFiles files, Report report) {
         this.selection = selection;
+        this.release = release;
         this.admission = admission;
         this.files = files;
         this.report = report;
@@ -148,6 +151,7 @@ final class OperationsInspectionReport {
         json.writeStringField("operationsContext", selection.context().id());
         json.writeStringField("operatorProfile", selection.context().profile());
         json.writeStringField("lockMode", token(admission.lockPolicy()));
+        if (release != null) writeRelease(json);
         json.writeObjectFieldStart("application");
         writePackage(json, report.application(), admission.application());
         json.writeStringField("modelFile", selectedPath(files.application().toPath()));
@@ -166,6 +170,18 @@ final class OperationsInspectionReport {
         var overlay = files.operations().overlay();
         json.writeStringField("overlayFile", overlay == null ? null : selectedPath(overlay.toPath()));
         json.writeEndObject();
+        json.writeEndObject();
+    }
+
+    private void writeRelease(JsonGenerator json) throws IOException {
+        json.writeObjectFieldStart("release");
+        json.writeStringField("id", release.registration().id());
+        json.writeStringField("selectedMember", selection.registration().id());
+        json.writeStringField("selection", selectedPath(release.registration().selection()));
+        json.writeStringField("versionPointer", "/version");
+        json.writeStringField("version", release.version());
+        json.writeStringField("managedMember", ManagedMember.DECLARATION);
+        array(json, "admittedMembers", release.members().keySet().stream().sorted().toList(), JsonGenerator::writeString);
         json.writeEndObject();
     }
 
@@ -369,6 +385,13 @@ final class OperationsInspectionReport {
                 .append(" · ").append(display(selectedPath(files.operations().environment().toPath()))).append('\n');
         out.append("Package proof (").append(token(admission.lockPolicy())).append(" locks)  Application: ")
                 .append(textProof(admission.application())).append(" · Operator: ").append(textProof(admission.operator())).append('\n');
+        if (release != null) {
+            out.append("Release ").append(humanIdentity(release.registration().id()))
+                    .append(" · admitted ").append(release.members().size()).append(" members\n");
+            out.append("Application.version = ").append(humanIdentity(release.version()))
+                    .append(" ← ").append(display(selectedPath(release.registration().selection())))
+                    .append("#/version\n");
+        }
         if (!selection.lineage().isEmpty()) {
             String lineage = selection.lineage().stream().map(scope -> {
                 String defaults = defaultsFile(scope);

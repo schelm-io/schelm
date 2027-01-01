@@ -24,7 +24,7 @@ final class OperationsWorkbench {
         KlumCli.checkCancellation();
         boolean inspect = request.getAction() == OpsAction.INSPECT;
         var target = CheckoutRepository.select(GitOpsTarget.from(request), inspect ? Command.INSPECT : Command.INTRINSIC_OPERATIONS);
-        if (inspect) return inspect(target.requireManagedAuthoring("Inspection"), request.getFormat(), out);
+        if (inspect) return inspect(target, request.getFormat(), out);
         var deployment = target.selected();
         Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> deployment.local(request.getFile()));
@@ -61,16 +61,20 @@ final class OperationsWorkbench {
         return ExitStatus.SUCCESS;
     }
 
-    private static ExitStatus inspect(CheckoutSelection selection, OpsFormat format, PrintWriter out) {
-        var scoped = selection.readScopedApplication();
-        var admission = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, selection::cached);
+    private static ExitStatus inspect(CheckoutRepository.Target target, OpsFormat format, PrintWriter out) {
+        var selection = target.selected();
+        var release = target.release();
+        // Independent source checks retain their original phase order. Managed inputs follow complete group replay.
+        var scoped = release == null ? selection.readScopedApplication() : null;
+        var admission = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, target::replayMember);
+        if (release != null) scoped = selection.readScopedApplication(release.version());
         var application = admission.application().product();
         var operator = admission.operator().product();
         var files = GitOpsRenderer.modelFiles(selection, operator.descriptor(), scoped);
         var report = OperationsInspection.inspect(application, operator, files.operations(), files.assignments(),
                 files.application(), selection.checkout(), selection.deployment().getModels().getInputs(),
                 selection.stageName(), scoped);
-        var presentation = new OperationsInspectionReport(selection, admission, files, report);
+        var presentation = new OperationsInspectionReport(selection, release, admission, files, report);
         return GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT, () -> {
             String content = format == OpsFormat.JSON ? presentation.json() : presentation.text();
             KlumCli.checkCancellation();

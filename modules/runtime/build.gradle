@@ -109,13 +109,22 @@ def compileInspectionFixtures = tasks.register('compileInspectionFixtures', Groo
     groovyOptions.parameters = true
 }
 def inspectionFixtureClasses = compileInspectionFixtures.flatMap { it.destinationDirectory }
+def inspectionFixtureSchemas = tasks.register('generateInspectionFixtureSchemas', com.blackbuild.klum.ast.gradle.GenerateKlumJsonSchema) {
+    toolClasspath.from(tasks.named('generateKlumJsonSchema').map { it.toolClasspath })
+    classpath.from(inspectionFixtureClasses, sourceSets.renderFixtures.compileClasspath, configurations.runtimeClasspath)
+    rootTypes.addAll('inspection.application.ManagedOrders', 'inspection.application.KeyedOrders')
+    bodyRootTypes.addAll('inspection.application.ManagedOrders', 'inspection.application.KeyedOrders')
+    outputDirectory.set(layout.buildDirectory.dir('inspection-fixture-schemas'))
+}
 
 tasks.named('test') {
     // The test packages these classes. The host can only see them in the admitted JARs.
     inputs.dir(inspectionFixtureClasses)
+    inputs.dir(inspectionFixtureSchemas.flatMap { it.outputDirectory })
     doFirst {
         systemProperty 'schelm.test.classpath', sourceSets.test.runtimeClasspath.asPath
         systemProperty 'schelm.inspection.fixtures', inspectionFixtureClasses.get().asFile.absolutePath
+        systemProperty 'schelm.inspection.schemas', inspectionFixtureSchemas.get().outputDirectory.get().asFile.absolutePath
     }
 }
 

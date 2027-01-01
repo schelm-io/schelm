@@ -257,7 +257,7 @@ Application Package selection in the release file and omit per-member
 | `schelm resolve --release records -e test` | Verifies the complete release at Test, including each member's selected Operator partner. |
 | `schelm resolve` or `schelm resolve releases/records.yaml` | Asks for `resolve --release records`. |
 | `schelm schemas workloads/api/deployment.yaml` | Verifies the complete release from local evidence. Export requires managed Application authoring from [#148](https://github.com/schelm-io/schelm/issues/148). |
-| `schelm ops inspect --deployment records-sync` | Verifies the complete release from local evidence. Inspection requires managed Application authoring from [#148](https://github.com/schelm-io/schelm/issues/148). |
+| `schelm ops inspect --deployment records-sync` | Verifies the complete release, completes Sync with the release version, and reports the selected pair. |
 | `schelm ops validate` | Uses the default API deployment's Operations plan with the Operator only. |
 | `schelm ops schemas --operations platform` | Selects the Platform context alone. |
 | `schelm resolve --deployment records-preview` | Selects Preview's independent pair at Application version `2.7.3`. |
@@ -311,6 +311,41 @@ pair still gets its own class, contract and grant checks.
 
 See “Records resolves three original pairs and writes a single reviewed
 Application release pin” in [ReleasePackageJourneySpec](src/test/groovy/io/schelm/cli/ReleasePackageJourneySpec.groovy).
+
+### Inspecting one release member
+
+The version in the release selection supplies the inherited Application
+`version`. Omit that root key from the member YAML and from every selected
+defaults file. An explicit key fails even when it repeats the release value
+or contains `null`. Nested version fields still belong to their own Models.
+Independent deployments still supply their own Application version.
+
+The executable Records fixture registers API as `api` and uses independently
+published `0.1.0-SNAPSHOT` Packages. Its Application YAML contains only the
+input authored for API.
+
+```yaml
+# workloads/api/application.yaml
+config: {MESSAGE: records-api}
+```
+
+```sh
+schelm resolve --operations platform -e test --write-lock
+schelm resolve --release records -e test --write-lock
+schelm ops inspect --deployment api -e test --format json
+```
+
+Inspection verifies every pair before opening API's YAML. The report names
+API as the selected member and lists `api`, `orders`, and `sync` as admitted.
+It records the version's origin as `releases/records.yaml#/version` and
+the selected pair's proof paths as `locks/test/releases/records.lock` and
+`locks/test/operations/platform.lock`. Adding `version: '0.1.0-SNAPSHOT'`
+to API's YAML yields status `5` and a diagnostic at
+`workloads/api/application.yaml#/version`.
+
+See “Records inspects the selected member with the release-owned version and
+rejects even the same authored value” in
+[ReleasePackageJourneySpec](src/test/groovy/io/schelm/cli/ReleasePackageJourneySpec.groovy).
 
 ### Grouping deployments with scopes
 

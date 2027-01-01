@@ -112,15 +112,34 @@ final class ModelInvocation {
     }
 
     record ScopedAdmission(ScopedApplication sources, KlumFactory<?> factory, DeclaredInputs inputs) {}
-    record ScopedConstruction(ScopedApplication.Yaml service, KlumFactory<?> factory,
-                              DeclaredInputs inputs, Application recipe) {}
+    record ScopedConstruction(ScopedAdmission admission, Application recipe) {}
 
-    ScopedAdmission admitScopedApplication(Class<?> type, ScopedApplication scoped, DeclaredInputs inputs) {
+    ScopedAdmission admitScopedApplication(PreparedProduct product, Class<?> type, ScopedApplication scoped,
+                                           DeclaredInputs inputs) {
         if (scoped == null) return null
         def previousStage = stage
+        boolean managed = scoped.managedVersion() != null
+        ManagedMember member = null
+        ScopedRootCommands.Reserved reserved
         stage = APPLICATION_MODEL
-        requireReservedCommandAdmission(type, scoped, inputs)
-        KlumFactory<?> factory = type.Create
+        if (managed) {
+            stage = PACKAGE_LOADING
+            if (scoped.managedVersion() != product.descriptor().version())
+                throw new IllegalArgumentException('Managed release version differs from the admitted Application Package version')
+            reserved = readCommands(type, scoped.service(), inputs, true)
+            member = ManagedMember.read(product, type, reserved)
+        } else {
+            reserved = readCommands(type, scoped.defaults().first(), inputs)
+        }
+        stage = APPLICATION_MODEL
+        Set<String> serviceReserved = reserved.links() + (managed ? member.rootNames() : [])
+        Set<String> defaultsReserved = serviceReserved + reserved.version()
+        for (def input : scoped.defaults()) requireUnreserved(input, defaultsReserved, member)
+        requireUnreserved(scoped.service(), serviceReserved, member)
+        additionalDiagnostics = []
+
+        if (managed) stage = PACKAGE_LOADING
+        KlumFactory<?> factory = managed ? ManagedMember.factory(type) : type.Create
         if (factory.getModelType() !== type)
             throw new IllegalArgumentException('Factory effective root differs from admitted Application Class')
         stage = previousStage
@@ -141,32 +160,31 @@ final class ModelInvocation {
         }
         additionalDiagnostics = []
         stage = previousStage
-        new ScopedConstruction(admitted.sources().service(), admitted.factory(), admitted.inputs(), folded)
+        new ScopedConstruction(admitted, folded)
     }
 
-    private void requireReservedCommandAdmission(Class<?> type, ScopedApplication scoped, DeclaredInputs inputs) {
-        ScopedRootCommands.Reserved reserved
+    private ScopedRootCommands.Reserved readCommands(Class<?> type, ScopedApplication.Yaml source, DeclaredInputs inputs,
+                                                     boolean managed = false) {
         try {
-            reserved = ScopedRootCommands.read(type, inputs.scopedLinks())
+            return ScopedRootCommands.read(type, inputs.scopedLinks(), managed)
         } catch (IllegalArgumentException | ReflectiveOperationException failure) {
-            scopedSource(scoped.defaults().first(), ModelValidationDiagnostics.text(failure.message, 512))
+            scopedSource(source, ModelValidationDiagnostics.text(failure.message, 512))
             throw failure
         } catch (AnnotationFormatError failure) {
-            scopedSource(scoped.defaults().first(), 'Malformed generated input annotation')
+            scopedSource(source, 'Malformed generated input annotation')
             throw new IllegalArgumentException('Malformed generated input annotation', failure)
         }
-        for (def input : scoped.defaults()) requireUnreserved(input, reserved.links() + reserved.version())
-        requireUnreserved(scoped.service(), reserved.links())
     }
 
-    private void requireUnreserved(ScopedApplication.Yaml input, Set<String> names) {
+    private void requireUnreserved(ScopedApplication.Yaml input, Set<String> names, ManagedMember managed) {
         String reserved = names.findAll { input.body().containsKey(it) }.sort().find()
         if (reserved == null) return
         String pointer = reserved.replace('~', '~0').replace('/', '~1')
+        String advice = managed?.rootNames()?.contains(reserved)
+            ? 'Application version is supplied by the release' : 'Reserved scoped Application member'
         additionalDiagnostics = [new ModelRenderFailure.ValidationDiagnostic(
-            ModelValidationDiagnostics.text("${input.source()}#/${pointer}", 512),
-            'Reserved scoped Application member')]
-        throw new IllegalArgumentException('Reserved scoped Application member')
+            ModelValidationDiagnostics.text("${input.source()}#/${pointer}", 512), advice)]
+        throw new IllegalArgumentException(advice)
     }
 
     private void scopedSource(ScopedApplication.Yaml input, String advice) {
@@ -180,12 +198,20 @@ final class ModelInvocation {
         stage = APPLICATION_MODEL
         if (scoped == null) return ModelFileLoader.load(type, source, context, null, loader)
 
-        KlumFactory<?> factory = scoped.factory()
-        def service = scoped.service()
+        def admitted = scoped.admission()
+        KlumFactory<?> factory = admitted.factory()
+        def service = admitted.sources().service()
+        String version = admitted.sources().managedVersion()
         scopedSource(service, 'Selected Application service source')
         String origin = service.source().toString()
-        Consumer<KlumBuilder<?>> bindLinks = { root ->
-            scoped.inputs().bind(root, context)
+        boolean initialized = false
+        Consumer<KlumBuilder<?>> initialize = { root ->
+            if (version != null) {
+                if (initialized) throw new IllegalStateException('Managed root initializer ran more than once')
+                ManagedMember.bind(root, type, version)
+                initialized = true
+            }
+            admitted.inputs().bind(root, context)
         } as Consumer<KlumBuilder<?>>
         Supplier<Application> construct = {
             if (factory instanceof KlumFactory.Keyed) {
@@ -194,12 +220,13 @@ final class ModelInvocation {
             }
             factory.FromStruct(service.body(), origin)
         } as Supplier<Application>
-        Application completed = type.Template.With(scoped.recipe()) {
-            KlumConstruction.withRootInitializer(factory, bindLinks, construct)
-        } as Application
+        Closure<Application> ordinary = { KlumConstruction.withRootInitializer(factory, initialize, construct) }
+        Application completed = scoped.recipe() == null ? ordinary.call() : type.Template.With(scoped.recipe(), ordinary)
         if (completed.getClass() !== type)
             throw new IllegalArgumentException('Completed Application Class differs from admitted Class')
-        String changed = scoped.inputs().changedBinding(completed, context)
+        if (version != null && (!initialized || !ManagedMember.matches(completed, version)))
+            throw new IllegalArgumentException('Managed Application version did not survive ordinary completion')
+        String changed = admitted.inputs().changedBinding(completed, context)
         if (changed != null) {
             additionalDiagnostics = [new ModelRenderFailure.ValidationDiagnostic(
                 ModelValidationDiagnostics.text("${origin}#/${changed}", 512),

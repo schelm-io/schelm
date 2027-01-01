@@ -82,16 +82,22 @@ tasks.named('shadowDistTar', Tar) {
 
 // Package#getImplementationVersion must not label every shaded dependency as the CLI.
 // Retain the actual Validator package metadata used by its bootstrap diagnostic.
-def validatorImplementationVersion = providers.provider {
+def implementationVersion = { String group, String module ->
     def artifact = configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts.find {
-        it.moduleVersion.id.group == 'org.hibernate.validator' && it.name == 'hibernate-validator'
+        it.moduleVersion.id.group == group && it.name == module
     }
-    if (artifact == null) throw new GradleException('Missing selected Hibernate Validator artifact')
+    if (artifact == null) throw new GradleException("Missing selected ${group}:${module} artifact")
     new java.util.jar.JarFile(artifact.file).withCloseable { jar ->
         def value = jar.manifest?.mainAttributes?.getValue('Implementation-Version')
-        if (!value) throw new GradleException('Selected Validator JAR lacks implementation version')
+        if (!value) throw new GradleException("Selected ${module} JAR lacks implementation version")
         value
     }
+}
+def validatorImplementationVersion = providers.provider {
+    implementationVersion('org.hibernate.validator', 'hibernate-validator')
+}
+def klumRuntimeImplementationVersion = providers.provider {
+    implementationVersion('com.blackbuild.klum.ast', 'klum-ast-runtime')
 }
 
 tasks.named('shadowJar') {
@@ -103,6 +109,8 @@ tasks.named('shadowJar') {
     doFirst {
         manifest.attributes(['Implementation-Version': validatorImplementationVersion.get()],
                 'org/hibernate/validator/internal/util/')
+        manifest.attributes(['Implementation-Version': klumRuntimeImplementationVersion.get()],
+                'com/blackbuild/klum/ast/runtime/')
     }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     mergeServiceFiles()

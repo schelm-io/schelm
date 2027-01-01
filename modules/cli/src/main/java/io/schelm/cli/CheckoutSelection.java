@@ -104,16 +104,20 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
 
     List<Path> defaults() { return CheckoutScopes.defaults(lineage); }
 
-    /** A lineage with no selected defaults uses ordinary YAML or Groovy completion. */
     ScopedApplication readScopedApplication() {
+        return readScopedApplication(null);
+    }
+
+    /** A lineage with no selected defaults or managed version uses the ordinary YAML or Groovy path. */
+    ScopedApplication readScopedApplication(String managedVersion) {
         var layers = lineage.stream().filter(scope -> scope.defaults() != null).toList();
-        if (layers.isEmpty()) return null;
+        if (layers.isEmpty() && managedVersion == null) return null;
 
         var admitted = new ArrayList<ScopedApplication.Yaml>();
         for (var scope : layers) admitted.add(readScopedYaml(scope.defaults().toString(), scope.defaultsDeclaration()));
         var service = readScopedYaml(deployment.getModels().getApplication(),
                 checkout().relativize(descriptor()) + " / models.application");
-        return new ScopedApplication(admitted, service);
+        return new ScopedApplication(admitted, service, managedVersion);
     }
 
     private ScopedApplication.Yaml readScopedYaml(String path, String declaration) {

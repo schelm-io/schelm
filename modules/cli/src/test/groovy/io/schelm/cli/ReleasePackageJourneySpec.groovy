@@ -2,6 +2,7 @@
 package io.schelm.cli
 
 import com.sun.net.httpserver.HttpServer
+import groovy.json.JsonSlurper
 import io.schelm.distribution.PackageResolver.Proof
 import io.schelm.targets.yaml.ManifestYaml
 import spock.lang.Issue
@@ -109,6 +110,57 @@ class ReleasePackageJourneySpec extends Specification {
         }
         !Files.exists(root.resolve('locks/prod/deployments'))
         Files.readAllBytes(operatorLock('prod')) == reviewedOperator
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#inspecting-one-release-member')
+    @Issue('https://github.com/schelm-io/schelm/issues/148')
+    def 'Records inspects the selected member with the release-owned version and rejects even the same authored value'() {
+        given: 'the original finished pairs and reviewed proofs for every member'
+        file('ops/test.yaml', Files.readString(fixtures.resolve('api-service/models/environment.yaml')))
+        file(model('api'), [config: [MESSAGE: 'records-api']])
+        assert executable('resolve', '--operations', 'platform', '-e', 'test', '--write-lock').code == 0
+        assert executable('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        byte[] reviewed = Files.readAllBytes(groupLock())
+        byte[] reviewedOperator = Files.readAllBytes(operatorLock())
+        def proof = replay('test').members().api.pair()
+        Path schemas = file('schemas/test/deployments/api/retained', 'previous schemas')
+        Path output = file('published/records/test/retained', 'previous output')
+
+        when: 'the selected API omits version and its siblings still have invalid, unopened YAML'
+        def result = executable('ops', 'inspect', '--deployment', 'api', '-e', 'test', '--format', 'json')
+        def text = cli('ops', 'inspect', '--deployment', 'api', '-e', 'test')
+        def report = new JsonSlurper().parseText(result.out)
+
+        then:
+        result.code == 0
+        report.scope.deploymentId == 'api'
+        report.scope.operationsContext == 'platform'
+        report.scope.operatorProfile == 'default'
+        report.scope.release == [id: 'records', selectedMember: 'api', selection: RELEASE, versionPointer: '/version',
+            version: VERSION, managedMember: 'io.schelm.api.Application#version', admittedMembers: ['api', 'orders', 'sync']]
+        report.scope.application.modelFile == model('api')
+        report.scope.application.archiveSha256 == proof.application().product().archiveSha256()
+        report.scope.application.proof == [source: 'verified-lock', lockPath: 'locks/test/releases/records.lock']
+        report.scope.operator.archiveSha256 == proof.operator().product().archiveSha256()
+        report.scope.operator.proof == [source: 'verified-lock', lockPath: 'locks/test/operations/platform.lock']
+        report.intrinsicOperations.models == 'completed'
+        report.declaredSelection.status == 'satisfied'
+        text.code == 0
+        text.out.contains("Application.version = ${VERSION} ← ${RELEASE}#/version")
+
+        when: 'the selected service redundantly supplies the same value'
+        file(model('api'), [version: VERSION, config: [MESSAGE: 'records-api']])
+        def rejected = cli('ops', 'inspect', '--deployment', 'api', '-e', 'test', '--format', 'json')
+
+        then:
+        rejected.code == 5
+        rejected.out.empty
+        rejected.err.contains(model('api') + '#/version')
+        Files.readAllBytes(groupLock()) == reviewed
+        Files.readAllBytes(operatorLock()) == reviewedOperator
+        Files.readString(schemas) == 'previous schemas'
+        Files.readString(output) == 'previous output'
     }
 
     def 'optional replay enforces a pin and a group write may rename, add and remove members without repinning an identity'() {

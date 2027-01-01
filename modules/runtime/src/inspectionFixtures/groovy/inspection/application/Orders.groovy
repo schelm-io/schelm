@@ -5,6 +5,7 @@ import com.blackbuild.klum.ast.Builder
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Field
 import com.blackbuild.klum.ast.FieldType
+import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.PostCreate
 import com.blackbuild.klum.ast.PostTree
 import com.blackbuild.klum.ast.Required
@@ -50,6 +51,26 @@ class ProfiledOrders extends Orders {
 }
 
 @DSL
+@Struct.Naming(Struct.Naming.Profile.KEBAB_CASE)
+class ManagedOrders extends Orders {
+    @Struct.Name('service-key') @Required @Struct.Required String serviceName
+    @Struct.Name('version') @Field(FieldType.LINK) Catalog versionAlias
+    @Struct.RawData Map<String, Object> metadata = [:]
+    List<String> features = []
+
+    @PostCreate void observeManagedVersion() { record('root version', version) }
+}
+
+@DSL
+class KeyedOrders extends Application {
+    @Key String deploymentName
+    @Field(FieldType.LINK) Catalog catalog
+
+    @PostCreate void observeKey() { record('keyed root', [deploymentName, version, catalog.databaseKey]) }
+    @Validate void observeCompletedLink() { record('keyed link', catalog) }
+}
+
+@DSL
 class Catalog {
     @Required String databaseKey
     boolean observeRootLinks
@@ -59,6 +80,7 @@ class Catalog {
 @DSL
 class Records {
     String label
+    String version
 }
 
 final class OrderView {

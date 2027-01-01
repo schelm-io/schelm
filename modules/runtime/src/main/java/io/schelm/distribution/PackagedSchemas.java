@@ -188,6 +188,43 @@ public final class PackagedSchemas {
 
     public static String overlayName(EnvironmentDeclaration root) { return root.getType() + ".stage-overlay.schema.json"; }
 
+    /** Check the original generated property in the owning JAR without transforming or extracting it. */
+    public static String verifyManagedRoot(PreparedProduct product, String builder, boolean keyed,
+                                           String name, String declaration) {
+        var root = product.descriptor().schema().getRoots().getApplication();
+        var schemas = new PackagedSchemas();
+        String resourceName = root.getType() + ".schema.json";
+        schemas.verifyManagedProperty(product, root, resourceName, builder, name, declaration);
+        String body = root.getType() + ".builder-body.schema.json";
+        if (root.getSchemas().contains(body))
+            schemas.verifyManagedProperty(product, root, body, keyed ? builder + "::keyless" : builder, name, declaration);
+        return resourceName;
+    }
+
+    private void verifyManagedProperty(PreparedProduct product, RootDeclaration root, String file, String builder,
+                                       String name, String declaration) {
+        load(product, root, file);
+        Resource original = resource(product, root, file);
+        JsonNode document = original.json();
+        references(original, document);
+        String reference = document.path("$ref").asText();
+        String fragment = URI.create(reference).getFragment();
+        if (!reference.startsWith("#") || !("/$defs/" + builder).equals(fragment))
+            throw problem(original.owner(), file, "Original generated schema does not select the admitted Application Builder", null);
+        JsonNode object = document.at(fragment);
+        JsonNode property = object.path("properties").path(name);
+        boolean required = false;
+        for (JsonNode member : object.path("required")) required |= name.equals(member.asText());
+        if (!keywordsWithin(document, Set.of("$schema", "$defs", "$ref", "description", "x-klum-unsupported"))
+                || !"https://json-schema.org/draft/2020-12/schema".equals(document.path("$schema").asText())
+                || !keywordsWithin(object, Set.of("type", "properties", "required", "additionalProperties"))
+                || !"object".equals(object.path("type").asText())
+                || !object.path("additionalProperties").isBoolean() || object.path("additionalProperties").booleanValue()
+                || !object.path("required").isArray() || !required || !"string".equals(property.path("type").asText())
+                || !declaration.equals(property.path("x-klum-constraint-source").asText()))
+            throw problem(original.owner(), file, "Original generated schema does not expose the admitted managed property " + name, null);
+    }
+
     /** The projected property shapes are also used to admit runtime overlay commands. */
     public static Map<String, Boolean> overlayMembers(PreparedProduct product, EnvironmentDeclaration root) {
         var schemas = new PackagedSchemas();

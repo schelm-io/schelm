@@ -69,7 +69,7 @@ final class RenderRuntime {
             def preparerFactory = AppOpPreparation.admit(applicationProduct, loader)
             def preparation = SelectedPreparation.admit(applicationProduct, applicationType, loader, admittedContract)
             DeclaredInputs inputs = DeclaredInputs.admit(applicationProduct, applicationType, loader)
-            def scopedAdmission = invocation.admitScopedApplication(applicationType, scoped, inputs)
+            def scopedAdmission = invocation.admitScopedApplication(applicationProduct, applicationType, scoped, inputs)
             // Admit the fixed host's target factories before reading any Models. The original Scripts execute later.
             ApplicationPackageRenderer scriptRenderer = applicationProduct.descriptor().scriptRenderer()
                 ? PackageRendererLoader.loadScript(applicationProduct, loader) : null
