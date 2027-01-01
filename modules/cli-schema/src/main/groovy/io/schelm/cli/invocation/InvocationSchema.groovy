@@ -84,15 +84,15 @@ abstract class CheckoutOperation extends Operation {
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
     String operations
 
-    /** Select a release registered in schelm-repo.yaml for resolve or render. */
+    /** Select a release group registered in schelm-repo.yaml for resolve or render. */
     @CliSyntax(options = ['--release'])
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
     String release
 
     /** Select a stage, or assert agreement with the repository's activeStage. */
-    @CliSyntax(options = ['-e', '--environment'])
+    @CliSyntax(options = ['-s', '--stage'])
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
-    String environment
+    String stage
 
     abstract String getTarget()
 
@@ -111,10 +111,10 @@ abstract class TargetOperation extends CheckoutOperation {
     String target
 }
 
-/** Resolve and verify Package products for a checkout. Use --release to verify a complete release. */
+/** Resolve and verify Package products for a checkout. Use --release to verify a complete release group. */
 @DSL
 class ResolveInvocation extends TargetOperation {
-    /** Write the selected release or deployment's Application pin, or the selected Operations context's Operator pin. */
+    /** Write the Application pin for a release group or deployment, or the Operations Package pin for a context. */
     @CliSyntax(options = ['--write-lock'])
     boolean writeLock = false
 
@@ -135,7 +135,7 @@ class ResolveInvocation extends TargetOperation {
     String passwordFile
 }
 
-/** Export authoring schemas. Run resolve --release first for a release member, then choose that member with --deployment. */
+/** Export authoring schemas. Run resolve --release first for a release group member, then choose that member with --deployment. */
 @DSL
 class SchemasInvocation extends TargetOperation {}
 

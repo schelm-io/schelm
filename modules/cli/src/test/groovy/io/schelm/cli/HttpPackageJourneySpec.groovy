@@ -136,7 +136,7 @@ class HttpPackageJourneySpec extends Specification {
         new File(output, 'old.txt').text = 'previous complete output'
 
         when:
-        def result = invoke(command, command == 'render' ? ['--environment', 'test', '--output', output.absolutePath] : [])
+        def result = invoke(command, command == 'render' ? ['--stage', 'test', '--output', output.absolutePath] : [])
 
         then:
         result.exit == 6
@@ -185,7 +185,7 @@ class HttpPackageJourneySpec extends Specification {
         new File(schemas, 'old').text = 'previous complete schemas'
 
         when:
-        def result = invoke(command, command == 'render' ? ['-e', 'test', '-o', output.absolutePath] : [])
+        def result = invoke(command, command == 'render' ? ['-s', 'test', '-o', output.absolutePath] : [])
 
         then:
         result.exit == 6
@@ -291,7 +291,7 @@ class HttpPackageJourneySpec extends Specification {
 
         when:
         requests.clear()
-        def warm = invoke('render', ['-e', 'test'])
+        def warm = invoke('render', ['-s', 'test'])
         assert warm.exit == 0 : warm.stderr
         assert warm.stderr.contains('PACKAGE_SCRIPT_EXECUTED')
         assert documents(warm.stdout) == documents(getClass().getResource('/order/test.yaml').text)
@@ -299,8 +299,8 @@ class HttpPackageJourneySpec extends Specification {
         server.stop(0)
         // Verified archives alone suffice; preparation may be recreated locally.
         assert new File(checkout, '.schelm/prepared').deleteDir()
-        def test = invoke('render', ['--environment', 'test'])
-        def prod = invoke('render', ['--environment', 'prod', '--output', new File(directory, 'output').absolutePath])
+        def test = invoke('render', ['--stage', 'test'])
+        def prod = invoke('render', ['--stage', 'prod', '--output', new File(directory, 'output').absolutePath])
 
         then:
         assert test.exit == 0 : test.stderr
@@ -339,7 +339,7 @@ class HttpPackageJourneySpec extends Specification {
 
         when:
         boolean retrieval = problem in ['repository unavailable', 'missing artifact', 'changed remote bytes']
-        def result = retrieval ? invoke('resolve') : invoke('render', ['--environment', 'test', '--output', output.absolutePath])
+        def result = retrieval ? invoke('resolve') : invoke('render', ['--stage', 'test', '--output', output.absolutePath])
 
         then:
         result.exit == (problem == 'repository unavailable' ? 8 : problem == 'missing artifact' ? 7 : 6)
@@ -587,7 +587,7 @@ class HttpPackageJourneySpec extends Specification {
             remoteProduct('order-package').toURI().toString())
         server.stop(0)
         def local = invoke('resolve')
-        def rendered = invoke('render', ['--environment', 'test'])
+        def rendered = invoke('render', ['--stage', 'test'])
 
         then:
         assert resolution.exit == 0 : resolution.stderr
@@ -625,7 +625,7 @@ SupplierRender.renderConfig(this, view)""")
         requests.clear()
 
         when:
-        def result = invoke('render', ['--environment', 'test'])
+        def result = invoke('render', ['--stage', 'test'])
 
         then:
         assert result.exit == 0 : result.stderr
@@ -816,7 +816,7 @@ SupplierRender.renderConfig(this, view)""")
         File out = new File(directory, 'stdout')
         File err = new File(directory, 'stderr')
         Process process = new ProcessBuilder(JourneyJava.command() + ['-jar',
-            System.getProperty('schelm.cli.jar'), command] + (options.contains('--operations') ? ['--checkout', checkout.absolutePath] : [checkout.absolutePath]) + (command in ['resolve', 'schemas'] ? ['-e', stage] : []) + options)
+            System.getProperty('schelm.cli.jar'), command] + (options.contains('--operations') ? ['--checkout', checkout.absolutePath] : [checkout.absolutePath]) + (command in ['resolve', 'schemas'] ? ['-s', stage] : []) + options)
             .directory(directory).redirectOutput(out).redirectError(err).start()
         try {
             assert process.waitFor(45, TimeUnit.SECONDS)

@@ -39,7 +39,7 @@ class InvocationCliSpec extends Specification {
         when:
         def cli = InvocationCli.grammar(out, err)
         def completed = construct(cli.parseArgs('-v', 'render', 'checkout with spaces',
-                '-e', 'test', '-o', 'output with spaces'), [:])
+                '-s', 'test', '-o', 'output with spaces'), [:])
 
         then:
         handled.empty
@@ -50,9 +50,9 @@ class InvocationCliSpec extends Specification {
         child instanceof RenderInvocation
         child.target == 'checkout with spaces'
         child.output == 'output with spaces'
-        child.environment == 'test'
+        child.stage == 'test'
         child.invocation.is(completed.model)
-        completed.sources == ['/render/target': 'argv', '/render/environment': 'argv',
+        completed.sources == ['/render/target': 'argv', '/render/stage': 'argv',
                               '/render/output': 'argv', '/tool/level': 'argv']
 
         when:
@@ -77,7 +77,7 @@ class InvocationCliSpec extends Specification {
         args                                      | expected
         ['--help']                                | 'resolve'
         ['--version']                             | 'schelm '
-        ['render', '--help']                       | '--environment'
+        ['render', '--help']                       | '--stage'
         ['resolve', '--help']                      | '[<target>]'
         ['ops', '--help']                          | 'Inspect declared bindings'
         ['ops', '--version']                        | 'schelm '
@@ -88,7 +88,7 @@ class InvocationCliSpec extends Specification {
         ['render', '--version']                    | 'schelm '
         ['-h']                                    | 'resolve'
         ['resolve', '-V']                          | 'schelm '
-        ['-q', 'render', '-vv', '--help']           | '--environment'
+        ['-q', 'render', '-vv', '--help']           | '--stage'
         ['-st', 'render', '--help']                  | '--stacktrace'
         ['resolve', '-st', '--version']             | 'schelm '
     }
@@ -105,18 +105,18 @@ class InvocationCliSpec extends Specification {
 
     def 'ops validates the action options before constructing a handler'() {
         expect:
-        run(['ops', 'validate', '--checkout', 'checkout', '--deployment', 'orders', '-e', 'test']) == 0
+        run(['ops', 'validate', '--checkout', 'checkout', '--deployment', 'orders', '-s', 'test']) == 0
         with(handled.first() as OpsInvocation) {
             action == OpsAction.VALIDATE
             checkout == 'checkout'
             deployment == 'orders'
-            environment == 'test'
+            stage == 'test'
         }
-        run(['ops', 'inspect', 'checkout/schelm.yaml', '-e', 'test', '--format', 'json']) == 0
+        run(['ops', 'inspect', 'checkout/schelm.yaml', '-s', 'test', '--format', 'json']) == 0
         with(handled.last() as OpsInvocation) {
             action == OpsAction.INSPECT
             target == 'checkout/schelm.yaml'
-            environment == 'test'
+            stage == 'test'
             format == OpsFormat.JSON
         }
 
@@ -179,7 +179,7 @@ class InvocationCliSpec extends Specification {
         output.toString().contains('Semantic default: info')
         output.toString().contains('error, info, debug, trace')
         output.toString().contains('Explicit GitOps root')
-        output.toString().contains('-e, --environment')
+        output.toString().contains('-s, --stage')
         output.toString().contains('-o, --output')
         output.toString().contains('-v, --verbose')
         output.toString().contains('-q, --quiet')
@@ -311,7 +311,7 @@ class InvocationCliSpec extends Specification {
 
     def 'selected invocation constraints block handler allocation'() {
         expect:
-        run(['render', 'work', '--environment', 'test', '--output', ' ']) == 3
+        run(['render', 'work', '--stage', 'test', '--output', ' ']) == 3
         dependencies.empty
         handled.empty
         constructed.empty
@@ -327,8 +327,8 @@ class InvocationCliSpec extends Specification {
         output.toString().empty
 
         where:
-        args << [['resolve', ''], ['render', 'work', '--environment', ''],
-                 ['render', 'work', '--environment', 'test', '--output=']]
+        args << [['resolve', ''], ['render', 'work', '--stage', ''],
+                 ['render', 'work', '--stage', 'test', '--output=']]
     }
 
     @Unroll
@@ -437,18 +437,19 @@ class InvocationCliSpec extends Specification {
     }
 
     @Unroll
-    def 'environment and output aliases map to the same semantic inputs: #environment #destination'() {
+    def 'stage and output aliases coexist with diagnostics: #stageOption #destination #diagnostics'() {
         expect:
-        run(['render', 'checkout with spaces', environment, 'test', destination, 'output with spaces']) == 0
-        handled.first().environment == 'test'
+        run(['render', 'checkout with spaces', stageOption, 'dev', destination, 'output with spaces'] + diagnostics) == 0
+        handled.first().stage == 'dev'
         handled.first().output == 'output with spaces'
+        contexts.first().stacktrace() == !diagnostics.empty
 
         where:
-        environment     | destination
-        '-e'            | '-o'
-        '--environment' | '-o'
-        '-e'            | '--output'
-        '--environment' | '--output'
+        stageOption | destination | diagnostics
+        '-s'        | '-o'        | []
+        '--stage'   | '-o'        | ['-st']
+        '-s'        | '--output'  | ['-st']
+        '--stage'   | '--output'  | ['--stacktrace']
     }
 
     def 'source labels distinguish env and semantic default from parser matches'() {
@@ -484,7 +485,7 @@ class InvocationCliSpec extends Specification {
 
     def 'fresh invocations reset selected path defaults and source records'() {
         expect:
-        run(['-vv', 'render', 'a', '-e', 'test', '-v']) == 0
+        run(['-vv', 'render', 'a', '-s', 'test', '-v']) == 0
         run(['resolve', 'b']) == 0
         constructed.size() == 2
         !constructed[0].is(constructed[1])
@@ -492,7 +493,7 @@ class InvocationCliSpec extends Specification {
         contexts*.level == [DiagnosticLevel.TRACE, DiagnosticLevel.INFO]
         constructed[1].resolve.target == 'b'
         !constructed[0].render.is(constructed[1].render)
-        constructed[1].render.environment == null
+        constructed[1].render.stage == null
     }
 
     @Unroll
@@ -506,20 +507,20 @@ class InvocationCliSpec extends Specification {
 
         where:
         args << [[], ['SYNTHETIC_SECRET'], ['resolve', 'work', '--unknown=SYNTHETIC_SECRET'],
-                 ['render', 'work', '--environment', 'test', '--output'],
+                 ['render', 'work', '--stage', 'test', '--output'],
                  ['resolve', 'work', '--verbosity=debug'],
                  ['resolve', 'work', '--verbose=false'], ['resolve', 'work', '--quiet=false'],
                  ['resolve', 'work', '--verbose=true'], ['resolve', 'work', '--quiet='],
-                 ['render', 'work', '-e', 'test', '--environment', 'prod'],
-                 ['render', 'work', '-e', 'test', '-o', 'out', '--output', 'other'],
-                 ['render', 'work', '--environment', 'test', '--environment', 'prod']]
+                 ['render', 'work', '-s', 'test', '--stage', 'prod'],
+                 ['render', 'work', '-s', 'test', '-o', 'out', '--output', 'other'],
+                 ['render', 'work', '--stage', 'test', '--stage', 'prod']]
     }
 
     def 'end of options and equals syntax preserve literal argv boundaries'() {
         expect:
         run(['resolve', '--', '-checkout with spaces']) == 0
         handled.first().target == '-checkout with spaces'
-        run(['render', 'other', '--environment=test', '--output=directory with spaces']) == 0
+        run(['render', 'other', '--stage=test', '--output=directory with spaces']) == 0
         handled.last().output == 'directory with spaces'
     }
 
@@ -531,14 +532,14 @@ class InvocationCliSpec extends Specification {
 
     def 'typed request projection can reuse ordinary structured output without serializing services'() {
         when:
-        run(['-v', 'render', 'work', '-e', 'test', '--verbose'])
+        run(['-v', 'render', 'work', '-s', 'test', '--verbose'])
         def selected = handled.first() as RenderInvocation
         // Explicit acyclic projection: an Owner relationship must not be recursively dumped.
         def json = JsonOutput.toJson([command: 'render', checkout: selected.target,
-                                     environment: selected.environment, level: InvocationCli.token(contexts.first().level)])
+                                     stage: selected.stage, level: InvocationCli.token(contexts.first().level)])
 
         then:
-        json == '{"command":"render","checkout":"work","environment":"test","level":"trace"}'
+        json == '{"command":"render","checkout":"work","stage":"test","level":"trace"}'
     }
 
     def 'already interrupted invocation starts no Model or dependency work and retains interruption'() {
@@ -565,11 +566,11 @@ class InvocationCliSpec extends Specification {
 
         when:
         picocli.AutoComplete.complete(grammar.commandSpec, ['re'] as String[], 0, 2, 2, commands)
-        picocli.AutoComplete.complete(grammar.commandSpec, ['render', '--en'] as String[], 1, 4, 11, options)
+        picocli.AutoComplete.complete(grammar.commandSpec, ['render', '--sta'] as String[], 1, 5, 12, options)
 
         then:
         commands*.toString().containsAll(['solve', 'nder'])
-        options*.toString().contains('vironment')
+        options*.toString().containsAll(['ge', 'cktrace'])
         constructed.empty
         dependencies.empty
         handled.empty

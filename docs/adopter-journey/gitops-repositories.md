@@ -3,8 +3,8 @@
 One ScHelm invocation selects one checkout, one target and one stage.
 Use `schelm-repo.yaml` to register deployments, Operations contexts and stage
 policy. A deployment selects a finished Application ZIP and its concrete Model.
-An Operations context selects an Operations project and Operator profile. The
-project supplies the Environment and lists the Fact files for its stages.
+An Operations context selects an Operations Project and Operations Profile.
+The project selects the Environment Model source and Fact files for each stage.
 
 Use the finished Orders and `reference-ops` ZIPs from
 [the Records walkthrough](database-publications.md#bind-the-records-supplier-twice)
@@ -18,7 +18,7 @@ checkout, select the actual application and version for each deployment.
 | --- | --- |
 | Repository policy, deployment descriptors, Operations projects, Models, Fact files and assignment files | Author and track them in Git. These files select the inputs. |
 | Reviewed stage pins | Generate with explicit `resolve --write-lock`, then review and track them in Git. |
-| Finished Application and Operator ZIPs | Publish from their producer builds. In these examples, place the ZIPs under `packages/` as local retrieval inputs. A deployed checkout can select a published locator instead. ScHelm verifies and unpacks the ZIPs. |
+| Finished Application and Operations ZIPs | Publish from their producer builds. In these examples, place the ZIPs under `packages/` as local retrieval inputs. A deployed checkout can select a published locator instead. ScHelm verifies and unpacks the ZIPs. |
 | Local archive and preparation cache | Keep `.schelm/` with the checkout as generated state. See [recovering the Package cache](../contracts/package-distribution.md#recover-the-local-package-cache). |
 | Generated output | This guide uses `published/<deployment>/<stage>/` for render output, `schemas/<stage>/deployments/<deployment>/` for paired schemas and `ops-schemas/<stage>/{deployments,operations}/<id>/` for Operations schemas. Keep these out of the authored input tree. |
 
@@ -33,7 +33,7 @@ target. With no target, ScHelm selects `defaultDeployment` or the sole
 deployment. Multiple deployments require a choice unless a default is set.
 With zero deployments, `resolve` and intrinsic `ops` commands can select a
 sole Operations context. `render` and top-level `schemas` require a deployment.
-Use `-e` to select an eligible stage or confirm a configured `activeStage`.
+Use `-s` or `--stage` to select an eligible stage or confirm a configured `activeStage`.
 With neither, the selected target must have one eligible stage.
 
 All relative authored paths start at the checkout root, including paths in
@@ -43,11 +43,11 @@ explicit root when its Operations inputs live in a different subtree.
 `sourceRoot` bounds those paths. The current directory is the base for
 relative paths supplied as CLI arguments such as `--checkout` and positional targets.
 
-The examples use the stock Operator, but every layout can select a custom
-Operator ZIP in `operatorProfiles.<profile>.package`. Its concrete Environment
+The examples use the reference Operations Package. Every layout can select a custom
+Operations ZIP in `operatorProfiles.<profile>.package`. Its concrete Environment
 and Fact Schemas determine the YAML bodies and routes. The layout, deployment
 registration and pin ownership follow the same rules. Pair admission checks the
-Application's required shared contracts against the selected Operator.
+Application's required shared contracts against the selected Operations Package.
 
 ## One deployment at the checkout root
 
@@ -224,17 +224,17 @@ explicitly. You can set `defaultDeployment: orders` to make Orders the
 implicit target here.
 
 ```sh
-schelm resolve --deployment orders -e test
-schelm render --deployment orders -e test
-schelm resolve ./workloads/billing/deployment.yaml -e test
-schelm render ./workloads/billing/deployment.yaml -e test
-schelm ops validate --operations platform -e test
+schelm resolve --deployment orders -s test
+schelm render --deployment orders -s test
+schelm resolve ./workloads/billing/deployment.yaml -s test
+schelm render ./workloads/billing/deployment.yaml -s test
+schelm ops validate --operations platform --stage test
 
-schelm resolve --operations platform -e prod --write-lock
-schelm resolve --deployment orders -e prod --write-lock
-schelm resolve --deployment billing -e prod --write-lock
-schelm render --deployment orders -e prod
-schelm render --deployment billing -e prod
+schelm resolve --operations platform -s prod --write-lock
+schelm resolve --deployment orders -s prod --write-lock
+schelm resolve --deployment billing -s prod --write-lock
+schelm render --deployment orders -s prod
+schelm render --deployment billing -s prod
 ```
 
 Review `locks/prod/operations/platform.lock` once and review
@@ -243,7 +243,7 @@ separately. Prod uses both applicable pins per deployment. Test in this
 example uses local selection evidence when a pin is absent. Any applicable
 pin that exists is binding. Test and Prod publish to separate directories,
 such as `published/billing/test/` and `published/billing/prod/`.
-See [shared Operator upgrades](independent-delivery.md#4-upgrade-a-shared-operator)
+See [shared Operations Package upgrades](independent-delivery.md#4-upgrade-a-shared-operator)
 and the [two-deployment database example](database-publications.md#move-one-deployment-to-a-new-database).
 
 ### Share typed Application defaults
@@ -252,10 +252,10 @@ This variant uses the finished [`order-service` reference Package](../../example
 Orders and Billing share a reservation timeout. Orders sets its own maximum
 order size. Returns also uses the central `platform` Operations project, but
 its catalog entry has no scope. Each deployment completes its own Application
-Model and publishes to its own directory. The Operator still supplies physical
+Model and publishes to its own directory. Operations supplies physical
 settings such as the database host and Kafka bootstrap servers.
 
-For a fresh checkout, follow the [first-render build through Operator publication](first-render.md#build-the-cli-and-worker-packages)
+For a fresh checkout, follow the [first-render build through Operations Package publication](first-render.md#build-the-cli-and-worker-packages)
 and run `./examples/order/gradlew -p examples/order "$repo" :order-package:publishToMavenLocal`
 in the same shell. Put `order-package-0.1.0-SNAPSHOT.zip` and
 `ops-package-0.1.0-SNAPSHOT.zip` from the staged repository in `packages/`.
@@ -325,10 +325,10 @@ above also apply to this variant.
 
 ```sh
 for service in orders billing returns; do
-  schelm resolve --deployment "$service" -e test
-  schelm render --deployment "$service" -e test
+  schelm resolve --deployment "$service" -s test
+  schelm render --deployment "$service" -s test
 done
-schelm ops inspect --deployment billing -e test --format json
+schelm ops inspect --deployment billing -s test --format json
 ```
 
 Under `scope.application`, Billing's report shows these selected inputs.
@@ -376,15 +376,15 @@ checks that the Orders edit leaves the shared defaults file intact.
 
 ## Admit and promote a local release
 
-Records API and Records Store ship together as the `records` release. Records
+Records API and Records Store ship together in the `records` Release Group. Records
 Preview can use the same finished API Package and keep its own selection and
 Model. Three catalog choices have separate owners.
 
 | Catalog choice | What it controls | In this checkout |
 | --- | --- | --- |
-| Scope | Shared typed Application defaults | API and Preview share `api-inputs`. Store has `store-inputs`. Both scopes start without defaults. |
-| Release | The shared version and exact Application member set | API and Store belong to `records`. |
-| Operations context | Operator Package, stage inputs and Operator pins | All three deployments use the `platform` context. |
+| Defaults Scope | Shared typed Application defaults | API and Preview share `api-inputs`. Store has `store-inputs`. Both scopes start without defaults. |
+| Release Group | The shared version and exact set of member deployments | API and Store belong to `records`. |
+| Operations context | Operations Package, stage inputs and Operations pins | All three deployments use the `platform` context. |
 
 ### Publish the two Application Packages once
 
@@ -394,7 +394,7 @@ the [Package authoring guide](package-authoring.md), run this from the
 ScHelm repository root. Set `repository` to the absolute path of your staged
 Maven repository and `checkout` to a new absolute directory. Use the same
 `schelmEngineVersion` and `schelmManifestsVersion` Gradle properties as the
-producer builds in that guide. Publish the reference Operator Package from
+producer builds in that guide. Publish the reference Operations Package from
 its [separate build](../../examples/reference-operator) before copying the ZIPs.
 
 ```sh
@@ -426,7 +426,7 @@ releases:
     members: [records-api, records-store]
 ```
 
-The operator updates one `version` and the corresponding Package sources in
+The Operations team updates one `version` and the corresponding Package sources in
 the registered release file. Each member needs an intrinsic Package ID and
 one nonblank `location` or `module`. The catalog and release member keys must
 agree exactly. With a Maven-layout repository, you can replace Store's
@@ -467,15 +467,15 @@ render: {defaultNamespace: records-preview}
 
 ### Admit the entire group and author one member
 
-Operations can first admit its own Operator Package and validate the Test
+Operations can first admit its own Operations Package and validate the Test
 Environment defined in [its project](../../modules/cli/fixtures/records/ops/project.yaml).
 Explicit group resolve then checks both Application Packages and their
-selected Operator partners before any Application Model executes.
+selected Operations Packages before any Application Model executes.
 
 ```sh
-schelm resolve --operations platform -e test
-schelm ops validate --operations platform -e test
-schelm resolve --release records -e test
+schelm resolve --operations platform -s test
+schelm ops validate --operations platform --stage test
+schelm resolve --release records -s test
 ```
 
 The resolve log includes `Verified release records:0.1.0-SNAPSHOT with 2 members`
@@ -489,12 +489,12 @@ selected service Model. Inspection completes only the selected deployment's
 Application Model. Preview resolves and exports on its independent path.
 
 ```sh
-schelm schemas --deployment records-api -e test
-schelm ops inspect --deployment records-api -e test --format json > api-test.json
-schelm ops inspect --deployment records-store -e test --format json > store-test.json
-schelm resolve --deployment records-preview -e test
-schelm schemas --deployment records-preview -e test
-schelm render --deployment records-preview -e test > preview.yaml
+schelm schemas --deployment records-api -s test
+schelm ops inspect --deployment records-api -s test --format json > api-test.json
+schelm ops inspect --deployment records-store -s test --format json > store-test.json
+schelm resolve --deployment records-preview -s test
+schelm schemas --deployment records-preview -s test
+schelm render --deployment records-preview -s test > preview.yaml
 ```
 
 The exported associations show the difference between the two views.
@@ -541,7 +541,7 @@ identical managed views remains an authoring limitation.
 ### Publish the checked Test release
 
 ```sh
-schelm render --release records -e test
+schelm render --release records -s test
 ```
 
 The command renders both admitted pairs and publishes the complete checked
@@ -565,7 +565,7 @@ the default verbosity. From the checkout root, this command republishes the
 same directory without status messages.
 
 ```sh
-schelm -q render --release records -e test -o published/releases/records/test
+schelm -q render --release records -s test -o published/releases/records/test
 ```
 
 For example, changing Store's `serviceName` to `records-api` gives both
@@ -577,16 +577,16 @@ byte. Restore the Store name before continuing to Prod.
 
 Carry the catalog, release selection and intended Application Models forward
 with the same finished ZIP bytes. The Operations project selects a distinct
-Prod Environment. The Prod checkout can also register a different Operator
-context or profile. Establish the Prod Operator pin first and then write
+Prod Environment. The Prod checkout can also register a different Operations
+context or profile. Establish the Prod Operations Package pin first and then write
 the single Application-side release pin after both Prod pairs pass.
 
 ```sh
-schelm resolve --operations platform -e prod --write-lock
-schelm resolve --release records -e prod --write-lock
-schelm ops inspect --deployment records-api -e prod --format json > api-prod.json
-schelm ops inspect --deployment records-store -e prod --format json > store-prod.json
-schelm render --release records -e prod
+schelm resolve --operations platform -s prod --write-lock
+schelm resolve --release records -s prod --write-lock
+schelm ops inspect --deployment records-api -s prod --format json > api-prod.json
+schelm ops inspect --deployment records-store -s prod --format json > store-prod.json
+schelm render --release records -s prod
 ```
 
 Review `locks/prod/operations/platform.lock` with the Operations owners and
@@ -595,7 +595,7 @@ Review `locks/prod/operations/platform.lock` with the Operations owners and
 each member's Test and Prod report. Those values agree in this promotion.
 The Test Applications report `verified-local-selection` and the Prod
 Applications report `verified-lock` against the single release lock. Review
-`scope.operator` in each stage independently. Here Prod's Operator proof
+`scope.operator` in each stage independently. Here the Prod Operations Package proof
 points to `locks/prod/operations/platform.lock`.
 
 Prod publishes the same two bundle paths under `published/releases/records/prod`.
@@ -672,11 +672,11 @@ for the Operations context.
 ```sh
 schelm resolve /path/to/checkout/teams/commerce/deployment.yaml
 schelm render /path/to/checkout/teams/commerce/deployment.yaml
-schelm ops validate --checkout /path/to/checkout --operations commerce -e test
+schelm ops validate --checkout /path/to/checkout --operations commerce -s test
 ```
 
 The deployment identifies the context even when its descriptor sits next to
-other project files. A reviewed Operator pin for Test would belong to
+other project files. A reviewed Operations Package pin for Test would belong to
 `locks/test/operations/commerce.lock`.
 
 ## Central Operations with bounded Application inputs
@@ -782,19 +782,19 @@ Application subtree. Registered inputs in other scopes must also have
 distinct physical files from the grant-owned inputs.
 
 ```sh
-schelm resolve --deployment orders -e test
-schelm ops validate --deployment orders -e test
-schelm ops inspect --deployment orders -e test --format json
-schelm ops schemas --deployment orders -e test
-schelm render --deployment orders -e test
-schelm ops validate --operations platform -e test
+schelm resolve --deployment orders -s test
+schelm ops validate --deployment orders -s test
+schelm ops inspect --deployment orders -s test --format json
+schelm ops schemas --deployment orders -s test
+schelm render --deployment orders -s test
+schelm ops validate --operations platform -s test
 ```
 
 Inspection reports the effective Orders inventory for Test, including the
 granted addition `orders-dedicated`, the replacement of `pg-archive` and the
 assignment of `primaryRecords.audit` to `orders-dedicated`. The deployment
 render uses `dedicated.test.internal` and `archive.fast.test.internal`.
-Standalone `ops validate --operations platform -e test` strictly checks the
+Standalone `ops validate --operations platform -s test` strictly checks the
 shared inventory, including the original archive. The archived
 [`exercise_mixed_stock` check](../../qualification/qualify-independent-operations.py)
 asserts the declared evidence and both rendered endpoints, and checks the

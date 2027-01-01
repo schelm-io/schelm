@@ -115,8 +115,8 @@ public final class GitOpsRenderer {
         new SchemaExportService().export(CheckoutRepository.select(request, Command.SCHEMAS));
     }
 
-    public static ArtifactSnapshot render(File checkout, String environmentName) {
-        return render(request(checkout, null, environmentName));
+    public static ArtifactSnapshot render(File checkout, String stage) {
+        return render(request(checkout, null, stage));
     }
 
     public static ArtifactSnapshot render(GitOpsTarget request) {

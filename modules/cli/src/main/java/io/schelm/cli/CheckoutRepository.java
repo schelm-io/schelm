@@ -274,7 +274,7 @@ final class CheckoutRepository {
         if (selected == null && eligible.size() == 1) selected = eligible.getFirst();
         if (selected == null) {
             if (eligible.isEmpty()) throw new CheckoutProblem("No configured stage is supported by all selected Operations contexts " + contexts);
-            throw new CheckoutProblem("Select a stage with -e/--environment: " + eligible + " for Operations contexts " + contexts);
+            throw new CheckoutProblem("Select a stage with -s/--stage: " + eligible + " for Operations contexts " + contexts);
         }
         if (!eligible.contains(selected))
             throw new CheckoutProblem("Stage is not configured for the selected Operations contexts " + contexts

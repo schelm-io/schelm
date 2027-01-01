@@ -32,13 +32,13 @@ class CallableInvocationSpec extends Specification {
         PrintStream originalOut = System.out, originalErr = System.err
 
         when:
-        int resolved = parser.run(['resolve', checkout.path, '-e', 'test'] as String[], [:], out, err)
+        int resolved = parser.run(['resolve', checkout.path, '-s', 'test'] as String[], [:], out, err)
         String resolvedOutput = stdout.toString()
         byte[] lock = new File(checkout, 'locks/test/deployments/acme-worker.lock').bytes
-        int test = parser.run(['-v', 'render', checkout.path, '-e', 'test'] as String[], [:], out, err)
+        int test = parser.run(['-v', 'render', checkout.path, '-s', 'test'] as String[], [:], out, err)
         String testYaml = stdout.toString()
         stdout.buffer.setLength(0)
-        int prod = parser.run(['render', '--checkout', checkout.path, '--deployment', 'acme-worker', '-e', 'prod'] as String[], [:], out, err)
+        int prod = parser.run(['render', '--checkout', checkout.path, '--deployment', 'acme-worker', '-s', 'prod'] as String[], [:], out, err)
         String prodYaml = stdout.toString()
 
         then:
@@ -73,7 +73,7 @@ class CallableInvocationSpec extends Specification {
         def statusLoggers = [GitOpsRenderer.name, RenderOutputPolicy.name]
         def stdout = new ByteArrayOutputStream(), stderr = new ByteArrayOutputStream()
         def out = new PrintStream(stdout), err = new PrintStream(stderr)
-        List<String> render = ['render', checkout.path, '-e', 'test', '-o', destination.path]
+        List<String> render = ['render', checkout.path, '-s', 'test', '-o', destination.path]
 
         when:
         int quiet = SchelmCli.run((['-q'] + render) as String[], out, err, [:])

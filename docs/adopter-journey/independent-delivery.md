@@ -72,14 +72,14 @@ standalone resolve admits the finished Operator artifact. Standalone
 `ops validate` completes the Environment and checks the effective inventory.
 
 ```sh
-schelm resolve --operations platform -e test --write-lock
-schelm ops validate --operations platform -e test
-schelm resolve --deployment orders -e test
-schelm ops inspect --deployment orders -e test
-schelm render --deployment orders -e test
-schelm resolve --deployment billing -e test
-schelm ops inspect --deployment billing -e test
-schelm render --deployment billing -e test
+schelm resolve --operations platform -s test --write-lock
+schelm ops validate --operations platform -s test
+schelm resolve --deployment orders -s test
+schelm ops inspect --deployment orders -s test
+schelm render --deployment orders -s test
+schelm resolve --deployment billing -s test
+schelm ops inspect --deployment billing -s test
+schelm render --deployment billing -s test
 ```
 
 For every affected deployment in that stage, resolve its exact Application

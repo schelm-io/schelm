@@ -67,7 +67,7 @@ render(ConfigMap) {
         assert resolved.status == 0 : resolved.err
         assert resolved.out.empty
         seedOutput = fixtureRoot.resolve('complete-output')
-        def rendered = invokeAt(fixtureRoot, ['render', checkout.toString(), '-e', 'test', '-o', seedOutput.toString()])
+        def rendered = invokeAt(fixtureRoot, ['render', checkout.toString(), '-s', 'test', '-o', seedOutput.toString()])
         assert rendered.status == 0 : rendered.err
         assert rendered.out.empty
         assert Files.readString(seedOutput.resolve('application.yaml')).contains('neutral-diagnostics')
@@ -87,7 +87,7 @@ render(ConfigMap) {
         Path marker = temporary.resolve('diagnostic-render.marker')
 
         when:
-        def result = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -99,7 +99,7 @@ render(ConfigMap) {
 
         when:
         model(validModel())
-        def accepted = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def accepted = invoke(['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         accepted.status == 0
@@ -116,7 +116,7 @@ render(ConfigMap) {
         Path marker = temporary.resolve('diagnostic-render.marker')
 
         when:
-        def result = invoke(flags + ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(flags + ['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -154,7 +154,7 @@ render(ConfigMap) {
         model(validModel().replace("'neutral'", "'provider-exception'"))
 
         when:
-        def result = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -176,7 +176,7 @@ supplier:
 ''' + value)
 
         when:
-        def result = invoke(flags + ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(flags + ['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -219,7 +219,7 @@ supplier:
 ''', 'groovy')
 
         when:
-        def result = invoke(flags + ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(flags + ['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -250,7 +250,7 @@ supplier:
         model("version: 'SECRET_MODEL_CANARY'\nsupplier:\n  workers:\n    - orphanCleanupCron: '0 0 * * *'\n" + value)
 
         when:
-        def result = invoke(flags + ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(flags + ['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -295,7 +295,7 @@ supplier:
         assert key.contains('\n') && key.contains('\u001b') && key.contains('\u202e')
 
         when:
-        def result = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -318,7 +318,7 @@ supplier:
             model("throw new IllegalArgumentException('SECRET_SCRIPT_VALUE')", 'groovy')
 
         when:
-        def result = invoke(flags + ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(flags + ['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -342,7 +342,7 @@ supplier:
     - orphanCleanupCron: "invalid\\n\\u001b\\u202e''' + ('x' * 1000) + '"\n')
 
         when:
-        def result = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -362,7 +362,7 @@ supplier:
         model("version: neutral\nsupplier:\n  workers:\n    - orphanCleanupCron: '0 0 * * *'\n      " + field + ": invalid\n")
 
         when:
-        def result = invoke(flags + ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(flags + ['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -392,7 +392,7 @@ supplier:
         model("import example.diagnostics.CronSchedule\nCronSchedule.from('DIRECT_FACTORY_INPUT')", 'groovy')
 
         when:
-        def result = invoke(flags + ['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(flags + ['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5
@@ -415,7 +415,7 @@ supplier:
         model("class LooseValue { @com.blackbuild.klum.ast.Converter static LooseValue from(String value) { throw new IllegalArgumentException('SECRET_LOOSE_CONVERTER') } }\nLooseValue.from('invalid')", 'groovy')
 
         when:
-        def result = invoke(['render', checkout.toString(), '-e', 'test', '-o', output.toString()])
+        def result = invoke(['render', checkout.toString(), '-s', 'test', '-o', output.toString()])
 
         then:
         result.status == 5

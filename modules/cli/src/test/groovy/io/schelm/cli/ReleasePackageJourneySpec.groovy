@@ -69,7 +69,7 @@ class ReleasePackageJourneySpec extends Specification {
     @Issue('https://github.com/schelm-io/schelm/issues/148')
     def 'resolve three original pairs and write a single reviewed Application release pin'() {
         when:
-        def test = executable('resolve', '--release', 'records', '-e', 'test')
+        def test = executable('resolve', '--release', 'records', '-s', 'test')
         def local = replay('test')
 
         then:
@@ -87,10 +87,10 @@ class ReleasePackageJourneySpec extends Specification {
         !Files.exists(root.resolve('locks'))
 
         when:
-        def denied = cli('resolve', '--release', 'records', '-e', 'prod', '--write-lock')
-        def context = executable('resolve', '--operations', 'platform', '-e', 'prod', '--write-lock')
+        def denied = cli('resolve', '--release', 'records', '-s', 'prod', '--write-lock')
+        def context = executable('resolve', '--operations', 'platform', '-s', 'prod', '--write-lock')
         byte[] reviewedOperator = Files.readAllBytes(operatorLock('prod'))
-        def write = executable('resolve', '--release', 'records', '-e', 'prod', '--write-lock')
+        def write = executable('resolve', '--release', 'records', '-s', 'prod', '--write-lock')
         def reviewed = replay('prod')
 
         then:
@@ -119,8 +119,8 @@ class ReleasePackageJourneySpec extends Specification {
         given: 'the original finished pairs and reviewed proofs for every member'
         file('ops/test.yaml', Files.readString(fixtures.resolve('api-service/models/environment.yaml')))
         file(model('api'), [config: [MESSAGE: 'records-api']])
-        assert executable('resolve', '--operations', 'platform', '-e', 'test', '--write-lock').code == 0
-        assert executable('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        assert executable('resolve', '--operations', 'platform', '-s', 'test', '--write-lock').code == 0
+        assert executable('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
         byte[] reviewed = Files.readAllBytes(groupLock())
         byte[] reviewedOperator = Files.readAllBytes(operatorLock())
         def proof = replay('test').members().api.pair()
@@ -128,8 +128,8 @@ class ReleasePackageJourneySpec extends Specification {
         Path output = file('published/records/test/retained', 'previous output')
 
         when: 'the selected API omits version and its siblings still have invalid, unopened YAML'
-        def result = executable('ops', 'inspect', '--deployment', 'api', '-e', 'test', '--format', 'json')
-        def text = cli('ops', 'inspect', '--deployment', 'api', '-e', 'test')
+        def result = executable('ops', 'inspect', '--deployment', 'api', '-s', 'test', '--format', 'json')
+        def text = cli('ops', 'inspect', '--deployment', 'api', '-s', 'test')
         def report = new JsonSlurper().parseText(result.out)
 
         then:
@@ -151,7 +151,7 @@ class ReleasePackageJourneySpec extends Specification {
 
         when: 'the selected service redundantly supplies the same value'
         file(model('api'), [version: VERSION, config: [MESSAGE: 'records-api']])
-        def rejected = cli('ops', 'inspect', '--deployment', 'api', '-e', 'test', '--format', 'json')
+        def rejected = cli('ops', 'inspect', '--deployment', 'api', '-s', 'test', '--format', 'json')
 
         then:
         rejected.code == 5
@@ -172,13 +172,13 @@ class ReleasePackageJourneySpec extends Specification {
         catalog.scopes = ['records-inputs': [defaults: 'defaults/api.yaml']]
         file('defaults/api.yaml', [:])
         writeSelection()
-        assert executable('resolve', '--release', 'records', '-e', 'test').code == 0
-        assert executable('resolve', '--deployment', 'preview', '-e', 'test').code == 0
+        assert executable('resolve', '--release', 'records', '-s', 'test').code == 0
+        assert executable('resolve', '--deployment', 'preview', '-s', 'test').code == 0
         def proof = replay('test').members().api.pair().application()
 
         when:
-        def api = executable('schemas', '--deployment', 'api', '-e', 'test')
-        def preview = executable('schemas', '--deployment', 'preview', '-e', 'test')
+        def api = executable('schemas', '--deployment', 'api', '-s', 'test')
+        def preview = executable('schemas', '--deployment', 'preview', '-s', 'test')
         def application = proof.product().descriptor().schema().roots.application
         String originalName = application.type + '.schema.json'
         String viewName = application.type + '.authored-input.schema.json'
@@ -219,8 +219,8 @@ class ReleasePackageJourneySpec extends Specification {
 
     def 'a #alias alias to a #neighbor source preserves the selected managed export'() {
         given:
-        assert cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
-        assert cli('schemas', '--deployment', 'api', '-e', 'test').code == 0
+        assert cli('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
+        assert cli('schemas', '--deployment', 'api', '-s', 'test').code == 0
         Path exported = root.resolve('schemas/test/deployments/api/associations.yaml')
         byte[] previous = Files.readAllBytes(exported)
         byte[] reviewed = Files.readAllBytes(groupLock())
@@ -239,7 +239,7 @@ class ReleasePackageJourneySpec extends Specification {
         }
 
         when:
-        def failed = cli('schemas', '--deployment', 'api', '-e', 'test')
+        def failed = cli('schemas', '--deployment', 'api', '-s', 'test')
 
         then:
         failed.code == 3
@@ -278,12 +278,12 @@ class ReleasePackageJourneySpec extends Specification {
             }
             Files.copy(definingJar, contents.getPath(application.jar), REPLACE_EXISTING)
         }
-        assert cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        assert cli('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
         byte[] reviewed = Files.readAllBytes(groupLock())
         Path previous = file('schemas/test/deployments/api/associations.yaml', 'previous associations')
 
         when:
-        def result = cli('schemas', '--deployment', 'api', '-e', 'test')
+        def result = cli('schemas', '--deployment', 'api', '-s', 'test')
 
         then:
         result.code == 6
@@ -297,14 +297,14 @@ class ReleasePackageJourneySpec extends Specification {
 
     def 'optional replay enforces a pin and a group write may rename, add and remove members without repinning an identity'() {
         given:
-        assert cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        assert cli('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
         byte[] old = Files.readAllBytes(groupLock())
         Path moved = copy(root.resolve(packagePath('api')), 'packages/moved.zip')
         selection.members.api.location = moved.toUri().toString()
         writeSelection()
 
         expect:
-        cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        cli('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
         Files.readAllBytes(groupLock()) == old
 
         when:
@@ -313,7 +313,7 @@ class ReleasePackageJourneySpec extends Specification {
         writeSelection()
 
         then:
-        cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        cli('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
         Files.readAllBytes(groupLock()) == old
 
         when:
@@ -327,8 +327,8 @@ class ReleasePackageJourneySpec extends Specification {
                              sync: selection.members.sync, batch: selection.members.orders]
         writeSelection()
         Files.writeString(moved, 'different archive bytes', APPEND)
-        def stale = cli('resolve', '--release', 'records', '-e', 'test')
-        def changed = cli('resolve', '--release', 'records', '-e', 'test', '--write-lock')
+        def stale = cli('resolve', '--release', 'records', '-s', 'test')
+        def changed = cli('resolve', '--release', 'records', '-s', 'test', '--write-lock')
 
         then:
         stale.code == 6
@@ -340,7 +340,7 @@ class ReleasePackageJourneySpec extends Specification {
         when:
         Files.delete(moved)
         copy(root.resolve(packagePath('api')), 'packages/moved.zip')
-        def replaced = cli('resolve', '--release', 'records', '-e', 'test', '--write-lock')
+        def replaced = cli('resolve', '--release', 'records', '-s', 'test', '--write-lock')
         def pins = properties(groupLock())
 
         then:
@@ -355,7 +355,7 @@ class ReleasePackageJourneySpec extends Specification {
 
     def 'group writes reject corrupt old evidence before transfers (#change)'() {
         given:
-        assert cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        assert cli('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
         def old = properties(groupLock())
         if (value == null) old.remove(change)
         else old[change] = value
@@ -365,7 +365,7 @@ class ReleasePackageJourneySpec extends Specification {
         writeSelection()
 
         when:
-        def result = cli('resolve', '--release', 'records', '-e', 'test', '--write-lock')
+        def result = cli('resolve', '--release', 'records', '-s', 'test', '--write-lock')
 
         then:
         result.code == 6
@@ -393,7 +393,7 @@ class ReleasePackageJourneySpec extends Specification {
         writeSelection()
 
         when:
-        def result = cli('resolve', '--release', 'records', '-e', 'test')
+        def result = cli('resolve', '--release', 'records', '-s', 'test')
 
         then:
         result.code == 6
@@ -408,7 +408,7 @@ class ReleasePackageJourneySpec extends Specification {
         writeSelection()
 
         when:
-        def result = cli('resolve', '--release', 'records', '-e', 'test')
+        def result = cli('resolve', '--release', 'records', '-s', 'test')
 
         then:
         result.code == 6
@@ -422,8 +422,8 @@ class ReleasePackageJourneySpec extends Specification {
 
     def 'late sibling #failure preserves the reviewed files and leaves member Models unconsumed'() {
         given:
-        assert cli('resolve', '--operations', 'platform', '-e', 'test', '--write-lock').code == 0
-        assert cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        assert cli('resolve', '--operations', 'platform', '-s', 'test', '--write-lock').code == 0
+        assert cli('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
         byte[] reviewed = Files.readAllBytes(groupLock())
         byte[] operator = Files.readAllBytes(operatorLock())
         Path schemas = file('schemas/test/deployments/api/retained', 'previous schemas')
@@ -439,15 +439,15 @@ class ReleasePackageJourneySpec extends Specification {
             file(CATALOG, catalog)
             file(descriptor('orders'), [deploymentId: 'orders', models: [application: model('orders')],
                 operationsChanges: [test: [fragments: [[key: 'late', path: 'workloads/orders/granted/fact.yaml']]]]])
-            assert cli('resolve', '--operations', 'secondary', '-e', 'test', '--write-lock').code == 0
+            assert cli('resolve', '--operations', 'secondary', '-s', 'test', '--write-lock').code == 0
         }
         Path secondaryPin = root.resolve('locks/test/operations/secondary.lock')
         byte[] secondary = Files.exists(secondaryPin) ? Files.readAllBytes(secondaryPin) : null
 
         when:
-        def rejected = cli('resolve', '--release', 'records', '-e', 'test', '--write-lock')
-        def inspect = cli('ops', 'inspect', '--deployment', 'api', '-e', 'test')
-        def exported = cli('schemas', '--deployment', 'api', '-e', 'test')
+        def rejected = cli('resolve', '--release', 'records', '-s', 'test', '--write-lock')
+        def inspect = cli('ops', 'inspect', '--deployment', 'api', '-s', 'test')
+        def exported = cli('schemas', '--deployment', 'api', '-s', 'test')
 
         then:
         rejected.code == code
@@ -466,8 +466,8 @@ class ReleasePackageJourneySpec extends Specification {
         !Files.exists(root.resolve('.schelm/resolutions.properties'))
 
         and:
-        cli('ops', 'validate', '--deployment', 'api', '-e', 'test').code == 0
-        cli('resolve', '--deployment', 'preview', '-e', 'test', '--write-lock').code == 0
+        cli('ops', 'validate', '--deployment', 'api', '-s', 'test').code == 0
+        cli('resolve', '--deployment', 'preview', '-s', 'test', '--write-lock').code == 0
         Files.isRegularFile(root.resolve('locks/test/deployments/preview.lock'))
 
         where:
@@ -479,7 +479,7 @@ class ReleasePackageJourneySpec extends Specification {
 
     def 'a group write rechecks #changed before replacing the reviewed lock'() {
         given:
-        assert cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        assert cli('resolve', '--release', 'records', '-s', 'test', '--write-lock').code == 0
         byte[] reviewed = Files.readAllBytes(groupLock())
         Path index = root.resolve('.schelm/resolutions.properties')
         byte[] localProof = Files.readAllBytes(index)
@@ -499,7 +499,7 @@ class ReleasePackageJourneySpec extends Specification {
         writeSelection()
 
         when:
-        def rejected = cli('resolve', '--release', 'records', '-e', 'test', '--write-lock')
+        def rejected = cli('resolve', '--release', 'records', '-s', 'test', '--write-lock')
 
         then:
         rejected.code == 3

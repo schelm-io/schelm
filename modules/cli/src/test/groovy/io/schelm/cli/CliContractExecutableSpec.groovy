@@ -31,7 +31,7 @@ class CliContractExecutableSpec extends Specification {
             } }
         }
         ResolvedFixture.copyTree(source.toPath().resolve('locks/prod'), checkout.toPath().resolve('locks/prod'))
-        def result = invoke(['resolve', checkout.name, '-e', 'test'])
+        def result = invoke(['resolve', checkout.name, '-s', 'test'])
         assert result.code == 0 : result.err
         assert result.out.empty
     }
@@ -86,7 +86,7 @@ class CliContractExecutableSpec extends Specification {
         ['-h']                                                  | 'resolve'
         ['-V']                                                  | "schelm ${System.getProperty('schelm.cli.version')}"
         ['resolve', 'missing checkout', '--help']                 | '<checkout>'
-        ['render', 'missing checkout', '--help']                  | '--environment'
+        ['render', 'missing checkout', '--help']                  | '--stage'
         ['render', '--version']                                  | "schelm ${System.getProperty('schelm.cli.version')}"
         ['-q', 'render', '-vv', '-h']                             | '--output'
         ['-st', 'render', 'missing checkout', '--help']            | '--stacktrace'
@@ -102,7 +102,7 @@ class CliContractExecutableSpec extends Specification {
         result.err.empty
         result.out.replaceAll(/\s+/, ' ').contains('Select --release for checked directory publication.')
         result.out.contains('Explicit GitOps root.')
-        result.out.contains('-e, --environment=<environment>')
+        result.out.contains('-s, --stage=<stage>')
         result.out.contains("Select a stage, or assert agreement with the repository's activeStage.")
         result.out.contains('-o, --output=<output>')
         result.out.replaceAll(/\s+/, ' ').contains(
@@ -111,13 +111,15 @@ class CliContractExecutableSpec extends Specification {
         result.out.indexOf('Diagnostics') < result.out.indexOf('--stacktrace')
         result.out.count('--stacktrace') == 1
         !result.out.contains('--level')
-        invoke(['promote', '--help']).out.contains('--to-version=<targetVersion>')
-        !invoke(['promote', '--help']).out.contains('--targetVersion')
+        def promote = invoke(['promote', '--help'])
+        promote.out.contains('--to-version=<targetVersion>')
+        !promote.out.contains('--targetVersion')
+        !promote.out.contains('--stage')
     }
 
     def 'real resolve diagnostic selection #before #after overrides only supported fallback'() {
         when:
-        def result = invoke(before + ['resolve', checkout.name, '-e', 'test'] + after, env)
+        def result = invoke(before + ['resolve', checkout.name, '-s', 'test'] + after, env)
 
         then:
         result.code == 0
@@ -163,11 +165,15 @@ class CliContractExecutableSpec extends Specification {
         ['resolve', '.', '--verbosity=debug']                                     | [:]                           | 2
         ['resolve', '.', '--verbose=false']                                      | [:]                           | 2
         ['-q', 'resolve', '.', '-vv']                                             | [:]                           | 2
-        ['render', '.', '-e', 'test', '--environment=prod']                        | [:]                           | 2
-        ['render', '.', '-e', 'test', '-o', 'x', '--output=y']                      | [:]                           | 2
-        ['render', '.', '-e', 'test', '-o']                                        | [:]                           | 2
-        ['render', '.', '-e', '']                                                 | [:]                           | 3
-        ['render', '.', '-e', 'test', '--output=']                                 | [:]                           | 3
+        ['render', '.', '-s', 'test', '--stage=prod']                              | [:]                           | 2
+        ['render', '.', '--environment', 'dev']                                    | [:]                           | 2
+        ['render', '.', '-e', 'dev']                                               | [:]                           | 2
+        ['promote', 'package.zip', '--to-version', '1.0.0', '-o', 'out.zip',
+         '--stage', 'dev']                                                         | [:]                           | 2
+        ['render', '.', '-s', 'test', '-o', 'x', '--output=y']                      | [:]                           | 2
+        ['render', '.', '-s', 'test', '-o']                                        | [:]                           | 2
+        ['render', '.', '-s', '']                                                 | [:]                           | 3
+        ['render', '.', '-s', 'test', '--output=']                                 | [:]                           | 3
         ['resolve', '.']                                                         | [SCHELM_VERBOSITY: ' info']    | 2
         ['resolve', '.']                                                         | [SCHELM_VERBOSITY: '']         | 2
         ['resolve', '.']                                                         | [SCHELM_VERBOSITY: 'INFO']     | 2
@@ -182,9 +188,9 @@ class CliContractExecutableSpec extends Specification {
 
     def 'aliases equals and literal at path render exact bytes with no ambient deployment overrides'() {
         when:
-        def result = invoke(['-v', 'render', '-e', 'prod', checkout.name, '--verbose', '-o', 'output mit Leerzeichen Ü'],
+        def result = invoke(['-v', 'render', '-s', 'prod', checkout.name, '--verbose', '-o', 'output mit Leerzeichen Ü'],
                 [SCHELM_ENVIRONMENT: 'INVALID', SCHELM_OUTPUT: 'INVALID', SCHELM_PACKAGE: 'INVALID', SCHELM_DEPLOYMENT_ID: 'INVALID'])
-        def stdout = invoke(['render', checkout.name, '--environment=prod'])
+        def stdout = invoke(['render', checkout.name, '--stage=prod'])
 
         then:
         result.code == 0
@@ -201,7 +207,7 @@ class CliContractExecutableSpec extends Specification {
         Files.createSymbolicLink(new File(cwd, '-checkout Ü').toPath(), checkout.toPath())
 
         when:
-        def result = invoke(['resolve', '-e', 'test', '--', '-checkout Ü'])
+        def result = invoke(['resolve', '-s', 'test', '--', '-checkout Ü'])
 
         then:
         result.code == 0
@@ -226,13 +232,13 @@ class CliContractExecutableSpec extends Specification {
                 .getText('UTF-8').replace("version: '0.1.0'", "version: '" + marker + "'"), 'UTF-8')
         new File(selected, 'charset-env.groovy').setText(new File(source, 'models/test.environment.groovy')
                 .getText('UTF-8') + "\nSystem.err.println('effective-charset=' + java.nio.charset.Charset.defaultCharset().name())\n", 'UTF-8')
-        assert invoke(['resolve', selected.name, '-e', 'test']).code == 0
+        assert invoke(['resolve', selected.name, '-s', 'test']).code == 0
         def entry = ['-jar', System.getProperty('schelm.cli.jar')]
         def jvm = ['-Dfile.encoding=US-ASCII']
 
         when:
-        def result = invoke(['render', selected.name, '-e', 'test'], [:], entry, jvm)
-        def directory = invoke(['render', selected.name, '-e', 'test', '-o', 'charset-output'], [:], entry, jvm)
+        def result = invoke(['render', selected.name, '-s', 'test'], [:], entry, jvm)
+        def directory = invoke(['render', selected.name, '-s', 'test', '-o', 'charset-output'], [:], entry, jvm)
 
         then:
         assert result.code == 0 : result.err
@@ -255,7 +261,7 @@ class CliContractExecutableSpec extends Specification {
         descriptor.setText(original + '  output: published-status\n', 'UTF-8')
         File base = new File(checkout, 'published-status')
         File directory = new File(base, 'test')
-        List<String> render = flags + ['render', checkout.name, '-e', 'test']
+        List<String> render = flags + ['render', checkout.name, '-s', 'test']
 
         when:
         def published = invoke(render)
@@ -308,7 +314,7 @@ class CliContractExecutableSpec extends Specification {
         File override = new File(cwd, 'explicit-output')
 
         when:
-        def result = invoke(['render', checkout.name, '-e', 'test', '-o', override.name])
+        def result = invoke(['render', checkout.name, '-s', 'test', '-o', override.name])
 
         then:
         result.code == 0
@@ -329,7 +335,7 @@ class CliContractExecutableSpec extends Specification {
         def display = cwd.toPath().toRealPath().resolve('rendered?on?disk?here')
 
         when:
-        def result = invoke(['render', checkout.name, '-e', 'test', '-o', directory.name])
+        def result = invoke(['render', checkout.name, '-s', 'test', '-o', directory.name])
 
         then:
         result.code == 0
@@ -353,7 +359,7 @@ class CliContractExecutableSpec extends Specification {
                 io.schelm.artifact.FailingDirectoryPublisher.protectionDomain.codeSource.location.toURI().getPath()].join(File.pathSeparator)
 
         when:
-        def result = invoke(['render', checkout.name, '-e', 'test', '-o', directory.name], [:],
+        def result = invoke(['render', checkout.name, '-s', 'test', '-o', directory.name], [:],
                 ['-cp', classpath, PublicationFailureLauncher.name, '2'])
 
         then:
@@ -377,7 +383,7 @@ class CliContractExecutableSpec extends Specification {
         Files.setPosixFilePermissions(directory.toPath(), permissions)
 
         when:
-        def result = invoke(['render', checkout.name, '-e', 'test', '-o', directory.name])
+        def result = invoke(['render', checkout.name, '-s', 'test', '-o', directory.name])
 
         then:
         result.code == 21
@@ -415,7 +421,7 @@ org.slf4j.LoggerFactory.getLogger('org.jboss.logging').error('Provider error ret
 """ + original, 'UTF-8')
 
         when:
-        def result = invoke(flags + ['render', checkout.name, '-e', 'test'], [:],
+        def result = invoke(flags + ['render', checkout.name, '-s', 'test'], [:],
                 ['-jar', System.getProperty('schelm.cli.jar')],
                 ['-Dorg.jboss.logging.provider=jdk', '-Djava.util.logging.config.file=' + new File(cwd, 'jul.properties').path])
 
@@ -459,7 +465,7 @@ org.slf4j.LoggerFactory.getLogger('org.jboss.logging').error('Provider error ret
         model.setText("throw new $kind('SECRET_FAILURE_SENTINEL')\n" + original, 'UTF-8')
 
         when:
-        def result = invoke(flags + ['render', checkout.name, '-e', 'test'])
+        def result = invoke(flags + ['render', checkout.name, '-s', 'test'])
 
         then:
         result.code == 5
@@ -491,7 +497,7 @@ org.slf4j.LoggerFactory.getLogger('org.jboss.logging').error('Provider error ret
                     else { Files.createDirectories(destination.parent); Files.copy(path, destination) }
                 } }
             }
-            assert invoke(['resolve', scriptCheckout.name, '-e', 'test']).code == 0
+            assert invoke(['resolve', scriptCheckout.name, '-s', 'test']).code == 0
         }
         File descriptor = new File(scriptCheckout, 'schelm.yaml')
         String original = descriptor.getText('UTF-8')
@@ -508,7 +514,7 @@ org.slf4j.LoggerFactory.getLogger('org.jboss.logging').error('Provider error ret
         descriptor.setText(original + '  inputs: inputs\n', 'UTF-8')
 
         when:
-        def result = invoke(flags + ['render', scriptCheckout.name, '-e', 'test'])
+        def result = invoke(flags + ['render', scriptCheckout.name, '-s', 'test'])
 
         then:
         result.code == 9
@@ -535,7 +541,7 @@ org.slf4j.LoggerFactory.getLogger('org.jboss.logging').error('Provider error ret
                 DiagnosticFailureLauncher.protectionDomain.codeSource.location.toURI().getPath()].join(File.pathSeparator)
 
         when:
-        def result = invoke(before + ['resolve', checkout.name, '-e', 'test'] + after, [:], ['-cp', classpath, DiagnosticFailureLauncher.name])
+        def result = invoke(before + ['resolve', checkout.name, '-s', 'test'] + after, [:], ['-cp', classpath, DiagnosticFailureLauncher.name])
 
         then:
         result.code == 1
@@ -605,7 +611,7 @@ org.slf4j.LoggerFactory.getLogger('org.jboss.logging').error('Provider error ret
                 .replace('  replicas: 1', '  resourceClass: LOW'), 'UTF-8')
 
         when:
-        def result = invoke(flags + ['render', checkout.name, '-e', 'test'])
+        def result = invoke(flags + ['render', checkout.name, '-s', 'test'])
 
         then:
         result.code == 5
@@ -630,7 +636,7 @@ org.slf4j.LoggerFactory.getLogger('org.jboss.logging').error('Provider error ret
         descriptor.setText(original.replaceFirst('version: 0.1.0-SNAPSHOT', 'version: [SECRET_INPUT_SENTINEL]'), 'UTF-8')
 
         when:
-        def result = invoke(flags + ['resolve', checkout.name, '-e', 'test'])
+        def result = invoke(flags + ['resolve', checkout.name, '-s', 'test'])
 
         then:
         result.code == 3

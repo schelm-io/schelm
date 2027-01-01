@@ -14,6 +14,6 @@ public record GitOpsTarget(Path cwd, String checkout, String target, String depl
 
     public static GitOpsTarget from(CheckoutOperation request) {
         return new GitOpsTarget(Path.of("").toAbsolutePath(), request.getCheckout(), request.getTarget(),
-                request.getDeployment(), request.getOperations(), request.getRelease(), request.getEnvironment());
+                request.getDeployment(), request.getOperations(), request.getRelease(), request.getStage());
     }
 }

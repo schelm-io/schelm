@@ -26,7 +26,7 @@ class RenderOutputPolicySpec extends Specification {
         int renders = 0
 
         when:
-        def code = run((['render', temporary.path, '-e', 'test'] + option) as String[],
+        def code = run((['render', temporary.path, '-s', 'test'] + option) as String[],
                 new PrintStream(output), new PrintStream(errors), { a, b ->
                     renders++
                     new ArtifactSnapshot([new Artifact('application.yaml', 'application/yaml', '---\nvalue: 42\n', [])], [])
@@ -51,7 +51,7 @@ class RenderOutputPolicySpec extends Specification {
         }, [])
 
         when:
-        def code = run(['-q', 'render', temporary.path, '-e', 'test', '--output=-'] as String[],
+        def code = run(['-q', 'render', temporary.path, '-s', 'test', '--output=-'] as String[],
                 new PrintStream(output), new PrintStream(errors), { a, b -> snapshot },
                 { path -> throw new AssertionError('stdout must not construct a directory publisher') })
 
@@ -80,7 +80,7 @@ class RenderOutputPolicySpec extends Specification {
         def errors = new ByteArrayOutputStream()
 
         when:
-        def code = run(['render', '.', '--output', directory.path, '--environment', 'test'] as String[],
+        def code = run(['render', '.', '--output', directory.path, '--stage', 'test'] as String[],
             new PrintStream(output), new PrintStream(errors), { checkout, environment ->
                 assert environment == 'test'
                 assert events.list.empty
@@ -96,7 +96,7 @@ class RenderOutputPolicySpec extends Specification {
         events.list*.formattedMessage == ["Published 2 artifacts to ${directory.toPath().toRealPath()}".toString()]
 
         when:
-        code = run(['render', '.', '--environment', 'test', '--output', directory.path] as String[],
+        code = run(['render', '.', '--stage', 'test', '--output', directory.path] as String[],
             new PrintStream(output), new PrintStream(errors), { checkout, environment -> new ArtifactSnapshot([], java.util.List.of()) })
 
         then:
@@ -295,7 +295,7 @@ class RenderOutputPolicySpec extends Specification {
         def errors = new ByteArrayOutputStream()
 
         when:
-        def code = run(['render', (aliasedCheckout ? checkoutAlias : checkout).toString(), '--environment', 'test', '--output', requested.toString()] as String[],
+        def code = run(['render', (aliasedCheckout ? checkoutAlias : checkout).toString(), '--stage', 'test', '--output', requested.toString()] as String[],
             new PrintStream(output), new PrintStream(errors), { a, b -> throw new AssertionError('inputs must not be evaluated') },
             { path -> throw new AssertionError('publisher must not be constructed') })
 
@@ -355,7 +355,7 @@ class RenderOutputPolicySpec extends Specification {
         def errors = new ByteArrayOutputStream()
 
         when:
-        def code = run(['render', checkout.toString(), '--environment', 'test', '--output', outputPath.toString()] as String[],
+        def code = run(['render', checkout.toString(), '--stage', 'test', '--output', outputPath.toString()] as String[],
             new PrintStream(output), new PrintStream(errors), { a, b -> throw new AssertionError('inputs must not be evaluated') },
             { path -> throw new AssertionError('publisher must not be constructed') })
 
@@ -396,7 +396,7 @@ class RenderOutputPolicySpec extends Specification {
         def errors = new ByteArrayOutputStream()
 
         when:
-        def code = run(['render', checkout.toString(), '--environment', 'test', '--output', checkout.resolve('rendered').toString()] as String[],
+        def code = run(['render', checkout.toString(), '--stage', 'test', '--output', checkout.resolve('rendered').toString()] as String[],
             new PrintStream(output), new PrintStream(errors), { a, b ->
                 new ArtifactSnapshot([new Artifact('application.yaml', 'application/yaml', 'completed', [])], java.util.List.of())
             })
@@ -476,6 +476,6 @@ class RenderOutputPolicySpec extends Specification {
     }
 
     private static String[] arguments(File root) {
-        ['render', '.', '--environment', 'test', '--output', root.path] as String[]
+        ['render', '.', '--stage', 'test', '--output', root.path] as String[]
     }
 }

@@ -229,7 +229,7 @@ public final class InvocationCli {
             var members = expected.getValidationResults().stream().flatMap(result -> result.getIssues().stream())
                     .map(issue -> issue.getMember()).filter(admitted::contains).distinct().toList();
             String message = members.isEmpty()
-                    ? "Invalid invocation configuration; check checkout, environment and output selection"
+                    ? "Invalid invocation configuration; check checkout, stage and output selection"
                     : "Invalid invocation configuration; check constraints for: " + String.join(", ", members);
             return report(message, expected, err, ExitStatus.CONFIGURATION);
         }

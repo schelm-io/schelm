@@ -151,11 +151,11 @@ roles: {primaryRecords.audit: pg-dedicated}
 ## Inspect and render the selected stage
 
 ```sh
-schelm resolve . -e test
-schelm schemas . -e test
-schelm ops validate . -e test
-schelm ops inspect ./schelm.yaml -e test
-schelm render . -e test
+schelm resolve . -s test
+schelm schemas . -s test
+schelm ops validate . -s test
+schelm ops inspect ./schelm.yaml -s test
+schelm render . -s test
 ```
 
 The text report shows `records.audit → pg-archive` and
@@ -173,9 +173,9 @@ second. Pass `--format json` to retain the role proofs and exact Package,
 declaration and occurrence identities.
 
 ```sh
-schelm resolve --operations platform -e prod --write-lock
-schelm resolve --deployment orders -e prod --write-lock
-schelm ops inspect --deployment orders -e prod --format json
+schelm resolve --operations platform -s prod --write-lock
+schelm resolve --deployment orders -s prod --write-lock
+schelm ops inspect --deployment orders -s prod --format json
 ```
 
 To check a missing pin, start with this admitted Prod pair. Remove one of
@@ -279,10 +279,10 @@ stages:
 ```
 
 ```sh
-schelm resolve . -e test
-schelm schemas . -e test
-schelm ops validate . -e test
-schelm render . -e test
+schelm resolve . -s test
+schelm schemas . -s test
+schelm ops validate . -s test
+schelm render . -s test
 ```
 
 The schema association for both database files uses
@@ -364,12 +364,12 @@ Provision the new database and verify data migration through your external
 Operations workflow before directing a live workload to it.
 
 ```sh
-schelm resolve --operations platform -e test
-schelm ops validate --operations platform -e test
-schelm resolve --deployment orders -e test
-schelm render --deployment orders -e test
-schelm resolve --deployment billing -e test
-schelm render --deployment billing -e test
+schelm resolve --operations platform -s test
+schelm ops validate --operations platform -s test
+schelm resolve --deployment orders -s test
+schelm render --deployment orders -s test
+schelm resolve --deployment billing -s test
+schelm render --deployment billing -s test
 ```
 
 Establish the Prod outputs too. If the central checkout still needs its
@@ -377,20 +377,20 @@ reviewed Prod pins, write and review the shared Operator pin and the two
 Application pins first.
 
 ```sh
-schelm resolve --operations platform -e prod --write-lock
-schelm resolve --deployment orders -e prod --write-lock
-schelm resolve --deployment billing -e prod --write-lock
+schelm resolve --operations platform -s prod --write-lock
+schelm resolve --deployment orders -s prod --write-lock
+schelm resolve --deployment billing -s prod --write-lock
 ```
 
 Resolve both Prod pairs to verify the pins and populate a cold checkout's
 local Package cache before validation and rendering.
 
 ```sh
-schelm resolve --deployment orders -e prod
-schelm resolve --deployment billing -e prod
-schelm ops validate --operations platform -e prod
-schelm render --deployment orders -e prod
-schelm render --deployment billing -e prod
+schelm resolve --deployment orders -s prod
+schelm resolve --deployment billing -s prod
+schelm ops validate --operations platform -s prod
+schelm render --deployment orders -s prod
+schelm render --deployment billing -s prod
 ```
 
 The Prod inventory includes `pg-new` in this shared example. Both Prod
@@ -417,10 +417,10 @@ roles: {primaryRecords.audit: pg-new}
 Render both deployments in both stages again.
 
 ```sh
-schelm render --deployment orders -e test
-schelm render --deployment billing -e test
-schelm render --deployment orders -e prod
-schelm render --deployment billing -e prod
+schelm render --deployment orders -s test
+schelm render --deployment billing -s test
+schelm render --deployment orders -s prod
+schelm render --deployment billing -s prod
 ```
 
 Check `published/orders/test/application.yaml`

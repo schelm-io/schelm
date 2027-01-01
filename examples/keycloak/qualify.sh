@@ -26,9 +26,9 @@ cp -R "$project/gitops" "$checkout"
 mkdir "$checkout/packages"
 cp "$project/keycloak-package/build/distributions/keycloak-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
 cp "$project/keycloak-operator-package/build/distributions/keycloak-operator-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
-"$java" -jar "$cli" resolve "$checkout" -e test
-"$java" -jar "$cli" resolve --checkout "$checkout" --operations default -e prod --write-lock
-"$java" -jar "$cli" resolve "$checkout" -e prod --write-lock
+"$java" -jar "$cli" resolve "$checkout" -s test
+"$java" -jar "$cli" resolve --checkout "$checkout" --operations default -s prod --write-lock
+"$java" -jar "$cli" resolve "$checkout" -s prod --write-lock
 
 cd "$output"
 validate() {
@@ -40,7 +40,7 @@ validate() {
 
 for environment in test prod; do
     baseline="26.4.7-$environment.yaml"
-    "$java" -jar "$cli" render "$checkout" --environment "$environment" > "$baseline"
+    "$java" -jar "$cli" render "$checkout" --stage "$environment" > "$baseline"
     "$java" --class-path "$cli" "$project/CheckKeycloakManifest.java" compare \
         "$project/native/$environment.yaml" "$baseline" "$environment"
     validate 26.4.7 "$project/native/$environment.yaml" "$baseline"
@@ -50,7 +50,7 @@ done
 application="$checkout/models/application.yaml"
 sed 's/26\.4\.7/26.6.4/' "$project/gitops/models/application.yaml" > "$application"
 status=0
-"$java" -jar "$cli" render "$checkout" --environment test > mismatch.stdout 2> mismatch.stderr || status=$?
+"$java" -jar "$cli" render "$checkout" --stage test > mismatch.stdout 2> mismatch.stderr || status=$?
 test "$status" -eq 5 # MODEL: joint preparation rejects incompatible server and Environment pins
 test ! -s mismatch.stdout
 # The host projects the source role, never arbitrary validation messages/values.
@@ -62,7 +62,7 @@ grep -F 'Cannot complete APP_OP_PREPARATION' mismatch.stderr
 for environment in test prod; do
     sed 's/26\.4\.7/26.6.4/' "$project/gitops/models/$environment.yaml" > "$checkout/models/$environment.yaml"
     updated="26.6.4-$environment.yaml"
-    "$java" -jar "$cli" render "$checkout" --environment "$environment" > "$updated"
+    "$java" -jar "$cli" render "$checkout" --stage "$environment" > "$updated"
     sed -e 's/v2alpha1/v2beta1/' -e 's/26\.4\.7/26.6.4/' \
         "$project/native/$environment.yaml" > "expected-$updated"
     "$java" --class-path "$cli" "$project/CheckKeycloakManifest.java" compare "expected-$updated" "$updated" "$environment"

@@ -142,7 +142,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
             Files.writeString(root.resolve('schelm-repo.yaml'), yaml(catalog))
             def resolved = invokeAt(temporary, ['resolve', '--checkout', root.toString(), '--deployment', id])
             assert resolved.status == 0 : resolved.err
-            def result = invokeAt(temporary, ['render', '--checkout', root.toString(), '--deployment', id, '-e', 'test',
+            def result = invokeAt(temporary, ['render', '--checkout', root.toString(), '--deployment', id, '-s', 'test',
                 '-o', deployment.resolve('rendered').toString()])
             assert result.status == 0 : result.err
             String output = Files.readString(deployment.resolve('rendered/application.yaml'))
@@ -236,7 +236,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
             case 'validation': Files.writeString(data, '{"entries":{"events":{"partitions":0}}}'); break
         }
         when:
-        def result = invokeAt(temporary, ['render',checkout.toString(),'-e','test'] + (quiet ? ['-q'] : []))
+        def result = invokeAt(temporary, ['render',checkout.toString(),'-s','test'] + (quiet ? ['-q'] : []))
         then:
         result.status == expectedStatus
         result.out.isEmpty()
@@ -318,7 +318,7 @@ SupplierRender.renderConfig(this, [configMapName:ConfigMapProjection.runtimeName
     }
 
     private Path copyCheckout() { Path target = temporary.resolve('checkout'); ResolvedFixture.copyTree(prepared, target); target }
-    private Map render(Path checkout, Path output) { invokeAt(temporary, ['render', checkout.toString(), '-e', 'test', '-o', output.toString()]) }
+    private Map render(Path checkout, Path output) { invokeAt(temporary, ['render', checkout.toString(), '-s', 'test', '-o', output.toString()]) }
     private static Map root(String name, String jar) { [type:'example.checkoutinputs.'+name, jar:jar, schemas:['example.checkoutinputs.'+name+'.schema.json']] }
     private static Map catalog(int count) { [entries:(1..count).collectEntries { [('topic'+it):[partitions:3]] }] }
     private static String yaml(Map map) { def y = new YamlBuilder(); y.call(map); y.toString() }

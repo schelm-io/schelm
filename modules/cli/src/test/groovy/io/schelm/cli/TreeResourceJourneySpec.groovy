@@ -128,12 +128,12 @@ render(Scope.NAMESPACED) {
             contents.each { name, bytes -> zip.putNextEntry(new ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
         }
         Files.deleteIfExists(checkout.resolve('locks/test/deployments/neutral-sync-service.lock'))
-        def resolved = invoke(checkout.parent, ['resolve', checkout.toString(), '-e', 'test', '--write-lock', '--stacktrace'])
+        def resolved = invoke(checkout.parent, ['resolve', checkout.toString(), '-s', 'test', '--write-lock', '--stacktrace'])
         assert resolved.status == 0 : resolved.err
     }
 
     private Map render(Path checkout, Path output) {
-        invoke(temporary, ['render', checkout.toString(), '-e', 'test', '-o', output.toString(), '--stacktrace'])
+        invoke(temporary, ['render', checkout.toString(), '-s', 'test', '-o', output.toString(), '--stacktrace'])
     }
     private static List documents(String text) { text.split('(?m)^---$').findAll { !it.isBlank() }.collect { new YamlSlurper().parseText(it) } }
     private static Map<String, byte[]> archive(Path path) {

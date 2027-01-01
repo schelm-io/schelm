@@ -11,7 +11,7 @@ declares each command on the root. The field `@CliCommand RenderInvocation rende
 registers the `render` verb and holds the completed request.
 `CheckoutOperation.checkout` declares the named `--checkout` option for the
 GitOps root. `TargetOperation.target` declares positional index zero for a
-registered file or directory. The inherited `-e`/`--environment` option
+registered file or directory. The inherited `-s`/`--stage` option
 selects a stage or asserts agreement with the repository's `activeStage`.
 When it is omitted, the repository selection rules apply. The concrete
 command declares its optional output override.
@@ -34,9 +34,9 @@ class RenderInvocation extends TargetOperation {
 The root enables ordinary option discovery and leaves short aliases disabled.
 Each command inherits the effective settings and can override them
 independently. For an eligible scalar property, the generated long name keeps
-the authored spelling (`--environment`). Automatic short aliases use the
-first character (`-e`, `-o`). Explicit names and positionals replace generated
-syntax. For example, `promote` declares `--to-version` for `targetVersion`.
+the authored spelling (for example `--output`). Automatic short aliases use
+the first character (`-o`). Explicit names and positionals replace generated
+syntax. `CheckoutOperation.stage` explicitly declares `-s` and `--stage`. For example, `promote` declares `--to-version` for `targetVersion`.
 Use `@CliSyntax(hidden = true)` to suppress the ordinary option, or
 `@CliSyntax(noShortAlias = true)` to keep just its generated long name. Duplicate
 names fail as the grammar is built, including during help. Collisions identify
@@ -85,11 +85,11 @@ JAR's filename. Versioned supplemental files document their exact upstream
 sources.
 
 ```sh
-java -jar /path/to/schelm-cli.jar resolve /path/to/gitops/order -e test
-java -jar /path/to/schelm-cli.jar render /path/to/gitops/order --environment test
+java -jar /path/to/schelm-cli.jar resolve /path/to/gitops/order -s test
+java -jar /path/to/schelm-cli.jar render /path/to/gitops/order --stage test
 ```
 
-The checkout selects exact Application and Operator Packages by `id`, `version`
+The checkout selects exact Application and Operations Packages by `id`, `version`
 and `location`. Locations support checkout-relative paths, file URLs, direct
 HTTP(S) URLs and `maven:group:artifact:version` with a repository URL. See
 [Package pins and stage policy](#package-pins-and-stage-policy) for reviewed
@@ -109,7 +109,8 @@ for complete layouts and commands for shared, team-owned and mixed inputs.
 
 Start at the checkout root with these three documents. With both catalogs
 omitted, the repository registers the root deployment and the Operations
-context named `default`.
+context named `default`. The Operations Project registers its Operations
+Profiles under the current descriptor key `operatorProfiles`.
 
 ```yaml
 # schelm-repo.yaml
@@ -136,7 +137,7 @@ stages:
 
 `schelm resolve` and `schelm resolve .` select the Orders deployment and the
 sole eligible stage, `test`. `schelm resolve --operations default` selects
-only its Operator context and selects the pin path
+only its Operations context and uses the pin path
 `locks/test/operations/default.lock`. See the executable [repository selection
 example](src/test/groovy/io/schelm/cli/RepositorySelectionSpec.groovy),
 “a small repository selects its deployment and can explicitly select its
@@ -154,9 +155,13 @@ uses `deployments: {}`.
 | --- | --- |
 | `[TARGET]` | Select a registered descriptor, Operations project or containing directory. The checkout root supplies context and uses the default selection rules. |
 | `--deployment NAME` or `--operations NAME` | Select by catalog key. Use `--checkout DIR` to supply a root from outside the checkout. |
-| `--release NAME` | Select a registered local release for `resolve` or `render`. |
+| `--release NAME` | Select a registered release group for `resolve` or `render`. |
 | No target | Use `defaultDeployment` or the sole deployment. Multiple deployments need a selection. With zero deployments, `resolve` and intrinsic `ops` commands can select the sole Operations context. |
-| `-e STAGE` | Select a stage listed in the repository and supported by the Operations project. Confirm `activeStage` if set. If both are absent, use the sole eligible stage. |
+| `-s STAGE` or `--stage STAGE` | Select a stage declared in the repository and supported by the selected Operations projects. If `activeStage` is set, the explicit value must agree with it. With no option, use `activeStage` or the sole eligible stage. Multiple eligible stages without a default require an explicit choice. |
+
+A Stage selects the repository policy and the relevant Operations inputs.
+Those inputs construct the Environment Model. The Kubernetes ownership
+annotation `schelm.io/environment` carries the selected stage name.
 
 `render` accepts a deployment or an explicit release. Top-level `schemas`
 requires a deployment. All checkout commands use the same discovery rules.
@@ -177,8 +182,8 @@ For Application-owned Facts or role assignments, see
 
 ### Selecting a local release
 
-Register the release, its selection file and exact nonempty set of deployments
-in `schelm-repo.yaml`. Each member can belong to one release. Scopes and
+Register the release group, its selection file and exact nonempty set of deployments
+in `schelm-repo.yaml`. Each member can belong to one group. Defaults Scopes and
 Operations contexts are selected independently. Follow the
 [Records API, Store and Preview journey](../../docs/adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release)
 for a complete checkout and its executable example.
@@ -197,35 +202,35 @@ declare its own Application Package selection.
 
 | Command | Selection |
 | --- | --- |
-| `schelm resolve --release records -e test` | Admits the complete release with each member's selected Operator partner. |
-| `schelm render --release records -e test` | Replays admission, renders and checks the members, and publishes one complete release directory. |
+| `schelm resolve --release records -s test` | Admits the complete release group with each member's selected Operations Package. |
+| `schelm render --release records -s test` | Replays admission, renders and checks the members, and publishes one complete release directory. |
 | `schelm render` with a release member selected | Asks for `render --release records`. This applies to deployment names, positional paths, defaults and sole deployments. |
 | `schelm resolve` with a member as the default or sole deployment | Asks for explicit release resolve. |
 | `schelm resolve releases/records.yaml` | Asks for `resolve --release records`. |
-| `schelm schemas --deployment records-api -e test` | Replays the complete release and exports the selected member's authoring view. A registered descriptor path can select the same member. |
-| `schelm ops inspect --deployment records-store -e test` | Replays the complete release and inspects the selected deployment. |
-| `schelm ops validate --operations platform -e test` | Uses the Operator Package and intrinsic Stage inputs. |
-| `schelm resolve --deployment records-preview -e test` | Admits the independent deployment and its Operator partner. |
+| `schelm schemas --deployment records-api -s test` | Replays the complete release and exports the selected member's authoring view. A registered descriptor path can select the same member. |
+| `schelm ops inspect --deployment records-store -s test` | Replays the complete release and inspects the selected deployment. |
+| `schelm ops validate --operations platform -s test` | Uses the Operations Package and intrinsic Stage inputs. |
+| `schelm resolve --deployment records-preview -s test` | Admits the independent deployment's Application and Operations Packages. |
 
 The selected stage must be supported by all member Operations contexts.
 Use the configured `activeStage` or the sole eligible stage when omitting
-`-e`. Use `--release` explicitly when starting from a release selection
+`-s`. Use `--release` explicitly when starting from a release selection
 file or its directory.
 
 ### Resolving and pinning a release
 
-Group resolve verifies every finished Application and applicable Operator
-before returning a result. It can run before the Models are authored. The log
+Group resolve verifies every finished Application Package and its selected
+Operations Package before returning a result. It can run before the Models are authored. The log
 includes per-member Package IDs, versions, archive digests and proof sources.
 Java callers can get the complete `ReleaseAdmission` from
 `GitOpsRenderer.resolveScope`.
 
-An explicit `resolve --release <release> -e <stage> --write-lock` writes one
+An explicit `resolve --release <release> -s <stage> --write-lock` writes one
 Application-side pin under `locks/<stage>/releases/`. The pin records the
 stage, release version, and `members.<deployment>.id` and
-`members.<deployment>.sha256` for every registered member. Operators use
+`members.<deployment>.sha256` for every registered member. Operations teams use
 separate context pins under `locks/<stage>/operations/`. Establish all
-applicable Operator pins before writing a production group pin. A present
+applicable Operations Package pins before writing a production group pin. A present
 pin is binding in optional stages too.
 
 Review the group lock with the catalog and release selection. An explicit
@@ -237,7 +242,7 @@ the existing reviewed file stays in place.
 
 One release supports up to eight members and caps total inner JAR verification
 at 768 MiB and 98,304 entries. The original per-archive and per-pair limits
-apply to every pair. Members using the same Operator context share its
+apply to every pair. Members using the same Operations context share its
 verification work. Each pair gets its own class, contract and grant checks.
 
 ### Inspecting one release member
@@ -419,24 +424,24 @@ uses these policies to promote one finished Application patch across three stage
 | --- | --- |
 | Independent Application | `locks/<stage>/deployments/<deployment>.lock` |
 | Release Applications | `locks/<stage>/releases/<release>.lock` |
-| Operator | `locks/<stage>/operations/<context>.lock`, shared by deployments using that context |
+| Operations Package | `locks/<stage>/operations/<context>.lock`, shared by deployments using that context |
 
 In the Order checkout, Test can resolve both exact selections and export schemas
-using local evidence. Prod first needs the shared Operator pin and then the
+using local evidence. Prod first needs the shared Operations Package pin and then the
 `acme-order` Application pin.
 
 ```sh
-schelm resolve ./gitops -e test
-schelm schemas ./gitops -e test
+schelm resolve ./gitops -s test
+schelm schemas ./gitops -s test
 
-schelm resolve --checkout ./gitops --operations default -e prod --write-lock
-schelm resolve ./gitops -e prod --write-lock
-schelm schemas ./gitops -e prod
+schelm resolve --checkout ./gitops --operations default -s prod --write-lock
+schelm resolve ./gitops -s prod --write-lock
+schelm schemas ./gitops -s prod
 ```
 
 The Prod writes create `locks/prod/operations/default.lock` and
 `locks/prod/deployments/acme-order.lock`. The Application write verifies the
-Operator pin and the pair. Review and commit the pins with the selected inputs.
+Operations Package pin and the pair. Review and commit the pins with the selected inputs.
 The [executable specification](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
 covers “test resolves with local evidence while production uses two reviewed
 pins,” including the failure before the first required write.
@@ -462,9 +467,10 @@ authoring resources and `associations.yaml` to
 The repository, deployment and Operations project schemas ship with the
 executable. Failed export preserves the previously generated files.
 
-`render -e test` selects the named stage and loads one complete Environment
-from the Operator Package. The stage supplies the root key. The Application
-completes from its own Models and typed inputs. The deployment can supply a
+`render -s test` selects the named stage and completes the configured
+Environment Model using the schema from the Operations Package. The stage
+supplies the root key. The Application completes from its own Models and typed
+inputs. The deployment can supply a
 separate Fact assignment file for each stage. The runtime prepares the pair and
 checks the selected assignments before rendering.
 
@@ -494,8 +500,8 @@ render:
 Run the directory render, then select stdout explicitly.
 
 ```sh
-schelm render ./worker -e test
-schelm render ./worker -e test --output -
+schelm render ./worker -s test
+schelm render ./worker -s test --output -
 ```
 
 The first command leaves stdout empty and writes `application.yaml` under
@@ -507,7 +513,7 @@ The [finished executable test](src/test/groovy/io/schelm/cli/CliContractExecutab
 “configured directory reports publication and explicit dash selects exact stdout”
 checks both commands.
 
-Use `schelm render ./worker -e test --output ./rendered` to publish the same
+Use `schelm render ./worker -s test --output ./rendered` to publish the same
 artifacts directly to `./rendered`.
 
 ### Publish a release
@@ -525,8 +531,8 @@ After resolving Records for Test, run these commands from the checkout root.
 Both select the same directory.
 
 ```sh
-schelm render --release records -e test
-schelm -q render --release records -e test --output published/releases/records/test
+schelm render --release records -s test
+schelm -q render --release records -s test --output published/releases/records/test
 ```
 
 The checked snapshot contains `records-api/application.yaml` and
@@ -605,7 +611,7 @@ Add `--stacktrace` / `-st` before or after the command for
 technical exception details. Ordinary failures retain the original JVM messages,
 frames and causal/suppressed graph; credential-owned failures use bounded
 structural details without remote/JDK messages or ancestor cause copies. DEBUG/TRACE enable these automatically; INFO/ERROR do not. Quiet and stacktrace are independent, so
-`schelm -q render checkout -e test -st` still shows technical failure detail.
+`schelm -q render checkout -s test -st` still shows technical failure detail.
 Use `-st` as its own token beside `-vv`; `-vvst` is rejected.
 
 The executable uses SLF4J/Logback and a JUL bridge. Normal console output contains
@@ -827,10 +833,10 @@ launcher explicitly installs the KlumCLI process logging preset. Help and versio
 that grammar without constructing a Model or creating services. For a command,
 matched arguments and diagnostics populate one command tree. KlumCLI returns
 the canonical Struct name and its typed request. For example,
-`schelm render ./checkout -e test` populates
-`Invocation.render` with target and environment and uses `Invocation.tool`
+`schelm render ./checkout -s test` populates
+`Invocation.render` with target and stage and uses `Invocation.tool`
 for diagnostics. Each request retains its owner backlink to the same Invocation.
-Input provenance uses Struct pointers such as `/render/environment`,
+Input provenance uses Struct pointers such as `/render/stage`,
 `/tool/level` and `/tool/stacktrace`.
 
 The CLI defers automatic verification only during the synchronous factory call.
@@ -869,31 +875,31 @@ selection boundary used by the callable facade.
 
 For intrinsic validation and authoring, select a deployment to use its
 registered Operations plan, or select the Operations context directly. Either
-selection uses the cached Operator ZIP. Use `ops inspect` with a deployment to
+selection uses the cached Operations Package ZIP. Use `ops inspect` with a deployment to
 assess Application bindings against its selected Operations inventory.
 
-With Prod registered, these commands use only the Operator ZIP. The validation
-report identifies stage `prod` and profile `default`. The Reference Operator
+With Prod registered, these commands use only the Operations Package ZIP. The validation
+report identifies stage `prod` and profile `default`. The reference Operations Package
 fixture reports `auditDatabase`, `database`, `messaging`, `network` and
 `vault`. The test “a standalone context resolves and validates with only the
 finished Operator archive” verifies this replay and the pin.
 
 ```sh
-schelm resolve --checkout ./gitops --operations default -e prod --write-lock
-schelm ops validate --checkout ./gitops --operations default -e prod
-schelm ops schemas --checkout ./gitops --operations default -e prod
+schelm resolve --checkout ./gitops --operations default -s prod --write-lock
+schelm ops validate --checkout ./gitops --operations default -s prod
+schelm ops schemas --checkout ./gitops --operations default -s prod
 ```
 
 The test “author and validate Operations with a shared Operator pin and no
-Application archive” uses that Operator pin with a deployment selected. Run `template` when the selected Environment YAML is missing.
+Application archive” uses that Operations Package pin with a deployment selected. Run `template` when the selected Environment YAML is missing.
 Populate the generated outline before validation.
 
 ```sh
-schelm ops template ./gitops -e prod
-schelm ops validate ./gitops -e prod
-schelm ops schemas ./gitops -e prod
-schelm ops ide ./gitops -e prod --editor vscode
-schelm ops ide ./gitops -e prod --editor intellij
+schelm ops template ./gitops -s prod
+schelm ops validate ./gitops -s prod
+schelm ops schemas ./gitops -s prod
+schelm ops ide ./gitops -s prod --editor vscode
+schelm ops ide ./gitops -s prod --editor intellij
 ```
 
 Both examples are in the [executable workbench
@@ -902,7 +908,7 @@ specification](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy).
 - **Validate** completes the selected Environment and its listed shared and
   stage fragments, applies its optional overlay, and verifies the effective Fact
   inventory. A successful report includes `validated: operations`, the stage,
-  Operator profile and effective [Fact inventory handles](../../CONTEXT.md#binding-vocabulary)
+  Operations Profile and effective [Fact inventory handles](../../CONTEXT.md#binding-vocabulary)
   under `factKeys`. The executable Order example reports `auditDatabase`,
   `database`, `messaging`, `network` and `vault`. Application inputs, role assignments,
   joint preparation and renderer output are outside this result.
@@ -915,7 +921,7 @@ specification](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy).
   directories, including their staging and backup paths. Fill in the
   applicable fields before running validation.
 - **Schemas** writes `ops-schemas/<stage>/deployments/<id>/` for a deployment or
-  `ops-schemas/<stage>/operations/<context>/` for standalone Operations. It includes the original Operator schema resources,
+  `ops-schemas/<stage>/operations/<context>/` for standalone Operations. It includes the original Operations Package schema resources,
   partial stage schema when used, and checkout-relative `associations.yaml`.
   Schema export verifies data and schema ownership, plus compiled overlay
   metadata where selected. Runtime role, factory and Model checks run under
@@ -938,28 +944,28 @@ and leave editor settings under your control.
 The [executable authoring example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
 “author and validate Operations with a shared Operator pin and no Application
 archive” covers the deployment-scoped commands. Intrinsic Operations uses
-the applicable Operator pin or, in an optional stage without that pin,
-verified local Operator evidence. Use paired `resolve` and `render` to
+the applicable Operations Package pin or, in an optional stage without that pin,
+verified local evidence for the Operations Package. Use paired `resolve` and `render` to
 verify the selected Application's compatibility and exercise its bindings.
 
 ### Inspect a deployment's declared Operations
 
 Run `schelm ops inspect [DEPLOYMENT_TARGET] [--checkout DIR] [--deployment NAME]
-[-e STAGE] [--format text|json]` after resolving the Application and Operator
+[-s STAGE] [--format text|json]` after resolving the Application and Operations
 Packages. Select the deployment by its registered path or by name. With no
 target, the checkout's default or sole deployment applies. An explicit stage
 must agree with `activeStage` when configured. Inspection uses the selected
 stage's grant, assignment and lock policy for one independent deployment.
 
 From the checkout in the [Stock Records journey](../../docs/adopter-journey/database-publications.md#inspect-and-render-the-selected-stage),
-pin its registered `platform` Operator context for Test and resolve the
+pin its registered `platform` Operations context for Test and resolve the
 Application to use a verified local selection.
 
 ```sh
-schelm resolve --operations platform -e test --write-lock
-schelm resolve --deployment orders -e test
-schelm ops inspect ./schelm.yaml -e test
-schelm ops inspect --deployment orders -e test --format json
+schelm resolve --operations platform -s test --write-lock
+schelm resolve --deployment orders -s test
+schelm ops inspect ./schelm.yaml -s test
+schelm ops inspect --deployment orders -s test --format json
 ```
 
 The Model selects `orders.audit` for `records.audit` and `orders.database`
@@ -1021,7 +1027,7 @@ returns the original `schelm` exit status to its caller.
 
 ```sh
 status=0
-schelm ops inspect --deployment orders -e test --format json > operations.json || status=$?
+schelm ops inspect --deployment orders -s test --format json > operations.json || status=$?
 case "$status" in
   0|13|14) jq -r '.declaredSelection.status' operations.json ;;
   *) printf 'Operations inspection failed (exit %s)\n' "$status" >&2 ;;

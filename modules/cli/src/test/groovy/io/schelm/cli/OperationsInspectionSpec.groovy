@@ -49,12 +49,12 @@ class OperationsInspectionSpec extends Specification {
     def 'inspect admitted Orders from a finished pair and keep mixed proof and exact binding identity'() {
         given:
         configure()
-        assert invoke('resolve', '--operations', 'default', '-e', 'test', '--write-lock', '-st').status == 0
-        assert invoke('resolve', '--deployment', 'orders', '-e', 'test', '-st').status == 0
+        assert invoke('resolve', '--operations', 'default', '-s', 'test', '--write-lock', '-st').status == 0
+        assert invoke('resolve', '--deployment', 'orders', '-s', 'test', '-st').status == 0
 
         when:
-        def text = call(['ops', 'inspect', checkout.resolve('schelm.yaml').toString(), '-e', 'test'])
-        def json = invoke('ops', 'inspect', '--deployment', 'orders', '-e', 'test', '--format', 'json')
+        def text = call(['ops', 'inspect', checkout.resolve('schelm.yaml').toString(), '-s', 'test'])
+        def json = invoke('ops', 'inspect', '--deployment', 'orders', '-s', 'test', '--format', 'json')
         def direct = callableInspection()
         def report = jsonObject(json)
         def rows = report.bindings.collectEntries { [(it.role): it] }
@@ -113,7 +113,7 @@ class OperationsInspectionSpec extends Specification {
         call(['-q', 'ops', 'inspect', '--checkout', checkout.toString(), '--format', 'json']).out == json.out
 
         and: 'ordinary render succeeds with the original LINK context and the same scope'
-        invoke('render', '-e', 'test', '-o', checkout.resolve('output').toString()).status == 0
+        invoke('render', '-s', 'test', '-o', checkout.resolve('output').toString()).status == 0
     }
 
     @Tag('documentary')
@@ -576,11 +576,11 @@ class OperationsInspectionSpec extends Specification {
     def 'inspect requires a deployment and independently enforces both required Prod pins'() {
         given:
         configure(activeStage: 'prod')
-        assert invoke('resolve', '--operations', 'default', '-e', 'prod', '--write-lock').status == 0
-        assert invoke('resolve', '--deployment', 'orders', '-e', 'prod', '--write-lock').status == 0
+        assert invoke('resolve', '--operations', 'default', '-s', 'prod', '--write-lock').status == 0
+        assert invoke('resolve', '--deployment', 'orders', '-s', 'prod', '--write-lock').status == 0
         def admitted = invoke('ops', 'inspect', '--format', 'json')
         assert admitted.status == 0
-        def rejectedStage = invoke('ops', 'inspect', '-e', 'test')
+        def rejectedStage = invoke('ops', 'inspect', '-s', 'test')
         def rejectedContext = invoke('ops', 'inspect', '--operations', 'default')
         def rejectedPath = call(['ops', 'inspect', checkout.resolve(PROJECT).toString()])
         def missingPath = call(['ops', 'inspect', checkout.resolve('absent.yaml').toString()])
@@ -752,13 +752,13 @@ class OperationsInspectionSpec extends Specification {
     }
 
     private void resolveTest() {
-        def resolved = invoke('resolve', '--deployment', 'orders', '-e', 'test', '-st')
+        def resolved = invoke('resolve', '--deployment', 'orders', '-s', 'test', '-st')
         assert resolved.status == 0 : resolved.err
     }
 
     private Map callableInspection() {
         var request = OpsInvocation.Create.FromStruct([
-            action: 'inspect', checkout: checkout.toString(), deployment: 'orders', environment: 'test', format: 'json'
+            action: 'inspect', checkout: checkout.toString(), deployment: 'orders', stage: 'test', format: 'json'
         ])
         var out = new StringWriter()
         ExitStatus status = GitOpsRenderer.operations(request, new PrintWriter(out))

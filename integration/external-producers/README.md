@@ -89,7 +89,7 @@ producer checkout. Copy the finished Application and Operator ZIPs into its
 
 ```sh
 java -jar /absolute/schelm-cli.jar resolve
-java -jar /absolute/schelm-cli.jar render --environment test
+java -jar /absolute/schelm-cli.jar render --stage test
 java -jar /absolute/schelm-cli.jar schemas
 ```
 

@@ -1,6 +1,6 @@
 # ScHelm context
 
-ScHelm renders deployment configuration from versioned Application and Operator
+ScHelm renders deployment configuration from versioned Application and Operations
 Packages and checkout-authored Models. The product owns the `schelm.io/` Kubernetes
 annotation prefix and the `io.schelm` JVM and Maven namespace. See the [current
 repository layout](README.md#repository-layout) and [CLI contract](modules/cli/README.md).
@@ -11,11 +11,15 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 | --- | --- |
 | Schema | KlumAST types that define the inputs, generated Builders, and JSON Schema for authoring. |
 | Model | Concrete input authored as a Groovy or YAML file. Operations supplies deployment-specific Models. |
-| Application Package | The application maintainer's versioned integration, including the concrete Schema and application-specific rendering. |
-| Operator Package | The Operations-owned package providing its concrete Environment Schema and any original shared Fact contract JARs it offers. |
-| Operations Project | Typed configuration for Operator profiles, stages and Environment file selection. Deployments can share it and keep independent selections, assignments and locks. |
-| Supplier Recipe | A reusable Schema or Model library for Application Development. |
-| Environment | The selected deployment context. It supplies Facts and Operations inputs to the application. |
+| Application Package | The maintainer's versioned ScHelm integration for a service, Kubernetes operator installation, a set of resources or a similar deployment. It includes the concrete Schema and rendering. |
+| Operations Package | The Operations-owned package providing its concrete Environment Schema and any original shared Fact contract JARs it offers. The archive descriptor currently uses `kind: operator`. |
+| Operations Project | Typed configuration for Operations Profiles and stage-specific Environment and Fact sources. Deployments can share it and keep independent selections, assignments and locks. |
+| Operations Profile | A named Operations Package selection in an Operations Project. The project descriptor currently registers these under `operatorProfiles`. |
+| Supplier Library | An ordinary dependency JAR containing reusable Schemas, helpers or render sources for Application Developers. |
+| Stage | A repository-declared selection such as `dev` or `prod` that selects Operations inputs and lock policy for the target. |
+| Environment Model | The typed Operations Model completed from the selected inputs. It supplies Facts and Operations values to the Application. |
+| Defaults Scope | A registered hierarchy of shared Application defaults used to construct a deployment's Application Model. |
+| Release Group | An exact set of deployment keys with a shared versioned selection. A local release group is evaluated within one checkout. |
 | Fact | Typed information about the platform or a dependency, such as Kafka or PostgreSQL. |
 | Domain | A semantic part of the Application contract, such as Kafka messaging or HTTP access. A Domain is a leaf of the Domain structure and may contain its own submodels. |
 | DomainProvider | An Application or Supplier grouping that controls which Domains and child Providers it exposes. Provider and Domain are separate recommended roles. |

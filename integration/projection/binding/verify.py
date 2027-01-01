@@ -149,7 +149,7 @@ def main():
         assert f'operator.sha256={digest(ops_zip.read_bytes())}'.encode() in reviewed[ops_pin]
         result = invoke(f'{label}-render', [java, f'-Dcanvas.fixture.packageDigest={app_digest}',
                                            '-jar', cli, '--stacktrace', 'render', checkout,
-                                           '--environment', 'test'], expected, evidence / f'{label}.yaml')
+                                           '--stage', 'test'], expected, evidence / f'{label}.yaml')
         assert {path: path.read_bytes() for path in reviewed} == reviewed
         for original in (FIXTURE / 'gitops/models').iterdir():
             assert (checkout / 'models' / original.name).read_bytes() == original.read_bytes()

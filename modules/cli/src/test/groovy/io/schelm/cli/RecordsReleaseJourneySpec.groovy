@@ -16,7 +16,8 @@ import java.util.concurrent.TimeUnit
 
 @Tag('documentary')
 @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release')
-@Issue(['https://github.com/schelm-io/schelm/issues/148', 'https://github.com/schelm-io/schelm/issues/149'])
+@Issue(['https://github.com/schelm-io/schelm/issues/148', 'https://github.com/schelm-io/schelm/issues/149',
+        'https://github.com/schelm-io/schelm/issues/109'])
 class RecordsReleaseJourneySpec extends Specification {
     private static final String VERSION = '0.1.0-SNAPSHOT'
     private static final List<String> MEMBERS = ['records-api', 'records-store']
@@ -35,9 +36,9 @@ class RecordsReleaseJourneySpec extends Specification {
         }
 
         when: 'Operations validates its own stage and Test admits the entire Records release'
-        run('resolve', '--operations', 'platform', '-e', 'test')
-        run('ops', 'validate', '--operations', 'platform', '-e', 'test')
-        String testResolve = run('resolve', '--release', 'records', '-e', 'test').err
+        run('resolve', '--operations', 'platform', '-s', 'test')
+        run('ops', 'validate', '--operations', 'platform', '--stage', 'test')
+        String testResolve = run('resolve', '--release', 'records', '-s', 'test').err
         def test = MEMBERS.collectEntries { [(it): inspect(it, 'test')] }
 
         then:
@@ -53,7 +54,7 @@ class RecordsReleaseJourneySpec extends Specification {
         }
 
         when: 'the Test group publishes both bundles from one checked render'
-        def testRender = run('render', '--release', 'records', '-e', 'test')
+        def testRender = run('render', '--release', 'records', '-s', 'test')
         Path testOutput = checkout.resolve('published/releases/records/test')
         Map testBundles = bundles(testOutput)
 
@@ -64,10 +65,10 @@ class RecordsReleaseJourneySpec extends Specification {
         configMaps(testBundles, 'test')
 
         when: 'the editor uses API as a release member and Preview as an independent deployment of the same Package'
-        run('schemas', '--deployment', 'records-api', '-e', 'test')
-        run('resolve', '--deployment', 'records-preview', '-e', 'test')
-        run('schemas', '--deployment', 'records-preview', '-e', 'test')
-        def preview = new YamlSlurper().parseText(run('render', '--deployment', 'records-preview', '-e', 'test').out)
+        run('schemas', '--deployment', 'records-api', '-s', 'test')
+        run('resolve', '--deployment', 'records-preview', '-s', 'test')
+        run('schemas', '--deployment', 'records-preview', '-s', 'test')
+        def preview = new YamlSlurper().parseText(run('render', '--deployment', 'records-preview', '-s', 'test').out)
         Map apiFiles = associations('records-api')
         Map previewFiles = associations('records-preview')
 
@@ -84,12 +85,12 @@ class RecordsReleaseJourneySpec extends Specification {
         bundles(testOutput) == testBundles
 
         when: 'Prod establishes its Operator pin and then its complete Application release pin'
-        run('resolve', '--operations', 'platform', '-e', 'prod', '--write-lock')
+        run('resolve', '--operations', 'platform', '-s', 'prod', '--write-lock')
         Path operatorPin = checkout.resolve('locks/prod/operations/platform.lock')
         byte[] reviewedOperator = Files.readAllBytes(operatorPin)
-        run('resolve', '--release', 'records', '-e', 'prod', '--write-lock')
+        run('resolve', '--release', 'records', '-s', 'prod', '--write-lock')
         def prod = MEMBERS.collectEntries { [(it): inspect(it, 'prod')] }
-        def prodRender = run('render', '--release', 'records', '-e', 'prod')
+        def prodRender = run('render', '--release', 'records', '-s', 'prod')
         Properties pin = new Properties()
         Files.newInputStream(checkout.resolve('locks/prod/releases/records.lock')).withCloseable { pin.load(it) }
 
@@ -113,7 +114,7 @@ class RecordsReleaseJourneySpec extends Specification {
         when: 'Store renders the same Kubernetes identity as API'
         Path storeModel = checkout.resolve('workloads/store/application.yaml')
         Files.writeString(storeModel, Files.readString(storeModel).replace('serviceName: records-store', 'serviceName: records-api'))
-        def rejected = runExpecting(10, 'render', '--release', 'records', '-e', 'test')
+        def rejected = runExpecting(10, 'render', '--release', 'records', '-s', 'test')
 
         then:
         rejected.out.empty
@@ -150,7 +151,7 @@ class RecordsReleaseJourneySpec extends Specification {
     }
 
     private Map inspect(String member, String stage) {
-        def result = run('ops', 'inspect', '--deployment', member, '-e', stage, '--format', 'json')
+        def result = run('ops', 'inspect', '--deployment', member, '-s', stage, '--format', 'json')
         new JsonSlurper().parseText(result.out).scope
     }
 

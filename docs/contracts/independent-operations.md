@@ -80,7 +80,7 @@ render:
 ```sh
 schelm resolve --deployment orders
 schelm schemas --deployment orders
-schelm render --deployment orders -e test
+schelm render --deployment orders -s test
 ```
 
 Each context shares one Operator pin per stage. Each deployment owns its own
@@ -274,9 +274,9 @@ Change the selected Operator version in the existing context from `1.8.0` to
 both deployments because the pin still selects `1.8.0`.
 
 ```sh
-schelm resolve --operations platform -e test --write-lock
-schelm resolve --deployment neutral-api-service -e test
-schelm resolve --deployment neutral-sync-service -e test
+schelm resolve --operations platform -s test --write-lock
+schelm resolve --deployment neutral-api-service -s test
+schelm resolve --deployment neutral-sync-service -s test
 ```
 
 The first command updates `locks/test/operations/platform.lock`. Both
@@ -369,7 +369,7 @@ ZIPs. Set
 `activeStage: test`, `staging` or `prod` in each branch's `schelm-repo.yaml`.
 Keep each stage's Operations Environment, Facts and role assignments in its
 own explicit plan. Give Orders a `render.output` of `published/orders`.
-A branch can use any name. The optional `-e` selector asserts the checkout's
+A branch can use any name. The optional `-s` selector asserts the checkout's
 active stage.
 
 Build the new Application ZIP once. Record its SHA-256 from the finished
@@ -390,7 +390,7 @@ check_orders_candidate() {
         test "$(git rev-parse "HEAD:$file")" = "$(git rev-parse "promote/orders-patch:$file")" || return 1
     done
     evidence=$(mktemp) || return 1
-    if ! schelm resolve --deployment orders -e "$1" 2>"$evidence"; then
+    if ! schelm resolve --deployment orders -s "$1" 2>"$evidence"; then
         cat "$evidence" >&2
         return 1
     fi
@@ -401,13 +401,13 @@ check_orders_candidate() {
 git switch verify-candidate
 git merge --no-ff promote/orders-patch
 check_orders_candidate test
-schelm ops validate --deployment orders -e test
-schelm render --deployment orders -e test
+schelm ops validate --deployment orders -s test
+schelm render --deployment orders -s test
 
 git switch acceptance-line
 git merge --no-ff promote/orders-patch
 check_orders_candidate staging
-schelm render --deployment orders -e staging
+schelm render --deployment orders -s staging
 ```
 
 In the production candidate, ordinary resolve first rejects the stale
@@ -418,7 +418,7 @@ Application pin. This is a separate expected-failure check. Status `6` and
 git switch -c candidate/orders-production release-line
 git merge --no-ff promote/orders-patch
 stale_evidence=$(mktemp)
-if schelm resolve --deployment orders -e prod 2>"$stale_evidence"; then
+if schelm resolve --deployment orders -s prod 2>"$stale_evidence"; then
     exit 1
 else
     test "$?" -eq 6
@@ -431,14 +431,14 @@ Operator pin, then commit the reviewed Application pin and render that
 commit.
 
 ```sh
-schelm resolve --deployment orders -e prod --write-lock
+schelm resolve --deployment orders -s prod --write-lock
 git diff --exit-code -- locks/prod/operations/shared.lock
 git diff -- locks/prod/deployments/orders.lock
 check_orders_candidate prod
 git add locks/prod/deployments/orders.lock
 git commit -m "Review Orders patch Application pin"
 tested_prod_commit=$(git rev-parse HEAD)
-schelm render --deployment orders -e prod
+schelm render --deployment orders -s prod
 ```
 
 After accepting the exact production candidate, advance the release branch
@@ -461,7 +461,7 @@ bytes on two clean caches if the published bytes change. Use the retained
 producer and Test evidence to detect that before accepting a candidate.
 For Prod, keep the reviewed shared Operator pin. If that pin is missing
 on first setup, write and review it explicitly with
-`schelm resolve --operations shared -e prod --write-lock` before updating the
+`schelm resolve --operations shared -s prod --write-lock` before updating the
 Application pin. A missing or stale required pin leaves the previous render
 in place.
 
@@ -493,7 +493,7 @@ and replays with the patch source absent.
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
 uses the same typed file plan as render. A deployment and its registered
 Operations context share the Operator's proof. To write the Prod pin directly,
-run `schelm resolve --operations platform -e prod --write-lock` and review
+run `schelm resolve --operations platform -s prod --write-lock` and review
 `locks/prod/operations/platform.lock`. The workbench uses the Operator ZIP and
 the stage's applicable evidence.
 `ops validate` admits and completes the Operator Models and strictly checks the
