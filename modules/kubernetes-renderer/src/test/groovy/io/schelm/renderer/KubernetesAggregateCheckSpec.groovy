@@ -26,17 +26,25 @@ class KubernetesAggregateCheckSpec extends Specification {
         ], [])
 
         when:
-        def findings = checker.checkAggregate(snapshot, new KubernetesDuplicateCheck.AggregateInputs(
+        def report = checker.aggregateReport(snapshot, new KubernetesDuplicateCheck.AggregateInputs(
                 [(0): [left], (2): [right]]))
+        def findings = report.findings()
 
         then:
         if (code == null) {
             assert findings.empty
+            assert report.diagnostics().isEmpty()
         } else {
             assert findings*.code() == [code]
             assert findings.first().status() == VIOLATION
             assert findings.first().locations()*.artifactPosition() == [0, 2]
             assert findings.first().locations()*.documentPosition() == [0, 0]
+            def fact = report.diagnostics()[findings.first()]
+            if (code == 'CONFLICTING_DEFAULT_NAMESPACE') {
+                assert fact == new KubernetesDuplicateCheck.FallbackNamespaces(leftDefault, rightDefault)
+            } else {
+                assert fact == new KubernetesDuplicateCheck.DuplicateIdentity('records.example', 'Record', 'common', 'shared')
+            }
         }
 
         where:

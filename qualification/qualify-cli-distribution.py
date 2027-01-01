@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the finished Shadow archive against the independent Order/Operator Packages."""
+"""Exercise the finished Shadow archive against independently published Packages."""
 
 import argparse
 import base64
@@ -18,6 +18,7 @@ import subprocess
 import tarfile
 from threading import Thread
 import time
+from urllib.parse import unquote, urlsplit
 import zipfile
 
 import yaml
@@ -328,7 +329,258 @@ def qualify_checkout_schemas(managed, independent, grouped_files, preview_files,
         (grouped_schema, managed), (independent_schema, independent), (release_schema, managed))}
 
 
-def qualify_release_authoring(run, work, repository, java_home):
+def records_product(path, role):
+    with zipfile.ZipFile(path) as archive:
+        descriptor = archive.read("package.yaml")
+        metadata = yaml.safe_load(descriptor)
+        root = metadata["roots"][role]
+        defining_jar = archive.read(root["jar"])
+        with zipfile.ZipFile(BytesIO(defining_jar)) as jar:
+            schemas = {name: jar.read(f"META-INF/schelm/json-schema/{name}") for name in root.get("schemas", [])}
+        if role == "application":
+            assert metadata["renderer"]["script"].get("bundle", "application.yaml") == "application.yaml"
+            script = ROOT / "examples/standard-applications/records/src/main/render/records.render.groovy"
+            assert archive.read(f"render/{script.name}") == script.read_bytes()
+        return {
+            "id": metadata["id"], "version": metadata["version"],
+            "archiveSha256": sha256(path.read_bytes()), "descriptorSha256": sha256(descriptor),
+            "rootType": root["type"], "definingJar": root["jar"],
+            "componentJars": {name: sha256(archive.read(name)) for name in archive.namelist()
+                              if name.startswith("lib/") and name.endswith(".jar")},
+        }, schemas
+
+
+def verify_records_classes(trace, products, reader):
+    expected = {}
+    for product in products:
+        expected.setdefault(product["rootType"], set()).add((
+            Path(product["definingJar"]).name, product["componentJars"][product["definingJar"]]))
+    actual = {name: set() for name in expected}
+    cli_sources = set()
+    for line in trace.read_text().splitlines():
+        event, sep, origin = line.partition(" source: file:")
+        if not sep:
+            continue
+        name = event.rsplit(" ", 1)[-1]
+        if name in actual or name == "io.schelm.cli.SchelmCli":
+            source = Path(unquote(urlsplit("file:" + origin).path)).resolve()
+            if name in actual:
+                actual[name].add((source.name, sha256(source.read_bytes())))
+            else:
+                cli_sources.add(source)
+    assert cli_sources == {reader.resolve()}, cli_sources
+    assert actual == expected, (actual, expected)
+    return {name: [{"jar": jar, "sha256": digest} for jar, digest in sorted(sources)]
+            for name, sources in actual.items()}
+
+
+def records_tree(directory):
+    return {path.relative_to(directory).as_posix(): path.read_bytes()
+            for path in directory.rglob("*") if path.is_file()}
+
+
+def assert_records_ownership(document, deployment, package, version, stage):
+    expected = {"schelm.io/deployment-id": deployment, "schelm.io/managed-by": "schelm",
+                "schelm.io/package": package, "schelm.io/package-version": version,
+                "schelm.io/environment": stage}
+    annotations = document["metadata"]["annotations"]
+    actual = {key: annotations.get(key) for key in expected}
+    assert actual == expected, (actual, expected)
+
+
+def records_manifests(directory, stage, fallback, *, names=("records-api", "records-store"),
+                      namespaces=(None, None), store_bundle="application.yaml"):
+    paths = ("records-api/application.yaml", f"records-store/{store_bundle}")
+    files = records_tree(directory)
+    assert set(files) == set(paths), files.keys()
+    assert {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_dir()} == {
+        str(Path(path).parent) for path in paths}
+    targets = {}
+    for deployment, path, name, namespace in zip(("records-api", "records-store"), paths, names, namespaces):
+        document, = yaml.safe_load_all(files[path])
+        assert (document["apiVersion"], document["kind"]) == ("v1", "ConfigMap")
+        assert document["metadata"]["name"] == name
+        assert document["metadata"].get("namespace") == namespace
+        assert_records_ownership(document, deployment, deployment, "0.1.0-SNAPSHOT", stage)
+        assert document["data"] == {"applicationVersion": "0.1.0-SNAPSHOT", "connectorVersion": "3.2.0",
+                                    "zone": f"records-{stage}"}
+        targets[path] = ["", "ConfigMap", namespace or fallback, name]
+    return targets, files
+
+
+def assert_records_locations(diagnostics, paths, *, documents=True):
+    for path in paths:
+        quoted = f"artifact='{path}'".encode()
+        origin = b"records.render.groovy"
+        assert any(quoted in line and f"member path='{Path(path).name}'".encode() in line and origin in line
+                   and (not documents or b"document=1" in line) for line in diagnostics.splitlines()), diagnostics
+
+
+def qualify_records_failures(invoke, checkout, stage_files, store, fallback):
+    api_path = "workloads/api/application.yaml"
+    store_path = "workloads/store/application.yaml"
+    api_descriptor = checkout / "workloads/api/deployment.yaml"
+    store_descriptor = checkout / "workloads/store/deployment.yaml"
+    release_file = checkout / "releases/records.yaml"
+    catalog = checkout / "schelm-repo.yaml"
+    test_target, prod_target = (checkout / f"published/releases/records/{stage}" for stage in ("test", "prod"))
+    paths = tuple(stage_files["test"])
+    render = ("render", "--release", "records")
+
+    @contextmanager
+    def replace(path, content):
+        path = checkout / path
+        original = path.read_bytes() if path.exists() else None
+        try:
+            path.write_text(content if isinstance(content, str) else yaml.safe_dump(content))
+            yield
+        finally:
+            if original is None:
+                path.unlink()
+            else:
+                path.write_bytes(original)
+
+    def reject(label, code, *expected, stage="test"):
+        result = invoke(label, *render, stage=stage, status=code)
+        assert not result.stdout and b"Published " not in result.stderr
+        assert all(value in result.stderr for value in expected), result.stderr
+        assert records_tree(test_target) == stage_files["test"]
+        assert records_tree(prod_target) == stage_files["prod"]
+        return result.stderr
+
+    api_model = yaml.safe_load((checkout / api_path).read_text())
+    store_model = yaml.safe_load((checkout / store_path).read_text())
+    store_settings = yaml.safe_load(store_descriptor.read_text())
+    duplicate = dict(store_model, serviceName="records-api")
+    different_default = dict(store_settings, render={"defaultNamespace": "records-archive"})
+    identity = f"group=''; kind='ConfigMap'; effective namespace='{fallback}'; name='records-api'".encode()
+    with replace(store_path, duplicate):
+        finding = reject("duplicate-resource", 10, b"DUPLICATE_RESOURCE", identity)
+        assert_records_locations(finding, paths)
+    with replace(store_path, dict(store_model, resourceNamespace="")):
+        assert not invoke("empty-namespace-uses-common-default", *render).stdout
+        records_manifests(test_target, "test", fallback, namespaces=(None, ""))
+    assert not invoke("restore-absent-namespace", *render).stdout
+    assert records_tree(test_target) == stage_files["test"]
+    with replace(store_descriptor, different_default):
+        with replace(store_path, dict(store_model, resourceNamespace="")):
+            finding = reject("used-defaults", 10, b"CONFLICTING_DEFAULT_NAMESPACE",
+                             b"Align member namespace defaults or supply explicit namespaces")
+            assert_records_locations(finding, paths)
+            for path, used in (("records-api/application.yaml", fallback), ("records-store/application.yaml", "records-archive")):
+                assert any(f"artifact='{path}'".encode() in line and f"document=1; fallback namespace='{used}'".encode() in line
+                           for line in finding.splitlines()), finding
+        with replace(store_path, dict(duplicate, resourceNamespace=fallback)):
+            finding = reject("explicit-overrides-default", 10, b"DUPLICATE_RESOURCE", identity)
+            assert_records_locations(finding, paths)
+        with replace(api_path, dict(api_model, resourceNamespace=fallback)):
+            with replace(store_path, dict(duplicate, resourceNamespace="records-archive")):
+                assert not invoke("distinct-explicit-namespaces", *render).stdout
+                records_manifests(test_target, "test", fallback, names=("records-api", "records-api"),
+                                  namespaces=(fallback, "records-archive"))
+    assert not invoke("restore-default-bundles", *render).stdout
+    assert records_tree(test_target) == stage_files["test"]
+
+    with replace(store_descriptor, dict(store_settings, render={"defaultNamespace": ""})):
+        finding = reject("member-required-check", 10, b"RENDERING", b"MISSING_NAMESPACE", b"member='records-store'")
+        assert_records_locations(finding, ("records-store/application.yaml",))
+    # Route only Store to a valid Environment whose optional platform Fact is
+    # missing. The same finished Script fails when it reads that Fact.
+    catalog_model = yaml.safe_load(catalog.read_text())
+    store_context = "store-without-platform"
+    catalog_model["operationsProjects"][store_context] = {"project": "ops/store-project.yaml", "profile": "default"}
+    catalog_model["deployments"]["records-store"]["operationsContext"] = store_context
+    store_project = yaml.safe_load((checkout / "ops/project.yaml").read_text())
+    store_project["stages"] = {"test": {"environment": "ops/store-test.yaml"}}
+    with replace(catalog, catalog_model), replace("ops/store-project.yaml", store_project), replace("ops/store-test.yaml", {}):
+        invoke("resolve-member-renderer", "resolve", "--release", "records")
+        reject("member-renderer", 9, b"RENDERING", b"member='records-store'", b"renderer phase=SCRIPT", b"entry=0")
+    with replace(store_path, dict(store_model, version="0.1.0-SNAPSHOT")):
+        reject("member-reserved-version", 5, b"records-store", b"workloads/store/application.yaml#/version")
+
+    # A backup is a deliberate recovery stop even when all Packages are admitted.
+    backup = test_target.with_name(".test.schelm-backup")
+    staging = test_target.with_name(".test.schelm-staging")
+    shutil.copytree(test_target, backup)
+    staging.mkdir()
+    (staging / "stale").write_bytes(b"unfinished")
+    with replace(store_path, "application: ["):
+        reject("output-preparation", 11, b"OUTPUT_PREPARATION")
+    assert not staging.exists() and records_tree(backup) == stage_files["test"]
+    shutil.rmtree(backup)
+
+    # Invalid Models make an accidental attempt to render observable. Restore each pin
+    # before touching the next one so each failure exercises the real admission order.
+    application_pin = checkout / "locks/prod/releases/records.lock"
+    operator_pin = checkout / "locks/prod/operations/platform.lock"
+    with replace(api_path, "application: ["):
+        for role, pin, field, message in (
+                ("operator", operator_pin, "operator.sha256=", b"Missing required Operator lock"),
+                ("application", application_pin, "members.records-store.sha256=", b"Missing required release lock")):
+            original = pin.read_bytes()
+            pin.unlink()
+            try:
+                finding = reject(f"missing-{role}-pin", 6, message, stage="prod")
+                assert b"APPLICATION_MODEL" not in finding
+            finally:
+                pin.write_bytes(original)
+            lines = pin.read_text().splitlines()
+            index, = (i for i, line in enumerate(lines) if line.startswith(field))
+            lines[index] = field + "0" * 64
+            with replace(pin, "\n".join(lines) + "\n"):
+                finding = reject(f"stale-{role}-pin", 6, b"Missing locally resolved Package archive", stage="prod")
+                assert b"APPLICATION_MODEL" not in finding
+
+        cached_store = checkout / ".schelm/packages" / sha256(store.read_bytes()) / "product.zip"
+        held = cached_store.with_name("records-store-held.zip")
+        cached_store.rename(held)
+        try:
+            finding = reject("late-inadmissible-sibling", 6, b"records-store",
+                             b"Missing locally resolved Package archive", stage="prod")
+            assert b"APPLICATION_MODEL" not in finding
+        finally:
+            held.rename(cached_store)
+
+    # Both catalog keys are valid. Rename only the deployment key in each
+    # candidate and resolve normally. The second candidate starts with a
+    # descriptor-only Package variant in its own cold cache.
+    alias = "Records-Store"
+    for bundle in ("application.yaml", "store.yaml"):
+        case = checkout.with_name(f"records-alias-{bundle}")
+        shutil.copytree(checkout, case, ignore=shutil.ignore_patterns(".schelm", "locks", "schemas"))
+        case_selection = case / release_file.relative_to(checkout)
+        changed = yaml.safe_load(case_selection.read_text())
+        case_target = case / test_target.relative_to(checkout)
+        previous = stage_files["test"]
+        if bundle != "application.yaml":
+            alternate = case / "packages/store-alternate-bundle.zip"
+            with zipfile.ZipFile(store) as original, zipfile.ZipFile(alternate, "w") as derived:
+                for entry in original.infolist():
+                    content = original.read(entry)
+                    if entry.filename == "package.yaml":
+                        descriptor = yaml.safe_load(content)
+                        descriptor["renderer"]["script"]["bundle"] = bundle
+                        content = yaml.safe_dump(descriptor).encode()
+                    derived.writestr(entry, content)
+            changed["members"]["records-store"] = {"id": "records-store", "location": f"packages/{alternate.name}"}
+            case_selection.write_text(yaml.safe_dump(changed))
+            invoke("resolve-alternate-bundle", "resolve", "--release", "records", root=case)
+            assert not invoke("publish-alternate-bundle", *render, root=case).stdout
+            _, previous = records_manifests(case_target, "test", fallback, store_bundle=bundle)
+        changed["members"][alias] = changed["members"].pop("records-api")
+        case_selection.write_text(yaml.safe_dump(changed))
+        for path in (catalog, api_descriptor):
+            destination = case / path.relative_to(checkout)
+            destination.write_text(destination.read_text().replace("records-api", alias))
+        assert not invoke(f"resolve-aliased-{bundle}", "resolve", "--release", "records", root=case).stdout
+        finding = invoke(f"aliased-{bundle}", *render, status=10, root=case)
+        assert not finding.stdout and b"RELEASE_ROOT_CONFLICT" in finding.stderr
+        assert b"DUPLICATE_RESOURCE" not in finding.stderr and b"Published " not in finding.stderr
+        assert_records_locations(finding.stderr, (f"{alias}/application.yaml", f"records-store/{bundle}"), documents=False)
+        assert records_tree(case_target) == previous
+
+
+def qualify_release_authoring(run, work, repository, java_home, archive_jar, direct_jar, thin_launcher):
     checkout = work / "records"
     shutil.copytree(ROOT / "modules/cli/fixtures/records", checkout)
     version = "0.1.0-SNAPSHOT"
@@ -339,8 +591,9 @@ def qualify_release_authoring(run, work, repository, java_home):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(document if isinstance(document, str) else yaml.safe_dump(document))
 
-    def invoke(label, *args, stage="test", status=0, options=None):
-        return run(f"records-{label}", *args, "--checkout", checkout, "-e", stage, status=status, options=options)
+    def invoke(label, *args, stage="test", status=0, options=None, root=checkout, command=None):
+        return run(f"records-{label}", *args, "--checkout", root, "-e", stage,
+                   status=status, options=options, command=command)
 
     def model(workload):
         return f"workloads/{workload}/application.yaml"
@@ -356,12 +609,21 @@ def qualify_release_authoring(run, work, repository, java_home):
         return local
 
     api, store, operator = map(package, ("records-api-package", "records-store-package", "ops-package"))
+    api_product, api_schemas = records_product(api, "application")
+    store_product, store_schemas = records_product(store, "application")
+    operator_product, operator_schemas = records_product(operator, "environment")
+    products = {product["id"]: product for product in (api_product, store_product, operator_product)}
+    assert api_product["definingJar"] != store_product["definingJar"]
     selection = read(release_file)
     members = selection["members"]
     api_member, store_member, preview_member = "records-api", "records-store", "records-preview"
     api_descriptor = "workloads/api/deployment.yaml"
+    fallback = read(api_descriptor)["render"]["defaultNamespace"]
+    assert fallback == read("workloads/store/deployment.yaml")["render"]["defaultNamespace"] == "records"
     preview_descriptor = "workloads/preview/deployment.yaml"
     service = read(model("api"))
+    service_bytes = (checkout / model("api")).read_bytes()
+    store_model_bytes = (checkout / model("store")).read_bytes()
     preview_model = read(model("preview"))
     write(model("store"), "unsupported: [unopened sibling model")
 
@@ -389,7 +651,51 @@ def qualify_release_authoring(run, work, repository, java_home):
     write(model("api"), dict(service, version=version))
     bad = invoke("authored-version", "ops", "inspect", "--deployment", api_member, "--format", "json", status=5)
     assert not bad.stdout and (model("api") + "#/version").encode() in bad.stderr
-    write(model("api"), service)
+    (checkout / model("api")).write_bytes(service_bytes)
+    (checkout / model("store")).write_bytes(store_model_bytes)
+
+    def inspect_member(member, stage, proof_source):
+        scope = json.loads(invoke(f"{stage}-proof-{member}", "ops", "inspect", "--deployment", member,
+                                  "--format", "json", stage=stage).stdout)["scope"]
+        assert scope["release"] == dict(report["scope"]["release"], selectedMember=member)
+        pairs = {}
+        for role, product, lock in (
+                ("application", products[member], "releases/records.lock"),
+                ("operator", operator_product, "operations/platform.lock")):
+            fields = ("id", "version", "archiveSha256", "descriptorSha256")
+            pair = scope[role]
+            assert {field: pair[field] for field in fields} == {field: product[field] for field in fields}
+            assert pair["proof"] == {
+                "source": proof_source, "lockPath": f"locks/prod/{lock}" if stage == "prod" else None}
+            pairs[role] = {field: pair[field] for field in (*fields, "proof")}
+        return pairs
+
+    proofs = {"test": {member: inspect_member(member, "test", "verified-local-selection") for member in members}}
+    render = ("render", "--release", "records")
+    test_target = checkout / "published/releases/records/test"
+    prod_target = test_target.with_name("prod")
+
+    def publish(stage, label, reader, command=None):
+        trace = work / f"records-{label}.classes"
+        java_option = f'-Xlog:class+load=info:file={trace}'
+        if command is None or len(command) == 1:
+            options = {"SCHELM_OPTS": f'"{java_option}"'}
+        else:
+            options = None
+            command = [command[0], java_option, *command[1:]]
+        result = invoke(label, *render, stage=stage, options=options, command=command)
+        assert not result.stdout
+        assert f"Rendering release 'records', stage '{stage}'".encode() in result.stderr
+        assert f"Published 2 artifacts for release 'records', stage '{stage}' to".encode() in result.stderr
+        assert str(checkout / f"published/releases/records/{stage}").encode() in result.stderr
+        return verify_records_classes(trace, products.values(), reader)
+
+    class_sources = {"archiveTest": publish("test", "publish-test", archive_jar)}
+    test_targets, test_files = records_manifests(test_target, "test", fallback)
+    quiet = invoke("publish-explicit-quiet", "-q", *render, "-o", "records/published/releases/records/test")
+    assert not quiet.stdout and not quiet.stderr
+    assert records_tree(test_target) == test_files
+    assert not invoke("directory-only", *render, "-o", "-", status=3).stdout
 
     # Resolve the same finished bytes through file and Maven shortcuts on a cold Prod candidate.
     shutil.rmtree(checkout / ".schelm")
@@ -402,14 +708,28 @@ def qualify_release_authoring(run, work, repository, java_home):
     assert b"Missing required Operator lock" in missing.stderr
     invoke("prod-operator", "resolve", "--operations", "platform", "--write-lock", stage="prod")
     invoke("prod-release", *release, stage="prod")
-    prod = json.loads(invoke("prod-inspect", "ops", "inspect", "--deployment", api_member, "--format", "json", stage="prod").stdout)
-    assert prod["scope"]["release"] == report["scope"]["release"]
-    for role, lock in (("application", "releases/records.lock"), ("operator", "operations/platform.lock")):
-        assert prod["scope"][role]["archiveSha256"] == report["scope"][role]["archiveSha256"]
-        assert prod["scope"][role]["proof"] == {"source": "verified-lock", "lockPath": f"locks/prod/{lock}"}
+    invoke("test-replay-maven-selection", "resolve", "--release", "records")
+    proofs["prod"] = {member: inspect_member(member, "prod", "verified-lock") for member in members}
+    class_sources["archiveProd"] = publish("prod", "publish-prod", archive_jar)
+    prod_targets, prod_files = records_manifests(prod_target, "prod", fallback)
+    assert records_tree(test_target) == test_files
+    class_sources["directShadow"] = publish("prod", "direct-shadow-prod", direct_jar,
+                                             [java_home / "bin/java", "-jar", direct_jar])
+    assert records_tree(prod_target) == prod_files
+    if thin_launcher:
+        thin_jar, = thin_launcher.parent.parent.joinpath("lib").glob("schelm-cli-[0-9]*.jar")
+        class_sources["installedThin"] = publish("prod", "installed-thin-prod", thin_jar, [thin_launcher])
+        assert records_tree(prod_target) == prod_files
     invoke("prod-schemas", "schemas", "--deployment", api_member, stage="prod")
+    invoke("store-schemas", "schemas", "--deployment", store_member, stage="prod")
     invoke("preview-resolve", "resolve", "--deployment", preview_member)
     invoke("preview-schemas", "schemas", "--deployment", preview_member)
+    preview_render = invoke("preview-render", "render", "--deployment", preview_member)
+    preview, = yaml.safe_load_all(preview_render.stdout)
+    assert preview["metadata"]["name"] == preview_member and preview["data"] == {
+        "applicationVersion": version, "connectorVersion": "3.2.0", "zone": "records-test"}
+    assert_records_ownership(preview, preview_member, api_member, version, "test")
+    assert records_tree(test_target) == test_files and records_tree(prod_target) == prod_files
     managed = checkout / "schemas/prod/deployments" / api_member
     independent = checkout / "schemas/test/deployments" / preview_member
     grouped_files = yaml.safe_load((managed / "associations.yaml").read_text())["files"]
@@ -423,13 +743,13 @@ def qualify_release_authoring(run, work, repository, java_home):
     view, original = grouped_files[model("api")], preview_files[model("preview")]
     assert view.endswith(".authored-input.schema.json") and view != original
     schemas = {}
-    with zipfile.ZipFile(api) as archive:
-        root = yaml.safe_load(archive.read("package.yaml"))["roots"]["application"]
-        with zipfile.ZipFile(BytesIO(archive.read(root["jar"]))) as defining_jar:
-            for name in root["schemas"]:
-                original_bytes = defining_jar.read(f"META-INF/schelm/json-schema/{name}")
-                assert (managed / name).read_bytes() == (independent / name).read_bytes() == original_bytes
-                schemas[name] = sha256(original_bytes)
+    for member, directory, originals in (
+            (api_member, managed, api_schemas), (store_member, managed.with_name(store_member), store_schemas),
+            (preview_member, independent, api_schemas)):
+        schemas[member] = {}
+        for name, original_bytes in (originals | operator_schemas).items():
+            assert (directory / name).read_bytes() == original_bytes
+            schemas[member][name] = sha256(original_bytes)
     for path in (managed / view, independent / original):
         schema = json.loads(path.read_bytes())
         Draft202012Validator.check_schema(schema)
@@ -446,6 +766,9 @@ def qualify_release_authoring(run, work, repository, java_home):
     for member, archive in ((api_member, api), (store_member, store)):
         assert f"members.{member}.sha256={sha256(archive.read_bytes())}" in pin.read_text()
     assert b"render --release records" in invoke("render-scope", "render", "--deployment", api_member, status=3).stderr
+    qualify_records_failures(invoke, checkout, {"test": test_files, "prod": prod_files}, store, fallback)
+    assert all(sha256(path.read_bytes()) == products[name]["archiveSha256"] for name, path in (
+        (api_member, api), (store_member, store), ("reference-ops", operator)))
     shutil.rmtree(checkout / ".schelm")
     write(release_file, dict(selection, members=members | {
         store_member: dict(members[store_member], location="packages/missing.zip")}))
@@ -454,13 +777,18 @@ def qualify_release_authoring(run, work, repository, java_home):
     assert not invoke("blocked-member-schemas", "schemas", "--deployment", api_member, stage="prod", status=6).stdout
     assert all(sha256(path.read_bytes()) == digest for path, digest in reviewed.items())
     assert all(sha256((checkout / path).read_bytes()) == digest for path, digest in pins.items())
-    return {"serviceAssociation": view, "originalSchemas": schemas, "configurationSchemas": configuration_schemas,
+    return {"serviceAssociation": view, "originalSchemas": {name: sha256(value) for name, value in api_schemas.items()},
+            "owningSchemas": schemas, "configurationSchemas": configuration_schemas,
             "pins": {str(path): digest for path, digest in pins.items()},
-            "archiveSha256": {name: sha256(path.read_bytes()) for name, path in {
-                api_member: api, store_member: store, "reference-ops": operator}.items()}}
+            "archiveSha256": {name: product["archiveSha256"] for name, product in products.items()},
+            "packages": products, "stageProofs": proofs, "classSources": class_sources,
+            "published": {
+                stage: {path: {"identity": targets[path], "sha256": sha256(content)} for path, content in files.items()}
+                for stage, targets, files in (("test", test_targets, test_files), ("prod", prod_targets, prod_files))
+            }}
 
 
-def qualify(archive, jar, repository, output):
+def qualify(archive, jar, repository, output, thin_launcher=None):
     output.mkdir()
     installation, version = extract(archive, jar, output)
     java_home = Path(os.environ["JAVA_HOME"])
@@ -475,8 +803,8 @@ def qualify(archive, jar, repository, output):
     work.mkdir()
     entry = installation / "bin/schelm"
 
-    def run(label, *args, status=0, options=None):
-        result = subprocess.run([entry, *args], cwd=work, env=env | (options or {}),
+    def run(label, *args, status=0, options=None, command=None):
+        result = subprocess.run([*(command or [entry]), *args], cwd=work, env=env | (options or {}),
                                 capture_output=True, timeout=60)
         (work / f"{label}.stdout").write_bytes(result.stdout)
         (work / f"{label}.stderr").write_bytes(result.stderr)
@@ -567,7 +895,7 @@ def qualify(archive, jar, repository, output):
     for sig in (signal.SIGINT, signal.SIGTERM):
         wait_for_signal(entry, render, work, env, sig)
     databases = qualify_yaml_databases(run, work, repository)
-    release_authoring = qualify_release_authoring(run, work, repository, java_home)
+    release_authoring = qualify_release_authoring(run, work, repository, java_home, installation / JAR, jar, thin_launcher)
     evidence = {
         "databasePublications": databases,
         "releaseAuthoring": release_authoring,
@@ -584,5 +912,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("archive", "jar", "repository", "output"):
         parser.add_argument(name, type=lambda value: Path(value).resolve())
+    parser.add_argument("--thin-launcher", type=lambda value: Path(value).resolve())
     args = parser.parse_args()
-    qualify(args.archive, args.jar, args.repository, args.output)
+    qualify(args.archive, args.jar, args.repository, args.output, args.thin_launcher)

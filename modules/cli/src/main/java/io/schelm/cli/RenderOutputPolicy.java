@@ -81,8 +81,8 @@ public final class RenderOutputPolicy {
 
     void publishRelease(CheckoutRelease release, Path output, Supplier<ArtifactSnapshot> renderer) throws IOException {
         checkCancellation();
+        protectRelease(release, output);
         boolean needsParent = Files.notExists(output.getParent());
-        if (!needsParent) protectRelease(release, output);
         String id = FailureDiagnostic.identifier(release.registration().id());
         String selectedStage = FailureDiagnostic.identifier(release.stage().getName());
         if (reportStatus) LOG.info("Rendering release {}, stage {}", id, selectedStage);

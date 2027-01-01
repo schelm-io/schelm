@@ -11,6 +11,8 @@ import io.schelm.postprocess.RenderPipeline;
 import io.schelm.runtime.ModelRenderFailure;
 import io.schelm.runtime.PreparationInputFailure;
 import io.schelm.distribution.PackageVerificationException;
+import io.schelm.targets.yaml.KubernetesDuplicateCheck.DuplicateIdentity;
+import io.schelm.targets.yaml.KubernetesDuplicateCheck.FallbackNamespaces;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -185,10 +187,21 @@ public final class FailureDiagnostic {
                             + (CHECK_CODES.contains(finding.code())
                             || release != null && RELEASE_CHECK_CODES.contains(finding.code()) ? finding.code() : "OTHER"));
                     if (release != null) {
+                        var diagnostic = release.targetDiagnostics.get(finding);
+                        if (diagnostic instanceof DuplicateIdentity identity) {
+                            err.println("schelm: Kubernetes identity group=" + identifier(identity.group(), 254)
+                                    + "; kind=" + identifier(identity.kind(), 254)
+                                    + "; effective namespace=" + identifier(identity.namespace(), 254)
+                                    + "; name=" + identifier(identity.name(), 254));
+                        }
                         if ("CONFLICTING_DEFAULT_NAMESPACE".equals(finding.code()))
                             err.println("schelm: Align member namespace defaults or supply explicit namespaces");
-                        for (var location : releaseLocations(release, finding.locations()))
-                            reportReleaseLocation(release, location, err);
+                        for (var location : releaseLocations(release, finding.locations())) {
+                            String fallback = null;
+                            if (diagnostic instanceof FallbackNamespaces namespaces)
+                                fallback = location.equals(finding.locations().getFirst()) ? namespaces.first() : namespaces.second();
+                            reportReleaseLocation(release, location, fallback, err);
+                        }
                     }
                 }
                 if (release != null) break;
@@ -218,7 +231,8 @@ public final class FailureDiagnostic {
         return prioritized;
     }
 
-    private static void reportReleaseLocation(ReleaseRenderFailure release, ArtifactChecks.Location location, PrintWriter err) {
+    private static void reportReleaseLocation(ReleaseRenderFailure release, ArtifactChecks.Location location,
+                                              String fallback, PrintWriter err) {
         var source = release.sourceAt(location.artifactPosition());
         if (source == null && release.member == null) return;
         String member = source == null ? release.member : source.deploymentKey();
@@ -231,6 +245,7 @@ public final class FailureDiagnostic {
                 .append("; member path=").append(identifier(path, 320));
         if (location.documentPosition() != null && location.documentPosition() >= 0)
             line.append("; document=").append(1L + location.documentPosition());
+        if (fallback != null) line.append("; fallback namespace=").append(identifier(fallback, 254));
         var origins = location.origins().stream().filter(origin -> origin.source() != null)
                 .map(origin -> origin.source().relativePath()).filter(FailureDiagnostic::relativeArtifactPath)
                 .distinct().limit(4).map(pathname -> identifier(pathname, 320)).toList();

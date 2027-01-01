@@ -2,8 +2,11 @@
 package io.schelm.cli
 
 import com.sun.net.httpserver.HttpServer
+import io.schelm.artifact.Artifact
 import io.schelm.artifact.ArtifactChecks
+import io.schelm.artifact.ArtifactSnapshot
 import io.schelm.cli.CheckoutRepository.Command
+import io.schelm.targets.yaml.KubernetesDuplicateCheck
 import io.schelm.targets.yaml.ManifestYaml
 import spock.lang.Issue
 import spock.lang.Specification
@@ -461,6 +464,44 @@ members:
         text.toString().contains("member='records-sync'")
         text.toString().readLines().count { it.startsWith('schelm: member=') } == 8
         !text.toString().contains('SECRET_UNPROJECTED_FINDING')
+    }
+
+    def 'ordinary duplicate diagnostics expose bounded escaped target facts only'() {
+        given:
+        def release = select(Command.RENDER, release: 'records').release()
+        def authorities = new KubernetesDuplicateCheck.Inputs(
+                [(new KubernetesDuplicateCheck.GroupKind('test.example', 'Record')): KubernetesDuplicateCheck.Scope.NAMESPACED],
+                'fallback')
+        String identity = 'row\\n' + 'x' * 260 + 'OMITTED_LONG_TAIL'
+        String document = """\
+            apiVersion: test.example/v1
+            kind: Record
+            metadata:
+              name: "${identity}"
+              annotations: {unrelated: SECRET_RENDERED_CONTENT}
+        """.stripIndent()
+        def group = new ReleaseArtifacts()
+        group.add('records-api', new ArtifactSnapshot([
+                new Artifact('one.yaml', 'application/yaml', document, [])], []), [authorities])
+        group.add('records-sync', new ArtifactSnapshot([
+                new Artifact('two.yaml', 'application/yaml', document.replace('v1', 'v2'), [])], []), [authorities])
+
+        when:
+        group.finish()
+
+        then:
+        def cause = thrown(ArtifactChecks.CheckFailure)
+        def failure = new ReleaseRenderFailure(release, null, group.sources(), group.targetDiagnostics(), cause)
+        def text = new StringWriter()
+        FailureDiagnostic.report(failure, new PrintWriter(text), false) == 10
+        String ordinary = text.toString()
+        ordinary.contains("group='test.example'; kind='Record'; effective namespace='fallback'; name='row" + '\\u000a')
+        ordinary.contains("artifact='records-api/one.yaml'; member path='one.yaml'; document=1")
+        ordinary.contains("artifact='records-sync/two.yaml'; member path='two.yaml'; document=1")
+        !ordinary.contains('test.example/v1')
+        !ordinary.contains('test.example/v2')
+        !ordinary.contains('OMITTED_LONG_TAIL')
+        !ordinary.contains('SECRET_RENDERED_CONTENT')
     }
 
     def 'release publication protects #kind at its reserved footprint: #path'() {

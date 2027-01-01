@@ -512,8 +512,9 @@ artifacts directly to `./rendered`.
 
 ### Publish a release
 
-Set the common namespace fallback in both Records member descriptors
-(`workloads/api/deployment.yaml` and `workloads/store/deployment.yaml`).
+The [Records checkout](fixtures/records) sets the common namespace fallback in
+both member descriptors (`workloads/api/deployment.yaml` and
+`workloads/store/deployment.yaml`).
 
 ```yaml
 render:
@@ -536,7 +537,8 @@ At INFO it reports the release, stage, published artifact count and
 destination on stderr. Quiet suppresses those status messages and keeps
 failure diagnostics. The [finished executable test](src/test/groovy/io/schelm/cli/ReleaseRenderJourneySpec.groovy)
 “publish both Records bundles to the fixed directory with empty stdout”
-checks both commands.
+checks both commands. The [complete Test-to-Prod Records journey](../../docs/adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release)
+shows the finished inputs, stage-specific contents and independent Preview.
 
 Release output is directory-only. The checkout reserves `published/releases`
 when it registers release groups. An explicit `-o` or `--output` uses the caller's
@@ -551,15 +553,37 @@ Explicit resource namespaces take precedence. The external deployer supplies
 the agreed default for unqualified resources and owns apply, rollout and
 rollback. The published manifests retain their original namespace fields.
 
-Admission precedes publisher initialization. When the destination parent is
-missing, ScHelm creates it after the members and aggregate pass their checks.
+Admission and read-only output protection precede Model and Script execution.
+When the destination parent is missing, ScHelm creates it after the members
+and aggregate pass their checks.
 Model, render and check failures leave previous output intact. A check finding
-exits 10 and identifies the relevant member artifacts and documents. Ordinary
+exits 10 and identifies the relevant member artifacts and documents. Resource
+collisions include the group, kind, effective namespace and name. Conflicting
+fallbacks include the namespace used at each location. Ordinary
 publication I/O exits 11. Retirement or promotion failure exits 20 and can
 leave staging and backup for inspection. Cleanup failure exits 21 after
-the new directory is complete. See the [exit-status catalog](../../docs/reference/exit-status.md)
+the new directory is complete. Fatal diagnostics identify the release and stage.
+See the [exit-status catalog](../../docs/reference/exit-status.md)
 and [directory publication contract](../runtime/PUBLICATION.md) for the retained
 states and visibility limits.
+
+### Render a checked snapshot from Java
+
+`GitOpsRenderer.render(GitOpsTarget)` returns an `ArtifactSnapshot` for both
+an independent deployment and an explicit release. After resolving Records for
+Test, call it with the checkout root and release selection.
+
+```java
+var request = new GitOpsTarget(root, root.toString(), null, null, null, "records", "test");
+ArtifactSnapshot snapshot = GitOpsRenderer.render(request);
+```
+
+The checked snapshot contains `records-api/application.yaml` and
+`records-store/application.yaml`. The call leaves directory publication to
+the caller. Use `GitOpsRenderer.renderTo` for ScHelm's output handling, including
+the managed release directory. The [Records release snapshot test](src/test/groovy/io/schelm/cli/ReleaseRenderJourneySpec.groovy)
+“Records API and Store produce one checked snapshot from their original, separately built Packages”
+checks the release snapshot and the independent Preview call.
 
 ### Diagnostics
 

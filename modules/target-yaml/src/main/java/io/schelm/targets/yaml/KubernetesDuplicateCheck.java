@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /** Examines final YAML only. No target classes, rendering, package loader or cluster discovery. */
 public final class KubernetesDuplicateCheck implements ArtifactChecks.Check<KubernetesDuplicateCheck.Inputs> {
@@ -36,6 +37,31 @@ public final class KubernetesDuplicateCheck implements ArtifactChecks.Check<Kube
         }
     }
 
+    /** Facts safe to select for display, computed only by the aggregate target check. */
+    public sealed interface AggregateDiagnostic permits DuplicateIdentity, FallbackNamespaces {}
+    public record DuplicateIdentity(String group, String kind, String namespace, String name)
+            implements AggregateDiagnostic {
+        public DuplicateIdentity {
+            group = boundedFact(group);
+            kind = boundedFact(kind);
+            namespace = boundedFact(namespace);
+            name = boundedFact(name);
+        }
+    }
+    /** Values correspond to the first and second locations of the same finding. */
+    public record FallbackNamespaces(String first, String second) implements AggregateDiagnostic {
+        public FallbackNamespaces {
+            first = boundedFact(first);
+            second = boundedFact(second);
+        }
+    }
+    public record AggregateReport(List<Finding> findings, Map<Finding, AggregateDiagnostic> diagnostics) {
+        public AggregateReport {
+            findings = List.copyOf(findings);
+            diagnostics = Map.copyOf(diagnostics);
+        }
+    }
+
     private record Identity(GroupKind type, String namespace, String name) {}
     private record Resource(Identity identity, Scope scope, boolean usesFallback, Location location) {}
 
@@ -51,12 +77,16 @@ public final class KubernetesDuplicateCheck implements ArtifactChecks.Check<Kube
             }
             extract(artifact, position, inputs, findings, resources);
         }
-        duplicates(resources, findings);
+        duplicates(resources, findings, (finding, identity) -> {});
         return List.copyOf(findings);
     }
 
     /** Compare Kubernetes resources across final YAML artifacts. Other media remain destination-checked by the host. */
     public List<Finding> checkAggregate(ArtifactSnapshot snapshot, AggregateInputs inputs) {
+        return aggregateReport(snapshot, inputs).findings();
+    }
+
+    public AggregateReport aggregateReport(ArtifactSnapshot snapshot, AggregateInputs inputs) {
         var findings = new ArrayList<Finding>();
         var resources = new ArrayList<Resource>();
         for (int position = 0; position < snapshot.artifacts().size(); position++) {
@@ -72,12 +102,15 @@ public final class KubernetesDuplicateCheck implements ArtifactChecks.Check<Kube
             }
             extract(artifact, position, authorities.getFirst(), findings, resources);
         }
-        compareContexts(resources, findings);
-        if (findings.isEmpty()) duplicates(resources, findings);
-        return List.copyOf(findings);
+        var diagnostics = new LinkedHashMap<Finding, AggregateDiagnostic>();
+        compareContexts(resources, findings, diagnostics);
+        if (findings.isEmpty()) duplicates(resources, findings, (finding, identity) -> diagnostics.put(finding,
+                new DuplicateIdentity(identity.type().group(), identity.type().kind(), identity.namespace(), identity.name())));
+        return new AggregateReport(findings, diagnostics);
     }
 
-    private static void compareContexts(List<Resource> resources, List<Finding> findings) {
+    private static void compareContexts(List<Resource> resources, List<Finding> findings,
+                                        Map<Finding, AggregateDiagnostic> diagnostics) {
         var scopes = new LinkedHashMap<GroupKind, Resource>();
         Resource firstFallback = null;
         for (Resource resource : resources) {
@@ -91,18 +124,26 @@ public final class KubernetesDuplicateCheck implements ArtifactChecks.Check<Kube
             if (!resource.usesFallback()) continue;
             if (firstFallback == null) firstFallback = resource;
             else if (!firstFallback.identity().namespace().equals(resource.identity().namespace())) {
-                findings.add(new Finding(Status.VIOLATION, "CONFLICTING_DEFAULT_NAMESPACE",
-                        "Implicit Kubernetes namespaces differ: " + displayNamespace(firstFallback.identity().namespace())
-                                + " and " + displayNamespace(resource.identity().namespace())
+                var namespaces = new FallbackNamespaces(firstFallback.identity().namespace(), resource.identity().namespace());
+                var finding = new Finding(Status.VIOLATION, "CONFLICTING_DEFAULT_NAMESPACE",
+                        "Implicit Kubernetes namespaces differ: " + displayNamespace(namespaces.first())
+                                + " and " + displayNamespace(namespaces.second())
                                 + ". Align the defaults or supply explicit namespaces.",
-                        List.of(firstFallback.location(), resource.location()), null));
+                        List.of(firstFallback.location(), resource.location()), null);
+                findings.add(finding);
+                diagnostics.put(finding, namespaces);
             }
         }
     }
 
+    private static String boundedFact(String value) {
+        if (value.length() <= 253) return value;
+        int end = Character.isHighSurrogate(value.charAt(252)) ? 252 : 253;
+        return value.substring(0, end) + "…";
+    }
+
     private static String displayNamespace(String value) {
-        String bounded = value.length() > 253 ? value.substring(0, 253) + "…" : value;
-        return "'" + bounded.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]", "?") + "'";
+        return "'" + value.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]", "?") + "'";
     }
 
     private static void extract(Artifact artifact, int artifactPosition, Inputs inputs,
@@ -172,14 +213,17 @@ public final class KubernetesDuplicateCheck implements ArtifactChecks.Check<Kube
         }
     }
 
-    private static void duplicates(List<Resource> resources, List<Finding> findings) {
+    private static void duplicates(List<Resource> resources, List<Finding> findings, BiConsumer<Finding, Identity> describe) {
         var identities = new LinkedHashMap<Identity, List<Location>>();
         for (Resource resource : resources) {
             identities.computeIfAbsent(resource.identity(), ignored -> new ArrayList<>()).add(resource.location());
         }
         identities.forEach((identity, locations) -> {
-            if (locations.size() > 1) findings.add(new Finding(Status.VIOLATION, "DUPLICATE_RESOURCE",
-                    "Duplicate Kubernetes identity (group/kind/namespace/name; version ignored): " + identity, locations, null));
+            if (locations.size() < 2) return;
+            var finding = new Finding(Status.VIOLATION, "DUPLICATE_RESOURCE",
+                    "Duplicate Kubernetes identity (group/kind/namespace/name; version ignored): " + identity, locations, null);
+            findings.add(finding);
+            describe.accept(finding, identity);
         });
     }
 

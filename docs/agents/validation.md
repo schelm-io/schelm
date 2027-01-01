@@ -117,8 +117,12 @@ analysis and the coverage boundary in hosted CI.
   The log records the host, Java build, archive and contained JAR digests.
   It validates the exported release selection, grouped and independent
   descriptors and Application authoring views with a Draft 2020-12 validator.
-  It checks the associations for those files and export preservation after a
-  failed release admission.
+  The [Records journey](../adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release)
+  checks the complete Test and Prod output, target identities, original
+  component JARs and schema resource bytes, stage-specific admission proofs,
+  and preservation after a failed render or admission. The complete runner
+  also compares the thin installed reader with the direct shaded JAR and
+  extracted launcher.
 
 Use the complete path for changes to published contracts, Package verification,
 runtime assembly or a new engine/manifests pairing. It exercises original Script
@@ -139,7 +143,7 @@ repository=/absolute/path/to/new-maven-repository
 
 export ORG_GRADLE_PROJECT_schelmEngineVersion="$(./gradlew -q :printVersion)"
 export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$manifests" -q :printVersion)"
-./gradlew "-Dmaven.repo.local=$repository" :schelm-cli:shadowDistTar publishToMavenLocal
+./gradlew "-Dmaven.repo.local=$repository" :schelm-cli:shadowDistTar :schelm-cli:installDist publishToMavenLocal
 "$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$repository" \
   "-PschelmQualificationEngineVersion=$ORG_GRADLE_PROJECT_schelmEngineVersion" \
     publishToMavenLocal
@@ -174,7 +178,8 @@ test ! -e "$jre/bin/javac"
 
 JAVA_HOME="$jre" "$SCHELM_TARGETS_PYTHON" qualification/qualify-cli-distribution.py \
     "modules/cli/build/distributions/schelm-$ORG_GRADLE_PROJECT_schelmEngineVersion.tar.gz" \
-    modules/cli/build/libs/schelm-cli.jar "$repository" /absolute/path/to/new-archive-results
+    modules/cli/build/libs/schelm-cli.jar "$repository" /absolute/path/to/new-archive-results \
+    --thin-launcher modules/cli/build/install/schelm/bin/schelm
 ```
 
 ## Source license headers
