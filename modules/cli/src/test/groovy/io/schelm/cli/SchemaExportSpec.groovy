@@ -476,6 +476,10 @@ class SchemaExportSpec extends Specification {
         given:
         prepare('api-service')
         String api = 'backend', sync = 'store'
+        Path apiDescriptor = checkout.resolve('schelm.yaml')
+        Map backend = new YamlSlurper().parse(apiDescriptor.toFile())
+        backend.deploymentId = api
+        writeYaml(apiDescriptor, backend)
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), 'sync-service')
         Path syncArchive = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
         Files.copy(source.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip'), syncArchive)
@@ -483,6 +487,7 @@ class SchemaExportSpec extends Specification {
         Files.writeString(checkout.resolve('models/sync-trap.groovy'),
             "new File('${marker}').text = 'executed'\nthrow new AssertionError('SYNC_MODEL_EXECUTED')\n")
         Map syncDescriptor = new YamlSlurper().parse(source.resolve('schelm.yaml').toFile())
+        syncDescriptor.deploymentId = sync
         syncDescriptor.models.application = 'models/sync-trap.groovy'
         syncDescriptor.render.output = 'published/sync'
         writeYaml(checkout.resolve('sync.schelm.yaml'), syncDescriptor)
@@ -508,7 +513,6 @@ class SchemaExportSpec extends Specification {
         Path lockRoot = checkout.resolve('locks/test')
         Map originals = digests(lockRoot)
         Map apps = originals.findAll { path, sha -> path.startsWith('deployments/') }
-        Path apiDescriptor = checkout.resolve('schelm.yaml')
         Path syncPath = checkout.resolve('sync.schelm.yaml')
         Map selections = [api: Files.readAllBytes(apiDescriptor), sync: Files.readAllBytes(syncPath)]
 
