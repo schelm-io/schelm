@@ -246,6 +246,134 @@ such as `published/billing/test/` and `published/billing/prod/`.
 See [shared Operator upgrades](independent-delivery.md#4-upgrade-a-shared-operator)
 and the [two-deployment database example](database-publications.md#move-one-deployment-to-a-new-database).
 
+### Share typed Application defaults
+
+This variant uses the finished [`order-service` reference Package](../../examples/order/README.md).
+Orders and Billing share a reservation timeout. Orders sets its own maximum
+order size. Returns also uses the central `platform` Operations project, but
+its catalog entry has no scope. Each deployment completes its own Application
+Model and publishes to its own directory. The Operator still supplies physical
+settings such as the database host and Kafka bootstrap servers.
+
+For a fresh checkout, follow the [first-render build through Operator publication](first-render.md#build-the-cli-and-worker-packages)
+and run `./examples/order/gradlew -p examples/order "$repo" :order-package:publishToMavenLocal`
+in the same shell. Put `order-package-0.1.0-SNAPSHOT.zip` and
+`ops-package-0.1.0-SNAPSHOT.zip` from the staged repository in `packages/`.
+Use [`modules/cli/fixtures/order/ops.schelm.yaml`](../../modules/cli/fixtures/order/ops.schelm.yaml)
+at the checkout root and copy `test.environment.groovy` and `prod.yaml` from
+[`examples/gitops/environment-model/models/`](../../examples/gitops/environment-model/models/)
+into `models/`. Write this catalog and create the three registered descriptors
+and Models.
+
+```yaml
+# schelm-repo.yaml
+deployments:
+  orders: {descriptor: workloads/orders/deployment.yaml, operationsContext: platform, scope: commerce}
+  billing: {descriptor: workloads/billing/deployment.yaml, operationsContext: platform, scope: commerce}
+  returns: {descriptor: workloads/returns/deployment.yaml, operationsContext: platform}
+operationsProjects:
+  platform: {project: ops.schelm.yaml}
+scopes:
+  commerce: {defaults: defaults/commerce.yaml}
+stages:
+  test: {production: false}
+  prod: {production: true}
+```
+
+```yaml
+# workloads/orders/deployment.yaml
+deploymentId: orders
+applicationPackage: {id: order-service, version: 0.1.0-SNAPSHOT, location: packages/order-package-0.1.0-SNAPSHOT.zip}
+models: {application: workloads/orders/application.yaml}
+render: {defaultNamespace: orders, output: published/orders}
+```
+
+For `workloads/billing/deployment.yaml` and `workloads/returns/deployment.yaml`,
+use the same descriptor with `billing` or `returns` in the deployment ID,
+Model path, namespace and output path. Use these authored YAML bodies.
+
+```yaml
+# defaults/commerce.yaml
+config: {reservationTimeout: PT30S, maximumOrderSize: 100}
+```
+
+```yaml
+# workloads/orders/application.yaml
+version: '1.4.2'
+workload: {replicas: 2}
+config: {maximumOrderSize: 120}
+```
+
+```yaml
+# workloads/billing/application.yaml
+version: '1.4.2'
+workload: {replicas: 2}
+```
+
+```yaml
+# workloads/returns/application.yaml
+version: '1.4.2'
+workload: {replicas: 2}
+config: {reservationTimeout: PT20S, maximumOrderSize: 80}
+```
+
+From the checkout root, resolve and render each deployment in Test. The
+commands use the `schelm` launcher from the [installed CLI archive](build-cli.md#install-the-schelm-command).
+If you built only the JAR, replace `schelm` with
+`java -jar /absolute/path/to/schelm-cli.jar`. The Test and Prod pin policies
+above also apply to this variant.
+
+```sh
+for service in orders billing returns; do
+  schelm resolve --deployment "$service" -e test
+  schelm render --deployment "$service" -e test
+done
+schelm ops inspect --deployment billing -e test --format json
+```
+
+Under `scope.application`, Billing's report shows these selected inputs.
+Orders has the same scope lineage with `workloads/orders/application.yaml`.
+Returns shows `unscoped` and an empty lineage.
+
+```json
+{
+  "modelFile": "workloads/billing/application.yaml",
+  "defaultsMode": "active",
+  "scopeLineage": [{"id": "commerce", "defaultsFile": "defaults/commerce.yaml"}]
+}
+```
+
+Edit `reservationTimeout` in `defaults/commerce.yaml` from `PT30S` to `PT45S`
+and render again. Then edit `maximumOrderSize` from `120` to `150` in
+`workloads/orders/application.yaml` and render again. In
+`published/<deployment>/test/application.yaml`, the rendered ConfigMap's
+embedded Spring configuration has the following `order.reservation-timeout`
+and `order.maximum-order-size` values.
+
+| Deployment | Initial | After the shared timeout edit | After the Orders-only maximum edit |
+| --- | --- | --- | --- |
+| Orders | `PT30S`, `120` | `PT45S`, `120` | `PT45S`, `150` |
+| Billing | `PT30S`, `100` | `PT45S`, `100` | `PT45S`, `100` |
+| Returns | `PT20S`, `80` | `PT20S`, `80` | `PT20S`, `80` |
+
+ScHelm folds typed KlumAST Templates and then completes the concrete Order
+Model. In this Schema, the `config` child holds a required duration and
+integer. Billing can omit the entire child because the recipe supplies it.
+Orders supplies only the integer, so its timeout still comes from the recipe.
+An explicitly authored empty string, `false`, `0` or `null` is a supplied
+value whose admission and effect depend on the target field and its
+validation. The `OrderConfig` example has no collection fields. On other
+Schemas, collection addition and replacement follow the declared KlumAST
+field rules. These typed operations differ from a Helm-style YAML merge.
+
+Scoped defaults run at render and inspect time. `schelm schemas` exports the
+ordinary completed-Model schema, so an editor can still flag Billing's omitted
+`config`. See [the CLI reference for folding and editor support](../../modules/cli/README.md#fold-application-defaults)
+and “share an Order timeout and isolate a service override across three
+deployments” in [the executable example](../../modules/cli/src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
+The test compares the full published files for unaffected deployments and
+checks that the Orders edit leaves the shared defaults file intact.
+
 ## Team-owned Operations alongside a deployment
 
 Here Commerce owns its Orders deployment and its Operations project. The

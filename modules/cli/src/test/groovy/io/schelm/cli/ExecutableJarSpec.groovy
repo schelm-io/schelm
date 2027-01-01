@@ -122,6 +122,107 @@ scopes:
     }
 
     @Tag('documentary')
+    @Issue(['https://github.com/schelm-io/schelm/issues/147', 'https://github.com/schelm-io/schelm/issues/15'])
+    @See(['https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/gitops-repositories.md#share-typed-application-defaults',
+          'https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#fold-application-defaults'])
+    def 'share an Order timeout and isolate a service override across three deployments'() {
+        given: 'three separate Models and outputs using the same finished Application and Operator Packages'
+        File checkout = orderCheckout { it }
+        assert new File(checkout, 'schelm.yaml').delete()
+        new File(checkout, 'schelm-repo.yaml').text = '''deployments:
+  orders: {descriptor: workloads/orders/deployment.yaml, operationsContext: platform, scope: commerce}
+  billing: {descriptor: workloads/billing/deployment.yaml, operationsContext: platform, scope: commerce}
+  returns: {descriptor: workloads/returns/deployment.yaml, operationsContext: platform}
+operationsProjects:
+  platform: {project: ops.schelm.yaml}
+scopes:
+  commerce: {defaults: defaults/commerce.yaml}
+stages:
+  test: {production: false}
+  prod: {production: true}
+'''
+        File defaults = new File(checkout, 'defaults/commerce.yaml')
+        assert defaults.parentFile.mkdir()
+        defaults.text = 'config: {reservationTimeout: PT30S, maximumOrderSize: 100}\n'
+        def applications = [orders: 'config: {maximumOrderSize: 120}\n', billing: '',
+            returns: 'config: {reservationTimeout: PT20S, maximumOrderSize: 80}\n']
+        applications.each { service, config ->
+            File workload = new File(checkout, "workloads/$service")
+            assert workload.mkdirs()
+            new File(workload, 'deployment.yaml').text = """deploymentId: $service
+applicationPackage: {id: order-service, version: 0.1.0-SNAPSHOT, location: packages/order-package-0.1.0-SNAPSHOT.zip}
+models: {application: workloads/$service/application.yaml}
+render: {defaultNamespace: $service, output: published/$service}
+"""
+            new File(workload, 'application.yaml').text = "version: '1.4.2'\nworkload: {replicas: 2}\n$config"
+            def resolved = invoke(checkout, ['resolve', '--checkout', checkout.absolutePath, '--deployment', service, '-e', 'test'])
+            assert resolved.exitCode == 0 : resolved.stderr
+        }
+
+        when:
+        def baseline = renderOrderDeployments(checkout, applications.keySet())
+        def scopes = applications.keySet().collectEntries { service ->
+            def result = invoke(checkout, ['ops', 'inspect', '--checkout', checkout.absolutePath,
+                '--deployment', service, '-e', 'test', '--format', 'json'])
+            assert result.exitCode == 0 : result.stderr
+            [(service): new JsonSlurper().parseText(result.stdout).scope]
+        }
+
+        then:
+        baseline.collectEntries { service, render -> [(service): render.settings] } ==
+            [orders: ['PT30S', 120], billing: ['PT30S', 100], returns: ['PT20S', 80]]
+        scopes.each { service, scope ->
+            assert scope.operationsContext == 'platform'
+            assert scope.application.modelFile == "workloads/$service/application.yaml"
+        }
+        [scopes.orders, scopes.billing].every {
+            it.application.defaultsMode == 'active' &&
+                it.application.scopeLineage == [[id: 'commerce', defaultsFile: 'defaults/commerce.yaml']]
+        }
+        scopes.returns.application.defaultsMode == 'unscoped'
+        scopes.returns.application.scopeLineage == []
+
+        when: 'the shared timeout changes in one file'
+        defaults.text = 'config: {reservationTimeout: PT45S, maximumOrderSize: 100}\n'
+        byte[] reusableSource = defaults.bytes
+        def sharedEdit = renderOrderDeployments(checkout, applications.keySet())
+
+        then:
+        sharedEdit.orders.settings == ['PT45S', 120]
+        sharedEdit.billing.settings == ['PT45S', 100]
+        sharedEdit.returns.digests == baseline.returns.digests
+        defaults.bytes == reusableSource
+
+        when: 'Orders changes only its own maximum'
+        new File(checkout, 'workloads/orders/application.yaml').text = '''version: '1.4.2'
+workload: {replicas: 2}
+config: {maximumOrderSize: 150}
+'''
+        def serviceEdit = renderOrderDeployments(checkout, applications.keySet())
+
+        then:
+        serviceEdit.orders.settings == ['PT45S', 150]
+        serviceEdit.billing.digests == sharedEdit.billing.digests
+        serviceEdit.returns.digests == sharedEdit.returns.digests
+        defaults.bytes == reusableSource
+    }
+
+    private Map renderOrderDeployments(File checkout, Set<String> services) {
+        services.collectEntries { service ->
+            def result = invoke(checkout, ['render', '--checkout', checkout.absolutePath, '--deployment', service, '-e', 'test'])
+            assert result.exitCode == 0 : result.stderr
+            File publication = new File(checkout, "published/$service/test")
+            def yaml = new YamlSlurper()
+            def configMap = yaml.parseText(new File(publication, 'application.yaml').getText('UTF-8')
+                .split('(?m)^---$').find { !it.isBlank() })
+            assert configMap.kind == 'ConfigMap'
+            def order = yaml.parseText(configMap.data['application.yaml']).order
+            [(service): [settings: [order['reservation-timeout'], order['maximum-order-size']],
+                         digests: checkoutDigests(publication)]]
+        }
+    }
+
+    @Tag('documentary')
     @Issue('https://github.com/schelm-io/schelm/issues/147')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#grouping-deployments-with-scopes')
     @Unroll
