@@ -92,7 +92,7 @@ public final class RenderOutputPolicy {
             Path resolved = resolvedPath(original);
             if (overlaps(affected, original) || overlaps(selected, resolved)
                     || Files.exists(selected) && Files.exists(resolved) && Files.isSameFile(selected, resolved))
-                throw new IllegalArgumentException("Output publication overlaps a protected checkout path: " + original);
+                throw new CheckoutProblem("Output publication overlaps a protected checkout path: " + original);
         }
     }
 

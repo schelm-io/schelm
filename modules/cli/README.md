@@ -169,6 +169,50 @@ through filesystem aliases.
 For Application-owned Facts or role assignments, see
 [granting Application Operations changes](../../docs/contracts/independent-operations.md#granting-application-operations-changes).
 
+### Grouping deployments with scopes
+
+Add a `scope` to a deployment registration to place it in an explicitly
+named group. Give a scope a `parent` to place it below another group. This
+catalogue uses the reference Orders deployment and Operations project.
+
+```yaml
+# schelm-repo.yaml
+stages:
+  test: {production: false}
+operationsProjects:
+  default: {project: ops.schelm.yaml}
+deployments:
+  acme-order: {descriptor: schelm.yaml, operationsContext: default, scope: orders}
+scopes:
+  fulfillment: {}
+  orders: {parent: fulfillment}
+```
+
+```sh
+schelm resolve --deployment acme-order
+schelm render --deployment acme-order --output -
+schelm ops inspect --deployment acme-order --format json
+```
+
+The selected lineage is `fulfillment`, then `orders`. Both groups omit a
+defaults file, so the existing YAML or Groovy Application Model completes
+as usual. The rendered YAML and inspection assessment are identical to the
+same deployment without membership. Scopes may have separate roots, and
+deployments may omit membership. Only the catalogue defines these relationships.
+
+A scope can declare a checkout-relative file with
+`fulfillment: {defaults: defaults/fulfillment.yaml}`. The file must exist
+and use its own checkout location. Separate deployments can share a file,
+but a selected lineage may reference each physical file only once.
+Publication protects these sources across deployments.
+
+Application defaults execution is unavailable in this slice. With the
+`defaults` declaration above and a file containing `{}`, `resolve` and
+`ops validate` still work. `render` and `ops inspect` report the selected
+defaults source and exit before Model evaluation, leaving previous output
+in place. See “group an Orders deployment and distinguish a referenced file
+from a grouping scope” in the [executable example](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
+
 ### Package pins and stage policy
 
 Production requires a reviewed pin for each Package used by the command.

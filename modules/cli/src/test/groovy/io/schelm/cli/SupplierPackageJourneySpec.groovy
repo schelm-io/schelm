@@ -130,11 +130,38 @@ class SupplierPackageJourneySpec extends Specification {
         selected['sync-service'] == selected['api-service']
     }
 
-    def 'the same completed neutral Models render from ordinary typed Groovy inputs'() {
+    def 'grouping alone preserves completed neutral YAML and Groovy output and configHash'() {
         given:
         Path checkout = resolvedSyncCheckout()
+        Path inputs = copyRenderInputs(checkout)
+        Path consumer = inputs.resolve('10-neutral.render.groovy')
+        Files.writeString(consumer, Files.readString(consumer) + '''
+new File(System.getProperty('user.dir'), 'config-hash').text = config.configHash
+''')
+        Path hash = temporary.resolve('config-hash')
         def yaml = invoke(checkout, 'render', ['--environment', 'test'])
         assert yaml.status == 0 : yaml.err
+        String originalHash = Files.readString(hash)
+        assert originalHash ==~ /[0-9a-f]{64}/
+        Path catalog = checkout.resolve('schelm-repo.yaml')
+        String original = Files.readString(catalog)
+        String grouped = '''stages: {test: {production: false}}
+operationsProjects:
+  default: {project: ops.schelm.yaml}
+deployments:
+  neutral-sync-service: {descriptor: schelm.yaml, operationsContext: default, scope: sync}
+scopes:
+  sync: {parent: fulfillment}
+  fulfillment: {}
+'''
+        Files.writeString(catalog, grouped)
+        Files.delete(hash)
+        def groupedYaml = invoke(checkout, 'render', ['--environment', 'test'])
+        assert groupedYaml.status == 0 : groupedYaml.err
+        assert groupedYaml.out == yaml.out
+        assert Files.readString(hash) == originalHash
+
+        and:
         Files.writeString(checkout.resolve('models/environment.groovy'), '''
     platform { zone 'west' }
     messaging {
@@ -152,13 +179,26 @@ class SupplierPackageJourneySpec extends Specification {
         Files.writeString(project, Files.readString(project).replace('models/environment.yaml', 'models/environment.groovy'))
         Path descriptor = checkout.resolve('schelm.yaml')
         Files.writeString(descriptor, Files.readString(descriptor).replace('models/application.yaml', 'models/application.groovy'))
+        Files.writeString(catalog, original)
 
         when:
+        Files.delete(hash)
         def groovy = invoke(checkout, 'render', ['--environment', 'test'])
 
         then:
         groovy.status == 0
         groovy.out == yaml.out
+        Files.readString(hash) == originalHash
+
+        when:
+        Files.writeString(catalog, grouped)
+        Files.delete(hash)
+        def groupedGroovy = invoke(checkout, 'render', ['--environment', 'test'])
+
+        then:
+        groupedGroovy.status == 0
+        groupedGroovy.out == groovy.out
+        Files.readString(hash) == originalHash
     }
 
     def 'selected Topic provider #provider exercises the exact Supplier interface contract'() {

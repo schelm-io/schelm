@@ -15,7 +15,7 @@ import java.util.function.BiFunction;
 
 /** The repository-owned catalog and the common F6 selection for CLI and callable hosts. */
 final class CheckoutRepository {
-    record Deployment(String id, Path descriptor, String context, Map<String, String> assignments) {}
+    record Deployment(String id, Path descriptor, String context, Map<String, String> assignments, String scope) {}
     record Operations(String id, Path project, String profile, Path sourceRoot) {}
     final CheckoutPaths paths;
     final Path source;
@@ -23,6 +23,7 @@ final class CheckoutRepository {
     final Path lockDirectory;
     final Map<String, Deployment> deployments;
     final Map<String, Operations> operations;
+    final CheckoutScopes scopes;
     final Map<ApplicationOperationsPolicy.Scope, ApplicationOperationsPolicy.Grant> grants;
 
     private CheckoutRepository(CheckoutPaths paths) throws IOException {
@@ -30,6 +31,7 @@ final class CheckoutRepository {
         source = paths.root().resolve(CheckoutPaths.CONFIG);
         var config = read(source, GitOpsRepository.class, (values, name) -> GitOpsRepository.Create.FromStruct(values, name));
         policy = config.model();
+        scopes = CheckoutScopes.read(paths, config.input(), policy);
         lockDirectory = paths.local(policy.getLockDirectory());
         if (lockDirectory.equals(paths.root()))
             throw new CheckoutProblem("lockDirectory must name a directory below the checkout");
@@ -52,7 +54,7 @@ final class CheckoutRepository {
                     if (!policy.getStages().containsKey(stage))
                         throw new CheckoutProblem("Unknown assignment stage " + stage + " for deployment " + entry.getName());
                 deployed.put(entry.getName(), new Deployment(entry.getName(), descriptor,
-                        entry.getOperationsContext(), entry.getAssignments()));
+                        entry.getOperationsContext(), entry.getAssignments(), entry.getScope()));
             }
             for (var entry : policy.getOperationsProjects().values()) {
                 Path project = paths.local(entry.getProject());
@@ -65,11 +67,12 @@ final class CheckoutRepository {
         } else {
             var descriptor = paths.root().resolve("schelm.yaml");
             var id = readDeployment(descriptor).getDeploymentId();
-            deployed.put(id, new Deployment(id, descriptor, "default", Map.of()));
+            deployed.put(id, new Deployment(id, descriptor, "default", Map.of(), null));
             projects.put("default", new Operations("default", paths.root().resolve("ops.schelm.yaml"), "default", paths.root()));
         }
 
         for (var deployment : deployed.values()) {
+            scopes.requireMembership(deployment.id(), deployment.scope());
             if (!projects.containsKey(deployment.context()))
                 throw new CheckoutProblem("Unknown Operations context " + deployment.context() + " for deployment " + deployment.id());
         }
