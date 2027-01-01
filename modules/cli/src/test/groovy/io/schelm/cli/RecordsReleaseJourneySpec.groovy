@@ -137,7 +137,10 @@ class RecordsReleaseJourneySpec extends Specification {
             assert doc.apiVersion == 'v1' && doc.kind == 'ConfigMap'
             assert doc.metadata.name == member && !doc.metadata.containsKey('namespace')
             assert doc.data == [applicationVersion: VERSION, connectorVersion: '3.2.0', zone: "records-${stage}".toString()]
-            assert doc.metadata.annotations['schelm.io/environment'] == stage
+            Map expected = ['schelm.io/deployment-id': member, 'schelm.io/managed-by': 'schelm',
+                            'schelm.io/package': member, 'schelm.io/package-version': VERSION,
+                            'schelm.io/environment': stage]
+            assert doc.metadata.annotations.subMap(expected.keySet()) == expected
         }
         true
     }

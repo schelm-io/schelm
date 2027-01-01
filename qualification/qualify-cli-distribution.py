@@ -379,6 +379,15 @@ def records_tree(directory):
             for path in directory.rglob("*") if path.is_file()}
 
 
+def assert_records_ownership(document, deployment, package, version, stage):
+    expected = {"schelm.io/deployment-id": deployment, "schelm.io/managed-by": "schelm",
+                "schelm.io/package": package, "schelm.io/package-version": version,
+                "schelm.io/environment": stage}
+    annotations = document["metadata"]["annotations"]
+    actual = {key: annotations.get(key) for key in expected}
+    assert actual == expected, (actual, expected)
+
+
 def records_manifests(directory, stage, fallback, *, names=("records-api", "records-store"),
                       namespaces=(None, None), store_bundle="application.yaml"):
     paths = ("records-api/application.yaml", f"records-store/{store_bundle}")
@@ -387,12 +396,12 @@ def records_manifests(directory, stage, fallback, *, names=("records-api", "reco
     assert {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_dir()} == {
         str(Path(path).parent) for path in paths}
     targets = {}
-    for path, name, namespace in zip(paths, names, namespaces):
+    for deployment, path, name, namespace in zip(("records-api", "records-store"), paths, names, namespaces):
         document, = yaml.safe_load_all(files[path])
         assert (document["apiVersion"], document["kind"]) == ("v1", "ConfigMap")
         assert document["metadata"]["name"] == name
         assert document["metadata"].get("namespace") == namespace
-        assert document["metadata"]["annotations"]["schelm.io/environment"] == stage
+        assert_records_ownership(document, deployment, deployment, "0.1.0-SNAPSHOT", stage)
         assert document["data"] == {"applicationVersion": "0.1.0-SNAPSHOT", "connectorVersion": "3.2.0",
                                     "zone": f"records-{stage}"}
         targets[path] = ["", "ConfigMap", namespace or fallback, name]
@@ -719,6 +728,7 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
     preview, = yaml.safe_load_all(preview_render.stdout)
     assert preview["metadata"]["name"] == preview_member and preview["data"] == {
         "applicationVersion": version, "connectorVersion": "3.2.0", "zone": "records-test"}
+    assert_records_ownership(preview, preview_member, api_member, version, "test")
     assert records_tree(test_target) == test_files and records_tree(prod_target) == prod_files
     managed = checkout / "schemas/prod/deployments" / api_member
     independent = checkout / "schemas/test/deployments" / preview_member

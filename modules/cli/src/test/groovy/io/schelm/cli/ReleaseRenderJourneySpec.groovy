@@ -382,7 +382,20 @@ class ReleaseRenderJourneySpec extends Specification {
         def rejected = thrown(OperationFailure)
         rejected.stage() == OperationFailure.Stage.DESCRIPTOR
         rejected.cause.message.contains('exact checkout selection')
-        GitOpsRenderer.renderRelease(changed, changedProof).snapshot().artifacts()*.path() == BUNDLES
+
+        when:
+        def artifacts = GitOpsRenderer.renderRelease(changed, changedProof).snapshot().artifacts()
+
+        then:
+        artifacts*.path() == BUNDLES
+        artifacts.each { artifact ->
+            String deployment = artifact.path().split('/')[0]
+            def doc = new YamlSlurper().parseText(artifact.content())
+            Map expected = ['schelm.io/deployment-id': deployment, 'schelm.io/managed-by': 'schelm',
+                            'schelm.io/package': 'records-api', 'schelm.io/package-version': '0.1.0-SNAPSHOT',
+                            'schelm.io/environment': 'test']
+            assert doc.metadata.annotations.subMap(expected.keySet()) == expected
+        }
     }
 
     def 'callable release publication retains the typed fatal outcome and its paths'() {
