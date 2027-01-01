@@ -16,6 +16,8 @@ import spock.lang.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 import java.util.logging.Handler
 import java.util.logging.Logger
 import java.util.logging.LogRecord
@@ -27,6 +29,8 @@ import static io.schelm.distribution.PackageResolver.AdmissionAction.*
 import static io.schelm.runtime.ModelRenderFailure.Stage.*
 import static io.schelm.runtime.PreparationCompleteness.Assessment.*
 import static io.schelm.runtime.PreparationCompleteness.ProblemKind.*
+import static java.util.concurrent.TimeUnit.MILLISECONDS
+import static java.util.concurrent.TimeUnit.SECONDS
 
 class OperationsInspectionSpec extends Specification {
     private static final String APP_JAR = 'lib/application.jar'
@@ -123,6 +127,69 @@ class OperationsInspectionSpec extends Specification {
         events.find { it.phase() == 'application' }.value().databaseKey == rootRole.evaluatedKey()
         events.find { it.phase() == 'view' }.value().is(events.find { it.phase() == 'prepare' }.value())
         Thread.currentThread().contextClassLoader.is(caller)
+    }
+
+    def 'interrupted scoped callers wait for their Package action to finish'() {
+        given:
+        def admitted = admit()
+        def input = new ScopedApplication.Yaml(Path.of('example.yaml'), 'test source', [:])
+        def scoped = new ScopedApplication([input], input)
+        def started = new CountDownLatch(1)
+        def interrupted = new CountDownLatch(1)
+        def release = new CountDownLatch(1)
+        def returned = new CountDownLatch(1)
+        def outcome = new AtomicReference<Throwable>()
+        def caller = Thread.startVirtualThread {
+            try {
+                ModelInvocation.withPackages(admitted.application().product(), admitted.operator().product(), scoped) {
+                    started.countDown()
+                    try {
+                        if (!release.await(10, SECONDS)) throw new IllegalStateException('Package action was not released')
+                    } catch (InterruptedException ignored) {
+                        interrupted.countDown()
+                        if (!release.await(10, SECONDS)) throw new IllegalStateException('Package action was not released')
+                    }
+                }
+            } catch (Throwable failure) {
+                outcome.set(Thread.currentThread().isInterrupted() ? failure : new AssertionError('Interrupt flag cleared'))
+            } finally {
+                returned.countDown()
+            }
+        }
+
+        expect:
+        started.await(10, SECONDS)
+
+        when:
+        caller.interrupt()
+
+        then:
+        interrupted.await(10, SECONDS)
+        !returned.await(250, MILLISECONDS)
+
+        when:
+        release.countDown()
+
+        then:
+        returned.await(10, SECONDS)
+        outcome.get() instanceof InterruptedException
+
+        cleanup:
+        release?.countDown()
+        caller?.join(10_000)
+    }
+
+    def 'decoded scoped root commands are stable and retain explicit null'() {
+        given:
+        def commands = [example: null]
+        def input = new ScopedApplication.Yaml(Path.of('example.yaml'), 'test source', commands)
+
+        when:
+        commands.remove('example')
+        commands.put('late', 'value')
+
+        then:
+        input.body() == [example: null]
     }
 
     def 'pending publications and an unavailable source remain visible despite satisfied assignments'() {

@@ -70,7 +70,7 @@ These fast tests have no cluster, Helm or fixed-duration acceptance requirement.
 ## Use the real compiler and test dependencies
 
 The [example build](../../libraries/reference-supplier/build.gradle)
-uses Java 21, Groovy 5.1.3, public KlumAST 4.3.0-rc.1 and Spock 2.4-groovy-5.0.
+uses Java 21, Groovy 5.1.3, public KlumAST 4.3.0-rc.2 and Spock 2.4-groovy-5.0.
 Its native Groovy convention and `com.blackbuild.klum-ast-schema` set up main
 Schema compilation. Set `schelmEngineVersion` and `schelmManifestsVersion`
 to the exact finished publications used by the build. Enable author testing
@@ -78,8 +78,8 @@ explicitly:
 
 ```groovy
 plugins {
-    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1'
-    id 'com.blackbuild.klum-ast-schema' version '4.3.0-rc.1'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.2'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-rc.2'
     id 'io.schelm.supplier' version "${schelmEngineVersion}"
     id 'io.schelm.author-testing' version "${schelmEngineVersion}"
     id 'java-test-fixtures' // only when this library intentionally exports fixtures
@@ -106,7 +106,7 @@ or select an Environment. Set `dslSourceSets = []` for tests without DSL classes
 The optional support artifact supplies its safe YAML parser; it is absent by
 default. Target catalogs and semantic assertions remain authored test code.
 
-Native KlumAST 4.3.0-rc.1 configures main Schema compilation and maps Groovy 5.1
+Native KlumAST 4.3.0-rc.2 configures main Schema compilation and maps Groovy 5.1
 to the published Spock `groovy-5.0` family. The opt-in plugin owns the additional
 fixture compiler roles and per-role defaults. It uses native `skipSpock()` so
 its explicit/inherited test dependency policy remains authoritative, with a
@@ -138,7 +138,7 @@ group `io.schelm`. The [working settings](../../libraries/reference-supplier/set
 show the full filter. `-Dmaven.repo.local` selects the isolated repository.
 
 Without this Gradle convention, select the same dependencies explicitly: Groovy
-5.1.3, KlumAST runtime/annotations 4.3.0-rc.1, `klum-ast:4.3.0-rc.1` only on the compilation
+5.1.3, KlumAST runtime/annotations 4.3.0-rc.2, `klum-ast:4.3.0-rc.2` only on the compilation
 classpath for each DSL-bearing test/fixture source set, Spock
 `2.4-groovy-5.0`, and a matching JUnit Platform launcher on test runtime. Add
 `schelm-test-support` at the Engine version only when its helpers are used, plus the
@@ -179,13 +179,13 @@ interface KafkaTopicProvisioning {
 }
 ```
 
-With KlumAST 4.3.0-rc.1, declare the public static `@Validate` class directly
+With KlumAST 4.3.0-rc.2, declare the public static `@Validate` class directly
 inside the interface. Give it exactly one explicit public constructor that
 takes that interface type. Declare each rule as a public parameterless instance
 method. The getters supply Model values. KlumAST invokes the nested rule on the
 completed Model and runs a declaration once even when several inheritance paths
 reach it. The same lifecycle works when a Schema compiles against the published
-interface JAR. [KlumAST interface validation](https://github.com/klum-dsl/klum-ast/blob/v4.3.0-rc.1/docs/user/Validation.md#validation-classes-in-interfaces)
+interface JAR. [KlumAST interface validation](https://github.com/klum-dsl/klum-ast/blob/v4.3.0-rc.2/docs/user/Validation.md#validation-classes-in-interfaces)
 
 The [`KafkaTopic` Schema](../../modules/api/src/main/groovy/io/schelm/api/Kafka.groovy)
 implements the interface through its Model properties. Its `@DSL` subtypes
@@ -433,7 +433,7 @@ than assuming that the classifier alone brings the correct fixture graph.
 Keep all fixture dependencies outside `bundled`, main runtime, completed Package
 JARs and SBOM membership. The [focused published-fixture gate](../../qualification/qualify-author-testing.py)
 uses independent builds with actual Maven publications, no project substitution,
-and one Java 21/Groovy 5.1.3/KlumAST 4.3.0-rc.1/Spock 2.4-groovy-5.0 lane. It covers
+and one Java 21/Groovy 5.1.3/KlumAST 4.3.0-rc.2/Spock 2.4-groovy-5.0 lane. It covers
 source relocation, configuration-cache replay, original-source and published-resource
 invalidation, missing/conflicting fixture/compiler inputs, actual runtime graphs
 and finished Application/Operator products. It reuses prepared prerequisites;

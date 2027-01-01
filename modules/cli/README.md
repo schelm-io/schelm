@@ -199,6 +199,10 @@ defaults file, so the existing YAML or Groovy Application Model completes
 as usual. The rendered YAML and inspection assessment are identical to the
 same deployment without membership. Scopes may have separate roots, and
 deployments may omit membership. Only the catalogue defines these relationships.
+The text report shows `Application scope  grouping-only · fulfillment → orders`.
+JSON reports the same selection in `scope.application`. Its `defaultsMode` is
+`unscoped`, `grouping-only` or `active`, and `scopeLineage` lists the scope IDs
+from broad to narrow with each checkout-relative `defaultsFile` or `null`.
 
 A scope can declare a checkout-relative file with
 `fulfillment: {defaults: defaults/fulfillment.yaml}`. The file must exist
@@ -229,10 +233,52 @@ With defaults selected, a readable source in another format also returns
 MODEL (5). The [Operations inspection tests](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
 cover a Groovy Model with and without selected defaults.
 
-For well-formed YAML they report the selected sources and return INPUT (4)
-because scoped Application execution is unavailable. See
-“group an Orders deployment and distinguish a referenced file
-from a grouping scope” in the [executable example](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
+#### Fold Application defaults
+
+A selected file containing `{}` is an empty defaults recipe. With multiple
+selected files, ScHelm folds them from broad to narrow for the concrete
+Application Schema. For example, the `fulfillment` scope can select
+`fulfillment.yaml` and its child `orders` can select `orders.yml`:
+
+```yaml
+scopes:
+  fulfillment: {defaults: fulfillment.yaml}
+  orders: {parent: fulfillment, defaults: orders.yml}
+```
+
+In `fulfillment.yaml`, set `records: {label: common}`. In `orders.yml`, set
+`records: {label: team}`. With `version: "1"` in the service YAML, Render and
+Inspect complete the Application with records labeled `team` and version `1`.
+Keep the Application version in the service YAML. See “fold fulfillment and
+Orders defaults before completing the Application” in the [executable example](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy).
+
+The selected Package must supply an Application root and its Schema hierarchy
+compiled with KlumAST 4.3.0-rc.2. The scoped loader reserves each declared data
+LINK's native name and explicit alias in the defaults and service YAML. This
+also covers omitted optional data and LINKs excluded from ordinary Struct
+input. An Application hierarchy using `@Struct.Naming(KEBAB_CASE)` must give
+each declared LINK an explicit `@Struct.Name`. For example,
+`@Struct.Name("deployment-catalog")` reserves both `deployment-catalog` and
+the LINK's native field name. Choose aliases that are distinct from other
+potential root writers. The loader rejects an alias when it cannot rule out a
+collision, including with a profile-derived name. Conflicting profiles, unsupported protocol
+versions and missing LINK associations return MODEL (5) before evaluating
+authored commands. Keys inside `@Struct.RawData` values remain payload. The
+[“grouping-only membership leaves Application completion and assessment unchanged” example](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
+covers an empty recipe followed by rejection of `catalog-source: null` at
+the root of the defaults file.
+
+This reservation check reads the RC.2 generated-only Builder contract. A
+change to the KlumAST dependency requires qualifying that contract again.
+
+#### Editor support for scoped defaults
+
+`schelm schemas` preserves the original complete Model schema for the service
+YAML. For a deployment with selected defaults it reports that Template schemas
+and a partial service view are unavailable. A required field supplied at
+runtime by a defaults recipe may still appear as missing in the editor.
+See “warn about scoped editor limits while preserving original schema export”
+in the [executable schema export example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy).
 
 ### Package pins and stage policy
 

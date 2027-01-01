@@ -11,7 +11,7 @@ groovyDependencies {
 }
 
 // Keep the qualified published Spock variant explicit for this build.
-// KlumAST RC.1 also maps Groovy 5.1 to the supported groovy-5.0 family.
+// KlumAST maps Groovy 5.1 to the supported groovy-5.0 family.
 dependencies { spock libs.spock.core }
 
 java {

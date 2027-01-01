@@ -8,6 +8,7 @@ import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackageResolver.AdmissionAction;
 import io.schelm.distribution.RepositoryAuthentication;
 import io.schelm.runtime.ModelRenderFailure;
+import io.schelm.runtime.ScopedApplication;
 
 import java.io.IOException;
 import java.net.URI;
@@ -17,7 +18,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 
 /** Checked GitOps plan, independent of artifact acquisition and Model completion. */
 record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deployment registration,
@@ -100,31 +100,19 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
 
     List<Path> defaults() { return CheckoutScopes.defaults(lineage); }
 
-    void requireApplicationCompletion() {
-        var admitted = readScopedApplication();
-        if (!admitted.isEmpty())
-            throw new OperationFailure(OperationFailure.Stage.MODEL_SOURCES,
-                    new CheckoutProblem("Application defaults execution is unavailable for deployment "
-                            + registration.id() + ": " + String.join("; ", admitted.stream().map(ScopedYaml::selection).toList())));
-    }
-
-    /** Decoded defaults in lineage order, followed by the service body. Empty selects ordinary completion. */
-    List<ScopedYaml> readScopedApplication() {
+    /** A lineage with no selected defaults uses ordinary YAML or Groovy completion. */
+    ScopedApplication readScopedApplication() {
         var layers = lineage.stream().filter(scope -> scope.defaults() != null).toList();
-        if (layers.isEmpty()) return List.of();
+        if (layers.isEmpty()) return null;
 
-        var admitted = new ArrayList<ScopedYaml>();
+        var admitted = new ArrayList<ScopedApplication.Yaml>();
         for (var scope : layers) admitted.add(readScopedYaml(scope.defaults().toString(), scope.defaultsDeclaration()));
-        admitted.add(readScopedYaml(deployment.getModels().getApplication(),
-                checkout().relativize(descriptor()) + " / models.application"));
-        return List.copyOf(admitted);
+        var service = readScopedYaml(deployment.getModels().getApplication(),
+                checkout().relativize(descriptor()) + " / models.application");
+        return new ScopedApplication(admitted, service);
     }
 
-    record ScopedYaml(Path source, String declaration, Map<?, ?> body) {
-        String selection() { return declaration + " selects " + source; }
-    }
-
-    private ScopedYaml readScopedYaml(String path, String declaration) {
+    private ScopedApplication.Yaml readScopedYaml(String path, String declaration) {
         var file = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
             try {
                 return CheckoutPaths.requireInput(local(path));
@@ -139,7 +127,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                     new CheckoutProblem(selection + ": Scoped Application sources require .yaml or .yml"));
 
         try {
-            return new ScopedYaml(source, declaration, ModelFileLoader.readYaml(file.toPath(), source.toString()));
+            return new ScopedApplication.Yaml(source, declaration, ModelFileLoader.readYaml(file.toPath(), source.toString()));
         } catch (IOException failure) {
             throw new OperationFailure(OperationFailure.Stage.MODEL_SOURCES,
                     new CheckoutProblem(declaration + " cannot read " + source, failure));

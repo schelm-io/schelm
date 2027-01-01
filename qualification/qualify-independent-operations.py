@@ -75,8 +75,8 @@ dependencyResolutionManagement {{
 rootProject.name = '{name}'
 """)
     plugins = """
-    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1'
-    id 'com.blackbuild.klum-ast-schema' version '4.3.0-rc.1'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.2'
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-rc.2'
     id 'maven-publish'
 """
     if product:
@@ -1754,7 +1754,7 @@ rootProject.name = 'finished-preparation-completeness'
     (consumer / "build.gradle").write_text(f"""
 plugins {{
     id 'groovy'
-    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.1'
+    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.2'
 }}
 groovyDependencies {{ groovyVersion = '5.1.3' }}
 java {{ toolchain {{ languageVersion = JavaLanguageVersion.of(21) }} }}

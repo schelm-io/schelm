@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package inspection.application
 
+import com.blackbuild.klum.ast.Builder
 import com.blackbuild.klum.ast.DSL
 import com.blackbuild.klum.ast.Field
 import com.blackbuild.klum.ast.FieldType
+import com.blackbuild.klum.ast.PostCreate
 import com.blackbuild.klum.ast.PostTree
 import com.blackbuild.klum.ast.Required
+import com.blackbuild.klum.ast.Struct
 import com.blackbuild.klum.ast.Validate
 import inspection.contract.Endpoint
 import io.schelm.api.Application
@@ -24,17 +27,32 @@ import static inspection.contract.Observation.record
 
 @DSL
 class Orders extends Application {
+    @Struct.Name("catalog-source")
     @Field(FieldType.LINK) Catalog catalog
+    @Struct.Name("optional-catalog-source")
+    @Field(FieldType.LINK) Catalog optionalCatalog
     String databaseKey
     Records records
 
+    @Builder.Method void observeRecipe(String step) { record('recipe', step) }
+
+    @PostCreate void observeLinks() {
+        if (catalog?.observeRootLinks) record('root links', [catalog.databaseKey, optionalCatalog?.databaseKey])
+    }
     @PostTree void deriveDatabaseKey() { databaseKey = catalog.databaseKey }
     @Validate void observeCompletion() { record('application', this) }
 }
 
 @DSL
+@Struct.Naming(Struct.Naming.Profile.KEBAB_CASE)
+class ProfiledOrders extends Orders {
+    @Field(FieldType.LINK) Catalog unaliasedCatalog
+}
+
+@DSL
 class Catalog {
     @Required String databaseKey
+    boolean observeRootLinks
     @Validate void observeCompletion() { record('data', this) }
 }
 

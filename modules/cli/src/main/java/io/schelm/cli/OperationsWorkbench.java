@@ -60,14 +60,14 @@ final class OperationsWorkbench {
     }
 
     private static ExitStatus inspect(CheckoutSelection selection, OpsFormat format, PrintWriter out) {
-        selection.requireApplicationCompletion();
+        var scoped = selection.readScopedApplication();
         var admission = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, selection::cached);
         var application = admission.application().product();
         var operator = admission.operator().product();
-        var files = GitOpsRenderer.modelFiles(selection, operator.descriptor());
+        var files = GitOpsRenderer.modelFiles(selection, operator.descriptor(), scoped);
         var report = OperationsInspection.inspect(application, operator, files.operations(), files.assignments(),
                 files.application(), selection.checkout(), selection.deployment().getModels().getInputs(),
-                selection.stageName());
+                selection.stageName(), scoped);
         var presentation = new OperationsInspectionReport(selection, admission, files, report);
         return GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT, () -> {
             String content = format == OpsFormat.JSON ? presentation.json() : presentation.text();

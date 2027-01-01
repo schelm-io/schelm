@@ -9,7 +9,7 @@ same version.
 
 ## Author a command
 
-Use Java 21, Groovy 5.1.3 and KlumAST 4.3.0-rc.1. Add the staged
+Use Java 21, Groovy 5.1.3 and KlumAST 4.3.0-rc.2. Add the staged
 `io.schelm:klum-cli:<engine-version>` library, Groovy, and the KlumAST
 compiler to the Groovy compilation classpath. The complete [independent
 Schema build](../../qualification/klum-cli-consumer/schema/build.gradle) and
@@ -135,7 +135,7 @@ and `verify`.
 
 Apply the published `com.blackbuild.annodocimal.groovy-plugin` at version
 `1.0.2` in the Schema producer to enable Groovydoc input. The matched KlumAST
-`4.3.0-rc.1` compiler dependency brings the global AnnoDocimal capture provider
+`4.3.0-rc.2` compiler dependency brings the global AnnoDocimal capture provider
 onto that compilation's classpath. Where the compiler does not supply it,
 add `com.blackbuild.annodocimal:anno-docimal-global-ast:1.0.2` to the Schema
 compile classpath for global capture. The
