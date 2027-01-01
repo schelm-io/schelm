@@ -12,8 +12,10 @@ def expectedReports = files()
 def reportDirectory = layout.buildDirectory.dir('reports/jacoco/engineCoverage')
 def standaloneCoverageFile = providers.gradleProperty('schelmKlumCliCoverageData').map { rootProject.file(it) }
 def pluginCoverageData = providers.gradleProperty('schelmPluginCoverageData')
+def verifyPluginCoverage = providers.gradleProperty('schelmVerifyPluginCoverage').map { it.toBoolean() }.orElse(false)
+def pluginCoverageProbes = ['supplier', 'application', 'render-ide']
 def pluginExecutionFiles = files(pluginCoverageData.map { directory ->
-    ['supplier', 'application', 'render-ide'].collect { new File(directory, "plugin-coverage-${it}.exec") }
+    pluginCoverageProbes.collect { new File(directory, "plugin-coverage-${it}.exec") }
 }.orElse([]))
 
 tasks.register('prepareQualificationCoverageAgent', Sync) {
@@ -58,6 +60,30 @@ subprojects { module ->
 
         def xmlReport = reportDirectory.map { it.file("${module.name}.xml") }
         expectedReports.from(xmlReport)
+        def pluginPublication = module.name == 'schelm-gradle-plugin' && pluginCoverageData.isPresent()
+            ? providers.systemProperty('maven.repo.local').map { repository ->
+                new File(repository, "io/schelm/schelm-gradle-plugin/${module.version}/schelm-gradle-plugin-${module.version}.jar")
+            } : null
+        def verifyProbes = []
+        if (pluginPublication != null && verifyPluginCoverage.get()) {
+            // Verify each transported probe against the publication before merging its data with root tests.
+            verifyProbes = pluginCoverageProbes.collect { probe ->
+                module.tasks.register("verifyPublishedPluginCoverage_${probe}", JacocoCoverageVerification) {
+                    jacocoClasspath = rootProject.configurations.jacocoAnt
+                    classDirectories.from(pluginPublication)
+                    executionData.from(new File(pluginCoverageData.get(), "plugin-coverage-${probe}.exec"))
+                    violationRules {
+                        rule {
+                            limit {
+                                counter = 'INSTRUCTION'
+                                value = 'COVEREDCOUNT'
+                                minimum = 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
         def report = module.tasks.register('engineCoverage', JacocoReport) {
             def production = module.sourceSets.matching { it.name in ['main', 'descriptorSchema'] }
             jacocoClasspath = rootProject.configurations.jacocoAnt
@@ -65,11 +91,10 @@ subprojects { module ->
             classDirectories.from(production.collectMany { it.output.classesDirs.files })
             sourceDirectories.from(production.collectMany { it.allSource.srcDirs })
             executionData.from(executionFiles)
-            if (module.name == 'schelm-gradle-plugin' && pluginCoverageData.isPresent()) {
+            if (pluginPublication != null) {
                 executionData.from(pluginExecutionFiles)
-                def repository = rootProject.file(providers.systemProperty('maven.repo.local').get())
-                classDirectories.setFrom(new File(repository,
-                    "io/schelm/schelm-gradle-plugin/${module.version}/schelm-gradle-plugin-${module.version}.jar"))
+                classDirectories.setFrom(pluginPublication)
+                dependsOn(verifyProbes)
             }
             mustRunAfter(engineTests)
             reports {

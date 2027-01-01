@@ -64,6 +64,11 @@ jobs:
     with:
       sonar: true
       sonar-stack: ${{ needs.sonar-context.outputs.stack }}
+      split-runners: >-
+        ${{ github.repository == 'schelm-io/schelm' &&
+        ((github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository) ||
+         (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
 
   check-without-oidc:
     needs: sonar-context

@@ -2,17 +2,22 @@
 set -euo pipefail
 
 fresh_cache=false
-if [[ "${1:-}" == --fresh-cache ]]; then
+product_stage_only=false
+if [[ "${1:-}" == --product-stage-only ]]; then
+    product_stage_only=true
+    shift
+elif [[ "${1:-}" == --fresh-cache ]]; then
     fresh_cache=true
     shift
 fi
 if [[ $# -ne 3 ]]; then
-    echo "Usage: $0 [--fresh-cache] <new-output-directory> <verified-keycloak-upstream> <manifests-checkout>" >&2
+    echo "Usage: $0 [--fresh-cache|--product-stage-only] <new-output-directory> <verified-keycloak-upstream> <manifests-checkout>" >&2
     exit 2
 fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 upstream="$(cd "$2" && pwd)"
-export SCHELM_MANIFESTS_DIR="$(cd "$3" && pwd)"
+SCHELM_MANIFESTS_DIR="$(cd "$3" && pwd)"
+export SCHELM_MANIFESTS_DIR
 export SCHELM_TARGETS_PYTHON="${SCHELM_TARGETS_PYTHON:-python3}"
 if ! "$SCHELM_TARGETS_PYTHON" -c 'import yaml, jsonschema'; then
     echo 'Use SCHELM_TARGETS_PYTHON with qualification/yaml-validation-requirements.txt installed' >&2
@@ -101,12 +106,15 @@ if [[ "${ORG_GRADLE_PROJECT_schelmCoverage:-}" == true ]]; then
     if {
         ./gradlew --console=plain ${SCHELM_ENGINE_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH"} :prepareQualificationCoverageAgent &&
             test -s "$agent" &&
-            cp "$agent" "$evidence/jacocoagent.jar" &&
-            "$JAVA_HOME/bin/java" "-javaagent:$evidence/jacocoagent.jar=output=none" -version
+            "$JAVA_HOME/bin/java" "-javaagent:$agent=output=none" -version &&
+            cp "$agent" "$evidence/jacocoagent.jar"
     } 2>&1 | tee "$evidence/coverage-agent.log"; then
         coverage_agent="$evidence/jacocoagent.jar"
     else
         echo '::warning::JaCoCo agent unavailable. Finished KlumCLI and published Gradle producer coverage will be incomplete.'
+        if [[ "$product_stage_only" == true ]]; then
+            export ORG_GRADLE_PROJECT_schelmCoverage=false
+        fi
     fi
 fi
 SCHELM_COVERAGE_AGENT="$coverage_agent" SCHELM_KLUM_CLI_COVERAGE_FILE="$evidence/klum-cli-standalone.exec" \
@@ -140,6 +148,11 @@ cli="$root/modules/cli/build/libs/schelm-cli.jar"
     "$evidence/maven-local" "$evidence/cli-distribution" \
     --thin-launcher "$root/modules/cli/build/install/schelm/bin/schelm" \
     2>&1 | tee "$evidence/cli-distribution.log"
+if [[ "$product_stage_only" == true ]]; then
+    "$SCHELM_TARGETS_PYTHON" qualification/report-test-time.py "$evidence/junit-directories.txt" "$SCHELM_MANIFESTS_DIR" \
+        | tee "$evidence/test-time.txt"
+    exit 0
+fi
 "$SCHELM_TARGETS_PYTHON" qualification/qualify-tails.py \
     "$evidence" "$upstream" "$engine_version" "$manifests_version" "$coverage_agent" &
 tails_pid=$!
