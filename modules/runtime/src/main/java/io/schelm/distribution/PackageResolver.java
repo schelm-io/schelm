@@ -164,7 +164,8 @@ public final class PackageResolver {
                         operatorPin.proof(root, partner.product().prepared()));
                 admitted.put(name, new ReleaseMember(pair, operator.target(), operator.profile()));
             } catch (IOException | IllegalArgumentException failure) {
-                String detail = failure instanceof PackageVerificationException verification ? ". " + verification.getMessage() : "";
+                String detail = failure instanceof PackageVerificationException || failure instanceof SelectionMismatch
+                        ? ". " + failure.getMessage() : "";
                 throw new PackageVerificationException("Cannot admit release " + safe(release) + " member " + safe(name)
                         + " (" + selectedLabel(member.application(), "application") + ") with Operator "
                         + safe(operator.target()) + "/" + safe(operator.profile()) + " ("
@@ -659,8 +660,15 @@ public final class PackageResolver {
     private static void selected(Product product, Selection selection, String kind) {
         ProductDescriptor d = product.descriptor();
         if (!kind.equals(d.kind()) || !selection.id().equals(d.id()) || !selection.version().equals(d.version()))
-            throw new PackageVerificationException(kind + "Package expected " + safe(selection.id()) + ":" + safe(selection.version())
-                    + ", found " + safe(d.kind()) + " " + safe(d.id()) + ":" + safe(d.version()));
+            throw new SelectionMismatch(kind, selection, d);
+    }
+
+    /** Callable detail for a mismatched archive; the release boundary can report it with member context. */
+    private static final class SelectionMismatch extends IllegalArgumentException {
+        private SelectionMismatch(String kind, Selection selection, ProductDescriptor descriptor) {
+            super(kind + "Package expected " + safe(selection.id()) + ":" + safe(selection.version())
+                    + ", found " + safe(descriptor.kind()) + " " + safe(descriptor.id()) + ":" + safe(descriptor.version()));
+        }
     }
     private static void validateClasses(List<Product> products) {
         Map<String, Path> classes = new HashMap<>();

@@ -218,6 +218,24 @@ class ReleasePackageJourneySpec extends Specification {
         !Files.exists(groupLock())
     }
 
+    def 'a late wrong intrinsic identity reports the expected and actual Packages for that member'() {
+        given:
+        selection.members.orders.id = 'different-order'
+        writeSelection()
+
+        when:
+        def result = cli('resolve', '--release', 'records', '-e', 'test')
+
+        then:
+        result.code == 6
+        result.out.empty
+        result.err.contains('member orders')
+        result.err.contains("expected different-order:${VERSION}, found application order-service:${VERSION}")
+        !result.err.contains('Verified')
+        !Files.exists(root.resolve('.schelm/resolutions.properties'))
+        !Files.exists(groupLock())
+    }
+
     def 'late sibling #failure preserves the reviewed files and leaves member Models unconsumed'() {
         given:
         assert cli('resolve', '--operations', 'platform', '-e', 'test', '--write-lock').code == 0
