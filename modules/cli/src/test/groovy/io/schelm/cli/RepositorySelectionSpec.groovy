@@ -561,7 +561,7 @@ class RepositorySelectionSpec extends Specification {
 
         then:
         def failure9 = thrown(OperationFailure)
-        failure9.cause.message.contains('Select a stage')
+        failure9.cause.message.contains('Select a stage with -s/--stage: [test, staging]')
 
         expect:
         select(stage: 'staging').lockMode() == LockMode.REQUIRED

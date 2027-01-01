@@ -99,7 +99,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         def reviewed = treeDigests(new File(checkout, '.schelm'))
         peer.requests.clear()
         peer.close()
-        def rendered = invoke('render', ['-e', 'test'])
+        def rendered = invoke('render', ['-s', 'test'])
         def schemas = invoke('schemas', [])
 
         then:
@@ -112,7 +112,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
 
         when:
         removeApplicationArchive()
-        def missingRender = invoke('render', ['-e', 'test'])
+        def missingRender = invoke('render', ['-s', 'test'])
         def missingSchemas = invoke('schemas', [])
 
         then:
@@ -285,7 +285,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         when:
         def resolved = invoke('resolve', flags)
         peer.close()
-        def render = invoke('render', ['-e', 'test'])
+        def render = invoke('render', ['-s', 'test'])
         def schemas = invoke('schemas', [])
 
         then:
@@ -668,7 +668,7 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         List<String> trust = trusted ? ['-Djavax.net.ssl.trustStore=' + material.trustStore(), '-Djavax.net.ssl.trustStorePassword=fixture-password'] : []
         def arguments = JourneyJava.command() + trust + vmOptions + ['-jar', System.getProperty('schelm.cli.jar'), command] +
                 (includeCheckout ? [checkout.absolutePath] : []) +
-                (command in ['resolve', 'schemas'] ? ['-e', 'test'] : []) + flags
+                (command in ['resolve', 'schemas'] ? ['-s', 'test'] : []) + flags
         File out = new File(directory, UUID.randomUUID().toString() + '.stdout'), err = new File(directory, UUID.randomUUID().toString() + '.stderr')
         ProcessBuilder builder = new ProcessBuilder(arguments.collect { it.toString() }).redirectOutput(out).redirectError(err)
         builder.environment().remove('SCHELM_VERBOSITY')

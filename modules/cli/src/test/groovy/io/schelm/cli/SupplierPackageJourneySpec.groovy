@@ -41,7 +41,7 @@ class SupplierPackageJourneySpec extends Specification {
     Path seedSyncOutput(Path checkout) {
         Path output = checkout.resolve('output')
         completeSyncOutput.prepare(output.resolve('application.yaml')) {
-            def first = invoke(checkout, 'render', ['--environment', 'test', '--output', output.toString()])
+            def first = invoke(checkout, 'render', ['--stage', 'test', '--output', output.toString()])
             assert first.status == 0 : first.err
             assert first.out.empty
         }
@@ -75,7 +75,7 @@ class SupplierPackageJourneySpec extends Specification {
         ['sync-service', 'api-service'].every { application ->
             Path checkout = checkout(application)
             resolve(checkout)
-            def rendered = invoke(checkout, 'render', ['--environment', 'test'])
+            def rendered = invoke(checkout, 'render', ['--stage', 'test'])
             assert rendered.status == 0 : rendered.err
             String expected = getClass().getResource("/supplier-output/${application}.yaml").getText('UTF-8')
             assert rendered.out == expected
@@ -121,7 +121,7 @@ class SupplierPackageJourneySpec extends Specification {
                 assert !descriptor.jars.any { it.contains('/runtime-') }
             }
             Path output = checkout.resolve('output')
-            def directory = invoke(checkout, 'render', ['--environment', 'test', '--output', output.toString()])
+            def directory = invoke(checkout, 'render', ['--stage', 'test', '--output', output.toString()])
             assert directory.status == 0 : directory.err
             String bundle = application == 'api-service' ? 'manifests/resources.yml' : 'application.yaml'
             assert Files.readString(output.resolve(bundle)) == rendered.out
@@ -139,7 +139,7 @@ class SupplierPackageJourneySpec extends Specification {
 new File(System.getProperty('user.dir'), 'config-hash').text = config.configHash
 ''')
         Path hash = temporary.resolve('config-hash')
-        def yaml = invoke(checkout, 'render', ['--environment', 'test'])
+        def yaml = invoke(checkout, 'render', ['--stage', 'test'])
         assert yaml.status == 0 : yaml.err
         String originalHash = Files.readString(hash)
         assert originalHash ==~ /[0-9a-f]{64}/
@@ -156,7 +156,7 @@ scopes:
 '''
         Files.writeString(catalog, grouped)
         Files.delete(hash)
-        def groupedYaml = invoke(checkout, 'render', ['--environment', 'test'])
+        def groupedYaml = invoke(checkout, 'render', ['--stage', 'test'])
         assert groupedYaml.status == 0 : groupedYaml.err
         assert groupedYaml.out == yaml.out
         assert Files.readString(hash) == originalHash
@@ -183,7 +183,7 @@ scopes:
 
         when:
         Files.delete(hash)
-        def groovy = invoke(checkout, 'render', ['--environment', 'test'])
+        def groovy = invoke(checkout, 'render', ['--stage', 'test'])
 
         then:
         groovy.status == 0
@@ -193,7 +193,7 @@ scopes:
         when:
         Files.writeString(catalog, grouped)
         Files.delete(hash)
-        def groupedGroovy = invoke(checkout, 'render', ['--environment', 'test'])
+        def groupedGroovy = invoke(checkout, 'render', ['--stage', 'test'])
 
         then:
         groupedGroovy.status == 0
@@ -216,7 +216,7 @@ scopes:
         Files.writeString(entry, replacement)
 
         when:
-        def result = invoke(checkout, 'render', ['--environment', 'test', '--stacktrace'])
+        def result = invoke(checkout, 'render', ['--stage', 'test', '--stacktrace'])
 
         then:
         result.status == status
@@ -264,7 +264,7 @@ scopes:
         expected.find { it.kind == 'KafkaTopic' }.metadata.annotations['example.io/topic-renderer'] = 'checkout'
 
         when:
-        def result = invoke(checkout, 'render', ['--environment', 'test'])
+        def result = invoke(checkout, 'render', ['--stage', 'test'])
 
         then:
         assert result.status == 0 : result.err
@@ -284,7 +284,7 @@ scopes:
         Files.writeString(environment, yaml(platform))
 
         when:
-        def result = invoke(checkout, 'render', ['--environment', 'test', '--stacktrace'])
+        def result = invoke(checkout, 'render', ['--stage', 'test', '--stacktrace'])
 
         then:
         result.status == 5
@@ -318,7 +318,7 @@ scopes:
 ''')
 
         when:
-        def result = invoke(checkout, 'render', ['--environment', 'test', '--output', output.toString()])
+        def result = invoke(checkout, 'render', ['--stage', 'test', '--output', output.toString()])
 
         then:
         result.status == 9
@@ -339,7 +339,7 @@ scopes:
         Files.writeString(input, yaml(values))
 
         when:
-        def result = invoke(checkout, 'render', ['--environment', 'test', '--output', output.toString()])
+        def result = invoke(checkout, 'render', ['--stage', 'test', '--output', output.toString()])
 
         then:
         result.status == 5
@@ -376,7 +376,7 @@ render(ConfigMap) {
         }
         resolve(checkout)
         Path marker = temporary.resolve('supplier-marker')
-        def valid = invoke(checkout, 'render', ['--environment', 'test'])
+        def valid = invoke(checkout, 'render', ['--stage', 'test'])
         assert valid.status == 0 : valid.err
         assert Files.readString(marker) == 'ran'
         Files.delete(marker)
@@ -399,7 +399,7 @@ render(ConfigMap) {
         Files.writeString(model, yaml(input))
 
         when:
-        def rejected = invoke(checkout, 'render', ['--environment', 'test'])
+        def rejected = invoke(checkout, 'render', ['--stage', 'test'])
 
         then:
         rejected.status == 5
@@ -462,7 +462,7 @@ render(ConfigMap) {
         Files.writeString(checkout.resolve('models/application.yaml'), Files.readString(checkout.resolve('models/application.yaml')) + model)
 
         when:
-        def result = invoke(checkout, 'render', ['--environment', 'test', '--output', output.toString()])
+        def result = invoke(checkout, 'render', ['--stage', 'test', '--output', output.toString()])
 
         then:
         result.status == status

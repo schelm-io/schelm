@@ -174,10 +174,10 @@ def fixtures = tasks.register('prepareGitOpsFixtures', Sync) {
                 }.result.get().assertNormalExitValue()
             }
             stages.each { stage ->
-                execute(['resolve', '--checkout', checkout.absolutePath, '--operations', 'default', '-e', stage, '--write-lock'])
-                execute(['resolve', checkout.absolutePath, '-e', stage, '--write-lock'])
+                execute(['resolve', '--checkout', checkout.absolutePath, '--operations', 'default', '-s', stage, '--write-lock'])
+                execute(['resolve', checkout.absolutePath, '-s', stage, '--write-lock'])
             }
-            execute(['schemas', checkout.absolutePath, '-e', 'test'])
+            execute(['schemas', checkout.absolutePath, '-s', 'test'])
         }
     }
 }

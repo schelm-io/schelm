@@ -96,8 +96,8 @@ absolute checkout path and keep generated output separate from authored input.
 
 ```bash
 schelm_gitops=/absolute/path/to/adopter/gitops
-java -jar "$schelm_cli" resolve "$schelm_gitops" -e test
-java -jar "$schelm_cli" render "$schelm_gitops" -e test -o "$schelm_gitops/rendered"
+java -jar "$schelm_cli" resolve "$schelm_gitops" -s test
+java -jar "$schelm_cli" render "$schelm_gitops" -s test -o "$schelm_gitops/rendered"
 ```
 
 Test resolves exact versions using local cache evidence by default.
@@ -123,7 +123,7 @@ After resolving the selected Packages, export the selected packaged authoring
 resources into `schemas/test/deployments/<id>/`:
 
 ```bash
-java -jar "$schelm_cli" schemas "$schelm_gitops" -e test
+java -jar "$schelm_cli" schemas "$schelm_gitops" -s test
 ```
 
 Schema export uses the verified local cache. To adopt a newer Package, update

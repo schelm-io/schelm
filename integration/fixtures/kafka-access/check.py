@@ -71,7 +71,7 @@ try:
         validator.validate(invalid)  # runtime-authoritative relationship, not a schema assertion
         application.write_text(yaml.safe_dump(invalid))
         result = subprocess.run([str(Path(os.environ['JAVA_HOME']) / 'bin/java'), '-jar', sys.argv[2],
-                                 'render', str(output / 'checkout'), '--environment', 'test'],
+                                 'render', str(output / 'checkout'), '--stage', 'test'],
                                 capture_output=True, text=True, timeout=45)
         assert result.returncode == 5 and result.stdout == '', (name, result.returncode, result.stdout, result.stderr)
         assert 'Cannot complete APPLICATION_MODEL' in result.stderr, (name, result.stderr)
@@ -110,7 +110,7 @@ try:
             application.write_text(yaml.safe_dump(shared_model))
             environment_path.write_text(yaml.safe_dump(selected))
             result = subprocess.run([str(Path(os.environ['JAVA_HOME']) / 'bin/java'), '-jar', sys.argv[2],
-                                     'render', str(output / 'checkout'), '--environment', 'test'],
+                                     'render', str(output / 'checkout'), '--stage', 'test'],
                                     capture_output=True, text=True, timeout=45)
             assert result.returncode == 0, (mode, name, result.stderr)
             wanted = copy.deepcopy(expected['test'])

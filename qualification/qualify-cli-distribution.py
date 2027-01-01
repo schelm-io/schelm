@@ -228,12 +228,12 @@ def qualify_yaml_databases(run, work, repository):
     (inventory / "prod.database.yaml").write_text(yaml.safe_dump(dict(main, host="pg-main.prod.internal")))
     (inventory / "dedicated.database.yaml").write_text(yaml.safe_dump(
         {"keys": ["production.dedicated"], "host": "pg-dedicated.prod.internal", "port": 6432}))
-    run("database-resolve", "resolve", relative, "-e", "test")
+    run("database-resolve", "resolve", relative, "-s", "test")
     index = checkout / ".schelm/resolutions.properties"
     evidence = index.read_bytes()
-    run("database-prod-operator", "resolve", "--checkout", relative, "--operations", "default", "-e", "prod", "--write-lock")
-    run("database-prod-application", "resolve", relative, "-e", "prod", "--write-lock")
-    run("database-schemas", "schemas", relative, "-e", "test")
+    run("database-prod-operator", "resolve", "--checkout", relative, "--operations", "default", "-s", "prod", "--write-lock")
+    run("database-prod-application", "resolve", relative, "-s", "prod", "--write-lock")
+    run("database-schemas", "schemas", relative, "-s", "test")
     schemas = checkout / "schemas/test/deployments/acme-order"
     associations = yaml.safe_load((schemas / "associations.yaml").read_text())["files"]
     resource = "io.schelm.ops.ReferencePostgres.schema.json"
@@ -246,9 +246,9 @@ def qualify_yaml_databases(run, work, repository):
         assert fragment["type"] == "io.schelm.ops.ReferencePostgres" and fragment["schemas"] == [resource]
         with zipfile.ZipFile(BytesIO(archive.read(fragment["jar"]))) as implementation:
             assert (schemas / resource).read_bytes() == implementation.read(f"META-INF/schelm/json-schema/{resource}")
-    run("database-validate", "ops", "validate", relative, "-e", "test")
+    run("database-validate", "ops", "validate", relative, "-s", "test")
     def render_endpoint(label, stage):
-        result = run(label, "render", relative, "-e", stage)
+        result = run(label, "render", relative, "-s", stage)
         config, = [item for item in yaml.safe_load_all(result.stdout) if item["kind"] == "ConfigMap"]
         return yaml.safe_load(config["data"]["application.yaml"])["order"]["database"]
 
@@ -272,13 +272,13 @@ def qualify_yaml_databases(run, work, repository):
     published = work / "published-database"
     neighbor = work / "database-neighbor.yaml"
     neighbor.write_text("neighbor: preserved\n")
-    run("database-publish", "render", relative, "-e", "test", "-o", published)
+    run("database-publish", "render", relative, "-s", "test", "-o", published)
     previous = {path.relative_to(published): path.read_bytes() for path in published.rglob("*") if path.is_file()}
     audit_file = inventory / "audit.database.yaml"
     audit_bytes = audit_file.read_bytes()
     audit_file.write_text(yaml.safe_dump({"keys": ["another.audit"], "host": "pg-audit.internal", "port": 5432}))
     try:
-        rejected = run("database-mandatory-audit", "render", relative, "-e", "test", "-o", published, status=5)
+        rejected = run("database-mandatory-audit", "render", relative, "-s", "test", "-o", published, status=5)
         assert b"APP_OP_PREPARATION" in rejected.stderr and b"auditDatabase" in rejected.stderr
         assert not rejected.stdout
         assert {path.relative_to(published): path.read_bytes() for path in published.rglob("*") if path.is_file()} == previous
@@ -592,7 +592,7 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
         target.write_text(document if isinstance(document, str) else yaml.safe_dump(document))
 
     def invoke(label, *args, stage="test", status=0, options=None, root=checkout, command=None):
-        return run(f"records-{label}", *args, "--checkout", root, "-e", stage,
+        return run(f"records-{label}", *args, "--checkout", root, "-s", stage,
                    status=status, options=options, command=command)
 
     def model(workload):
@@ -629,6 +629,7 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
 
     help_text = b" ".join(run("records-schemas-help", "schemas", "--help").stdout.split())
     assert b"Run resolve --release first" in help_text and b"choose that member with --deployment" in help_text
+    assert b"-s, --stage=<stage>" in help_text
     assert not invoke("cold-schemas", "schemas", "--deployment", api_member, status=6).stdout
     with https_repository(checkout, java_home, store) as (scope, truststore):
         write(release_file, dict(selection, members=members | {
@@ -814,6 +815,8 @@ def qualify(archive, jar, repository, output, thin_launcher=None):
 
     help_result = run("help", "--help")
     assert b"Usage: schelm" in help_result.stdout and not help_result.stderr
+    render_help = run("render-stage-help", "render", "--help").stdout
+    assert b"-s, --stage=<stage>" in render_help and b"-st, --stacktrace" in render_help
     version_result = run("version", "--version")
     assert version.encode() in version_result.stdout and not version_result.stderr
     assert not run("usage", "--unknown", status=2).stdout
@@ -833,13 +836,13 @@ def qualify(archive, jar, repository, output, thin_launcher=None):
     relative = "-répo 'one' $data"
     checkout = work / relative
     packages, schema_name, application_schema = prepare_checkout(checkout, repository)
-    render = ("render", "-e", "test", "--", relative)
+    render = ("render", "-s", "test", "--", relative)
     assert not run("cold-render", *render, status=6).stdout
     config = checkout / "schelm.yaml"
     application = next((checkout / "packages").glob("order-package-*.zip"))
     with https_repository(work, java_home, application) as (scope, truststore):
         config.write_text(config.read_text().replace(f"packages/{application.name}", scope + application.name))
-        resolved = run("cold-resolve", "resolve", "-e", "test", "--repository-auth-scope", scope,
+        resolved = run("cold-resolve", "resolve", "-s", "test", "--repository-auth-scope", scope,
                        "--repository-username-env", "ARCHIVE_USER", "--repository-password-env", "ARCHIVE_PASSWORD",
                        "--", relative, options={
                            "ARCHIVE_USER": "archive-fixture",
@@ -868,7 +871,7 @@ def qualify(archive, jar, repository, output, thin_launcher=None):
                             capture_output=True, timeout=60, check=True)
     assert direct.stdout == result.stdout
     target = "rendered Ü 'output'"
-    assert not run("directory-render", "render", "-e", "test", "-o", target, "--", relative).stdout
+    assert not run("directory-render", "render", "-s", "test", "-o", target, "--", relative).stdout
     destination = work / target
     published = {p.relative_to(destination): p.read_bytes() for p in destination.rglob("*") if p.is_file()}
     assert any(path.suffix == ".yaml" for path in published)
@@ -879,7 +882,7 @@ def qualify(archive, jar, repository, output, thin_launcher=None):
     invalid_model["messaging"] = {"resultTopic": {"pattern": "PREFIX"}}
     try:
         application_model.write_text(yaml.safe_dump(invalid_model))
-        invalid = run("invalid-topic-provisioning", "render", "-e", "test", "-o", target, "--", relative, status=5)
+        invalid = run("invalid-topic-provisioning", "render", "-s", "test", "-o", target, "--", relative, status=5)
         assert not invalid.stdout
         assert b"Cannot complete APPLICATION_MODEL" in invalid.stderr
         assert b"resultTopic" in invalid.stderr and b"ERROR: validation finding" in invalid.stderr
@@ -887,7 +890,7 @@ def qualify(archive, jar, repository, output, thin_launcher=None):
     finally:
         application_model.write_bytes(original_model)
 
-    assert not run("offline-schemas", "schemas", "-e", "test", "--", relative).stdout
+    assert not run("offline-schemas", "schemas", "-s", "test", "--", relative).stdout
     assert (checkout / "schemas/test/deployments/acme-order" / schema_name).read_bytes() == application_schema
     assert index.read_bytes() == evidence and not (checkout / "locks").exists()
     assert not run("cooperative-cancellation", *render, status=12,

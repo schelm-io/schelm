@@ -47,7 +47,7 @@ class LocalPackageResolutionSpec extends Specification {
         new File(output, 'old').text = 'complete old output'
 
         when:
-        def result = invoke(checkout, 'render', ['-e', 'test', '-o', output.absolutePath])
+        def result = invoke(checkout, 'render', ['-s', 'test', '-o', output.absolutePath])
 
         then:
         result.exit == 11
@@ -79,7 +79,7 @@ class LocalPackageResolutionSpec extends Specification {
 
         when:
         def result = role == 'Package' ? invoke(checkout, 'resolve')
-                : invoke(checkout, 'render', ['-e', 'test', '-o', output.absolutePath])
+                : invoke(checkout, 'render', ['-s', 'test', '-o', output.absolutePath])
 
         then:
         result.exit == 4
@@ -106,7 +106,7 @@ class LocalPackageResolutionSpec extends Specification {
         new File(output, 'old').text = 'complete old output'
 
         when:
-        def result = invoke(checkout, 'render', ['-e', 'test', '-o', output.absolutePath])
+        def result = invoke(checkout, 'render', ['-s', 'test', '-o', output.absolutePath])
 
         then:
         result.exit == 4
@@ -128,7 +128,7 @@ class LocalPackageResolutionSpec extends Specification {
         new File(output, 'old').text = 'complete old output'
 
         when:
-        def result = invoke(checkout, 'render', ['-e', 'test', '-o', output.absolutePath] + flags)
+        def result = invoke(checkout, 'render', ['-s', 'test', '-o', output.absolutePath] + flags)
 
         then:
         result.exit == 5
@@ -156,7 +156,7 @@ class LocalPackageResolutionSpec extends Specification {
         byte[] original = source.bytes
         String expected = sha256(original)
         File output = new File(directory, 'rendered')
-        def rendered = invoke(checkout, 'render', ['-e', 'test', '-o', output.absolutePath])
+        def rendered = invoke(checkout, 'render', ['-s', 'test', '-o', output.absolutePath])
         assert rendered.exit == 0 : rendered.stderr
         byte[] previousOutput = new File(output, 'application.yaml').bytes
         assert invoke(checkout, 'resolve').exit == 0
@@ -181,7 +181,7 @@ class LocalPackageResolutionSpec extends Specification {
         !conflict.stderr.contains('REPLACEMENT_SCRIPT_EXECUTED')
 
         when:
-        def replay = invoke(checkout, 'render', ['-e', 'test'])
+        def replay = invoke(checkout, 'render', ['-s', 'test'])
         def schemas = invoke(checkout, 'schemas')
 
         then:
@@ -199,7 +199,7 @@ class LocalPackageResolutionSpec extends Specification {
         String originalModel = model.text
         model.text += "\nprintln 'MODEL_MUST_NOT_EXECUTE'\n"
         def coldResolve = invoke(checkout, 'resolve')
-        def coldRender = invoke(checkout, 'render', ['-e', 'test', '-o', output.absolutePath])
+        def coldRender = invoke(checkout, 'render', ['-s', 'test', '-o', output.absolutePath])
 
         then:
         digestFailure(coldResolve, role, expected, actual, '[RESOLUTION]')
@@ -218,7 +218,7 @@ class LocalPackageResolutionSpec extends Specification {
         // Restore the original reviewed source, then recover the selected cache.
         source.bytes = original
         def recovered = invoke(checkout, 'resolve')
-        def selected = invoke(checkout, 'render', ['-e', 'test'])
+        def selected = invoke(checkout, 'render', ['-s', 'test'])
 
         then:
         recovered.exit == 0
@@ -229,7 +229,7 @@ class LocalPackageResolutionSpec extends Specification {
         when:
         assert source.delete()
         def unavailable = invoke(checkout, 'resolve')
-        def offline = invoke(checkout, 'render', ['-e', 'test'])
+        def offline = invoke(checkout, 'render', ['-s', 'test'])
         def offlineSchemas = invoke(checkout, 'schemas')
 
         then:
@@ -263,7 +263,7 @@ class LocalPackageResolutionSpec extends Specification {
         target.text = 'tampered bytes'
 
         when:
-        def rejected = invoke(checkout, 'render', ['-e', 'test', '-o', output.absolutePath])
+        def rejected = invoke(checkout, 'render', ['-s', 'test', '-o', output.absolutePath])
         def resolved = invoke(checkout, 'resolve')
 
         then:
@@ -350,7 +350,7 @@ println 'REPLACEMENT_SCRIPT_EXECUTED'""").getBytes('UTF-8')
         File stdout = new File(checkout.parentFile, UUID.randomUUID().toString() + '.out')
         File stderr = new File(checkout.parentFile, UUID.randomUUID().toString() + '.err')
         Process process = new ProcessBuilder(JourneyJava.command() + ['-jar', System.getProperty('schelm.cli.jar'),
-            verb] + (options.contains('--operations') ? ['--checkout', checkout.absolutePath] : [checkout.absolutePath]) + (verb in ['resolve', 'schemas'] ? ['-e', 'test'] : []) + options).directory(checkout.parentFile).redirectOutput(stdout).redirectError(stderr).start()
+            verb] + (options.contains('--operations') ? ['--checkout', checkout.absolutePath] : [checkout.absolutePath]) + (verb in ['resolve', 'schemas'] ? ['-s', 'test'] : []) + options).directory(checkout.parentFile).redirectOutput(stdout).redirectError(stderr).start()
         try {
             assert process.waitFor(45, TimeUnit.SECONDS): 'CLI did not exit'
             [exit: process.exitValue(), stdout: stdout.getText('UTF-8'), stderr: stderr.getText('UTF-8')]

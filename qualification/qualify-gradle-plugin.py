@@ -331,7 +331,7 @@ def shared_order_controls(gradle, run, java, cli, checkout, repository, operator
                 assert zipfile.read('render/' + path) == original.read('META-INF/schelm/supplier/' + path)
             assert zipfile.read('lib/' + jar.name) == jar.read_bytes()
     run('shared-order-resolve', [java, '-jar', cli, 'resolve', gitops])
-    rendered = run('shared-order-render', [java, '-jar', cli, 'render', gitops, '--environment', 'test'])
+    rendered = run('shared-order-render', [java, '-jar', cli, 'render', gitops, '--stage', 'test'])
     documents = list(yaml.safe_load_all(rendered))
     assert [doc['metadata']['name'] for doc in documents] == ['beta', 'alpha']
     assert all(doc['kind'] == 'ConfigMap' and doc['data'] == {'message': 'supplier/private-leaf/example'} for doc in documents)
@@ -385,7 +385,7 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
         'example-application-package-', 'example-inherited-package-')
     (gitops / 'schelm.yaml').write_text(definition)
     run('inherited-target-resolve', [java, '-jar', cli, 'resolve', gitops])
-    rendered = run('inherited-target-render', [java, '-jar', cli, 'render', gitops, '--environment', 'test'])
+    rendered = run('inherited-target-render', [java, '-jar', cli, 'render', gitops, '--stage', 'test'])
     document, config = yaml.safe_load_all(rendered)
     assert document['apiVersion'] == 'apps/v1' and document['kind'] == 'Deployment'
     assert document['metadata']['name'] == 'inventory'
@@ -433,7 +433,7 @@ def inherited_target_control(gradle, run, java, cli, checkout, repository, opera
             Draft4Validator({'$ref': '#' + selection['pointer'],
                              'definitions': json.loads(original)['definitions']}).validate(item)
     publication = output / 'inherited-target-rendered'
-    render_to_directory = [java, '-jar', cli, 'render', gitops, '--environment', 'test', '--output', publication]
+    render_to_directory = [java, '-jar', cli, 'render', gitops, '--stage', 'test', '--output', publication]
     run('inherited-target-publish', render_to_directory)
     bundle = publication / 'application.yaml'
     previous = bundle.read_bytes()
@@ -626,7 +626,7 @@ assert topic.metadata.class.is(ObjectMeta)
     (gitops / 'schelm.yaml').write_text(definition)
     publication = output / 'local-target-libraries-rendered'
     run('local-target-libraries-resolve', [java, '-jar', cli, 'resolve', gitops])
-    render = [java, '-jar', cli, 'render', gitops, '--environment', 'test', '--output', publication]
+    render = [java, '-jar', cli, 'render', gitops, '--stage', 'test', '--output', publication]
     run('local-target-libraries-render', render)
     previous = {p.relative_to(publication): p.read_bytes() for p in publication.rglob('*') if p.is_file()}
     documents = list(yaml.safe_load_all(previous[Path('application.yaml')]))
@@ -913,7 +913,7 @@ public final class Contract {
     shutil.copy2(product, gitops / 'packages' / product.name)
     shutil.copy2(operator, gitops / 'packages' / operator.name)
     run('cli-resolve', [java, '-jar', cli, 'resolve', gitops])
-    rendered = run('cli-render', [java, '-jar', cli, 'render', gitops, '--environment', 'test'])
+    rendered = run('cli-render', [java, '-jar', cli, 'render', gitops, '--stage', 'test'])
     resource = yaml.safe_load(rendered)
     assert {k: v for k, v in resource['data'].items() if k != 'application.yaml'} == {
         'image': 'example.invalid/service:42', 'region': 'west',
@@ -953,8 +953,8 @@ public final class Contract {
     (output / 'spring-application.yaml').write_text(spring_text)
     results.append({'check': 'native-raw-data-supplier-package-cli-spring-subtree',
                     'configMapValueIsText': True, 'exactNumbers': True, 'literalKeysAndOrder': True})
-    assert rendered == run('cli-replay', [java, '-jar', cli, 'render', gitops, '--environment', 'test'])
-    run('cli-directory', [java, '-jar', cli, 'render', gitops, '--environment', 'test', '--output', output / 'rendered'])
+    assert rendered == run('cli-replay', [java, '-jar', cli, 'render', gitops, '--stage', 'test'])
+    run('cli-directory', [java, '-jar', cli, 'render', gitops, '--stage', 'test', '--output', output / 'rendered'])
     assert yaml.safe_load((output / 'rendered/application.yaml').read_text()) == resource
     run('cli-schemas', [java, '-jar', cli, 'schemas', gitops])
     exported = gitops / 'schemas/test/deployments/external-gradle-example'
@@ -979,7 +979,7 @@ public final class Contract {
                            ('raw-list', 'version: workload-42\nsettings:\n  image: example.invalid/service:42\n  springConfig: []\n'),
                            ('lifecycle-image', 'version: workload-42\nsettings:\n  springConfig: {}\n')]:
             model_file.write_text(body)
-            rejected = run('cli-' + name, [java, '-jar', cli, 'render', gitops, '--environment', 'test',
+            rejected = run('cli-' + name, [java, '-jar', cli, 'render', gitops, '--stage', 'test',
                                           '--output', output / 'rendered'], expected='Cannot complete APPLICATION_MODEL', expected_code=5)
             diagnostic = (output / ('cli-' + name + '.stderr')).read_text()
             assert rejected == '' and diagnostic
@@ -988,7 +988,7 @@ public final class Contract {
             assert {str(p.relative_to(output / 'rendered')): digest(p) for p in (output / 'rendered').rglob('*') if p.is_file()} == finished
     finally:
         model_file.write_text(original_model)
-    assert rendered == run('cli-raw-controls-restored', [java, '-jar', cli, 'render', gitops, '--environment', 'test'])
+    assert rendered == run('cli-raw-controls-restored', [java, '-jar', cli, 'render', gitops, '--stage', 'test'])
     results.append({'check': 'published-raw-schema-and-cli-rejection', 'schemaPositive': 1, 'schemaNegatives': 3,
                     'payloadAndLifecycleNoPartialOutput': True, 'completeOutputPreserved': True})
     results.append({'check': 'normal-cli-resolve-render-replay-directory-schemas', 'typedOverride': 'west', 'privateSupplierSchemaExported': False})

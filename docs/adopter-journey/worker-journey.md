@@ -47,7 +47,7 @@ files at that export. The checkout descriptor already points to this
 directory.
 
 ```sh
-java -jar "$cli" schemas "$checkout" -e test
+java -jar "$cli" schemas "$checkout" -s test
 for model in "$checkout"/models/*.yaml; do
   sed 's|[.][.]/build/generated/schelm-json-schema/|../schemas/test/deployments/acme-worker/|' "$model" > "$demo/model-with-schema.yaml"
   mv "$demo/model-with-schema.yaml" "$model"
@@ -68,7 +68,7 @@ three-partition Model and prints the failure captured from stderr.
   cp "$model" "$demo/worker-valid.yaml"
   trap 'cp "$demo/worker-valid.yaml" "$model"' 0
   sed 's/^      partitions: 3$/      partitions: -1/' "$demo/worker-valid.yaml" > "$model"
-  if java -jar "$cli" render "$checkout" --environment test \
+  if java -jar "$cli" render "$checkout" --stage test \
       > "$demo/invalid.yaml" 2> "$demo/invalid.log"; then
     echo 'Expected render to reject partitions: -1' >&2
     exit 1
@@ -150,7 +150,7 @@ Model. Selecting a newer Package for Prod calls for
 [reviewing the role's new pin](build-cli.md#use-the-cli-with-finished-packages).
 
 ```sh
-java -jar "$cli" render "$checkout" --environment test --output "$demo/worker-rendered"
+java -jar "$cli" render "$checkout" --stage test --output "$demo/worker-rendered"
 ```
 
 The output directory is generated and replaced on each successful render.

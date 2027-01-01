@@ -112,7 +112,7 @@ def main():
     candidate_selection.write_text(candidate_selection.read_text().replace('1.2.0', '1.2.0-rc.1'))
     command('candidate-operator-pin', 'resolve', '--checkout', candidate_checkout, '--operations', 'default', '--write-lock')
     command('candidate-resolve', 'resolve', candidate_checkout, '--write-lock')
-    candidate_rendered = yaml.safe_load(command('candidate-render', 'render', candidate_checkout, '-e', 'test'))
+    candidate_rendered = yaml.safe_load(command('candidate-render', 'render', candidate_checkout, '-s', 'test'))
     assert candidate_rendered['metadata']['annotations']['schelm.io/package-version'] == '1.2.0-rc.1'
     retained_candidate_selection = candidate_selection.read_bytes()
     retained_candidate_lock = (candidate_checkout / 'locks/test/deployments/external-gradle-example.lock').read_bytes()
@@ -151,7 +151,7 @@ def main():
     operator_pin = operator_lock.read_bytes()
     lock_bytes = lock.read_bytes()
     selection_bytes = selection.read_bytes()
-    rendered = command('promoted-pair-render', 'render', checkout, '-e', 'test')
+    rendered = command('promoted-pair-render', 'render', checkout, '-s', 'test')
     resource = yaml.safe_load(rendered)
     assert resource['metadata']['annotations']['schelm.io/package-version'] == '1.2.0'
     assert {k: v for k, v in resource['data'].items() if k != 'application.yaml'} == {
@@ -159,9 +159,9 @@ def main():
         'message': 'external-producer/supplier/private-leaf', 'label': 'example'}
     assert isinstance(resource['data']['application.yaml'], str)
     assert yaml.safe_load(resource['data']['application.yaml']) == yaml.safe_load(model_original)['settings']['springConfig']
-    assert rendered == command('promoted-pair-replay', 'render', checkout, '-e', 'test')
+    assert rendered == command('promoted-pair-replay', 'render', checkout, '-s', 'test')
     render_directory = checkout / 'rendered'
-    command('promoted-pair-render-to', 'render', checkout, '-e', 'test', '--output', render_directory)
+    command('promoted-pair-render-to', 'render', checkout, '-s', 'test', '--output', render_directory)
     published = {p.relative_to(render_directory): p.read_bytes() for p in render_directory.rglob('*') if p.is_file()}
     assert published
     command('promoted-pair-schemas', 'schemas', checkout)
@@ -180,7 +180,7 @@ def main():
     try:
         # Stale digest with correct selected identity; reject before executing that Model.
         lock.write_text(lock_bytes.decode().replace(digest(app_path), digest(candidate)))
-        command('stale-consumer-pin', 'render', checkout, '-e', 'test', '--output', render_directory, success=False)
+        command('stale-consumer-pin', 'render', checkout, '-s', 'test', '--output', render_directory, success=False)
         assert not marker.exists()
         lock.write_bytes(lock_bytes)
 

@@ -249,8 +249,8 @@ members:
         expect:
         select(Command.RESOLVE, release: 'records').release().stage().name == 'prod'
         select(Command.RENDER, release: 'records').release().stage().name == 'prod'
-        cli('resolve', '--release', 'records', '-e', 'test').err.contains('eligible stages: [prod]')
-        cli('render', '--release', 'records', '-e', 'test').err.contains('eligible stages: [prod]')
+        cli('resolve', '--release', 'records', '-s', 'test').err.contains('eligible stages: [prod]')
+        cli('render', '--release', 'records', '-s', 'test').err.contains('eligible stages: [prod]')
         select(Command.INTRINSIC_OPERATIONS, deployment: 'records-api', stage: 'test').selected().stageName() == 'test'
 
         when:
@@ -258,7 +258,7 @@ members:
 
         then:
         cli('schemas', '--deployment', 'records-api').err.contains('secondary')
-        cli('resolve', '--release', 'records', '-e', 'prod').err.contains('conflicts with activeStage')
+        cli('resolve', '--release', 'records', '-s', 'prod').err.contains('conflicts with activeStage')
 
         when:
         project(OPS, ['test'])

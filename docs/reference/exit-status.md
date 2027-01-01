@@ -151,7 +151,7 @@ according to the caller's own policy:
 
 ```sh
 status=0
-java -jar schelm-cli.jar render ./gitops -e prod -o ./generated || status=$?
+java -jar schelm-cli.jar render ./gitops -s prod -o ./generated || status=$?
 case "$status" in
   0)  echo 'Complete output ready for review' >&2 ;;
   6)  echo 'Inspect Package cache/pins; run resolve and review before rendering' >&2 ;;

@@ -25,22 +25,27 @@ ScHelm builds its Application and Environment models with
 rules, defaults and documentation together. KlumAST supplies the Builders,
 validation and generated JSON Schemas used to author and check concrete Models.
 
-## One Application release, multiple independent operators
+## One Application Package, independent Operations teams
+
+An Application Package can describe a service, a Kubernetes operator
+installation or a resource-only integration such as a set of Strimzi
+resources. Its version identifies the ScHelm integration. The service binary
+or container image has its own lifecycle.
 
 An application team builds once against the Engine API and any shared Fact
 contracts it needs. It can test with representative fixtures and publish
-without an operator's concrete schema or production data. Each operator owns
+without an Operations team's concrete schema or production data. Each team owns
 its Environment Schema, file layout, stage inputs and deployment selections.
 Supplier authors can publish reusable improvements for each Application to
 adopt on its own schedule.
 
 ```mermaid
 flowchart LR
-    S[Supplier release] --> A[One finished Application Package]
-    A --> D1[Operator A deployment and lock]
-    A --> D2[Operator B deployment and lock]
-    O1[Operator A Package and stage inputs] --> D1
-    O2[Operator B Package and stage inputs] --> D2
+    S[Supplier Library] --> A[One finished Application Package]
+    A --> D1[Team A deployment and lock]
+    A --> D2[Team B deployment and lock]
+    O1[Team A Operations Package and stage inputs] --> D1
+    O2[Team B Operations Package and stage inputs] --> D2
 ```
 
 See [Package authoring](docs/adopter-journey/package-authoring.md) for the
@@ -63,7 +68,7 @@ to bind two occurrences of one view to independent Operations YAML.
 - **Operations teams** maintain shared infrastructure facts for each stage
   across applications. A deployment file can focus on the version and
   application-specific overrides while the shared environment supplies the
-  Kafka endpoint or database host. Before promoting a shared Operator update,
+  Kafka endpoint or database host. Before promoting a shared Operations Package update,
   [inspect each affected deployment's declared bindings](docs/adopter-journey/independent-delivery.md#4-upgrade-a-shared-operator)
   to see which Facts it would select and which requirements are missing or
   still uncertain.
@@ -231,20 +236,20 @@ the application before testing the cluster deployment.
 ## How it works
 
 The **Application Package** defines the application's inputs and rendering.
-The **Operator Package** defines the concrete Environment Schema and carries
+The **Operations Package** defines the concrete Environment Schema and carries
 any custom shared Fact contracts the deployment uses. The CLI admits those
 contracts by exact artifact. Production reviews the Application pin for the
-deployment and the Operator pin shared by its Operations context alongside the
-authored Models and assignments. A [local release group](docs/adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release)
-admits all its Application and Operator pairs with one Application-side group
-pin and separately owned Operator-context pins.
+deployment and the Operations Package pin shared by its Operations context
+alongside the authored Models and assignments. A Release Group admits all
+selected Package pairs with one Application-side group pin and separately
+owned Operations context pins.
 
 Records API and Records Store are built and packaged independently. From the
-Records checkout, select and render them together for Test.
+Records checkout, select and render them together for the `test` stage.
 
 ```sh
-schelm resolve --release records -e test
-schelm render --release records -e test
+schelm resolve --release records -s test
+schelm render --release records -s test
 ```
 
 ```text
@@ -294,7 +299,7 @@ and its checks.
 | [modules](modules) | SDK, runtime, CLI, generic target support, YAML backend, Kubernetes renderer and test support |
 | [tooling](tooling) | Package SBOM/promotion and Gradle authoring plugins |
 | [libraries](libraries) | Experimental reference platform Schema and Supplier |
-| [examples](examples) | Autonomous Application, Operator and Model projects |
+| [examples](examples) | Independent Application, Operations and Model projects |
 | [integration](integration) | Independent Java consumers, producers and semantic controls |
 | [qualification](qualification) | Staged publication and executable checks |
 

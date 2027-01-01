@@ -71,16 +71,16 @@ schelmPackage.descriptor.put('inputs', [catalog:[type:'example.app.CheckoutCatal
     source.write_text(json.dumps(dict(label='generated-neutral')))
     run('resolve', [java, '-jar', cli, 'resolve', checkout, '--write-lock'])
     lock = app_pin.read_bytes()
-    rendered = run('render-json', [java, '-jar', cli, 'render', checkout, '-e', 'test'])
+    rendered = run('render-json', [java, '-jar', cli, 'render', checkout, '-s', 'test'])
     assert yaml.safe_load(rendered)['data']['label'] == 'generated-neutral'
     yaml_source = source.with_suffix('.yaml')
     yaml_source.write_text('label: generated-neutral\n')
     descriptor_path.write_text(descriptor_path.read_text().replace('catalog.json', 'catalog.yaml'))
-    assert run('render-yaml', [java, '-jar', cli, 'render', checkout, '-e', 'test']) == rendered
+    assert run('render-yaml', [java, '-jar', cli, 'render', checkout, '-s', 'test']) == rendered
     run('schemas', [java, '-jar', cli, 'schemas', checkout])
     assert (checkout / 'schemas/test/deployments/external-gradle-example/example.app.CheckoutCatalog.schema.json').is_file()
     destination = output / 'rendered'
-    render_command = [java, '-jar', cli, 'render', checkout, '-e', 'test', '-o', destination]
+    render_command = [java, '-jar', cli, 'render', checkout, '-s', 'test', '-o', destination]
     run('directory', render_command)
     previous = (destination / 'application.yaml').read_bytes()
     yaml_source.write_text('label: changed-neutral\n')

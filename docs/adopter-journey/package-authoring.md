@@ -4,9 +4,9 @@
 
 | Owner | First-journey responsibility |
 | --- | --- |
-| Supplier | Reusable semantic Schemas, defaults/constraints, projections and renderer helpers extracted from the common Chart. |
+| Supplier | Publishes a Supplier Library with reusable semantic Schemas, defaults, constraints, projections and renderer helpers. |
 | Application Development | Concrete Application Schema, Supplier composition, application-specific rendering and the completed Application Package. |
-| Operations | Concrete Environment Schema, Operations Models, stage and Fact selections, and applicable reviewed pins. Each stage has one Operator pin per context and one Application pin per deployment when required or deliberately written. |
+| Operations | Concrete Environment Schema, Environment Models, stage and Fact selections, and applicable reviewed pins. Each stage has one Operations Package pin per context and one Application pin per deployment when required or deliberately written. |
 | ScHelm | Verified Package consumption, Model construction/binding and the render/postprocess/check/publication pipeline. |
 
 This separation is about responsibilities, not a requirement for a repository

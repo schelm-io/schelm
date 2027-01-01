@@ -50,7 +50,7 @@ class SchemaExportSpec extends Specification {
     }
 
     Map command(String verb, List<String> extra = []) {
-        invoke([verb, '--checkout', checkout.toString()] + (extra.contains('-e') ? [] : ['-e', 'test']) + extra)
+        invoke([verb, '--checkout', checkout.toString()] + (extra.contains('-s') ? [] : ['-s', 'test']) + extra)
     }
 
     private Path schemaOutput(String id = 'acme-order', String stage = 'test') {
@@ -197,7 +197,7 @@ class SchemaExportSpec extends Specification {
 
         when:
         def scoped = command('schemas')
-        def operations = invoke(['ops', 'schemas', '--checkout', checkout.toString(), '-e', 'test'])
+        def operations = invoke(['ops', 'schemas', '--checkout', checkout.toString(), '-s', 'test'])
 
         then:
         scoped.status == 0
@@ -216,8 +216,8 @@ class SchemaExportSpec extends Specification {
     def 'author and validate Operations with a shared Operator pin and no Application archive'() {
         given:
         prepare()
-        assert command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock']).status == 0
-        assert command('resolve', ['-e', 'prod', '--write-lock']).status == 0
+        assert command('resolve', ['--operations', 'default', '-s', 'prod', '--write-lock']).status == 0
+        assert command('resolve', ['-s', 'prod', '--write-lock']).status == 0
         def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
         Path environment = checkout.resolve(project().stages.prod.environment)
         def original = Files.readAllBytes(environment)
@@ -233,7 +233,7 @@ class SchemaExportSpec extends Specification {
 
         when:
         def beforeValidation = digests(checkout)
-        def validated = invoke(['ops', 'validate', checkout.toString(), '-e', 'prod'])
+        def validated = invoke(['ops', 'validate', checkout.toString(), '-s', 'prod'])
 
         then:
         validated.status == 0
@@ -246,7 +246,7 @@ class SchemaExportSpec extends Specification {
 
         when:
         Files.delete(environment)
-        def template = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
+        def template = invoke(['ops', 'template', checkout.toString(), '-s', 'prod'])
 
         then:
         template.status == 0
@@ -254,7 +254,7 @@ class SchemaExportSpec extends Specification {
         created.contains('OpsEnvironment.builder-body.schema.json')
         new YamlSlurper().parseText(created) == [:]
         when:
-        def collision = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
+        def collision = invoke(['ops', 'template', checkout.toString(), '-s', 'prod'])
 
         then:
         collision.status == 3
@@ -262,11 +262,11 @@ class SchemaExportSpec extends Specification {
 
         when:
         Files.write(environment, original)
-        def exported = invoke(['ops', 'schemas', checkout.toString(), '-e', 'prod'])
+        def exported = invoke(['ops', 'schemas', checkout.toString(), '-s', 'prod'])
         def output = opsOutput()
         def beforeEditors = digests(checkout)
-        def vscode = invoke(['ops', 'ide', checkout.toString(), '-e', 'prod', '--editor', 'vscode'])
-        def ideaMapping = invoke(['ops', 'ide', checkout.toString(), '-e', 'prod', '--editor', 'intellij'])
+        def vscode = invoke(['ops', 'ide', checkout.toString(), '-s', 'prod', '--editor', 'vscode'])
+        def ideaMapping = invoke(['ops', 'ide', checkout.toString(), '-s', 'prod', '--editor', 'intellij'])
 
         then:
         exported.status == 0
@@ -302,7 +302,7 @@ class SchemaExportSpec extends Specification {
             deployments: [:], operationsProjects: [default: [project: 'ops.schelm.yaml']],
             stages: [prod: [production: true]]
         ])
-        def context = ['--checkout', checkout.toString(), '--operations', 'default', '-e', 'prod']
+        def context = ['--checkout', checkout.toString(), '--operations', 'default', '-s', 'prod']
         def pin = checkout.resolve('locks/prod/operations/default.lock')
 
         when:
@@ -377,12 +377,12 @@ class SchemaExportSpec extends Specification {
             product[owner] = zip(entries)
         }
         Files.write(archive, zip(product))
-        assert command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock']).status == 0
+        assert command('resolve', ['--operations', 'default', '-s', 'prod', '--write-lock']).status == 0
         Files.delete(checkout.resolve(project().stages.prod.environment))
         def before = digests(checkout)
 
         when:
-        def result = invoke(['ops', 'template', checkout.toString(), '-e', 'prod'])
+        def result = invoke(['ops', 'template', checkout.toString(), '-s', 'prod'])
 
         then:
         result.status == 6
@@ -442,7 +442,7 @@ class SchemaExportSpec extends Specification {
         when:
         def test = command('resolve')
         def staging = command('schemas')
-        def required = command('resolve', ['-e', 'prod'])
+        def required = command('resolve', ['-s', 'prod'])
 
         then:
         [test.status, staging.status, required.status] == [0, 0, 6]
@@ -452,11 +452,11 @@ class SchemaExportSpec extends Specification {
         !Files.exists(checkout.resolve('locks'))
 
         when:
-        def operator = command('resolve', ['--operations', 'default', '-e', 'prod', '--write-lock'])
+        def operator = command('resolve', ['--operations', 'default', '-s', 'prod', '--write-lock'])
         def pin = checkout.resolve('locks/prod/operations/default.lock')
         byte[] reviewed = Files.readAllBytes(pin)
-        def application = command('resolve', ['-e', 'prod', '--write-lock'])
-        def replay = command('schemas', ['-e', 'prod'])
+        def application = command('resolve', ['-s', 'prod', '--write-lock'])
+        def replay = command('schemas', ['-s', 'prod'])
 
         then:
         [operator.status, application.status, replay.status] == [0, 0, 0]
@@ -696,7 +696,7 @@ class SchemaExportSpec extends Specification {
         def before = digests(checkout)
 
         when:
-        def result = command('render', selection + ['-e', 'test'])
+        def result = command('render', selection + ['-s', 'test'])
 
         then:
         result.status == 3
@@ -710,7 +710,7 @@ class SchemaExportSpec extends Specification {
         prepare()
         deploymentDescriptor('orders')
         def selection = ['--deployment', 'orders']
-        def stage = selection + ['-e', 'test']
+        def stage = selection + ['-s', 'test']
         String output = checkout.resolve('deployments/orders/rendered').toString()
         assert command('resolve', selection).status == 0
         assert command('render', stage + ['-o', output]).status == 0

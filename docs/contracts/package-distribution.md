@@ -338,8 +338,8 @@ descriptor; it does not change pins or Package trust. A literal SNAPSHOT name wo
 ## Stage-aware archive admission
 
 ```sh
-schelm resolve /path/to/gitops -e test
-schelm render /path/to/gitops -e test -o /path/to/rendered
+schelm resolve /path/to/gitops -s test
+schelm render /path/to/gitops -s test -o /path/to/rendered
 ```
 
 Production requires a reviewed lock for each Package used by the command.
@@ -357,8 +357,8 @@ local replay evidence. Reviewed locks make the chosen digest available on
 other machines.
 
 ```sh
-schelm resolve --checkout /path/to/gitops --operations default -e prod --write-lock
-schelm resolve /path/to/gitops -e prod --write-lock
+schelm resolve --checkout /path/to/gitops --operations default -s prod --write-lock
+schelm resolve /path/to/gitops -s prod --write-lock
 ```
 
 The default lock paths are `locks/<stage>/operations/<context>.lock` for the
@@ -417,8 +417,8 @@ repository policy, descriptors, Models, assignments and reviewed pins.
   they retain the expected digest. Move a damaged
   `.schelm/packages/<digest>/product.zip` out of the checkout so resolve can
   restore it. With an already missing ZIP, start at resolve. Run ordinary
-  `schelm resolve --deployment orders -e test` (or
-  `schelm resolve --operations platform -e test` for Operator-only recovery)
+  `schelm resolve --deployment orders -s test` (or
+  `schelm resolve --operations platform -s test` for Operator-only recovery)
   against the trusted Package source. With valid existing evidence, newer or
   changed bytes for that same selection fail the digest check. Confirm the
   admitted SHA-256 on stderr and rerun the original command. If the expected
@@ -435,7 +435,7 @@ repository policy, descriptors, Models, assignments and reviewed pins.
   ```sh
   cache_backup=$(mktemp -d)
   mv .schelm/resolutions.properties "$cache_backup/"
-  schelm resolve --deployment orders -e test
+  schelm resolve --deployment orders -s test
   ```
 
   This rebuilds local selection evidence for the selected scope as needed.

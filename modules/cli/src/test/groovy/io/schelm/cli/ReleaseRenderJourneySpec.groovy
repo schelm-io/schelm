@@ -144,7 +144,7 @@ class ReleaseRenderJourneySpec extends Specification {
         Path destination = checkout.resolve(DESTINATION)
 
         when:
-        def first = launch(['render', '--release', 'records', '-e', 'test'])
+        def first = launch(['render', '--release', 'records', '-s', 'test'])
 
         then:
         first.code == 0
@@ -158,7 +158,7 @@ class ReleaseRenderJourneySpec extends Specification {
         def previous = BUNDLES.collect { Files.readAllBytes(destination.resolve(it)) }
         destination.toFile().deleteDir()
         Files.delete(destination.parent)
-        def second = launch(['-q', 'render', '--release', 'records', '-e', 'test', '--output', DESTINATION])
+        def second = launch(['-q', 'render', '--release', 'records', '-s', 'test', '--output', DESTINATION])
 
         then:
         second.code == 0
@@ -278,7 +278,7 @@ class ReleaseRenderJourneySpec extends Specification {
                     PosixFilePermissions.fromString('r-x------'))
 
         when:
-        def result = launch(['-q', 'render', '--release', 'records', '-e', 'test'], step)
+        def result = launch(['-q', 'render', '--release', 'records', '-s', 'test'], step)
 
         then:
         result.code == code
@@ -327,7 +327,7 @@ class ReleaseRenderJourneySpec extends Specification {
         Files.createDirectories(paths.staging())
 
         when:
-        var result = launch(['render', '--release', 'records', '-e', 'test'], 0)
+        var result = launch(['render', '--release', 'records', '-s', 'test'], 0)
 
         then:
         result.code == 12
@@ -472,7 +472,7 @@ class ReleaseRenderJourneySpec extends Specification {
     private Map runRelease(List<String> override = []) {
         var output = new ByteArrayOutputStream()
         var errors = new ByteArrayOutputStream()
-        int code = SchelmCli.run((['-q', 'render', '--checkout', checkout.toString(), '--release', 'records', '-e', 'test']
+        int code = SchelmCli.run((['-q', 'render', '--checkout', checkout.toString(), '--release', 'records', '-s', 'test']
                 + override.collect { it == DESTINATION ? checkout.resolve(it).toString() : it }) as String[],
                 new PrintStream(output), new PrintStream(errors), [:])
         [code: code, out: output.toString('UTF-8'), err: errors.toString('UTF-8')]

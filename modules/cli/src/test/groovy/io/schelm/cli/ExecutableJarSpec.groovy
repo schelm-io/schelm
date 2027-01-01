@@ -67,7 +67,7 @@ class ExecutableJarSpec extends Specification {
         File catalog = new File(checkout, 'schelm-repo.yaml')
         def ordinary = runJar(checkout, 'test', ['--output', '-'])
         def ordinaryInspection = invoke(checkout, ['ops', 'inspect', '--checkout', checkout.absolutePath,
-            '-e', 'test', '--format', 'json'])
+            '-s', 'test', '--format', 'json'])
         assert ordinary.exitCode == 0 : ordinary.stderr
         assert ordinaryInspection.exitCode == 0 : ordinaryInspection.stderr
         def ordinaryReport = new JsonSlurper().parseText(ordinaryInspection.stdout)
@@ -155,7 +155,7 @@ models: {application: workloads/$service/application.yaml}
 render: {defaultNamespace: $service, output: published/$service}
 """
             new File(workload, 'application.yaml').text = "version: '1.4.2'\nworkload: {replicas: 2}\n$config"
-            def resolved = invoke(checkout, ['resolve', '--checkout', checkout.absolutePath, '--deployment', service, '-e', 'test'])
+            def resolved = invoke(checkout, ['resolve', '--checkout', checkout.absolutePath, '--deployment', service, '-s', 'test'])
             assert resolved.exitCode == 0 : resolved.stderr
         }
 
@@ -163,7 +163,7 @@ render: {defaultNamespace: $service, output: published/$service}
         def baseline = renderOrderDeployments(checkout, applications.keySet())
         def scopes = applications.keySet().collectEntries { service ->
             def result = invoke(checkout, ['ops', 'inspect', '--checkout', checkout.absolutePath,
-                '--deployment', service, '-e', 'test', '--format', 'json'])
+                '--deployment', service, '-s', 'test', '--format', 'json'])
             assert result.exitCode == 0 : result.stderr
             [(service): new JsonSlurper().parseText(result.stdout).scope]
         }
@@ -209,7 +209,7 @@ config: {maximumOrderSize: 150}
 
     private Map renderOrderDeployments(File checkout, Set<String> services) {
         services.collectEntries { service ->
-            def result = invoke(checkout, ['render', '--checkout', checkout.absolutePath, '--deployment', service, '-e', 'test'])
+            def result = invoke(checkout, ['render', '--checkout', checkout.absolutePath, '--deployment', service, '-s', 'test'])
             assert result.exitCode == 0 : result.stderr
             File publication = new File(checkout, "published/$service/test")
             def yaml = new YamlSlurper()
@@ -230,7 +230,7 @@ config: {maximumOrderSize: 150}
         given:
         File checkout = resolvedOrderCheckout { it }
         def publication = new File(workingDirectory, 'published')
-        def target = ['--checkout', checkout.absolutePath, '--deployment', 'acme-order', '-e', 'test']
+        def target = ['--checkout', checkout.absolutePath, '--deployment', 'acme-order', '-s', 'test']
         def render = ['render', '--output', publication.absolutePath] + target
         def inspect = ['ops', 'inspect', '--format', 'json'] + target
         assert invoke(checkout, render).exitCode == 0
@@ -652,7 +652,7 @@ scopes:
 
         when:
         def unresolved = [checkout, new File(checkout, '.SCHELM')].collect { selected ->
-            invoke(checkout, ['render', checkout.absolutePath, '--environment', 'test', '--output', selected.absolutePath])
+            invoke(checkout, ['render', checkout.absolutePath, '--stage', 'test', '--output', selected.absolutePath])
         }
 
         then:
@@ -668,7 +668,7 @@ scopes:
         assert resolved.exitCode == 0 : resolved.stderr
         def before = checkoutDigests(checkout)
         def rejected = [checkout, new File(checkout, '.schelm')].collect { selected ->
-            invoke(checkout, ['render', checkout.absolutePath, '--environment', 'test', '--output', selected.absolutePath])
+            invoke(checkout, ['render', checkout.absolutePath, '--stage', 'test', '--output', selected.absolutePath])
         }
 
         then:
@@ -703,7 +703,7 @@ scopes:
         def before = checkoutDigests(workingDirectory)
 
         when:
-        def result = invoke(checkout, ['render', checkout.absolutePath, '--environment', 'test', '--output', outputPath.toString()])
+        def result = invoke(checkout, ['render', checkout.absolutePath, '--stage', 'test', '--output', outputPath.toString()])
 
         then:
         result.exitCode == 3
@@ -1084,11 +1084,11 @@ SupplierRender.renderConfig(this, view)""")
     }
 
     private Map runJar(File checkout, String environment, List<String> outputOptions = []) {
-        invoke(checkout, ['render', checkout.absolutePath, '--environment', environment] + outputOptions)
+        invoke(checkout, ['render', checkout.absolutePath, '--stage', environment] + outputOptions)
     }
 
     private Map resolve(File checkout) {
-        invoke(checkout, ['resolve', checkout.absolutePath, '-e', 'test'])
+        invoke(checkout, ['resolve', checkout.absolutePath, '-s', 'test'])
     }
 
     private Map invoke(File checkout, List<String> arguments) {

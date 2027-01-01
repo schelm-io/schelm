@@ -149,11 +149,11 @@ bash qualification/qualify.sh /absolute/new-results /absolute/keycloak-upstream 
 cp -R modules/cli/build/gitops/order /absolute/gitops-order
 cp modules/cli/build/libs/schelm-cli.jar /absolute/schelm-cli.jar
 cd /absolute/gitops-order
-java -jar /absolute/schelm-cli.jar resolve . -e test
-java -jar /absolute/schelm-cli.jar render . --environment test > test.yaml
-java -jar /absolute/schelm-cli.jar render . --environment prod > prod.yaml
-java -jar /absolute/schelm-cli.jar render . --environment test --output ./rendered-test
-java -jar /absolute/schelm-cli.jar render . --environment prod --output ./rendered-prod
+java -jar /absolute/schelm-cli.jar resolve . -s test
+java -jar /absolute/schelm-cli.jar render . --stage test > test.yaml
+java -jar /absolute/schelm-cli.jar render . --stage prod > prod.yaml
+java -jar /absolute/schelm-cli.jar render . --stage test --output ./rendered-test
+java -jar /absolute/schelm-cli.jar render . --stage prod --output ./rendered-prod
 cmp test.yaml rendered-test/application.yaml
 cmp prod.yaml rendered-prod/application.yaml
 ```

@@ -9,12 +9,13 @@ class ToolScopeSpec extends Specification {
         def invocation = Invocation.Create.FromStruct([
                 tool: [:],
                 resolve: [checkout: 'work'],
-                render: [checkout: 'work', environment: 'test']
+                render: [checkout: 'work', stage: 'dev']
         ])
 
         expect:
         invocation.resolve instanceof ResolveInvocation
         invocation.render instanceof RenderInvocation
+        invocation.render.stage == 'dev'
         invocation.resolve.invocation.is(invocation)
         invocation.render.invocation.is(invocation)
     }
