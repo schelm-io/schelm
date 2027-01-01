@@ -34,6 +34,17 @@ admit_products() {
     git -C "$manifests" diff --exit-code HEAD
 }
 
+verify_version() {
+    local checkout="$1" reference="$2" expected="$3" actual
+    actual=$(GRADLE_USER_HOME="$temp/qualification-gradle" "$checkout/gradlew" -p "$checkout" \
+        --console=plain --max-workers=2 "-Dmaven.repo.local=$evidence/maven-local" \
+        "-PreferenceBranch=$reference" -q :printVersion)
+    if [[ "$actual" != "$expected" ]]; then
+        printf 'Wrong product version for %s: expected %s, got %s\n' "$checkout" "$expected" "$actual" >&2
+        return 1
+    fi
+}
+
 case "${1:-}" in
     pack)
         mkdir "$temp/qualification-inputs"
@@ -67,13 +78,21 @@ case "${1:-}" in
         done < <(sort -u "$evidence/junit-directories.txt")
         wrapper=$(sed -n 's|^distributionUrl=.*/\(.*\)\.zip$|\1|p' "$engine/gradle/wrapper/gradle-wrapper.properties")
         [[ -n "$wrapper" ]]
-        for file in "$evidence"/{test-time.txt,jacocoagent.jar,klum-cli-standalone.exec,cli-distribution/archive-binding.json}; do
+        for file in "$evidence"/{test-time.txt,schelm-artifact-sha256.txt,cli-distribution/archive-binding.json}; do
             test -s "$file"
+        done
+        # Functional inputs and receipts are required. Coverage witnesses are present only when collected.
+        evidence_paths=(keycloak-upstream
+            schelm-regression/{maven-local,qualification-context.txt,source-revisions.txt,product-versions.txt,test-time.txt,schelm-artifact-sha256.txt,cli-distribution/archive-binding.json})
+        for file in jacocoagent.jar klum-cli-standalone.exec; do
+            if [[ -r "$evidence/$file" && -s "$evidence/$file" ]]; then
+                evidence_paths+=("schelm-regression/$file")
+            fi
         done
 
         /usr/bin/time -p tar --exclude='*.lock' --exclude='*.lck' --exclude=gc.properties -czf "$archive" \
             -C "$workspace" "${paths[@]}" \
-            -C "$temp" keycloak-upstream schelm-regression/{maven-local,qualification-context.txt,source-revisions.txt,product-versions.txt,test-time.txt,jacocoagent.jar,klum-cli-standalone.exec,cli-distribution/archive-binding.json} \
+            -C "$temp" "${evidence_paths[@]}" \
             -C "${GRADLE_USER_HOME:-$HOME/.gradle}" caches/modules-2 "wrapper/dists/$wrapper"
         wc -c "$archive"
         digest=$(sha256sum "$archive")
@@ -91,11 +110,15 @@ case "${1:-}" in
         mv "$workspace"/{schelm-regression,keycloak-upstream} "$temp/"
         mv "$workspace"/{caches,wrapper} "$temp/qualification-gradle/"
         admit_products
+        engine_version=$(receipt engine)
+        manifests_version=$(receipt manifests)
+        verify_version "$engine" "$SCHELM_ENGINE_REFERENCE_BRANCH" "$engine_version"
+        verify_version "$manifests" "$SCHELM_MANIFESTS_REFERENCE_BRANCH" "$manifests_version"
         {
             printf 'GRADLE_USER_HOME=%s/qualification-gradle\n' "$temp"
             printf 'SCHELM_MANIFESTS_DIR=%s\n' "$manifests"
-            printf 'ORG_GRADLE_PROJECT_schelmEngineVersion=%s\n' "$(receipt engine)"
-            printf 'ORG_GRADLE_PROJECT_schelmManifestsVersion=%s\n' "$(receipt manifests)"
+            printf 'ORG_GRADLE_PROJECT_schelmEngineVersion=%s\n' "$engine_version"
+            printf 'ORG_GRADLE_PROJECT_schelmManifestsVersion=%s\n' "$manifests_version"
         } >> "$GITHUB_ENV"
         ;;
     *)

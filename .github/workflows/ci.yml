@@ -65,10 +65,10 @@ jobs:
       sonar: true
       sonar-stack: ${{ needs.sonar-context.outputs.stack }}
       split-runners: >-
-        ${{ github.event_name == 'pull_request' &&
-        github.repository == 'schelm-io/schelm' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.head_ref == 'codex/engine5-split-qualification' }}
+        ${{ github.repository == 'schelm-io/schelm' &&
+        ((github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository) ||
+         (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
 
   check-without-oidc:
     needs: sonar-context
@@ -76,9 +76,3 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/qualify.yml
-    with:
-      split-runners: >-
-        ${{ github.event_name == 'pull_request' &&
-        github.repository == 'schelm-io/schelm' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.head_ref == 'codex/engine5-split-qualification' }}

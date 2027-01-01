@@ -106,12 +106,15 @@ if [[ "${ORG_GRADLE_PROJECT_schelmCoverage:-}" == true ]]; then
     if {
         ./gradlew --console=plain ${SCHELM_ENGINE_REFERENCE_BRANCH:+"-PreferenceBranch=$SCHELM_ENGINE_REFERENCE_BRANCH"} :prepareQualificationCoverageAgent &&
             test -s "$agent" &&
-            cp "$agent" "$evidence/jacocoagent.jar" &&
-            "$JAVA_HOME/bin/java" "-javaagent:$evidence/jacocoagent.jar=output=none" -version
+            "$JAVA_HOME/bin/java" "-javaagent:$agent=output=none" -version &&
+            cp "$agent" "$evidence/jacocoagent.jar"
     } 2>&1 | tee "$evidence/coverage-agent.log"; then
         coverage_agent="$evidence/jacocoagent.jar"
     else
         echo '::warning::JaCoCo agent unavailable. Finished KlumCLI and published Gradle producer coverage will be incomplete.'
+        if [[ "$product_stage_only" == true ]]; then
+            export ORG_GRADLE_PROJECT_schelmCoverage=false
+        fi
     fi
 fi
 SCHELM_COVERAGE_AGENT="$coverage_agent" SCHELM_KLUM_CLI_COVERAGE_FILE="$evidence/klum-cli-standalone.exec" \
