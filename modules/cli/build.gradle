@@ -204,6 +204,7 @@ def publishedPackageSpecs = [
     'PromotionStatusExecutableSpec',
     'RecordsReleaseJourneySpec',
     'ReleasePackageJourneySpec',
+    'ReleaseRenderJourneySpec',
     'RepositoryAuthenticationExecutableSpec',
     'SchemaExportSpec',
     'SupplierPackageJourneySpec',

@@ -16,8 +16,12 @@ import io.schelm.api.Application
 import io.schelm.api.Environment
 import io.schelm.api.FactBindings
 import io.schelm.api.PackageMetadata
+import io.schelm.artifact.ArtifactChecks
+import io.schelm.artifact.ArtifactFinalizer.Assignment
+import io.schelm.artifact.ArtifactSnapshot
 import io.schelm.binding.FromModel
 import io.schelm.binding.Requires
+import io.schelm.renderexec.ContributionContent
 import io.schelm.renderexec.ContributionLedger
 import io.schelm.renderer.ApplicationPackageRenderer
 import io.schelm.renderer.AppOpPreparer
@@ -74,6 +78,7 @@ class KeyedOrders extends Application {
 class Catalog {
     @Required String databaseKey
     boolean observeRootLinks
+    String outputCheck
     @Validate void observeCompletion() { record('data', this) }
 }
 
@@ -118,6 +123,22 @@ final class OrdersRenderer implements ApplicationPackageRenderer {
     RenderOutput render(PackageMetadata metadata, Environment environment, Application application,
                         PackageRenderContext context) {
         record('render', context.classLoader())
-        new RenderOutput(new ContributionLedger([], []), [], [])
+        String check = ((Orders) application).catalog.outputCheck
+        if (check == null) return new RenderOutput(new ContributionLedger([], []), [], [])
+        def origin = new ContributionLedger.Origin(null, 'inspection', 0, 0, 'text', 0)
+        def contribution = new ContributionLedger.Contribution(new ContributionContent('checked fixture', 'text/plain'), origin)
+        new RenderOutput(new ContributionLedger([contribution], []), [Assignment.single(0, 'summary.txt')],
+                [new ArtifactChecks.Request<>(new OrdersOutputCheck(), check)])
+    }
+}
+
+final class OrdersOutputCheck implements ArtifactChecks.Check<String> {
+    @Override
+    List<ArtifactChecks.Finding> check(ArtifactSnapshot snapshot, String policy) {
+        record('required check', policy)
+        assert snapshot.artifacts().first().content() == 'checked fixture'
+        if (policy == 'exception') throw new IllegalStateException('required check threw')
+        policy == 'reject' ? [new ArtifactChecks.Finding(ArtifactChecks.Status.VIOLATION, 'FIXTURE_CHECK',
+                'Required check rejected the output', [], null)] : []
     }
 }
