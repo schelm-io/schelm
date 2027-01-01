@@ -96,14 +96,112 @@ final class PackageAdmissionFiles {
 
     }
 
+    record ReleasePin(Path path, byte[] original, Map<String, String> headers, String oldVersion,
+                      Map<String, String> oldMembers, Map<String, String> oldDigests, boolean write) {
+        String digest(Selection selection) {
+            return selection.version().equals(oldVersion) ? oldDigests.get(selection.id()) : null;
+        }
+
+        AdmittedPackage proof(Path root, PreparedProduct product) {
+            return new AdmittedPackage(product, original != null || write ? root.relativize(path) : null);
+        }
+
+        void checkUnchanged(Path root) throws IOException {
+            checkPinPath(root, path, false);
+            if (!Arrays.equals(original, read(path, MAX_PIN_BYTES)))
+                throw new PackageVerificationException("Lock changed during resolution: " + safe(root.relativize(path).toString()));
+        }
+
+        Map<String, String> replacement(Map<String, PackageResolver.ReleaseMember> members) {
+            var entries = new TreeMap<>(headers);
+            var ids = new TreeMap<String, String>();
+            members.forEach((name, member) -> {
+                var product = member.pair().application().product();
+                ids.put(name, product.descriptor().id());
+                entries.put("members." + name + ".id", product.descriptor().id());
+                entries.put("members." + name + ".sha256", product.archiveSha256());
+            });
+            if (headers.get("release.version").equals(oldVersion) && ids.equals(oldMembers)) return null;
+            return entries;
+        }
+
+        StagedProperties stage(Path root, byte[] bytes) throws IOException {
+            checkUnchanged(root);
+            if (bytes == null) return null;
+            checkPinPath(root, path, true);
+            return stageProperties(path, bytes, original == null);
+        }
+    }
+
+    static ReleasePin releasePin(Path root, Path path, String stage, LockPolicy policy, String target,
+                                 String version, Map<String, Selection> members, boolean write) throws IOException {
+        checkPinPath(root, path, false);
+        String owner = "release lock " + safe(root.relativize(path).toString()) + " for stage " + safe(stage);
+        var headers = new TreeMap<>(headers("release", stage, target));
+        headers.put("release.version", version);
+        byte[] original = read(path, MAX_PIN_BYTES);
+        if (original == null) {
+            if (policy == LockPolicy.REQUIRED && !write)
+                throw new PackageVerificationException("Missing required " + owner + "; run schelm resolve with --write-lock");
+            return new ReleasePin(path, null, headers, null, Map.of(), Map.of(), write);
+        }
+
+        var fields = properties(original, owner);
+        for (var entry : headers("release", stage, target).entrySet())
+            if (!entry.getValue().equals(fields.getProperty(entry.getKey())))
+                throw new PackageVerificationException(owner + " differs from the selection at " + entry.getKey());
+        String oldVersion = fields.getProperty("release.version");
+        if (!literalIdentity(oldVersion)) throw new PackageVerificationException("Invalid release.version in " + owner);
+        var ids = new TreeMap<String, String>();
+        var byMember = new TreeMap<String, String>();
+        for (String key : fields.stringPropertyNames()) {
+            if (headers.containsKey(key)) continue;
+            var parts = key.split("\\.", -1);
+            if (parts.length != 3 || !parts[0].equals("members") || !PackageResolver.releaseName(parts[1]))
+                throw new PackageVerificationException("Invalid member key in " + owner + ": " + safe(key));
+            String value = fields.getProperty(key);
+            if (parts[2].equals("id") && literalIdentity(value)) ids.put(parts[1], value);
+            else if (parts[2].equals("sha256") && isDigest(value)) byMember.put(parts[1], value);
+            else throw new PackageVerificationException("Invalid member entry in " + owner + ": " + safe(key));
+        }
+        if (ids.isEmpty() || !ids.keySet().equals(byMember.keySet()))
+            throw new PackageVerificationException("Incomplete ID and SHA-256 member entries in " + owner);
+        var byIdentity = new TreeMap<String, String>();
+        ids.forEach((name, id) -> {
+            String digest = byMember.get(name);
+            String previous = byIdentity.putIfAbsent(id, digest);
+            if (previous != null && !previous.equals(digest))
+                throw new PackageVerificationException("Inconsistent SHA-256 pins for Application " + safe(id) + " in " + owner);
+        });
+        if (!write) {
+            if (!version.equals(oldVersion))
+                throw new PackageVerificationException(owner + " differs from the selection at release.version");
+            if (!ids.keySet().equals(members.keySet()))
+                throw new PackageVerificationException(owner + " has members " + ids.keySet() + "; expected " + members.keySet());
+            for (var entry : members.entrySet())
+                if (!entry.getValue().id().equals(ids.get(entry.getKey())))
+                    throw new PackageVerificationException(owner + " differs from the selected Application ID for " + entry.getKey());
+        }
+        return new ReleasePin(path, original, headers, oldVersion, ids, byIdentity, write);
+    }
+
+    static boolean literalIdentity(String value) {
+        return value != null && !value.isBlank() && value.equals(value.strip())
+                && value.codePoints().noneMatch(Character::isISOControl);
+    }
+
+    private static Map<String, String> headers(String role, String stage, String target) {
+        return Map.of("format", ProductDescriptor.FORMAT, "runtime", ProductDescriptor.RUNTIME, "lockFormat", "1",
+                "scope", role, "target", target, "stage", stage);
+    }
+
     static Pin pin(Path root, String role, String stage, LockPolicy policy, PackagePin input, boolean write) throws IOException {
         Path path = input.path();
         checkPinPath(root, path, false);
         String owner = label(role) + " " + safe(root.relativize(path).toString()) + " for stage " + safe(stage);
-        var headers = new TreeMap<>(Map.of(
-                "format", ProductDescriptor.FORMAT, "runtime", ProductDescriptor.RUNTIME, "lockFormat", "1",
-                "scope", role, "target", input.target(), "stage", stage,
-                role + ".id", input.selection().id(), role + ".version", input.selection().version()));
+        var headers = new TreeMap<>(headers(role, stage, input.target()));
+        headers.put(role + ".id", input.selection().id());
+        headers.put(role + ".version", input.selection().version());
         if (input.profile() != null) headers.put("operator.profile", input.profile());
 
         byte[] original = read(path, MAX_PIN_BYTES);
@@ -215,10 +313,17 @@ final class PackageAdmissionFiles {
         }
 
         void publish() throws IOException {
-            if (!dirty) return;
+            try (var staged = stage()) {
+                if (staged != null) staged.publish();
+            }
+        }
+
+        StagedProperties stage() throws IOException {
+            if (!dirty) return null;
             if (entries.size() > MAX_INDEX_ENTRIES)
                 throw new PackageVerificationException("Local Package selection index exceeds its entry limit");
-            publishProperties(path, entries, "Generated by schelm resolve. Keep with the local Package cache.", false, MAX_INDEX_BYTES);
+            byte[] data = evidenceBytes(path, entries, "Generated by schelm resolve. Keep with the local Package cache.", MAX_INDEX_BYTES);
+            return stageProperties(path, data, false);
         }
     }
 
@@ -254,19 +359,43 @@ final class PackageAdmissionFiles {
     }
 
     private static void publishProperties(Path path, Map<String, String> entries, String comment, boolean create, int limit) throws IOException {
+        try (var staged = stageProperties(path, evidenceBytes(path, entries, comment, limit), create)) {
+            staged.publish();
+        }
+    }
+
+    static byte[] releaseBytes(Path path, Map<String, String> entries) {
+        if (entries == null) return null;
+        return evidenceBytes(path, entries, "Schelm finished release lock; review and commit with the release selection.", MAX_PIN_BYTES);
+    }
+
+    private static byte[] evidenceBytes(Path path, Map<String, String> entries, String comment, int limit) {
         StringBuilder text = new StringBuilder("# ").append(comment).append('\n');
         entries.forEach((key, value) -> text.append(escape(key)).append('=')
                 .append(escape(value)).append('\n'));
         byte[] bytes = text.toString().getBytes(StandardCharsets.UTF_8);
         if (bytes.length > limit) throw new PackageVerificationException("Package evidence exceeds its size limit: " + safe(path.toString()));
+        return bytes;
+    }
+
+    private static StagedProperties stageProperties(Path path, byte[] bytes, boolean create) throws IOException {
         Path temporary = Files.createTempFile(path.getParent(), ".evidence-", ".tmp");
         try {
             Files.write(temporary, bytes);
+            return new StagedProperties(path, temporary, create);
+        } catch (IOException | RuntimeException | Error failure) {
+            PackageResolver.deleteTemporary(temporary, failure);
+            throw failure;
+        }
+    }
+
+    record StagedProperties(Path path, Path temporary, boolean create) implements AutoCloseable {
+        void publish() throws IOException {
             if (create) Files.createLink(path, temporary);
             else Files.move(temporary, path, ATOMIC_MOVE, REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
         }
+
+        @Override public void close() throws IOException { Files.deleteIfExists(temporary); }
     }
     private static Properties readProperties(InputStream stream, String source) throws IOException {
         Properties result = new Properties() {
@@ -275,7 +404,7 @@ final class PackageAdmissionFiles {
                 return super.put(key, value);
             }
         };
-        result.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        result.load(new InputStreamReader(stream, StandardCharsets.UTF_8.newDecoder()));
         return result;
     }
     private static String escape(String value) {

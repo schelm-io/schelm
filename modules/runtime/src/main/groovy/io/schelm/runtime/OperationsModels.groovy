@@ -4,7 +4,6 @@ package io.schelm.runtime
 import com.blackbuild.klum.ast.FieldType
 import com.blackbuild.klum.ast.Key
 import com.blackbuild.klum.ast.runtime.KlumBuilder
-import com.blackbuild.klum.ast.runtime.KlumFactory
 import com.blackbuild.klum.ast.runtime.KlumKeyedModelObject
 import com.blackbuild.klum.ast.runtime.generated.GeneratedInput
 import io.schelm.api.Environment
@@ -21,7 +20,6 @@ import io.schelm.distribution.PackageVerificationException
 import io.schelm.renderexec.PreparedProvisionFailure
 import org.codehaus.groovy.runtime.InvokerHelper
 
-import java.lang.reflect.Modifier
 import java.nio.file.Path
 
 /** Admits compiled Operations roots, then completes the selected original documents. */
@@ -270,17 +268,9 @@ final class OperationsModels {
     }
 
     private static Root root(Class<?> type, ClassLoader loader) {
-        if (type.interface || Modifier.isAbstract(type.modifiers))
-            throw new IllegalArgumentException("Operations root requires a concrete Klum Schema: ${type.name}")
-        Class<?> factory = type.getField('Create').type
-        Class<?> builder = builder(type, loader)
+        Class<?> builder = PackageModelTypes.structBuilder(type, loader)
         def schema = builder.getAnnotation(GeneratedInput.Schema)
         boolean keyed = KlumKeyedModelObject.isAssignableFrom(type)
-        Class<?>[] parameters = (keyed ? [String, Map, String] : [Map, String]) as Class<?>[]
-        if (schema == null || !KlumFactory.BuilderFactoryProvider.isAssignableFrom(factory) ||
-                factory.getMethod('FromStruct', parameters).returnType != type ||
-                [factory, builder].any { it.protectionDomain.codeSource.location != type.protectionDomain.codeSource.location })
-            throw new IllegalArgumentException("Operations root requires its own generated Struct factory and Builder: ${type.name}")
         def keyMetadata = builder.methods.findResult { it.getAnnotation(GeneratedInput.Key) }
         new Root(type, keyed, keyMetadata?.rename() ?: schema.key())
     }

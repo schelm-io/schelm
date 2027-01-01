@@ -23,9 +23,9 @@ final class OperationsWorkbench {
     ExitStatus execute(OpsInvocation request, PrintWriter out) throws IOException {
         KlumCli.checkCancellation();
         boolean inspect = request.getAction() == OpsAction.INSPECT;
-        var deployment = CheckoutRepository.select(GitOpsTarget.from(request),
-                inspect ? Command.INSPECT : Command.INTRINSIC_OPERATIONS).independentAdmission(OperationFailure.Stage.LOCK);
-        if (inspect) return inspect(deployment, request.getFormat(), out);
+        var target = CheckoutRepository.select(GitOpsTarget.from(request), inspect ? Command.INSPECT : Command.INTRINSIC_OPERATIONS);
+        if (inspect) return inspect(target.requireManagedAuthoring("Inspection"), request.getFormat(), out);
+        var deployment = target.selected();
         Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> deployment.local(request.getFile()));
         var proof = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cachedOperator);

@@ -374,12 +374,15 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         OperationsFilePlan.requireSeparateInputs(checkout(), repository.scopes.registeredDefaults(checkout()), locks);
         return PackageResolver.admit(checkout(), stageName(), lockMode() == LockMode.REQUIRED
                         ? PackageResolver.LockPolicy.REQUIRED : PackageResolver.LockPolicy.OPTIONAL,
-                app, ops, action, authentication, beforeWrite,
-                applicationOperations.fragments().isEmpty() ? null : operator -> GitOpsRenderer.stage(
+                app, ops, action, authentication, beforeWrite, operatorCheck());
+    }
+
+    PackageResolver.OperatorCheck operatorCheck() {
+        return applicationOperations.fragments().isEmpty() ? null : operator -> GitOpsRenderer.stage(
                         OperationFailure.Stage.MODEL_SOURCES, () -> {
                             applicationOperations.verifyRoots(checkout(), operator);
                             return null;
-                        }));
+                        });
     }
 
     PackageResolver.Admission cached() throws IOException {
@@ -391,10 +394,11 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     }
 
     /** Inputs and publication footprints from the explicit catalog, including other stages and scopes. */
-    enum Publication { RENDER, RENDER_BASE, SCHEMAS, OPERATIONS_SCHEMAS, TEMPLATE, LOCK }
+    enum Publication { RENDER, RENDER_BASE, SCHEMAS, OPERATIONS_SCHEMAS, TEMPLATE, LOCK, RELEASE_LOCK }
 
     List<Path> protectedPaths(Path destination, Publication publication) throws IOException {
-        boolean lockWrite = publication == Publication.LOCK;
+        boolean releaseWrite = publication == Publication.RELEASE_LOCK;
+        boolean lockWrite = publication == Publication.LOCK || releaseWrite;
         Path template = publication == Publication.TEMPLATE ? destination : null;
         var paths = new ArrayList<>(List.of(repository.source, checkout().resolve(".git"), checkout().resolve(".schelm"),
                 checkout().resolve(".idea"), checkout().resolve(".vscode")));
@@ -417,7 +421,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 Path owner = descriptor.getParent();
                 boolean contextWrite = (template != null || lockWrite) && registration == null
                         && registered.context().equals(context.id());
-                if (!contextWrite && !registered.equals(registration) && foreignDirectory(owner, destination))
+                if (releaseWrite ? !owner.equals(checkout())
+                        : !contextWrite && !registered.equals(registration) && foreignDirectory(owner, destination))
                     paths.add(owner);
                 var model = registered.equals(registration) ? deployment
                         : repository.readDeployment(registered, repository.membership.get(registered.id())).model();
@@ -444,8 +449,10 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             } catch (Exception | LinkageError | AssertionError failure) {
                 throw new NeighborPublicationProblem(checkout().relativize(release.selection()), failure);
             }
-            for (String stage : repository.policy.getStages().keySet())
-                paths.add(repository.releaseLock(stage, release.id()));
+            for (String stage : repository.policy.getStages().keySet()) {
+                Path pin = repository.releaseLock(stage, release.id());
+                if (!lockWrite || !pin.equals(destination)) paths.add(pin);
+            }
         }
         for (String name : repository.policy.getStages().keySet())
             for (var deployed : repository.deployments.values()) {
