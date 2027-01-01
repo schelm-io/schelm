@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.runtime
 
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import io.schelm.api.FactAssignments
 import io.schelm.api.ModelFileLoader
 import io.schelm.distribution.PackageResolver
@@ -36,6 +38,9 @@ class OperationsInspectionSpec extends Specification {
     private static final String APP_JAR = 'lib/application.jar'
     private static final String OPS_JAR = 'lib/operator.jar'
     private static final String CONTRACT_JAR = 'lib/endpoint-1.jar'
+    private static final String MANAGED_TYPE = 'inspection.application.ManagedOrders'
+    private static final String KEYED_TYPE = 'inspection.application.KeyedOrders'
+    private static final List<String> SCHEMA_TYPES = [MANAGED_TYPE, KEYED_TYPE]
     private static final String STAGE = 'test'
     private static final String CATALOG = 'catalog.yaml'
 
@@ -190,6 +195,177 @@ class OperationsInspectionSpec extends Specification {
 
         then:
         input.body() == [example: null]
+    }
+
+    def 'managed inspection completes the exact root with #recipe defaults'() {
+        given:
+        def admitted = admit(joint(), false, 'catalog', MANAGED_TYPE)
+        source(CATALOG, 'databaseKey: inventory.alias\nobserveRootLinks: true')
+        Map service = ['service-key': 'records-api', records: [label: 'current', version: '9.1'],
+                       metadata: [version: 'opaque'], features: ['service']]
+        List defaults = recipe == 'none' ? [] : [
+            yaml('defaults.yaml', recipe == 'empty' ? [:] : ['observe-recipe': 'base', features: ['base']])
+        ]
+        def tokens = OperationsInspection.managedMember(admitted.application().product(), admitted.operator().product())
+        assert events.empty
+
+        when:
+        def report = inspectManaged(admitted, service, defaults)
+        def completed = events.find { it.phase() == 'application' }
+        def phases = events*.phase()
+
+        then:
+        tokens.rootNames() == ['version'] as Set
+        tokens.schemaResource() == MANAGED_TYPE + '.schema.json'
+        tokens.schemaProperty() == 'version'
+        tokens.serviceSchemaResource() == tokens.schemaResource()
+        report.assessment() == SATISFIED
+        phases.count('data') == 1
+        phases.count('environment') == 1
+        phases.count('inventory') == 1
+        phases.count('application') == 1
+        events.findAll { it.phase() == 'recipe' }*.value() == (recipe == 'real' ? ['base'] : [])
+        events.findAll { it.phase() == 'root version' }*.value() == ['1']
+        phases.indexOf('root version') < phases.indexOf('application')
+        events.findAll { it.phase() == 'root links' }*.value() == [['inventory.alias', null]]
+        completed.value().version == '1'
+        completed.value().serviceName == 'records-api'
+        completed.value().records.version == '9.1'
+        completed.value().metadata.version == 'opaque'
+        completed.value().features == (recipe == 'real' ? ['base', 'service'] : ['service'])
+        completed.value().catalog.is(events.find { it.phase() == 'data' }.value())
+        completed.value().getClass().is(completed.loader().loadClass(MANAGED_TYPE))
+        completed.value().getClass().protectionDomain.codeSource.location.toURI() ==
+            admitted.application().product().role('applicationJar').toUri()
+        report.bindings().first().declaration().contract().member().sha256() == digest(contractJar)
+
+        where:
+        recipe << ['none', 'empty', 'real']
+    }
+
+    def 'managed version key presence in #input rejects #value before any recipe, input or Operations effects'() {
+        given:
+        def admitted = admit(joint(), false, 'catalog', MANAGED_TYPE)
+        Map service = ['service-key': 'records-api', records: [label: 'current']]
+        List defaults = [yaml('early.yaml', ['observe-recipe': 'must not run']),
+                         yaml('late.yaml', input == 'last defaults' ? [version: value] : [:])]
+        if (input == 'service') service.version = value
+
+        when:
+        inspectManaged(admitted, service, defaults)
+
+        then:
+        def failure = thrown(ModelRenderFailure)
+        failure.stage() == APPLICATION_MODEL
+        failure.validationDiagnostics().any { it.location() == path + '#/version' }
+        events.empty
+
+        where:
+        input           | value  | path
+        'service'       | '1'    | 'application.yaml'
+        'service'       | '2'    | 'application.yaml'
+        'service'       | null   | 'application.yaml'
+        'last defaults' | '1'    | 'late.yaml'
+        'last defaults' | '2'    | 'late.yaml'
+        'last defaults' | null   | 'late.yaml'
+    }
+
+    def 'managed completion still validates other required properties and independent YAML still requires version'() {
+        given:
+        def admitted = admit(joint(), false, 'catalog', MANAGED_TYPE)
+
+        when:
+        inspectManaged(admitted, [records: [label: 'current']], [])
+
+        then:
+        def missingService = thrown(ModelRenderFailure)
+        missingService.stage() == APPLICATION_MODEL
+        missingService.validationDiagnostics().any { it.location().contains('#serviceName') }
+        events.findAll { it.phase() == 'root version' }*.value() == ['1']
+
+        when:
+        application.text = 'service-key: records-api\nrecords: {label: current}\n'
+        inspect(admitted)
+
+        then:
+        def missingVersion = thrown(ModelRenderFailure)
+        missingVersion.stage() == APPLICATION_MODEL
+        missingVersion.validationDiagnostics().any { it.location().contains('#version') }
+
+        when:
+        application = source('independent.groovy', '''
+            version 'independent'
+            serviceName 'records-api'
+            records { label 'current' }
+        ''')
+        def independent = inspect(admitted)
+
+        then:
+        independent.assessment() == SATISFIED
+        events.findAll { it.phase() == 'root version' }.last().value() == null
+        events.findAll { it.phase() == 'application' }.last().value().version == 'independent'
+    }
+
+    def 'a changed root schema cannot claim the original managed property before callbacks'() {
+        given:
+        applicationJar = jar('application') { String file, byte[] original ->
+            if (file != MANAGED_TYPE + '.schema.json') return original
+            Map document = new JsonSlurper().parse(original) as Map
+            document['$defs'][MANAGED_TYPE + '_DSL$Builder'].put('allOf', [[required: ['version']]])
+            JsonOutput.toJson(document).getBytes('UTF-8')
+        }
+        def admitted = admit(joint(), false, 'catalog', MANAGED_TYPE)
+
+        when:
+        inspectManaged(admitted, ['service-key': 'records-api'], [])
+
+        then:
+        def failure = thrown(ModelRenderFailure)
+        failure.stage() == PACKAGE_LOADING
+        failure.cause.message.contains('Original generated schema does not expose the admitted managed property')
+        events.empty
+    }
+
+    def 'a declared LINK collision rejects both the inert token and managed execution before callbacks'() {
+        given:
+        def admitted = admit(joint(), false, 'versionAlias', MANAGED_TYPE)
+
+        when:
+        OperationsInspection.managedMember(admitted.application().product(), admitted.operator().product())
+
+        then:
+        def tokenFailure = thrown(ModelRenderFailure)
+        tokenFailure.stage() == PACKAGE_LOADING
+        tokenFailure.cause.message.contains("Ambiguous reserved structured name 'version'")
+        events.empty
+
+        when:
+        inspectManaged(admitted, ['service-key': 'records-api'], [])
+
+        then:
+        def completionFailure = thrown(ModelRenderFailure)
+        completionFailure.stage() == PACKAGE_LOADING
+        completionFailure.cause.message == tokenFailure.cause.message
+        events.empty
+    }
+
+    def 'a keyed Application uses the filename identity and identifies the keyless schema for service input'() {
+        given:
+        def admitted = admit([mode: 'trivial'], false, 'catalog', KEYED_TYPE)
+        def tokens = OperationsInspection.managedMember(admitted.application().product(), admitted.operator().product())
+        assert events.empty
+
+        when:
+        def report = inspectManaged(admitted, [:], [])
+        def keyed = events.findAll { it.phase() == 'keyed root' }*.value()
+
+        then:
+        report.assessment() == SATISFIED
+        keyed == [['application', '1', 'inventory.alias']]
+        events.find { it.phase() == 'keyed link' }.value().is(events.find { it.phase() == 'data' }.value())
+        tokens.schemaResource() == KEYED_TYPE + '.schema.json'
+        tokens.serviceSchemaResource() == KEYED_TYPE + '.builder-body.schema.json'
+        tokens.schemaProperty() == 'version'
     }
 
     def 'pending publications and an unavailable source remain visible despite satisfied assignments'() {
@@ -422,6 +598,18 @@ class OperationsInspectionSpec extends Specification {
             assignment, application, checkout, selections, STAGE)
     }
 
+    private PreparationCompleteness.Report inspectManaged(PackageResolver.Admission admitted, Map service,
+                                                           List<ScopedApplication.Yaml> defaults) {
+        def scoped = new ScopedApplication(defaults, yaml('application.yaml', service),
+                admitted.application().product().descriptor().version())
+        OperationsInspection.inspect(admitted.application().product(), admitted.operator().product(), operations(),
+            assignment, application, checkout, [catalog: CATALOG], STAGE, scoped)
+    }
+
+    private static ScopedApplication.Yaml yaml(String path, Map body) {
+        new ScopedApplication.Yaml(Path.of(path), 'selected fixture', body)
+    }
+
     private void render(PackageResolver.Admission admitted) {
         def app = admitted.application().product()
         def context = new PackageRenderContext(app.role('rendererJar'), app.targetOwners(), app.scriptDirectory(),
@@ -436,16 +624,19 @@ class OperationsInspectionSpec extends Specification {
         report.bindings().collectEntries { [(it.declaration().role()): it] }
     }
 
-    private PackageResolver.Admission admit(Map preparation = joint(), boolean script = false, String dataLink = 'catalog') {
+    private PackageResolver.Admission admit(Map preparation = joint(), boolean script = false, String dataLink = 'catalog',
+                                            String root = 'inspection.application.Orders') {
         def contract = [artifact: 'inspection:endpoint:1', types: ['inspection.contract.Endpoint']]
         def applicationDescriptor = descriptor('application', 'orders') + [
-            jars: [APP_JAR], roots: [application: [type: 'inspection.application.Orders', jar: APP_JAR]],
+            jars: [APP_JAR], roots: [application: [type: root, jar: APP_JAR]],
             preparation: preparation, requiresContracts: [database: contract + [sha256: digest(contractJar)]],
             inputs: [(dataLink): [type: 'inspection.application.Catalog', jar: APP_JAR, required: true,
                 schemas: ['inspection.application.Catalog.schema.json']]],
             renderer: script ? [script: [bundle: 'result.yaml']] :
                 [type: 'inspection.application.OrdersRenderer', jar: APP_JAR]
         ]
+        if (root in SCHEMA_TYPES)
+            applicationDescriptor.roots.application.schemas = [root + '.schema.json', root + '.builder-body.schema.json']
         Map<String, byte[]> contents = [(APP_JAR): applicationJar]
         if (script) {
             applicationDescriptor.targets = [[jar: APP_JAR, types: ['inspection.application.Records']]]
@@ -487,7 +678,7 @@ class OperationsInspectionSpec extends Specification {
         }
     }
 
-    private static byte[] jar(String component) {
+    private static byte[] jar(String component, Closure<byte[]> schema = { name, bytes -> bytes }) {
         Path classes = Path.of(System.getProperty('schelm.inspection.fixtures'))
         def bytes = new ByteArrayOutputStream()
         new JarOutputStream(bytes).withCloseable { jar ->
@@ -496,9 +687,17 @@ class OperationsInspectionSpec extends Specification {
                     entry(jar, classes.relativize(path).toString(), Files.readAllBytes(path))
                 }
             }
-            if (component == 'application')
+            if (component == 'application') {
                 entry(jar, 'META-INF/schelm/json-schema/inspection.application.Catalog.schema.json',
                     '{"type":"object","properties":{"databaseKey":{"type":"string"}},"required":["databaseKey"]}'.bytes)
+                for (String type : SCHEMA_TYPES) {
+                    for (String suffix : ['.schema.json', '.builder-body.schema.json']) {
+                        String name = type + suffix
+                        Path original = Path.of(System.getProperty('schelm.inspection.schemas'), name)
+                        entry(jar, 'META-INF/schelm/json-schema/' + name, schema.call(name, Files.readAllBytes(original)))
+                    }
+                }
+            }
         }
         bytes.toByteArray()
     }

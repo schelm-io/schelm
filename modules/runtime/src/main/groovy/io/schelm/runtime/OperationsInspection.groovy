@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.runtime
 
+import io.schelm.api.Application
 import io.schelm.distribution.PreparedProduct
 
 import java.nio.file.Path
@@ -8,6 +9,17 @@ import java.nio.file.Path
 /** Assesses the declared scope of one selected Application and Operations stage. */
 final class OperationsInspection {
     private OperationsInspection() {}
+
+    /** Read the shared version contract of an already admitted pair without opening a Model or data source. */
+    static ManagedMember managedMember(PreparedProduct application, PreparedProduct operator) {
+        ModelInvocation.withPackages(application, operator) { invocation ->
+            Class<?> root = Class.forName(application.descriptor().applicationType(), false, invocation.loader)
+                .asSubclass(Application)
+            def inputs = DeclaredInputs.admit(application, root, invocation.loader)
+            def reserved = ScopedRootCommands.read(root, inputs.scopedLinks(), true)
+            ManagedMember.read(application, root, reserved)
+        }
+    }
 
     /**
      * The caller supplies verified Products and the selected checkout files.
@@ -21,7 +33,7 @@ final class OperationsInspection {
             def plan = PreparationCompleteness.admit(application, operator, loader)
             def operations = OperationsModels.admit(operator, loader, sources)
             def inputs = DeclaredInputs.admit(application, plan.applicationType(), loader)
-            def scopedAdmission = invocation.admitScopedApplication(plan.applicationType(), scoped, inputs)
+            def scopedAdmission = invocation.admitScopedApplication(application, plan.applicationType(), scoped, inputs)
             def scopedConstruction = invocation.prepareScopedApplication(scopedAdmission)
 
             def context = invocation.completeInputs(inputs, checkout, inputSelections)

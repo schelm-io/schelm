@@ -35,6 +35,10 @@ final class ScopedRootCommands {
     private ScopedRootCommands() {}
 
     static Reserved read(Class<?> root, List<Field> links) throws ReflectiveOperationException {
+        return read(root, links, false);
+    }
+
+    static Reserved read(Class<?> root, List<Field> links, boolean managed) throws ReflectiveOperationException {
         Field version = Application.class.getDeclaredField("version");
         var reserved = new ArrayList<>(links);
         reserved.add(version);
@@ -87,13 +91,16 @@ final class ScopedRootCommands {
             if (!link) versionNames.addAll(spellings);
         }
 
-        for (Field field : possibleFields) {
-            if (!reserved.contains(field)) {
-                collision(owners, field.getName(), reflected(field), label(field), profiled);
+        // Managed completion asks the native ordinary and Template plans which competing commands survive.
+        if (!managed) {
+            for (Field field : possibleFields) {
+                if (!reserved.contains(field)) {
+                    collision(owners, field.getName(), reflected(field), label(field), profiled);
+                }
             }
-        }
-        for (Writer operation : operations) {
-            collision(owners, operation.nativeName(), operation.names(), operation.declaration(), profiled);
+            for (Writer operation : operations) {
+                collision(owners, operation.nativeName(), operation.names(), operation.declaration(), profiled);
+            }
         }
         Set<String> linkNames = new LinkedHashSet<>(owners.keySet());
         linkNames.removeAll(versionNames);
