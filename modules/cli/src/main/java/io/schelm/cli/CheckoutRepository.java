@@ -2,12 +2,16 @@
 package io.schelm.cli;
 
 import io.schelm.api.ModelFileLoader;
+import io.schelm.distribution.PackageResolver.Admission;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -30,11 +34,16 @@ final class CheckoutRepository {
 
     /** One command scope, with a release preflight for explicit resolve or paired member selection. */
     record Target(CheckoutSelection selected, CheckoutRelease release) {
-        CheckoutSelection independentAdmission(OperationFailure.Stage phase) {
-            if (release != null)
-                throw new OperationFailure(phase, new CheckoutProblem("Package admission for release "
-                        + release.registration().id() + " is pending #148 group admission"));
-            return selected;
+        Admission replayMember() throws IOException {
+            if (release == null) return selected.cached();
+            return release.replay().members().get(selected.registration().id()).pair();
+        }
+
+        CheckoutSelection requireManagedAuthoring(String command) {
+            if (release == null) return selected;
+            GitOpsRenderer.stage(OperationFailure.Stage.LOCK, this::replayMember);
+            throw new OperationFailure(OperationFailure.Stage.LOCK,
+                    new CheckoutProblem(command + " for a release member requires managed Application authoring (#148)"));
         }
     }
     final CheckoutPaths paths;
@@ -47,10 +56,12 @@ final class CheckoutRepository {
     final Map<String, Release> membership;
     final CheckoutScopes scopes;
     final Map<ApplicationOperationsPolicy.Scope, ApplicationOperationsPolicy.Grant> grants;
+    private final Map<Path, String> writeSources = new LinkedHashMap<>();
 
-    private CheckoutRepository(CheckoutPaths paths) throws IOException {
+    private CheckoutRepository(CheckoutPaths paths, String captureRelease) throws IOException {
         this.paths = paths;
         source = paths.root().resolve(CheckoutPaths.CONFIG);
+        if (captureRelease != null) writeSources.put(source, null);
         var config = read(source, GitOpsRepository.class, (values, name) -> GitOpsRepository.Create.FromStruct(values, name));
         policy = config.model();
         scopes = CheckoutScopes.read(paths, config.input(), policy);
@@ -136,8 +147,19 @@ final class CheckoutRepository {
         OperationsFilePlan.requireDistinct(documents);
         releases = Collections.unmodifiableMap(groups);
         membership = Collections.unmodifiableMap(members);
+        var written = releases.get(captureRelease);
+        if (written != null) {
+            writeSources.put(written.selection(), null);
+            for (String id : written.members()) {
+                var member = deployments.get(id);
+                writeSources.put(member.descriptor(), null);
+                writeSources.put(operations.get(member.context()).project(), null);
+            }
+        }
         grants = ApplicationOperationsPolicy.read(this);
     }
+
+    Map<Path, String> releaseWriteSources() { return Map.copyOf(writeSources); }
 
     private Path releasePath(RegisteredRelease release) throws IOException {
         Path selection = paths.local(release.getSelection());
@@ -155,6 +177,10 @@ final class CheckoutRepository {
     }
 
     static Target select(GitOpsTarget request, Command command) {
+        return select(request, command, false);
+    }
+
+    static Target select(GitOpsTarget request, Command command, boolean writeRelease) {
         return GitOpsRenderer.stage(OperationFailure.Stage.DESCRIPTOR, () -> {
             Path cwd = request.cwd();
             Path target = absolute(cwd, request.target());
@@ -164,7 +190,7 @@ final class CheckoutRepository {
             if (selectors > 1)
                 throw new CheckoutProblem("Select only one positional target, --deployment, --operations or --release");
             var paths = CheckoutPaths.discover(target == null ? cwd : target, explicitRoot);
-            var repository = new CheckoutRepository(paths);
+            var repository = new CheckoutRepository(paths, writeRelease ? request.release() : null);
             return repository.selectTarget(request, target == null ? null : paths.invocationPath(target), command);
         });
     }
@@ -344,7 +370,18 @@ final class CheckoutRepository {
         paths.ownPath(file);
         Map<?, ?> input = null;
         try {
-            input = ModelFileLoader.readYaml(CheckoutPaths.requireInput(file));
+            if (writeSources.containsKey(file)) {
+                var digest = MessageDigest.getInstance("SHA-256");
+                try (var stream = new DigestInputStream(Files.newInputStream(CheckoutPaths.requireInput(file).toPath()), digest)) {
+                    input = ModelFileLoader.readYaml(stream, file.toString());
+                }
+                String hash = HexFormat.of().formatHex(digest.digest());
+                String previous = writeSources.putIfAbsent(file, hash);
+                if (previous != null && !previous.equals(hash))
+                    throw new CheckoutProblem("Release selection document changed during resolution: " + paths.root().relativize(file));
+            } else {
+                input = ModelFileLoader.readYaml(CheckoutPaths.requireInput(file));
+            }
             if (preflight != null) preflight.accept(input);
             return new Authored<>(factory.apply(input, file.toString()), input);
         } catch (CheckoutProblem failure) {

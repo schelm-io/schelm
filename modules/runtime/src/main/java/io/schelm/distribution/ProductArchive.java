@@ -25,18 +25,45 @@ public final class ProductArchive {
     static final int MAX_COMBINED_INNER_ENTRIES = 32768;
     record Preparation(PreparedProduct product, Map<String, String> classes) {}
     private record Contents(ProductDescriptor descriptor, Map<String, String> hashes) {}
-    /** Fresh single-product validation or one shared two-product invocation; never persisted or reused. */
+    /** Inner JAR work, charged during streaming. A release also charges each prepared product to its outer budget. */
     static final class Budget {
+        private final long byteLimit;
+        private final int entryLimit;
+        private final Budget release;
         private long bytes;
         private int entries;
+
+        Budget() { this(null); }
+
+        Budget(Budget release) { this(MAX_COMBINED_INNER_BYTES, MAX_COMBINED_INNER_ENTRIES, release); }
+
+        private Budget(long byteLimit, int entryLimit, Budget release) {
+            this.byteLimit = byteLimit;
+            this.entryLimit = entryLimit;
+            this.release = release;
+        }
+
         static Budget singleProduct() { return new Budget(); }
+        static Budget release() { return new Budget(3 * MAX_COMBINED_INNER_BYTES, 3 * MAX_COMBINED_INNER_ENTRIES, null); }
+
         void entry(String name) {
-            if (++entries > MAX_COMBINED_INNER_ENTRIES) throw invalid("Excessive combined inner JAR entries", name);
+            if (++entries > entryLimit) throw invalid("Excessive combined inner JAR entries", name);
+            if (release != null) release.entry("release / " + name);
         }
         void requireBytes(long count, String name) {
-            if (count > MAX_COMBINED_INNER_BYTES - bytes) throw invalid("Excessive combined inner JAR expansion", name);
+            if (count > byteLimit - bytes) throw invalid("Excessive combined inner JAR expansion", name);
+            if (release != null) release.requireBytes(count, "release / " + name);
         }
-        void bytes(int count, String name) { requireBytes(count, name); bytes += count; }
+        void bytes(int count, String name) {
+            requireBytes(count, name);
+            bytes += count;
+            if (release != null) release.bytes += count;
+        }
+
+        Budget withPartner(Budget operator) {
+            return new Budget(MAX_COMBINED_INNER_BYTES - operator.bytes,
+                    MAX_COMBINED_INNER_ENTRIES - operator.entries, this);
+        }
     }
     private ProductArchive() {}
 

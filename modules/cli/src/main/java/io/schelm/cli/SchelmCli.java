@@ -129,7 +129,7 @@ public final class SchelmCli {
                 var authentication = RepositoryAuthentication.binding(request.getAuthScope(),
                         request.getUsernameEnv(), request.getUsernameFile(),
                         request.getPasswordEnv(), request.getPasswordFile(), environment);
-                return GitOpsRenderer.resolve(target, authentication, request.isWriteLock());
+                return GitOpsRenderer.resolveScope(target, authentication, request.isWriteLock());
             });
             case OpsInvocation request -> (InvocationCli.StatusHandler) context ->
                     GitOpsRenderer.operations(request, context.out());

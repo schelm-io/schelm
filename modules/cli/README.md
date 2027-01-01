@@ -252,16 +252,12 @@ declared source kind for every member without opening their Models. Keep the
 Application Package selection in the release file and omit per-member
 `render.output` and independent Application locks.
 
-This slice implements release selection and preflight. Grouped resolve,
-schema export and inspection stop before Package acquisition until group
-admission is available in [#148](https://github.com/schelm-io/schelm/issues/148).
-
 | Command | Selection |
 | --- | --- |
-| `schelm resolve --release records -e test` | Selects both members at Test and their shared Operator context. The group pin path is `locks/test/releases/records.lock` and the Operator pin path is `locks/test/operations/platform.lock`. |
+| `schelm resolve --release records -e test` | Verifies the complete release at Test, including each member's selected Operator partner. |
 | `schelm resolve` or `schelm resolve releases/records.yaml` | Asks for `resolve --release records`. |
-| `schelm schemas workloads/api/deployment.yaml` | Selects API for export to `schemas/test/deployments/records-api/` after both pairs are admitted. |
-| `schelm ops inspect --deployment records-sync` | Selects Sync for inspection after both pairs are admitted. |
+| `schelm schemas workloads/api/deployment.yaml` | Verifies the complete release from local evidence. Export requires managed Application authoring from [#148](https://github.com/schelm-io/schelm/issues/148). |
+| `schelm ops inspect --deployment records-sync` | Verifies the complete release from local evidence. Inspection requires managed Application authoring from [#148](https://github.com/schelm-io/schelm/issues/148). |
 | `schelm ops validate` | Uses the default API deployment's Operations plan with the Operator only. |
 | `schelm ops schemas --operations platform` | Selects the Platform context alone. |
 | `schelm resolve --deployment records-preview` | Selects Preview's independent pair at Application version `2.7.3`. |
@@ -271,6 +267,50 @@ The checkout's default and sole-deployment rules still select a deployment.
 Grouped rendering, including `--output -`, is tracked in [#149](https://github.com/schelm-io/schelm/issues/149).
 See the executable example “Records selects a release explicitly and keeps
 member and Operations scopes” in [ReleaseSelectionSpec](src/test/groovy/io/schelm/cli/ReleaseSelectionSpec.groovy).
+
+### Resolving and pinning a release
+
+`resolve` admits every finished Application and its Operator before reporting
+the release and each member's proof. It can run before any Model is written.
+The report includes each archive digest and its proof source, with the
+Operator context and profile for each member.
+
+Run the Test command against the Test checkout shown above. Run the Prod
+commands where `activeStage` is `prod` or is omitted.
+
+```sh
+schelm resolve --release records -e test
+schelm resolve --operations platform -e prod --write-lock
+schelm resolve --release records -e prod --write-lock
+```
+
+In the executable example these commands verify three members against the
+same `platform/default` Operator. Test can use verified local selections.
+Prod records the Operator in `locks/prod/operations/platform.lock` and the
+exact Application membership in `locks/prod/releases/records.lock`. Operations
+owns the context pin and the release owns the Application pin. Establish each
+used Operator pin before writing a production release pin. An existing
+applicable pin also binds optional stages.
+
+The group lock records the stage, release version and a `members.<deployment>.id`
+and `members.<deployment>.sha256` for every registered member. Java callers can
+get the complete `ReleaseAdmission` from `GitOpsRenderer.resolveScope`.
+
+Review the group lock with the catalog and release selection. An explicit
+write can replace an old member set or release version after all pairs pass.
+An Application ID and version already covered by that pin keeps its digest
+when you move its ZIP or rename its deployment. A repeat write that needs no
+change preserves the reviewed bytes. After a selection or admission failure,
+the existing reviewed file stays in place.
+
+The original per-archive and per-pair limits apply to every pair. One release
+supports up to eight members and caps total inner JAR verification at
+768 MiB and 98,304 entries, the combined allowance of three full pairs.
+Members using the same Operator context share its verification work. Each
+pair still gets its own class, contract and grant checks.
+
+See “Records resolves three original pairs and writes a single reviewed
+Application release pin” in [ReleasePackageJourneySpec](src/test/groovy/io/schelm/cli/ReleasePackageJourneySpec.groovy).
 
 ### Grouping deployments with scopes
 
@@ -410,7 +450,8 @@ uses these policies to promote one finished Application patch across three stage
 
 | Package | Checkout-relative pin |
 | --- | --- |
-| Application | `locks/<stage>/deployments/<deployment>.lock` |
+| Independent Application | `locks/<stage>/deployments/<deployment>.lock` |
+| Release Applications | `locks/<stage>/releases/<release>.lock` |
 | Operator | `locks/<stage>/operations/<context>.lock`, shared by deployments using that context |
 
 In the Order checkout, Test can resolve both exact selections and export schemas

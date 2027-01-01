@@ -3,6 +3,8 @@ package io.schelm.cli;
 
 import io.schelm.api.ModelFileLoader;
 import io.schelm.distribution.PackageResolver;
+import io.schelm.distribution.PackageResolver.AdmissionAction;
+import io.schelm.distribution.RepositoryAuthentication;
 
 import java.io.IOException;
 import java.net.URI;
@@ -16,11 +18,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
-/** Complete structural selection for one release. Package admission consumes this plan in #148's next slice. */
+/** The complete checkout selection used by package-only resolve and paired member replay. */
 record CheckoutRelease(CheckoutRepository.Release registration, String version, String repositoryUrl,
-                       RepositoryStage stage, Path lock, Map<String, CheckoutSelection> members) {
+                       RepositoryStage stage, Path lock, Map<String, CheckoutSelection> members, List<Path> physicalInputs) {
     static CheckoutRelease select(CheckoutRepository repository, CheckoutRepository.Release release, String requested)
             throws IOException {
+        if (release.members().size() > PackageResolver.MAX_RELEASE_MEMBERS)
+            throw new CheckoutProblem("Release " + release.id() + " supports at most " + PackageResolver.MAX_RELEASE_MEMBERS + " members");
         var sources = readSources(repository, release);
         var descriptors = new LinkedHashMap<CheckoutRepository.Deployment, GitOpsDescriptor>();
         var projects = new LinkedHashMap<CheckoutRepository.Operations, CheckoutRepository.Authored<OperationsProject>>();
@@ -48,6 +52,8 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
         var inputs = new LinkedHashSet<Path>();
         var applications = new LinkedHashSet<Path>();
         var operators = new LinkedHashSet<Path>();
+        var locks = new LinkedHashSet<Path>();
+        locks.add(lock);
         for (var entry : descriptors.entrySet()) {
             var deployment = entry.getKey();
             var context = repository.operations.get(deployment.context());
@@ -64,9 +70,10 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
                         + " has an independent Application lock: " + independentLock);
             repository.paths.ownPath(independentLock);
             var proofs = new ArrayList<>(selection.selectedPaths());
-            proofs.add(lock);
+            Path renderInputs = descriptorRenderInputs(selection);
+            if (renderInputs != null) proofs.add(renderInputs);
             repository.paths.ownPath(selection.operatorLock());
-            proofs.add(selection.operatorLock());
+            locks.add(selection.operatorLock());
             var appSource = sources.locations().get(deployment.id());
             OperationsFilePlan.requireDistinct(proofs);
             inputs.addAll(proofs);
@@ -77,6 +84,10 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
         var defaults = repository.scopes.registeredDefaults(repository.paths.root());
         OperationsFilePlan.requireSeparateInputs(repository.paths.root(), defaults, inputs);
         inputs.addAll(defaults);
+        OperationsFilePlan.requireDistinct(List.copyOf(locks));
+        var authoredInputs = List.copyOf(inputs);
+        for (Path selectedLock : locks) RenderOutputPolicy.protectPath(selectedLock, authoredInputs);
+        inputs.addAll(locks);
         var protectedInputs = List.copyOf(inputs);
         var operatorSources = List.copyOf(operators);
         for (Path application : applications) {
@@ -84,8 +95,58 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
             RenderOutputPolicy.protectPath(application, operatorSources);
         }
         for (Path operator : operators) RenderOutputPolicy.protectPath(operator, protectedInputs);
+        inputs.addAll(applications);
+        inputs.addAll(operators);
         return new CheckoutRelease(release, sources.version(), sources.repositoryUrl(), stage, lock,
-                Collections.unmodifiableMap(members));
+                Collections.unmodifiableMap(members), List.copyOf(inputs));
+    }
+
+    private static Path descriptorRenderInputs(CheckoutSelection selection) throws IOException {
+        var render = selection.deployment().getRender();
+        return render == null || render.getInputs() == null ? null : selection.local(render.getInputs());
+    }
+
+    PackageResolver.ReleaseAdmission replay() {
+        return admit(AdmissionAction.REPLAY, null, null);
+    }
+
+    PackageResolver.ReleaseAdmission admit(AdmissionAction action, RepositoryAuthentication authentication,
+                                           PackageResolver.BeforeLockWrite beforeWrite) {
+        var selections = new LinkedHashMap<String, PackageResolver.MemberSelection>();
+        members.forEach((name, input) -> selections.put(name, new PackageResolver.MemberSelection(
+                input.application(), input.operatorPin(), input.operatorCheck())));
+        var policy = stage.effectiveLock() == LockMode.REQUIRED ? PackageResolver.LockPolicy.REQUIRED
+                : PackageResolver.LockPolicy.OPTIONAL;
+        return PackageResolver.admitRelease(first().checkout(), stage.getName(), policy, registration.id(), version,
+                repositoryUrl, lock, selections, action, authentication, beforeWrite);
+    }
+
+    PackageResolver.BeforeLockWrite writeGuard(GitOpsTarget request) throws IOException {
+        protectLock();
+        var documents = first().repository().releaseWriteSources();
+        var paths = physicalPaths();
+        return () -> GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
+            var current = CheckoutRepository.select(request, CheckoutRepository.Command.RESOLVE, true).release();
+            if (!documents.equals(current.first().repository().releaseWriteSources()))
+                throw new CheckoutProblem("Release selection documents changed during resolution: " + registration.id());
+            if (!paths.equals(current.physicalPaths()))
+                throw new CheckoutProblem("Release input paths changed during resolution: " + registration.id());
+            current.protectLock();
+            return null;
+        });
+    }
+
+    private Map<Path, Path> physicalPaths() throws IOException {
+        var paths = new LinkedHashMap<Path, Path>();
+        for (Path input : physicalInputs) paths.put(input, RenderOutputPolicy.resolvedPath(input));
+        return paths;
+    }
+
+    private CheckoutSelection first() { return members.values().iterator().next(); }
+
+    private void protectLock() throws IOException {
+        first().repository().paths.ownPath(lock);
+        RenderOutputPolicy.protectPath(lock, first().protectedPaths(lock, CheckoutSelection.Publication.RELEASE_LOCK));
     }
 
     record Sources(String version, String repositoryUrl, Map<String, PackageResolver.Selection> applications,

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.distribution;
 
+import io.schelm.runtime.PackageModelTypes;
+
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
@@ -26,6 +28,12 @@ public final class PackageResolver {
     public enum LockPolicy { OPTIONAL, REQUIRED }
     public enum AdmissionAction { REPLAY, RESOLVE, WRITE_LOCK }
     public enum Proof { VERIFIED_LOCK, VERIFIED_LOCAL_SELECTION }
+    public static final int MAX_RELEASE_MEMBERS = 8;
+
+    public sealed interface Resolution permits Admission, ReleaseAdmission {
+        String stage();
+        LockPolicy lockPolicy();
+    }
 
     /** One role's selection and owned pin location. Only the Operator has a profile. */
     public record PackagePin(Selection selection, String repository, Path path, String target, String profile) {}
@@ -37,7 +45,20 @@ public final class PackageResolver {
     }
 
     /** The Application is absent for intrinsic Operations. */
-    public record Admission(String stage, LockPolicy lockPolicy, AdmittedPackage application, AdmittedPackage operator) {}
+    public record Admission(String stage, LockPolicy lockPolicy, AdmittedPackage application, AdmittedPackage operator)
+            implements Resolution {}
+
+    public record ReleaseMember(Admission pair, String operatorContext, String operatorProfile) {}
+
+    /** A complete release proof. Map keys are the exact registered member set, in checkout order. */
+    public record ReleaseAdmission(String release, String stage, String version, LockPolicy lockPolicy,
+                                   Map<String, ReleaseMember> members) implements Resolution {
+        public ReleaseAdmission {
+            members = Collections.unmodifiableMap(new LinkedHashMap<>(members));
+        }
+    }
+
+    public record MemberSelection(Selection application, PackagePin operator, OperatorCheck checkOperator) {}
 
     @FunctionalInterface
     public interface BeforeLockWrite {
@@ -47,6 +68,147 @@ public final class PackageResolver {
     @FunctionalInterface
     public interface OperatorCheck {
         void verify(PreparedProduct product);
+    }
+
+    private record LocatedMember(Selection application, URI source, LocatedPin operator, OperatorCheck checkOperator) {}
+    private record BoundedProduct(Product product, ProductArchive.Budget budget) {}
+
+    /** Verify every finished pair using shared immutable preparation and one checkout writer. */
+    public static ReleaseAdmission admitRelease(Path checkout, String stage, LockPolicy policy, String release,
+                                                String version, String repository, Path pin,
+                                                Map<String, MemberSelection> selections, AdmissionAction action,
+                                                RepositoryAuthentication authentication, BeforeLockWrite beforeWrite) {
+        if (selections.isEmpty() || selections.size() > MAX_RELEASE_MEMBERS)
+            throw new PackageVerificationException("Release admission requires 1 to " + MAX_RELEASE_MEMBERS + " members");
+        if (!releaseName(release) || !releaseName(stage) || !PackageAdmissionFiles.literalIdentity(version))
+            throw new IllegalArgumentException("Invalid release, stage or release version");
+        if (action == AdmissionAction.WRITE_LOCK) Objects.requireNonNull(beforeWrite);
+        if (action == AdmissionAction.REPLAY && authentication != null)
+            throw new IllegalArgumentException("Replay cannot use repository credentials");
+
+        Path root = checkout.toAbsolutePath().normalize();
+        var members = new LinkedHashMap<String, LocatedMember>();
+        var operators = new LinkedHashMap<Path, LocatedPin>();
+        var sources = new LinkedHashSet<URI>();
+        selections.forEach((name, member) -> {
+            var application = member.application();
+            if (!releaseName(name) || !PackageAdmissionFiles.literalIdentity(application.id())
+                    || !application.version().equals(version))
+                throw new IllegalArgumentException("Invalid Application identity for release member " + safe(name));
+            var operator = member.operator();
+            if (!releaseName(operator.target()) || !releaseName(operator.profile()) || operator.path().equals(pin))
+                throw new IllegalArgumentException("Invalid Operator pin for release member " + safe(name));
+            var partner = locate(root, operator, authentication);
+            var previous = operators.putIfAbsent(operator.path(), partner);
+            if (previous != null && !previous.equals(partner))
+                throw new IllegalArgumentException("Conflicting Operator selections for lock " + safe(operator.path().toString()));
+            URI source = locateSource(root, repository, application, authentication);
+            sources.add(source);
+            sources.add(partner.source());
+            members.put(name, new LocatedMember(application, source, partner, member.checkOperator()));
+        });
+        if (authentication != null) authentication.requireSelected(sources.toArray(URI[]::new));
+
+        try {
+            PackageAdmissionFiles.CacheWrite<ReleaseAdmission> operation = () -> admitReleaseScope(root, stage, policy,
+                    release, version, pin, members, operators, action, authentication, beforeWrite);
+            return action == AdmissionAction.REPLAY ? operation.run() : PackageAdmissionFiles.withWriter(root, operation);
+        } catch (IOException failure) {
+            throw new PackageVerificationException("Cannot verify or publish Package evidence for release " + safe(release), failure);
+        }
+    }
+
+    private static ReleaseAdmission admitReleaseScope(Path root, String stage, LockPolicy policy, String release,
+                                                      String version, Path path, Map<String, LocatedMember> members,
+                                                      Map<Path, LocatedPin> operators, AdmissionAction action,
+                                                      RepositoryAuthentication authentication, BeforeLockWrite beforeWrite) throws IOException {
+        boolean write = action == AdmissionAction.WRITE_LOCK;
+        boolean retrieve = action != AdmissionAction.REPLAY;
+        var applications = new LinkedHashMap<String, Selection>();
+        members.forEach((name, member) -> applications.put(name, member.application()));
+        var pin = PackageAdmissionFiles.releasePin(root, path, stage, policy, release, version, applications, write);
+        var operatorPins = new LinkedHashMap<Path, PackageAdmissionFiles.Pin>();
+        for (var entry : operators.entrySet())
+            operatorPins.put(entry.getKey(), PackageAdmissionFiles.pin(root, "operator", stage, policy, entry.getValue().pin(), false));
+
+        var index = new PackageAdmissionFiles.Index(root);
+        var budget = ProductArchive.Budget.release();
+        var partners = new HashMap<Path, BoundedProduct>();
+        var applicationDigests = new HashMap<String, String>();
+        var admitted = new LinkedHashMap<String, ReleaseMember>();
+        long deadline = System.nanoTime() + Duration.ofMinutes(3).toNanos();
+        for (var entry : members.entrySet()) {
+            checkCancellation();
+            String name = entry.getKey();
+            var member = entry.getValue();
+            var operator = member.operator().pin();
+            var operatorPin = operatorPins.get(operator.path());
+            try {
+                var partner = partners.get(operator.path());
+                if (partner == null) {
+                    var opsBudget = new ProductArchive.Budget(budget);
+                    var ops = admitProduct(root, operatorPin, member.operator().source(), index, opsBudget,
+                            retrieve, remaining(deadline), authentication);
+                    partner = new BoundedProduct(ops, opsBudget);
+                    partners.put(operator.path(), partner);
+                }
+                var app = admitProduct(root, "application", member.application(), pin.digest(member.application()), member.source(),
+                        index, budget.withPartner(partner.budget()), retrieve, !write, remaining(deadline), authentication);
+                String previous = applicationDigests.putIfAbsent(member.application().id(), app.digest());
+                if (previous != null && !previous.equals(app.digest()))
+                    throw new PackageVerificationException("Members selecting the same Application ID and version require identical archive digests");
+                validateScope(app, partner.product());
+                PackageModelTypes.verifyPair(app.prepared(), partner.product().prepared());
+                if (member.checkOperator() != null) member.checkOperator().verify(partner.product().prepared());
+                var pair = new Admission(stage, policy, pin.proof(root, app.prepared()),
+                        operatorPin.proof(root, partner.product().prepared()));
+                admitted.put(name, new ReleaseMember(pair, operator.target(), operator.profile()));
+            } catch (IOException | IllegalArgumentException failure) {
+                String detail = failure instanceof PackageVerificationException || failure instanceof SelectionMismatch
+                        ? ". " + failure.getMessage() : "";
+                throw new PackageVerificationException("Cannot admit release " + safe(release) + " member " + safe(name)
+                        + " (" + selectedLabel(member.application(), "application") + ") with Operator "
+                        + safe(operator.target()) + "/" + safe(operator.profile()) + " ("
+                        + selectedLabel(operator.selection(), "operator") + ")" + detail, failure);
+            }
+        }
+
+        var result = new ReleaseAdmission(release, stage, version, policy, admitted);
+        checkCancellation();
+        if (retrieve) remaining(deadline);
+        if (write) {
+            byte[] bytes = PackageAdmissionFiles.releaseBytes(path, pin.replacement(result.members()));
+            try (var reviewed = pin.stage(root, bytes); var local = index.stage()) {
+                beforeWrite.verify();
+                for (var operator : operatorPins.values()) operator.checkUnchanged(root);
+                pin.checkUnchanged(root);
+                checkCancellation();
+                if (local != null) local.publish();
+                if (reviewed != null) {
+                    if (local != null) pin.checkUnchanged(root);
+                    checkCancellation();
+                    reviewed.publish();
+                }
+            }
+        } else if (retrieve) {
+            index.publish();
+        }
+        return result;
+    }
+
+    private static Duration remaining(long deadline) throws IOException {
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) throw new PackageTransferException(PackageTransferException.Kind.TIMEOUT, null, null);
+        return Duration.ofNanos(Math.min(remaining, Duration.ofSeconds(60).toNanos()));
+    }
+
+    static boolean releaseName(String name) {
+        return name != null && name.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}");
+    }
+
+    private static void checkCancellation() {
+        if (Thread.currentThread().isInterrupted())
+            throw new java.util.concurrent.CancellationException("Invocation interrupted before publishing Package evidence");
     }
 
     /**
@@ -114,8 +276,7 @@ public final class PackageResolver {
         validateScope(appProduct, opsProduct);
         if (checkOperator != null) checkOperator.verify(opsProduct.prepared());
 
-        if (retrieve && Thread.currentThread().isInterrupted())
-            throw new java.util.concurrent.CancellationException("Invocation interrupted before publishing Package evidence");
+        if (retrieve) checkCancellation();
         var owned = paired ? app : ops;
         if (write) {
             beforeWrite.verify();
@@ -129,8 +290,12 @@ public final class PackageResolver {
     }
 
     private static LocatedPin locate(Path root, PackagePin pin, RepositoryAuthentication authentication) {
+        return new LocatedPin(pin, locateSource(root, pin.repository(), pin.selection(), authentication));
+    }
+
+    private static URI locateSource(Path root, String repository, Selection selection, RepositoryAuthentication authentication) {
         try {
-            return new LocatedPin(pin, source(root, pin.repository(), pin.selection(), authentication != null));
+            return source(root, repository, selection, authentication != null);
         } catch (CredentialFailure failure) {
             throw failure;
         } catch (RuntimeException failure) {
@@ -142,16 +307,22 @@ public final class PackageResolver {
     private static Product admitProduct(Path root, PackageAdmissionFiles.Pin pin, URI source, PackageAdmissionFiles.Index index,
                                         ProductArchive.Budget budget, boolean retrieve, Duration deadline,
                                         RepositoryAuthentication authentication) throws IOException {
-        String digest = pin.digest();
-        String key = digest == null ? PackageAdmissionFiles.selectionKey(pin.role(), pin.selection(), source) : null;
+        return admitProduct(root, pin.role(), pin.selection(), pin.digest(), source, index, budget, retrieve, !pin.write(),
+                deadline, authentication);
+    }
+
+    private static Product admitProduct(Path root, String role, Selection selection, String digest, URI source,
+                                        PackageAdmissionFiles.Index index, ProductArchive.Budget budget, boolean retrieve,
+                                        boolean recordSelection, Duration deadline, RepositoryAuthentication authentication) throws IOException {
+        String key = digest == null ? PackageAdmissionFiles.selectionKey(role, selection, source) : null;
         if (key != null) digest = index.find(key);
         if (digest == null && !retrieve)
-            throw new PackageVerificationException("Missing local Package selection for " + selectedLabel(pin.selection(), pin.role())
+            throw new PackageVerificationException("Missing local Package selection for " + selectedLabel(selection, role)
                     + "; run schelm resolve for the selected scope");
-        Product product = materialize(root, source, pin.selection(), pin.role(), digest,
+        Product product = materialize(root, source, selection, role, digest,
                 budget, retrieve, deadline, authentication);
-        selected(product, pin.selection(), pin.role());
-        if (key != null && !pin.write()) index.record(key, product.digest());
+        selected(product, selection, role);
+        if (key != null && recordSelection) index.record(key, product.digest());
         return product;
     }
 
@@ -489,8 +660,15 @@ public final class PackageResolver {
     private static void selected(Product product, Selection selection, String kind) {
         ProductDescriptor d = product.descriptor();
         if (!kind.equals(d.kind()) || !selection.id().equals(d.id()) || !selection.version().equals(d.version()))
-            throw new IllegalArgumentException(kind + "Package expected " + selection.id() + ":" + selection.version()
-                    + ", found " + d.kind() + " " + d.id() + ":" + d.version());
+            throw new SelectionMismatch(kind, selection, d);
+    }
+
+    /** Callable detail for a mismatched archive; the release boundary can report it with member context. */
+    private static final class SelectionMismatch extends IllegalArgumentException {
+        private SelectionMismatch(String kind, Selection selection, ProductDescriptor descriptor) {
+            super(kind + "Package expected " + safe(selection.id()) + ":" + safe(selection.version())
+                    + ", found " + safe(descriptor.kind()) + " " + safe(descriptor.id()) + ":" + safe(descriptor.version()));
+        }
     }
     private static void validateClasses(List<Product> products) {
         Map<String, Path> classes = new HashMap<>();

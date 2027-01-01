@@ -292,8 +292,8 @@ members:
         ['render', '--deployment', 'records-sync', '--output', '-']   | 'pending #149'
         ['render', '--release', 'records', '--output', '-']            | 'pending #149'
         ['render', SYNC, '--output', 'publish']                       | 'pending #149'
-        ['schemas', '--deployment', 'records-sync']                   | 'pending #148 group admission'
-        ['ops', 'inspect', '--deployment', 'records-sync']            | 'pending #148 group admission'
+        ['schemas', '--deployment', 'records-sync']                   | 'Missing local Package selection'
+        ['ops', 'inspect', '--deployment', 'records-sync']            | 'Missing local Package selection'
     }
 
     def 'sole grouped deployment remains a member and a sole Operations context still falls back'() {

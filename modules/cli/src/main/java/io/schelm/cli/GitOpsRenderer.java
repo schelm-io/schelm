@@ -36,14 +36,33 @@ public final class GitOpsRenderer {
         resolve(request(checkout, deployment, null), authentication);
     }
 
-    /** Resolve the selected scope and return proof of the actual admitted bytes. */
+    /** Resolve an independent deployment or an intrinsic Operations scope. */
     public static PackageResolver.Admission resolve(GitOpsTarget request, RepositoryAuthentication authentication) {
         return resolve(request, authentication, false);
     }
 
     public static PackageResolver.Admission resolve(GitOpsTarget request, RepositoryAuthentication authentication,
                                                     boolean writeLock) {
-        var input = CheckoutRepository.select(request, Command.RESOLVE).independentAdmission(OperationFailure.Stage.RESOLUTION);
+        var target = CheckoutRepository.select(request, Command.RESOLVE);
+        if (target.release() != null)
+            throw new OperationFailure(OperationFailure.Stage.DESCRIPTOR,
+                    new CheckoutProblem("Use resolveScope for a complete release proof"));
+        return resolveIndependent(request, target.selected(), authentication, writeLock);
+    }
+
+    /** Resolve the explicit target and return its complete, typed proof. */
+    public static PackageResolver.Resolution resolveScope(GitOpsTarget request, RepositoryAuthentication authentication,
+                                                          boolean writeLock) {
+        var target = CheckoutRepository.select(request, Command.RESOLVE, writeLock);
+        var release = target.release();
+        if (release == null) return resolveIndependent(request, target.selected(), authentication, writeLock);
+        var guard = writeLock ? stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> release.writeGuard(request)) : null;
+        var action = writeLock ? AdmissionAction.WRITE_LOCK : AdmissionAction.RESOLVE;
+        return stage(OperationFailure.Stage.RESOLUTION, () -> release.admit(action, authentication, guard));
+    }
+
+    private static PackageResolver.Admission resolveIndependent(GitOpsTarget request, CheckoutSelection input,
+                                                                RepositoryAuthentication authentication, boolean writeLock) {
         boolean paired = input.registration() != null;
         var guard = writeLock ? lockWriteGuard(request, input) : null;
         var action = writeLock ? AdmissionAction.WRITE_LOCK : AdmissionAction.RESOLVE;
@@ -86,7 +105,7 @@ public final class GitOpsRenderer {
     }
 
     public static void schemas(GitOpsTarget request) throws IOException {
-        var input = CheckoutRepository.select(request, Command.SCHEMAS).independentAdmission(OperationFailure.Stage.LOCK);
+        var input = CheckoutRepository.select(request, Command.SCHEMAS).requireManagedAuthoring("Schema export");
         new SchemaExportService().export(input);
     }
 

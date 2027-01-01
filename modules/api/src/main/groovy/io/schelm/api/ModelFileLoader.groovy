@@ -116,6 +116,11 @@ final class ModelFileLoader {
         StructuredFileReader.read(source, sourceName, false)
     }
 
+    /** Decodes a UTF-8 YAML stream using the normal structured input rules. */
+    static Map<String, Object> readYaml(InputStream source, String sourceName) throws IOException {
+        StructuredFileReader.read(source, sourceName)
+    }
+
     /** Standalone declared checkout data, never executable Groovy or a target fragment. */
     static Map readData(File source) {
         requireSource(source)

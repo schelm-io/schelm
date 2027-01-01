@@ -3,6 +3,7 @@ package io.schelm.cli
 
 import com.sun.net.httpserver.HttpServer
 import io.schelm.distribution.*
+import io.schelm.targets.yaml.ManifestYaml
 import javax.net.ssl.SSLContext
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicReference
@@ -121,6 +122,63 @@ class RepositoryAuthenticationExecutableSpec extends Specification {
         missingSchemas.stdout.empty
         peer.requests.empty
         !new File(checkout, 'locks').exists()
+    }
+
+    def 'release credentials reach the matching HTTPS source in a mixed source set'() {
+        given:
+        String scope = peer.scope()
+        String publicPath = '/public/order.zip'
+        peer.products[publicPath] = product('order-package').toPath()
+        def members = ['secure', 'public', 'local']
+        new File(checkout, 'schelm-repo.yaml').text = ManifestYaml.dump([
+            stages: [test: [production: false]], operationsProjects: [platform: [project: 'ops.schelm.yaml', profile: 'default']],
+            releases: [records: [selection: 'release.yaml', members: members]],
+            deployments: members.collectEntries { [(it): [descriptor: "${it}.yaml".toString(), operationsContext: 'platform']] }
+        ])
+        members.each { name ->
+            new File(checkout, "${name}.yaml").text = ManifestYaml.dump([
+                deploymentId: name, models: [application: "models/${name}.yaml".toString()]
+            ])
+        }
+        File project = new File(checkout, 'ops.schelm.yaml')
+        project.text = project.text.replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', 'packages/ops-package-0.1.0-SNAPSHOT.zip')
+        def release = [version: '0.1.0-SNAPSHOT', repository: scope, members: [
+            secure: [id: 'order-service', module: 'io.schelm:order-package'],
+            public: [id: 'order-service', location: peer.origin() + '/public/encoded%20order.zip'],
+            local: [id: 'order-service', location: 'packages/order-package-0.1.0-SNAPSHOT.zip']
+        ]]
+        File selection = new File(checkout, 'release.yaml')
+        selection.text = ManifestYaml.dump(release)
+        List<String> target = ['--checkout', checkout.absolutePath, '--release', 'records']
+
+        when:
+        def badSource = invoke('resolve', target + binding('env/env'), [:], true, false)
+
+        then:
+        badSource.exit == 3
+        peer.requests.empty
+        !new File(checkout, '.schelm').exists()
+
+        when:
+        release.members.public.location = peer.origin() + publicPath
+        selection.text = ManifestYaml.dump(release)
+        def unmatched = invoke('resolve', target + binding('env/env').collect { it == scope ? peer.origin() + '/unused/' : it },
+            [:], true, false)
+
+        then:
+        unmatched.exit == 3
+        peer.requests.empty
+        !new File(checkout, '.schelm').exists()
+
+        when:
+        def resolved = invoke('resolve', target + binding('env/env'), [:], true, false)
+
+        then:
+        resolved.exit == 0
+        resolved.stdout.empty
+        resolved.stderr.contains('with 3 members')
+        peer.requests*.path == ['/repository/schelm/' + mavenPath('order-package'), publicPath]
+        peer.requests*.authorization == [header(PASS), null]
     }
 
     def 'an active credential binding rejects percent-encoded original artifact or Maven-base syntax before requests'() {

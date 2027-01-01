@@ -23,6 +23,8 @@ import org.yaml.snakeyaml.nodes.Tag;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
 import java.math.BigDecimal;
@@ -61,6 +63,10 @@ final class StructuredFileReader {
         try (Reader input = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
             return read(input, java.util.Objects.requireNonNull(sourceName, "source name"), json);
         }
+    }
+
+    static Map<String, Object> read(InputStream source, String sourceName) throws IOException {
+        return read(new InputStreamReader(source, StandardCharsets.UTF_8.newDecoder()), sourceName, false);
     }
 
     static Map<String, Object> read(String text, String sourceName, boolean json) {

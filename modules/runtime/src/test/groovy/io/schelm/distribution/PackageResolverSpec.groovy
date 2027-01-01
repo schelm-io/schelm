@@ -15,6 +15,9 @@ import java.util.jar.Manifest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+import static io.schelm.distribution.PackageResolver.AdmissionAction.*
+import static io.schelm.distribution.PackageResolver.LockPolicy.*
+
 /** Real ZIP products and invalid class bytes prove that preparation never evaluates Package code. */
 class PackageResolverSpec extends Specification {
     @TempDir Path temporary
@@ -1435,14 +1438,9 @@ class PackageResolverSpec extends Specification {
 
     def 'the selected pair shares an inner entry budget across ordinary small JARs'() {
         given:
-        def library = { String prefix ->
-            Map<String, byte[]> resources = [:]
-            (1..12000).each { resources["$prefix/resource-$it".toString()] = new byte[0] }
-            jar(resources)
-        }
         app = product('application', [jars: ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar', 'lib/second.jar']],
-            ['lib/private.jar': library('one'), 'lib/second.jar': library('two')])
-        ops = product('operator', [jars: ['lib/ops.jar', 'lib/third.jar']], ['lib/third.jar': library('three')])
+            ['lib/private.jar': resourceJar('one'), 'lib/second.jar': resourceJar('two')])
+        ops = product('operator', [jars: ['lib/ops.jar', 'lib/third.jar']], ['lib/third.jar': resourceJar('three')])
 
         when:
         resolve()
@@ -1453,6 +1451,175 @@ class PackageResolverSpec extends Specification {
         !Files.exists(lock())
         !Files.exists(selectionIndex())
         !Files.exists(checkout.resolve('.schelm/prepared').resolve(digest(ops)))
+    }
+
+    def 'a shared Operator pairs with three Applications above the single-pair budget and a fourth hits the release limit'() {
+        given:
+        ops = finishedOperator()
+        byte[] firstLibrary = resourceJar('primary', 13000)
+        byte[] secondLibrary = resourceJar('secondary', 13000)
+        def wide = { String id ->
+            Path original = finishedApplication(id, [
+                jars: ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar', 'lib/second.jar']],
+                ['lib/private.jar': firstLibrary, 'lib/second.jar': secondLibrary])
+            application(original.toString(), id)
+        }
+        def checks = []
+        def operator = operatorPin()
+        def members = ['api', 'sync', 'worker'].collectEntries { name ->
+            [(name): releaseMember(wide(name), operator, { checks << it } as PackageResolver.OperatorCheck)]
+        }
+        admit('test', REQUIRED, null, operator, WRITE_LOCK)
+
+        when:
+        def release = group(members, WRITE_LOCK, REQUIRED)
+        byte[] reviewed = Files.readAllBytes(groupLock())
+        byte[] reviewedOperator = Files.readAllBytes(operator.path())
+
+        then:
+        release.members().keySet() == members.keySet()
+        checks.size() == 3
+        checks.every { it.is(checks.first()) }
+        release.members().values().every { it.pair().operator().product().is(checks.first()) }
+
+        when:
+        group(members + [fourth: releaseMember(wide('fourth'), operator)], WRITE_LOCK, REQUIRED)
+
+        then:
+        def rejected = thrown(PackageVerificationException)
+        rejected.message.contains('member fourth')
+        rejected.cause.message.contains('combined inner JAR entries')
+        rejected.cause.message.contains('release /')
+        Files.readAllBytes(groupLock()) == reviewed
+        Files.readAllBytes(operator.path()) == reviewedOperator
+        !Files.exists(selectionIndex())
+    }
+
+    def 'late sibling #problem fails its own pair and leaves an established optional selection index alone'() {
+        given:
+        app = finishedApplication('sample-app')
+        ops = finishedOperator()
+        group([api: releaseMember(application())])
+        byte[] prior = Files.readAllBytes(selectionIndex())
+        def missingContract = [requiresContracts: [records: [
+            artifact: 'example:shared:1.0', types: ['example.Ops'], sha256: 'a' * 64
+        ]]]
+        Map changes = problem == 'contract' ? missingContract : [:]
+        if (problem == 'root type') changes = ['roots.application.type': 'inspection.application.OrderView']
+        Map extras = switch (problem) {
+            case 'class' -> ['lib/private.jar': jar(['inspection/operator/Stage.class': [0, 1] as byte[]])]
+            case 'owner' -> ['lib/app.jar': jar(['example/WrongOwner.class': [0, 1] as byte[]])]
+            case 'factory' -> ['lib/app.jar': jar(compiledClasses('application').findAll { name, bytes ->
+                !name.endsWith('Orders_DSL$Builder.class')
+            })]
+            default -> [:]
+        }
+        Path sibling = finishedApplication('sync', changes, extras)
+        Path newApp = finishedApplication('new-api')
+
+        when:
+        group([api: releaseMember(application(newApp.toString(), 'new-api')),
+               sync: releaseMember(application(sibling.toString(), problem == 'identity' ? 'wrong' : 'sync'))])
+
+        then:
+        def rejected = thrown(PackageVerificationException)
+        rejected.message.contains('member sync')
+        failureChain(rejected).any { it.message?.toLowerCase(Locale.ROOT)?.contains(reason) }
+        Files.readAllBytes(selectionIndex()) == prior
+        !Files.exists(groupLock())
+
+        where:
+        problem    | reason
+        'contract' | 'does not offer records'
+        'class'    | 'colliding class inspection/operator/stage.class'
+        'owner'    | 'applicationtype in its declared applicationjar'
+        'factory'  | 'cannot link original package roots'
+        'root type' | 'cannot link original package roots'
+        'identity' | 'expected wrong:1.0, found application sync:1.0'
+    }
+
+    def 'the group writer rechecks reviewed files and releases ownership on #change'() {
+        given:
+        app = finishedApplication('sample-app')
+        ops = finishedOperator()
+        def operator = operatorPin()
+        admit('test', REQUIRED, null, operator, WRITE_LOCK)
+        def original = [api: releaseMember(application(), operator)]
+        group(original, WRITE_LOCK, REQUIRED)
+        String reviewed = Files.readString(groupLock())
+        String reviewedOperator = Files.readString(operator.path())
+        def guard = {
+            switch (change) {
+                case 'release lock' -> Files.writeString(groupLock(), '# concurrent review\n', java.nio.file.StandardOpenOption.APPEND)
+                case 'Operator lock' -> Files.writeString(operator.path(), '# concurrent review\n', java.nio.file.StandardOpenOption.APPEND)
+                case 'interrupt' -> Thread.currentThread().interrupt()
+                case 'second writer' -> group(original, WRITE_LOCK, REQUIRED)
+            }
+        } as PackageResolver.BeforeLockWrite
+
+        when:
+        Throwable rejected
+        try {
+            group(original + [renamed: releaseMember(application(), operator)], WRITE_LOCK, REQUIRED, guard)
+        } catch (PackageVerificationException | java.util.concurrent.CancellationException failure) {
+            rejected = failure
+        } finally {
+            Thread.interrupted()
+        }
+
+        then:
+        rejected?.message?.contains(reason)
+        Files.readString(groupLock()) == (change == 'release lock' ? reviewed + '# concurrent review\n' : reviewed)
+        Files.readString(operator.path()) == (change == 'Operator lock' ? reviewedOperator + '# concurrent review\n' : reviewedOperator)
+        !Files.exists(selectionIndex())
+        group(original, WRITE_LOCK, REQUIRED).members().keySet() == ['api'] as Set
+
+        where:
+        change          | reason
+        'release lock'  | 'Lock changed'
+        'Operator lock' | 'Lock changed'
+        'interrupt'     | 'interrupted'
+        'second writer' | 'Another resolve'
+    }
+
+    private static byte[] resourceJar(String prefix, int count = 12000) {
+        Map<String, byte[]> resources = [:]
+        (1..count).each { resources["$prefix/resource-$it".toString()] = new byte[0] }
+        jar(resources)
+    }
+
+    private Path finishedApplication(String id, Map changes = [:], Map extras = [:]) {
+        product('application', [id: id, 'roots.application.type': 'inspection.application.Orders'] + changes,
+            ['lib/app.jar': jar(compiledClasses('application'))] + extras)
+    }
+
+    private Path finishedOperator() {
+        product('operator', ['roots.environment.type': 'inspection.operator.Stage'],
+            ['lib/ops.jar': jar(compiledClasses('operator') + compiledClasses('contract'))])
+    }
+
+    private static Map<String, byte[]> compiledClasses(String component) {
+        Path classes = Path.of(System.getProperty('schelm.inspection.fixtures'))
+        Map<String, byte[]> result = [:]
+        Files.walk(classes.resolve('inspection').resolve(component)).withCloseable { paths ->
+            paths.filter(Files::isRegularFile).sorted().forEach { path ->
+                result[classes.relativize(path).toString()] = Files.readAllBytes(path)
+            }
+        }
+        result
+    }
+
+    private Path groupLock() { checkout.resolve('locks/test/releases/records.lock') }
+
+    private PackageResolver.MemberSelection releaseMember(PackageResolver.Selection selection,
+            PackageResolver.PackagePin operator = operatorPin(), PackageResolver.OperatorCheck check = null) {
+        new PackageResolver.MemberSelection(selection, operator, check)
+    }
+
+    private PackageResolver.ReleaseAdmission group(Map<String, PackageResolver.MemberSelection> members,
+            PackageResolver.AdmissionAction action = RESOLVE, PackageResolver.LockPolicy policy = OPTIONAL,
+            PackageResolver.BeforeLockWrite guard = { } as PackageResolver.BeforeLockWrite) {
+        PackageResolver.admitRelease(checkout, 'test', policy, 'records', '1.0', null, groupLock(), members, action, null, guard)
     }
 
     def 'Package cannot select or embed executable logging infrastructure: #resource'() {
