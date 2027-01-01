@@ -75,10 +75,12 @@ The Gradle producer supplies the JAR through `preparationOwner`, selected from
 the bundled dependencies. The host checks the original defining JAR and
 calls the public `JointPreparer` once before invoking the renderer.
 
-The preparer validates its joint requirements before returning a view.
-The Prepared View can expose consumer contracts through public instance `@Provides` methods with no arguments, including methods
-marked on an implemented interface, or implement `PreparedValueProvider` and return a
-`List<PreparedValues.Value>` from `providedValues()`. Annotated methods run once.
+The preparer validates its joint requirements and returns a typed Prepared View
+owned by the Application. The host builds a `PreparationResult` with that exact
+view in `view()` and its checked initial Shared Values in `values()`.
+The Prepared View can expose consumer contracts through public instance
+`@Provides` methods with no arguments, including methods marked on an implemented
+interface. Annotated methods run once.
 A bare `@Provides` uses the return type's existing default key. Use
 `@Provides('example/archive')` to name one of multiple views of a contract.
 Methods can also declare a different assignable contract with `type`.
@@ -93,6 +95,27 @@ The [JointPreparationSpec](../../modules/runtime/src/test/groovy/io/schelm/runti
 scenario “the render context exposes the prepared view and its checked values”
 checks that these two accessors preserve the original view and provision
 references, and that requiring a view in trivial mode fails.
+
+### Provide values explicitly
+
+A Prepared View can implement `PreparedValueProvider` to enumerate its
+provisions with `providedValues()`. Use this method for all of that view's
+provisions when you implement the interface.
+
+```groovy
+record ExplicitProvisions(DatabaseDetails details) implements PreparedValueProvider {
+    @Override List<PreparedValues.Value> providedValues() {
+        [new PreparedValues.Value(new RunKey<DatabaseDetails>('records/primary', DatabaseDetails), details, 'primary')]
+    }
+}
+```
+
+With an endpoint of `pg.dev`, a Script's
+`@Requires('records/primary') DatabaseDetails database` receives the original
+object with that endpoint. The exact contract class and the key both identify the
+Shared Value. The [JointPreparationSpec](../../modules/runtime/src/test/groovy/io/schelm/runtime/JointPreparationSpec.groovy)
+scenario “an explicit provision carries the original Fact under its exact contract
+and key” checks the host's result, key, class and object identity.
 
 The [Worker Package](../../examples/worker/worker-package/build.gradle) selects
 the Supplier's `KafkaService` view over its `services` child. A deployment can

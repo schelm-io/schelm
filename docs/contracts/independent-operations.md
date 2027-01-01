@@ -16,7 +16,7 @@ an anchor.
 ```groovy
 schelmPackage {
     contractRequirements = ['records.audit': [
-        artifact: 'example.records:records-contract:1.0',
+        artifact: 'example.records.qualification:records-contract:1.0',
         types: ['records.AuditFacts']
     ]]
     contractCompileClasspath(configurations.compileClasspath)
@@ -267,19 +267,19 @@ are ignored.
 
 Two deployments can use the same Operations context and keep their own reviewed
 Application pins. For example, `backend` and `store`
-share `platform` in a Test stage configured with `lock: required`.
+share `platform` in a Dev stage configured with `lock: required`.
 
 Change the selected Operations Package version in the existing context from `1.8.0` to
 `1.8.1`. Until Operations updates the shared pin, ordinary resolve rejects
 both deployments because the pin still selects `1.8.0`.
 
 ```sh
-schelm resolve --operations platform -s test --write-lock
-schelm resolve --deployment backend -s test
-schelm resolve --deployment store -s test
+schelm resolve --operations platform -s dev --write-lock
+schelm resolve --deployment backend -s dev
+schelm resolve --deployment store -s dev
 ```
 
-The first command updates `locks/test/operations/platform.lock`. Both
+The first command updates `locks/dev/operations/platform.lock`. Both
 Application selections and their reviewed pins stay byte-for-byte identical.
 Each deployment then admits the new Operations Package archive separately and checks
 the exact original contract JARs it needs.
@@ -309,11 +309,11 @@ deployments:
 operationsProjects:
   central: {project: ops/central/project.yaml}
 stages:
-  test: {production: false}
+  dev: {production: false}
 applicationOperations:
   central:
     orders:
-      test:
+      dev:
         sourceRoot: workloads/orders/ops-inputs
         additions: true
         replacements: true
@@ -324,7 +324,7 @@ applicationOperations:
 ```yaml
 # workloads/orders/descriptor.yaml (in addition to the usual Package and Model selection)
 operationsChanges:
-  test:
+  dev:
     fragments:
       - {path: workloads/orders/ops-inputs/dedicated.database.yaml, key: orders-dedicated}
       - {path: workloads/orders/ops-inputs/faster-archive.database.yaml, key: pg-archive, replaces: [pg-archive]}
@@ -337,7 +337,7 @@ Operator's `postgres` Fact root, and list the original `pg-archive` under
 PostgreSQL fields, such as `keys: [orders.dedicated]` and `keys: [orders.audit]`
 respectively. The assignment body `roles: {primaryRecords.audit: orders-dedicated}`
 redirects the Orders role to the new Fact. For example, render supplies
-`dedicated.test.internal` for primary and `archive.fast.test.internal` for archive
+`dedicated.dev.internal` for primary and `archive.fast.dev.internal` for archive
 when the two bodies use those hosts.
 
 An omitted switch denies its operation. An omitted `replaceHandles` allows
@@ -363,10 +363,10 @@ renders both endpoints and exercises denied requests and custom Operations roots
 
 ## Promoting one Application patch through stage branches
 
-Prepare Test, Staging and Prod branches from a common baseline. Start
+Prepare Dev, Approval and Prod branches from a common baseline. Start
 `release-line` with reviewed pins for its current Orders and shared Operator
 ZIPs. Set
-`activeStage: test`, `staging` or `prod` in each branch's `schelm-repo.yaml`.
+`activeStage: dev`, `approval` or `prod` in each branch's `schelm-repo.yaml`.
 Keep each stage's Operations Environment, Facts and role assignments in its
 own explicit plan. Give Orders a `render.output` of `published/orders`.
 A branch can use any name. The optional `-s` selector asserts the checkout's
@@ -383,7 +383,7 @@ receipt's digest and run the following checks after each candidate merge.
 
 ```sh
 set -e
-: "${EXPECTED_ORDERS_SHA256:?set the producer or verified Test digest}"
+: "${EXPECTED_ORDERS_SHA256:?set the producer or verified Dev digest}"
 
 check_orders_candidate() {
     for file in workloads/orders/deployment.yaml workloads/orders/application.yaml; do
@@ -400,14 +400,14 @@ check_orders_candidate() {
 
 git switch verify-candidate
 git merge --no-ff promote/orders-patch
-check_orders_candidate test
-schelm ops validate --deployment orders -s test
-schelm render --deployment orders -s test
+check_orders_candidate dev
+schelm ops validate --deployment orders -s dev
+schelm render --deployment orders -s dev
 
 git switch acceptance-line
 git merge --no-ff promote/orders-patch
-check_orders_candidate staging
-schelm render --deployment orders -s staging
+check_orders_candidate approval
+schelm render --deployment orders -s approval
 ```
 
 In the production candidate, ordinary resolve first rejects the stale
@@ -452,13 +452,13 @@ test "$(git rev-parse HEAD)" = "$tested_prod_commit"
 ```
 
 The same finished ZIP and Model produce
-`primary.test.internal`, `primary.staging.internal` and
+`primary.dev.internal`, `primary.approval.internal` and
 `primary.prod.internal` under `published/orders/<stage>/`. The stage's
 assignment selects the concrete Fact. Each stage runner can start with a
 clean cache. Run resolve and compare the admitted digest on that runner.
 The same locator and exact version in an optional stage can admit different
 bytes on two clean caches if the published bytes change. Use the retained
-producer and Test evidence to detect that before accepting a candidate.
+producer and Dev evidence to detect that before accepting a candidate.
 For Prod, keep the reviewed shared Operations pin. If that pin is missing
 on first setup, write and review it explicitly with
 `schelm resolve --operations shared -s prod --write-lock` before updating the

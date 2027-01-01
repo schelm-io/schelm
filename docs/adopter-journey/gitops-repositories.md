@@ -682,7 +682,7 @@ other project files. A reviewed Operations Package pin for Test would belong to
 ## Central Operations with bounded Application inputs
 
 Central Operations owns the shared inventory. Orders may add a dedicated
-Fact, replace only `pg-archive`, and supply an assignment in Test. The
+Fact, replace only `pg-archive`, and supply an assignment in Dev. The
 repository grants those operations. The deployment explicitly selects each
 file and requests those changes.
 
@@ -692,7 +692,7 @@ file and requests those changes.
 ├── schelm-repo.yaml
 ├── ops/platform/
 │   ├── project.yaml
-│   ├── test.yaml
+│   ├── dev.yaml
 │   ├── primary.database.yaml
 │   └── archive.database.yaml
 ├── workloads/orders/
@@ -714,11 +714,11 @@ deployments:
 operationsProjects:
   platform: {project: ops/platform/project.yaml}
 stages:
-  test: {production: false}
+  dev: {production: false}
 applicationOperations:
   platform:
     orders:
-      test:
+      dev:
         sourceRoot: workloads/orders/ops-inputs
         additions: true
         replacements: true
@@ -737,7 +737,7 @@ shared:
   - {path: ops/platform/primary.database.yaml, key: pg-main}
   - {path: ops/platform/archive.database.yaml, key: pg-archive}
 stages:
-  test: {environment: ops/platform/test.yaml}
+  dev: {environment: ops/platform/dev.yaml}
 ```
 
 ```yaml
@@ -747,7 +747,7 @@ applicationPackage: {id: orders, version: 3.0.0-rc.1, location: packages/orders-
 models: {application: workloads/orders/application.yaml}
 render: {defaultNamespace: orders, output: published/orders}
 operationsChanges:
-  test:
+  dev:
     fragments:
       - {path: workloads/orders/ops-inputs/dedicated.database.yaml, key: orders-dedicated}
       - {path: workloads/orders/ops-inputs/faster-archive.database.yaml, key: pg-archive, replaces: [pg-archive]}
@@ -757,14 +757,14 @@ operationsChanges:
 ```yaml
 # workloads/orders/ops-inputs/dedicated.database.yaml
 keys: [orders.dedicated]
-host: dedicated.test.internal
+host: dedicated.dev.internal
 port: 5432
 ```
 
 ```yaml
 # workloads/orders/ops-inputs/faster-archive.database.yaml
 keys: [orders.audit]
-host: archive.fast.test.internal
+host: archive.fast.dev.internal
 port: 5432
 ```
 
@@ -774,7 +774,7 @@ roles: {primaryRecords.audit: orders-dedicated}
 ```
 
 Use the root example bodies for the Application Model and central Facts,
-and `{}` for the Test Environment. `ops/platform/` is the central
+and `{}` for the Dev Environment. `ops/platform/` is the central
 `sourceRoot`. The grant root must be disjoint from Operations source roots,
 other deployments' grant roots and reserved checkout paths. A central
 `sourceRoot` covering the whole checkout must be narrowed before granting an
@@ -782,19 +782,19 @@ Application subtree. Registered inputs in other scopes must also have
 distinct physical files from the grant-owned inputs.
 
 ```sh
-schelm resolve --deployment orders -s test
-schelm ops validate --deployment orders -s test
-schelm ops inspect --deployment orders -s test --format json
-schelm ops schemas --deployment orders -s test
-schelm render --deployment orders -s test
-schelm ops validate --operations platform -s test
+schelm resolve --deployment orders -s dev
+schelm ops validate --deployment orders -s dev
+schelm ops inspect --deployment orders -s dev --format json
+schelm ops schemas --deployment orders -s dev
+schelm render --deployment orders -s dev
+schelm ops validate --operations platform -s dev
 ```
 
-Inspection reports the effective Orders inventory for Test, including the
+Inspection reports the effective Orders inventory for Dev, including the
 granted addition `orders-dedicated`, the replacement of `pg-archive` and the
 assignment of `primaryRecords.audit` to `orders-dedicated`. The deployment
-render uses `dedicated.test.internal` and `archive.fast.test.internal`.
-Standalone `ops validate --operations platform -s test` strictly checks the
+render uses `dedicated.dev.internal` and `archive.fast.dev.internal`.
+Standalone `ops validate --operations platform -s dev` strictly checks the
 shared inventory, including the original archive. The archived
 [`exercise_mixed_stock` check](../../qualification/qualify-independent-operations.py)
 asserts the declared evidence and both rendered endpoints, and checks the

@@ -538,9 +538,9 @@ class RepositorySelectionSpec extends Specification {
         given:
         catalog(['orders'], ['central'], [
             activeStage: 'prod',
-            stages: [test: [production: false], prod: [production: true], staging: [production: false, lock: 'required']]
+            stages: [dev: [production: false], prod: [production: true], approval: [production: false, lock: 'required']]
         ])
-        project('ops/central/project.yaml', ['test', 'prod', 'staging'])
+        project('ops/central/project.yaml', ['dev', 'prod', 'approval'])
 
         expect:
         select().stageName() == 'prod'
@@ -548,23 +548,23 @@ class RepositorySelectionSpec extends Specification {
         select().applicationLock() == root.resolve('locks/prod/deployments/orders.lock')
 
         when:
-        select(stage: 'test')
+        select(stage: 'dev')
 
         then:
         def failure8 = thrown(OperationFailure)
         failure8.cause.message.contains('conflicts with activeStage')
 
         when:
-        catalog(['orders'], ['central'], [stages: [test: [production: false], staging: [production: false, lock: 'required']]])
-        project('ops/central/project.yaml', ['test', 'staging'])
+        catalog(['orders'], ['central'], [stages: [dev: [production: false], approval: [production: false, lock: 'required']]])
+        project('ops/central/project.yaml', ['dev', 'approval'])
         select()
 
         then:
         def failure9 = thrown(OperationFailure)
-        failure9.cause.message.contains('Select a stage with -s/--stage: [test, staging]')
+        failure9.cause.message.contains('Select a stage with -s/--stage: [dev, approval]')
 
         expect:
-        select(stage: 'staging').lockMode() == LockMode.REQUIRED
+        select(stage: 'approval').lockMode() == LockMode.REQUIRED
 
         when:
         catalog(['orders'], ['central'], [stages: [prod: [production: true, lock: 'optional']]])

@@ -30,7 +30,7 @@ This excerpt comes from the [Gradle producer in the qualification](../../qualifi
 
 ```groovy
 dependencies {
-    implementation 'example.records:records-supplier:3.0'
+    implementation 'example.records.qualification:records-supplier:3.0'
 }
 configurations.bundled.extendsFrom(configurations.implementation, configurations.runtimeOnly)
 schelmPackage {

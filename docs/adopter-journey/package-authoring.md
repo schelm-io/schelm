@@ -1,4 +1,4 @@
-# Author a Supplier library and an Application Package
+# Author a Supplier Library and an Application Package
 
 ## Separate the owners
 
@@ -9,8 +9,12 @@
 | Operations | Concrete Environment Schema, Environment Models, stage and Fact selections, and applicable reviewed pins. Each stage has one Operations Package pin per context and one Application pin per deployment when required or deliberately written. |
 | ScHelm | Verified Package consumption, Model construction/binding and the render/postprocess/check/publication pipeline. |
 
-This separation is about responsibilities, not a requirement for a repository
-or module for every row. Workload images and their builds remain independent.
+An Application Package can integrate a service, install a Kubernetes operator,
+or assemble resources such as configuration and credentials without a workload.
+The Package carries the concrete Application Schema and renderer. A service
+image or operator binary has its own build and version. The
+[Keycloak Application Package](../../examples/keycloak/README.md) shows a
+compiled renderer for a service managed by a Kubernetes operator.
 
 ## Supplier project
 
@@ -38,14 +42,14 @@ need rendering tests.
 
 Publish ordinary thin JARs for the Application build to consume. Use the Engine
 Fact types when they express the integration's needs. When independently built
-Applications and Operators share an additional Fact type, publish it in a main
-JAR both can compile against. Reuse an existing contract JAR if its dependencies
+Application and Operations Packages share an additional Fact type, publish it in
+a main JAR both producers can compile against. Reuse an existing contract JAR if its dependencies
 fit both sides. A renderer-bearing Supplier can keep renderer code in its own
 JAR and share just the contract. Application-only Supplier types and renderers
 can stay together.
-Supplier libraries do not become a third runtime Package selected beside
-Application and Operator, and should not embed another copy of runtime/API or
-Operator-owned types.
+A Supplier Library is a dependency of the Application producer. The checkout
+selects the finished Application and Operations Packages. Keep the Engine API
+and Operations-owned types outside Supplier JARs.
 
 The [working Supplier reference](../../libraries/reference-supplier/README.md)
 provides reusable Schemas/helpers consumed by two ordinary Application Packages.
@@ -80,7 +84,7 @@ gitops/
   schelm.yaml
   ops.schelm.yaml
   models/
-  packages/             finished Application and Operator ZIPs for a local trial
+  packages/             finished Application and Operations ZIPs for a local trial
 ```
 
 Use one ordinary producer dependency on the Supplier library. Keep
@@ -186,17 +190,17 @@ export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$ma
 Publish any additional shared contract JAR first. Then publish Supplier
 releases against that contract. An Application build needs the Engine API,
 the shared contracts it consumes and its chosen Supplier and target libraries.
-An Operator build needs the Engine API, the contracts it offers and its own
+An Operations Package build needs the Engine API, the contracts it offers and its own
 concrete Environment implementation. Once their respective compile artifacts
-are available, the Application and Operator builds can run independently.
-An Operator can build while the Supplier publishes, and an Application can
+are available, both Package builds can run independently.
+Operations can build while the Supplier publishes, and an Application can
 ship before any concrete Operations Package is built.
 
 For a complete custom-contract producer graph, see the
 [`project()` and `prepare_products()` producer declarations](../../qualification/qualify-independent-operations.py).
 The Application Package declares `contractRequirements` and passes the actual
 consumer `compileClasspath` to `contractCompileClasspath`. If a different
-project compiles the consumer, pass that project's configuration. The Operator
+project compiles the consumer, pass that project's configuration. The Operations producer
 declares `contractExports` and bundles the original main contract JAR. The
 Application bundles its own code and chosen Supplier implementation. Assembly
 checks the exact compile artifact against the bundled graph and subtracts that
@@ -206,11 +210,11 @@ JAR at runtime. See the [shared contract declaration and custody rules](../contr
 The [Worker walkthrough](first-render.md#build-the-cli-and-worker-packages)
 shows one publication sequence. The Engine build publishes the reference
 platform Schema, `io.schelm:schelm-reference-platform-schema`. The
-[reference Operator producer](../../examples/reference-operator/build.gradle)
+[reference Operations Package producer](../../examples/reference-operator/build.gradle)
 bundles that JAR and declares `io.schelm.ops.OpsEnvironment` as its root.
 The [Worker producer](../../examples/worker/worker-package/build.gradle) uses
 the built-in Engine contracts and the reference Supplier, so it needs no
-custom shared contract JAR or reference Operator on its classpath.
+custom shared contract JAR or reference Operations Package on its classpath.
 
 Follow the plugin's `verifyPackageAssembly` and publication path, including
 its SBOM and repeat-assembly checks. Supplier publication makes a library

@@ -475,63 +475,67 @@ class SchemaExportSpec extends Specification {
     def 'upgrade one shared Operations pin and admit each deployment independently'() {
         given:
         prepare('api-service')
-        String api = 'backend', sync = 'store'
-        Path apiDescriptor = checkout.resolve('schelm.yaml')
-        Map backend = new YamlSlurper().parse(apiDescriptor.toFile())
-        backend.deploymentId = api
-        writeYaml(apiDescriptor, backend)
+        String backendId = 'backend', store = 'store'
+        Path backendDescriptor = checkout.resolve('schelm.yaml')
+        Path projectPath = checkout.resolve('ops.schelm.yaml')
+        Map operationsProject = new YamlSlurper().parse(projectPath.toFile())
+        operationsProject.stages.dev = operationsProject.stages.remove('test')
+        writeYaml(projectPath, operationsProject)
+        Map backend = new YamlSlurper().parse(backendDescriptor.toFile())
+        backend.deploymentId = backendId
+        writeYaml(backendDescriptor, backend)
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), 'sync-service')
-        Path syncArchive = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
-        Files.copy(source.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip'), syncArchive)
-        Path marker = temporary.resolve('sync-model-executed')
-        Files.writeString(checkout.resolve('models/sync-trap.groovy'),
-            "new File('${marker}').text = 'executed'\nthrow new AssertionError('SYNC_MODEL_EXECUTED')\n")
-        Map syncDescriptor = new YamlSlurper().parse(source.resolve('schelm.yaml').toFile())
-        syncDescriptor.deploymentId = sync
-        syncDescriptor.models.application = 'models/sync-trap.groovy'
-        syncDescriptor.render.output = 'published/sync'
-        writeYaml(checkout.resolve('sync.schelm.yaml'), syncDescriptor)
+        Path storeArchive = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
+        Files.copy(source.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip'), storeArchive)
+        Path marker = temporary.resolve('store-model-executed')
+        Files.writeString(checkout.resolve('models/store-trap.groovy'),
+            "new File('${marker}').text = 'executed'\nthrow new AssertionError('STORE_MODEL_EXECUTED')\n")
+        Map storeDescriptor = new YamlSlurper().parse(source.resolve('schelm.yaml').toFile())
+        storeDescriptor.deploymentId = store
+        storeDescriptor.models.application = 'models/store-trap.groovy'
+        storeDescriptor.render.output = 'published/store'
+        writeYaml(checkout.resolve('store.schelm.yaml'), storeDescriptor)
         writeYaml(checkout.resolve('schelm-repo.yaml'), [
-            deployments: [(api): [descriptor: 'schelm.yaml', operationsContext: 'platform'],
-                          (sync): [descriptor: 'sync.schelm.yaml', operationsContext: 'platform']],
+            deployments: [(backendId): [descriptor: 'schelm.yaml', operationsContext: 'platform'],
+                          (store): [descriptor: 'store.schelm.yaml', operationsContext: 'platform']],
             operationsProjects: [platform: [project: 'ops.schelm.yaml']],
-            stages: [test: [production: false, lock: 'required']]
+            stages: [dev: [production: false, lock: 'required']]
         ])
         Map core = compileContract('CoreFacts', 'String')
-        Map extra = compileContract('SyncFacts', 'String')
-        Path apiArchive = checkout.resolve('packages/api-service-package-0.1.0-SNAPSHOT.zip')
-        requireContracts(apiArchive, [core])
-        requireContracts(syncArchive, [core, extra])
-        List applicationDigests = [apiArchive, syncArchive].collect { sha256(Files.readAllBytes(it)) }
+        Map extra = compileContract('StoreFacts', 'String')
+        Path backendArchive = checkout.resolve('packages/api-service-package-0.1.0-SNAPSHOT.zip')
+        requireContracts(backendArchive, [core])
+        requireContracts(storeArchive, [core, extra])
+        List applicationDigests = [backendArchive, storeArchive].collect { sha256(Files.readAllBytes(it)) }
         selectOperator('1.8.0', [core, extra])
         def initialOperator = command('resolve', ['--operations', 'platform', '--write-lock', '--stacktrace'])
         assert initialOperator.status == 0 : initialOperator.err
-        [api, sync].each { id ->
+        [backendId, store].each { id ->
             def initialApplication = command('resolve', ['--deployment', id, '--write-lock', '--stacktrace'])
             assert initialApplication.status == 0 : initialApplication.err
         }
-        Path lockRoot = checkout.resolve('locks/test')
+        Path lockRoot = checkout.resolve('locks/dev')
         Map originals = digests(lockRoot)
         Map apps = originals.findAll { path, sha -> path.startsWith('deployments/') }
-        Path syncPath = checkout.resolve('sync.schelm.yaml')
-        Map selections = [api: Files.readAllBytes(apiDescriptor), sync: Files.readAllBytes(syncPath)]
+        Path storePath = checkout.resolve('store.schelm.yaml')
+        Map selections = [backendId: Files.readAllBytes(backendDescriptor), store: Files.readAllBytes(storePath)]
 
         when:
         String upgraded = selectOperator('1.8.1', [core, extra])
-        def stale = [api, sync].collect { id -> command('resolve', ['--deployment', id]) }
+        def stale = [backendId, store].collect { id -> command('resolve', ['--deployment', id]) }
 
         then:
         stale.every {
-            it.status == 6 && it.err.contains('locks/test/operations/platform.lock') && it.err.contains('operations.version')
+            it.status == 6 && it.err.contains('locks/dev/operations/platform.lock') && it.err.contains('operations.version')
         }
         digests(lockRoot) == originals
 
         when:
         def update = command('resolve', ['--operations', 'platform', '--write-lock'])
         Map changed = digests(lockRoot)
-        def admissions = [api, sync].collect { id ->
+        def admissions = [backendId, store].collect { id ->
             assert command('resolve', ['--deployment', id]).status == 0
-            def target = new GitOpsTarget(checkout, null, null, id, null, null, 'test')
+            def target = new GitOpsTarget(checkout, null, null, id, null, null, 'dev')
             CheckoutRepository.select(target, CheckoutRepository.Command.SCHEMAS).selected().cached()
         }
 
@@ -546,21 +550,21 @@ class SchemaExportSpec extends Specification {
                 admitted.memberDigests()[core.member] == core.sha256 && admitted.memberDigests()[extra.member] == extra.sha256
         }
         admissions*.application().collect { it.lock().toString() } ==
-            ["locks/test/deployments/${api}.lock".toString(), "locks/test/deployments/${sync}.lock".toString()]
+            ["locks/dev/deployments/${backendId}.lock".toString(), "locks/dev/deployments/${store}.lock".toString()]
         def admittedApplications = admissions*.application()*.product()
         admittedApplications*.archiveSha256() == applicationDigests
         admittedApplications.every { it.descriptor().requiresContracts()[core.id].sha256 == core.sha256 }
         admittedApplications[1].descriptor().requiresContracts()[extra.id].sha256 == extra.sha256
 
         when:
-        String incompatibleOperator = selectOperator('1.8.2', [core, compileContract('SyncFacts', 'int')])
+        String incompatibleOperator = selectOperator('1.8.2', [core, compileContract('StoreFacts', 'int')])
         def written = command('resolve', ['--operations', 'platform', '--write-lock'])
-        def compatible = command('resolve', ['--deployment', api])
-        def incompatible = command('resolve', ['--deployment', sync])
-        Path output = Files.createDirectories(checkout.resolve('published/sync/test')).resolve('application.yaml')
+        def compatible = command('resolve', ['--deployment', backendId])
+        def incompatible = command('resolve', ['--deployment', store])
+        Path output = Files.createDirectories(checkout.resolve('published/store/dev')).resolve('application.yaml')
         Files.writeString(output, 'prior: complete\n')
         Map previousOutput = digests(output.parent)
-        def render = command('render', ['--deployment', sync])
+        def render = command('render', ['--deployment', store])
 
         then:
         written.status == 0
@@ -575,8 +579,8 @@ class SchemaExportSpec extends Specification {
         !Files.exists(marker)
         digests(output.parent) == previousOutput
         digests(lockRoot).findAll { path, sha -> path.startsWith('deployments/') } == apps
-        Files.readAllBytes(apiDescriptor) == selections.api
-        Files.readAllBytes(syncPath) == selections.sync
+        Files.readAllBytes(backendDescriptor) == selections.backendId
+        Files.readAllBytes(storePath) == selections.store
     }
 
     private Map compileContract(String name, String returnType) {

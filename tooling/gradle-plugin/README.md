@@ -1,11 +1,11 @@
 # ScHelm Gradle Package plugin
 
-`io.schelm.package` builds the ordinary compiled Application or Operator
+`io.schelm.package` builds the ordinary compiled Application or Operations
 ZIP from an explicitly selected Schema/renderer graph. Supplier libraries are
 ordinary producer dependencies. It does not inspect a workload runtime classpath.
 Java 21 and Gradle 9.7.1 are the current qualification baseline.
 
-The [standalone Operator example](../../integration/external-producers/operator/build.gradle) combines
+The [standalone Operations Package example](../../integration/external-producers/operator/build.gradle) combines
 normal Groovy/Klum compilation, generated editor schemas, a thin JAR publication
 and a complete Package. Copy its entire directory to a new location. Its Wrapper
 and build use published plugin markers/artifacts, without `includeBuild`,
@@ -175,7 +175,7 @@ dependencies {
 }
 ```
 
-With the finished engine, Manifests, Operator and Supplier publications in an
+With the finished engine, Manifests, Operations Package and Supplier Library publications in an
 isolated Maven repository, run from that Application directory:
 
 ```sh
@@ -385,7 +385,7 @@ convention adds no fixture registry, discovery, semantic Application or Environm
 The [author-testing journey](../../docs/adopter-journey/author-testing.md)
 contains copyable setup, ownership, manual non-Gradle dependency selection,
 prepared rendering and completed-Package boundaries. The independent
-[external Application](../../integration/external-producers/author-tests) consumes Supplier and Operator
+[external Application](../../integration/external-producers/author-tests) consumes a Supplier Library and Operations Package
 fixtures from Maven coordinates. `qualify-author-testing.py` exercises that
 published boundary after the ordinary producer gate, with private Maven state,
 source/resource invalidation, configuration-cache replay and runtime/product/BOM
