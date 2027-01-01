@@ -62,6 +62,7 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
                     case OUTPUT -> cause instanceof IOException ? ExitStatus.OUTPUT : ExitStatus.RENDER;
                     case RESOLUTION, LOCK -> cause instanceof java.util.zip.ZipException ? ExitStatus.PACKAGE
                             : cause instanceof IOException ? ExitStatus.OUTPUT : ExitStatus.PACKAGE;
+                    case AUTHORING_SCHEMA -> ExitStatus.PACKAGE;
                     case PROMOTION -> cause instanceof java.nio.file.InvalidPathException ? ExitStatus.CONFIGURATION
                             : cause instanceof java.util.zip.ZipException ? ExitStatus.PACKAGE
                             : cause instanceof io.schelm.packaging.PackagePromoter.InputFailure ? ExitStatus.INPUT

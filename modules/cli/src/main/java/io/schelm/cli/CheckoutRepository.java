@@ -38,13 +38,6 @@ final class CheckoutRepository {
             if (release == null) return selected.cached();
             return release.replay().members().get(selected.registration().id()).pair();
         }
-
-        CheckoutSelection requireManagedAuthoring(String command) {
-            if (release == null) return selected;
-            GitOpsRenderer.stage(OperationFailure.Stage.LOCK, this::replayMember);
-            throw new OperationFailure(OperationFailure.Stage.LOCK,
-                    new CheckoutProblem(command + " for a release member requires managed Application authoring (#148)"));
-        }
     }
     final CheckoutPaths paths;
     final Path source;

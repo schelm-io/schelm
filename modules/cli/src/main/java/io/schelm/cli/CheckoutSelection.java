@@ -8,6 +8,7 @@ import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackageResolver.AdmissionAction;
 import io.schelm.distribution.RepositoryAuthentication;
 import io.schelm.runtime.ModelRenderFailure;
+import io.schelm.runtime.OperationsSourceFailure;
 import io.schelm.runtime.ScopedApplication;
 
 import java.io.IOException;
@@ -418,6 +419,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                     || !template.startsWith(grant.getValue().root()))
                 paths.add(grant.getValue().root());
         }
+        var authoringSources = new ArrayList<AuthoringSource>();
+        boolean checkAuthoring = publication == Publication.SCHEMAS && !repository.membership.isEmpty();
         for (var registered : repository.deployments.values()) {
             Path descriptor = registered.descriptor();
             try {
@@ -431,11 +434,13 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 var model = registered.equals(registration) ? deployment
                         : repository.readDeployment(registered, repository.membership.get(registered.id())).model();
                 addDeploymentPaths(paths, registered, model, destination, publication);
+                if (checkAuthoring) addAuthoringSources(authoringSources, registered, model.getModels());
             } catch (Exception | LinkageError | AssertionError failure) {
                 if (registered.equals(registration)) throw failure;
                 throw new NeighborPublicationProblem(checkout().relativize(descriptor), failure);
             }
         }
+        requireSeparateAuthoringViews(authoringSources);
         for (var registered : repository.operations.values()) {
             Path projectPath = registered.project();
             try {
@@ -464,6 +469,35 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 if (!lockWrite || !pin.equals(destination)) paths.add(pin);
             }
         return paths;
+    }
+
+    private record AuthoringSource(CheckoutRepository.Deployment deployment, String authored, Path physical,
+                                   String role, boolean managed) {}
+
+    private void addAuthoringSources(List<AuthoringSource> sources, CheckoutRepository.Deployment registered,
+                                     ModelSources models) throws IOException {
+        var release = repository.membership.get(registered.id());
+        String path = models.getApplication();
+        String role = release == null ? "independent Application" : "managed Application in release " + release.id();
+        sources.add(new AuthoringSource(registered, path, RenderOutputPolicy.resolvedPath(local(path)), role, release != null));
+        for (var input : models.getInputs().entrySet()) {
+            path = input.getValue();
+            sources.add(new AuthoringSource(registered, path, RenderOutputPolicy.resolvedPath(local(path)),
+                    "declared Model input " + input.getKey(), false));
+        }
+    }
+
+    private void requireSeparateAuthoringViews(List<AuthoringSource> sources) throws IOException {
+        for (var selected : sources) {
+            if (!selected.deployment().equals(registration)) continue;
+            for (var other : sources) {
+                if (other.deployment().equals(registration) || !(selected.managed() || other.managed())) continue;
+                if (SchemaExportService.samePhysicalFile(selected.physical(), other.physical()))
+                    throw new OperationsSourceFailure(Path.of(selected.authored()).toFile(), null,
+                            "Conflicting authoring schemas for " + selected.deployment().id() + " (" + selected.role()
+                            + ") and " + other.deployment().id() + " (" + other.role() + ")", Path.of(other.authored()).toFile());
+            }
+        }
     }
 
     private boolean foreignDirectory(Path neighbor, Path destination) {
