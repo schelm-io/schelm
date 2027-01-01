@@ -143,12 +143,20 @@ class ArtifactFinalizerSpec extends Specification {
             [[origins[1]], [origins[2], origins[3]]]]
     }
 
-    def 'a finalizer does not return artifacts for an accidental shared path'() {
+    def 'a finalizer rejects member destinations #left and #right'() {
         when:
-        new ArtifactFinalizer().finish(ledger(2), [single(0, 'a'), single(1, './a')])
+        new ArtifactFinalizer().finish(ledger(2), [single(0, left), single(1, right)])
+
         then:
         def failure = thrown(ArtifactChecks.CheckFailure)
+        failure.report().findings()*.code() == ['DESTINATION_CONFLICT']
         failure.report().findings()[0].locations()*.origins().flatten().size() == 2
+
+        where:
+        left     | right
+        'a'      | './a'
+        'Bundle' | 'bundle'
+        'Bundle' | 'bundle/out.txt'
     }
 
     @Unroll

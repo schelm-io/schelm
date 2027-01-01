@@ -5,6 +5,8 @@ import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import io.schelm.api.FactAssignments
 import io.schelm.api.ModelFileLoader
+import io.schelm.artifact.ArtifactChecks
+import io.schelm.artifact.ArtifactSnapshot
 import io.schelm.distribution.PackageResolver
 import io.schelm.distribution.PreparedProduct
 import io.schelm.renderer.PackageRenderContext
@@ -20,6 +22,7 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
+import java.util.function.BiConsumer
 import java.util.logging.Handler
 import java.util.logging.Logger
 import java.util.logging.LogRecord
@@ -182,6 +185,69 @@ class OperationsInspectionSpec extends Specification {
         cleanup:
         release?.countDown()
         caller?.join(10_000)
+    }
+
+    def 'checked evidence observes the original final output once while its compiled pair is open'() {
+        given:
+        def api = admit(joint(), false, 'catalog', 'inspection.application.Orders', 'records-api')
+        def store = admit(joint(), false, 'catalog', 'inspection.application.Orders', 'records-store')
+        source(CATALOG, 'databaseKey: inventory.alias\noutputCheck: accept')
+        ClassLoader caller = Thread.currentThread().contextClassLoader
+        def ordinary = render(api)
+        def ordinaryEvents = events*.phase()
+        def previousRoot = events.find { it.phase() == 'application' }.value().getClass()
+        events.clear()
+
+        when:
+        def checked = render(store) { snapshot, requests ->
+            def loader = Thread.currentThread().contextClassLoader
+            assert events.last().phase() == 'required check'
+            assert requests*.inputs() == ['accept']
+            assert requests.first().checker().getClass().classLoader.is(loader)
+            assert loader.findResource('inspection/application/OrdersRenderer.class') != null
+            assert snapshot == ordinary
+            events.add(new Observation('checked evidence', null, loader))
+        }
+
+        then:
+        checked == ordinary
+        events*.phase() == ordinaryEvents + 'checked evidence'
+        events.count { it.phase() == 'required check' } == 1
+        def root = events.find { it.phase() == 'application' }.value().getClass()
+        root.name == previousRoot.name
+        !root.is(previousRoot)
+        Path.of(previousRoot.protectionDomain.codeSource.location.toURI()) == api.application().product().role('applicationJar')
+        Path.of(root.protectionDomain.codeSource.location.toURI()) == store.application().product().role('applicationJar')
+        root.protectionDomain.codeSource.location != previousRoot.protectionDomain.codeSource.location
+        events.last().loader().is(root.classLoader)
+        events.last().loader().findResource('inspection/application/OrdersRenderer.class') == null
+        Thread.currentThread().contextClassLoader.is(caller)
+    }
+
+    def 'member check #policy retains its rendering failure and supplies no checked evidence'() {
+        given:
+        def admitted = admit()
+        source(CATALOG, "databaseKey: inventory.alias\noutputCheck: ${policy}")
+        ClassLoader caller = Thread.currentThread().contextClassLoader
+
+        when:
+        render(admitted) { snapshot, requests ->
+            throw new AssertionError('Failed member must not provide checked evidence')
+        }
+
+        then:
+        def failure = thrown(ModelRenderFailure)
+        failure.stage() == RENDERING
+        cause.isInstance(failure.cause)
+        failure.cause.message.contains(message)
+        events.count { it.phase() == 'required check' } == 1
+        events.last().loader().findResource('inspection/application/OrdersRenderer.class') == null
+        Thread.currentThread().contextClassLoader.is(caller)
+
+        where:
+        policy      | cause                       | message
+        'reject'    | ArtifactChecks.CheckFailure | 'FIXTURE_CHECK'
+        'exception' | IllegalStateException       | 'required check threw'
     }
 
     def 'decoded scoped root commands are stable and retain explicit null'() {
@@ -610,12 +676,13 @@ class OperationsInspectionSpec extends Specification {
         new ScopedApplication.Yaml(Path.of(path), 'selected fixture', body)
     }
 
-    private void render(PackageResolver.Admission admitted) {
+    private ArtifactSnapshot render(PackageResolver.Admission admitted,
+                                    BiConsumer<ArtifactSnapshot, List<ArtifactChecks.Request<?>>> afterChecks = null) {
         def app = admitted.application().product()
         def context = new PackageRenderContext(app.role('rendererJar'), app.targetOwners(), app.scriptDirectory(),
             app.scriptEntries(), app.scriptHelpers(), app.source(), null, null, null, null)
         RenderRuntime.render(app, admitted.operator().product(), operations(), assignment, application, checkout,
-            [catalog: CATALOG], STAGE, context, [], [])
+            [catalog: CATALOG], STAGE, context, [], [], null, afterChecks)
     }
 
     private OperationsSources operations() { new OperationsSources(environment, null, [], []) }
@@ -625,9 +692,9 @@ class OperationsInspectionSpec extends Specification {
     }
 
     private PackageResolver.Admission admit(Map preparation = joint(), boolean script = false, String dataLink = 'catalog',
-                                            String root = 'inspection.application.Orders') {
+                                            String root = 'inspection.application.Orders', String appId = 'orders') {
         def contract = [artifact: 'inspection:endpoint:1', types: ['inspection.contract.Endpoint']]
-        def applicationDescriptor = descriptor('application', 'orders') + [
+        def applicationDescriptor = descriptor('application', appId) + [
             jars: [APP_JAR], roots: [application: [type: root, jar: APP_JAR]],
             preparation: preparation, requiresContracts: [database: contract + [sha256: digest(contractJar)]],
             inputs: [(dataLink): [type: 'inspection.application.Catalog', jar: APP_JAR, required: true,
@@ -643,12 +710,12 @@ class OperationsInspectionSpec extends Specification {
             applicationDescriptor.scripts = [directory: 'render', entries: ['main.render.groovy']]
             contents['render/main.render.groovy'] = 'intentionally invalid Groovy {'.bytes
         }
-        archive('orders', applicationDescriptor, contents)
+        archive(appId, applicationDescriptor, contents)
         archive('platform', descriptor('operator', 'platform') + [
             jars: [OPS_JAR, CONTRACT_JAR], roots: [environment: [type: 'inspection.operator.Stage', jar: OPS_JAR]],
             providesContracts: [database: contract + [jar: CONTRACT_JAR]]
         ], [(OPS_JAR): operatorJar, (CONTRACT_JAR): contractJar])
-        def appPin = pin('orders', null)
+        def appPin = pin(appId, null)
         def opsPin = pin('platform', 'default')
         PackageResolver.admit(checkout, STAGE, PackageResolver.LockPolicy.OPTIONAL, appPin, opsPin, RESOLVE, null, null)
         PackageResolver.admit(checkout, STAGE, PackageResolver.LockPolicy.OPTIONAL, appPin, opsPin, REPLAY, null, null)

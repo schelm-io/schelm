@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.runtime
 
+import io.schelm.artifact.ArtifactChecks
 import io.schelm.artifact.ArtifactSnapshot
 import io.schelm.api.Application
 import io.schelm.api.Environment
@@ -10,6 +11,9 @@ import io.schelm.api.PackageMetadata
 import io.schelm.renderer.ApplicationPackageRenderer
 import io.schelm.renderer.PackageRenderContext
 import io.schelm.distribution.PreparedProduct
+import io.schelm.postprocess.RenderPipeline
+
+import java.util.function.BiConsumer
 
 /** Renders with resolved package artifacts and model sources. */
 final class RenderRuntime {
@@ -32,6 +36,10 @@ final class RenderRuntime {
             assignmentSource, applicationSource, checkout, inputSelections, environmentName, renderContext, operations, schelm)
     }
 
+    /**
+     * The optional host callback runs after successful finalization and required checks,
+     * inside the Package pair. Copy only detached target evidence from the requests.
+     */
     static ArtifactSnapshot render(
         PreparedProduct applicationProduct,
         PreparedProduct operatorProduct,
@@ -44,7 +52,8 @@ final class RenderRuntime {
         PackageRenderContext renderContext,
         List<io.schelm.postprocess.ContributionProcessor.Step> operations,
         List<io.schelm.postprocess.ContributionProcessor.Step> schelm,
-        ScopedApplication scoped = null
+        ScopedApplication scoped = null,
+        BiConsumer<ArtifactSnapshot, List<ArtifactChecks.Request<?>>> afterChecks = null
     ) {
         File environmentSource = operationsSources.environment()
         org.slf4j.LoggerFactory.getLogger(RenderRuntime).debug('Rendering selected Package and Models')
@@ -91,8 +100,10 @@ final class RenderRuntime {
             invocation.startRendering()
             ApplicationPackageRenderer renderer = scriptRenderer
                 ?: PackageRendererLoader.load(applicationPackage, applicationProduct.role('rendererJar'), loader)
-            return io.schelm.postprocess.RenderPipeline.finish(
-                renderer.render(applicationPackage, selected, application, renderContext.forInvocation(loader, appOp)), operations, schelm)
+            def rendered = renderer.render(applicationPackage, selected, application, renderContext.forInvocation(loader, appOp))
+            ArtifactSnapshot checked = RenderPipeline.finish(rendered, operations, schelm)
+            afterChecks?.accept(checked, rendered.checks())
+            return checked
         }
     }
 

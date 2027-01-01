@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.schelm.cli;
 
+import io.schelm.artifact.ArtifactChecks;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.cli.CheckoutRepository.Command;
 import io.schelm.distribution.PackageResolver;
@@ -11,6 +12,7 @@ import io.schelm.cli.invocation.OpsInvocation;
 import io.schelm.runtime.RenderRuntime;
 import io.schelm.runtime.ScopedApplication;
 import io.schelm.runtime.OperationsSources;
+import io.schelm.targets.yaml.KubernetesDuplicateCheck;
 import io.schelm.targets.yaml.KubernetesOwnership;
 
 import java.io.File;
@@ -23,6 +25,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+
+import static com.blackbuild.klum.cli.KlumCli.checkCancellation;
 
 /** Resolves a selected deployment and delegates rendering to the runtime. */
 public final class GitOpsRenderer {
@@ -156,8 +162,39 @@ public final class GitOpsRenderer {
     }
 
     private static ArtifactSnapshot render(CheckoutSelection input, ScopedApplication scoped) {
-        String environmentName = input.stageName();
         var resolved = stage(OperationFailure.Stage.LOCK, input::cached);
+        return render(input, scoped, resolved, null);
+    }
+
+    /** Pass the one complete proof from this CheckoutRelease's replay, before or after preparing output. */
+    static ReleaseArtifacts.Checked renderRelease(CheckoutRelease release, PackageResolver.ReleaseAdmission admitted) {
+        checkCancellation();
+        stage(OperationFailure.Stage.DESCRIPTOR, () -> {
+            if (!release.registration().id().equals(admitted.release()) || !release.stage().getName().equals(admitted.stage())
+                    || !release.version().equals(admitted.version())
+                    || !List.copyOf(release.registration().members()).equals(List.copyOf(admitted.members().keySet())))
+                throw new CheckoutProblem("Release render requires its complete ordered Package proof");
+            admitted.members().keySet().forEach(ReleaseArtifacts::requirePortableRoot);
+            return null;
+        });
+        var group = new ReleaseArtifacts();
+        for (var member : admitted.members().entrySet()) {
+            checkCancellation();
+            String key = member.getKey();
+            var input = release.members().get(key);
+            var scoped = input.readScopedApplication(admitted.version());
+            var targetInputs = new AtomicReference<List<KubernetesDuplicateCheck.Inputs>>();
+            var checked = render(input, scoped, member.getValue().pair(),
+                    (snapshot, requests) -> targetInputs.set(ReleaseArtifacts.targetInputs(requests)));
+            group.add(key, checked, targetInputs.get());
+        }
+        checkCancellation();
+        return group.finish();
+    }
+
+    private static ArtifactSnapshot render(CheckoutSelection input, ScopedApplication scoped, PackageResolver.Admission resolved,
+                                           BiConsumer<ArtifactSnapshot, List<ArtifactChecks.Request<?>>> afterChecks) {
+        String environmentName = input.stageName();
         var application = resolved.application().product();
         var operator = resolved.operator().product();
         var metadata = application.metadata();
@@ -175,7 +212,7 @@ public final class GitOpsRenderer {
                 sources.application(), input.checkout(), models.getInputs(), environmentName, context, List.of(),
                 List.of(new KubernetesOwnership(new KubernetesOwnership.Context(
                         input.deployment().getDeploymentId(), metadata.getId(), metadata.getVersion(), environmentName)).step()),
-                scoped);
+                scoped, afterChecks);
     }
 
     static ModelFiles modelFiles(CheckoutSelection input, ProductDescriptor operator, ScopedApplication scoped) {
