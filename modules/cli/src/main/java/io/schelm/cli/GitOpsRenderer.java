@@ -2,6 +2,7 @@
 package io.schelm.cli;
 
 import io.schelm.artifact.ArtifactChecks;
+import io.schelm.artifact.ArtifactPublisher;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.cli.CheckoutRepository.Command;
 import io.schelm.distribution.PackageResolver;
@@ -175,14 +176,14 @@ public final class GitOpsRenderer {
             publisher.publishRelease(release, destination, () -> renderRelease(release, admission).snapshot());
         } catch (ReleaseRenderFailure failure) {
             throw failure;
-        } catch (RuntimeException | LinkageError | AssertionError failure) {
+        } catch (ArtifactPublisher.FatalPublicationException | RuntimeException | LinkageError | AssertionError failure) {
             throw new ReleaseRenderFailure(release, null, List.of(), failure);
         }
     }
 
-    private static PackageResolver.ReleaseAdmission replayRelease(CheckoutRelease release) {
+    private static CheckoutRelease.RenderAdmission replayRelease(CheckoutRelease release) {
         try {
-            return stage(OperationFailure.Stage.LOCK, release::replay);
+            return stage(OperationFailure.Stage.LOCK, release::replayForRender);
         } catch (OperationFailure failure) {
             throw new ReleaseRenderFailure(release, null, List.of(), failure);
         }
@@ -199,15 +200,12 @@ public final class GitOpsRenderer {
     }
 
     /** Pass the one complete proof from this CheckoutRelease's replay, before or after preparing output. */
-    static ReleaseArtifacts.Checked renderRelease(CheckoutRelease release, PackageResolver.ReleaseAdmission admitted) {
+    static ReleaseArtifacts.Checked renderRelease(CheckoutRelease release, CheckoutRelease.RenderAdmission renderProof) {
         checkCancellation();
-        stage(OperationFailure.Stage.DESCRIPTOR, () -> {
-            if (!release.registration().id().equals(admitted.release()) || !release.stage().getName().equals(admitted.stage())
-                    || !release.version().equals(admitted.version())
-                    || !List.copyOf(release.registration().members()).equals(List.copyOf(admitted.members().keySet())))
-                throw new CheckoutProblem("Release render requires its complete ordered Package proof");
-            admitted.members().keySet().forEach(ReleaseArtifacts::requirePortableRoot);
-            return null;
+        var admitted = stage(OperationFailure.Stage.DESCRIPTOR, () -> {
+            var proof = renderProof.proofFor(release);
+            proof.members().keySet().forEach(ReleaseArtifacts::requirePortableRoot);
+            return proof;
         });
         var group = new ReleaseArtifacts();
         for (var member : admitted.members().entrySet()) {
@@ -231,7 +229,7 @@ public final class GitOpsRenderer {
         try {
             return stage(OperationFailure.Stage.RELEASE_AGGREGATION, group::finish);
         } catch (OperationFailure failure) {
-            throw new ReleaseRenderFailure(release, null, group.sources(), failure);
+            throw new ReleaseRenderFailure(release, null, group.sources(), group.targetDiagnostics(), failure);
         }
     }
 

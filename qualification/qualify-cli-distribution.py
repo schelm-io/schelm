@@ -431,8 +431,8 @@ def qualify_records_failures(invoke, checkout, stage_files, store, fallback):
             else:
                 path.write_bytes(original)
 
-    def reject(label, code, *expected, stage="test", flags=()):
-        result = invoke(label, *flags, *render, stage=stage, status=code)
+    def reject(label, code, *expected, stage="test"):
+        result = invoke(label, *render, stage=stage, status=code)
         assert not result.stdout and b"Published " not in result.stderr
         assert all(value in result.stderr for value in expected), result.stderr
         assert records_tree(test_target) == stage_files["test"]
@@ -444,8 +444,9 @@ def qualify_records_failures(invoke, checkout, stage_files, store, fallback):
     store_settings = yaml.safe_load(store_descriptor.read_text())
     duplicate = dict(store_model, serviceName="records-api")
     different_default = dict(store_settings, render={"defaultNamespace": "records-archive"})
+    identity = f"group=''; kind='ConfigMap'; effective namespace='{fallback}'; name='records-api'".encode()
     with replace(store_path, duplicate):
-        finding = reject("duplicate-resource", 10, b"DUPLICATE_RESOURCE", b"records-api")
+        finding = reject("duplicate-resource", 10, b"DUPLICATE_RESOURCE", identity)
         assert_records_locations(finding, paths)
     with replace(store_path, dict(store_model, resourceNamespace="")):
         assert not invoke("empty-namespace-uses-common-default", *render).stdout
@@ -455,10 +456,13 @@ def qualify_records_failures(invoke, checkout, stage_files, store, fallback):
     with replace(store_descriptor, different_default):
         with replace(store_path, dict(store_model, resourceNamespace="")):
             finding = reject("used-defaults", 10, b"CONFLICTING_DEFAULT_NAMESPACE",
-                             b"Implicit Kubernetes namespaces differ:", b"records-archive", flags=("--stacktrace",))
+                             b"Align member namespace defaults or supply explicit namespaces")
             assert_records_locations(finding, paths)
+            for path, used in (("records-api/application.yaml", fallback), ("records-store/application.yaml", "records-archive")):
+                assert any(f"artifact='{path}'".encode() in line and f"document=1; fallback namespace='{used}'".encode() in line
+                           for line in finding.splitlines()), finding
         with replace(store_path, dict(duplicate, resourceNamespace=fallback)):
-            finding = reject("explicit-overrides-default", 10, b"DUPLICATE_RESOURCE", b"records-api")
+            finding = reject("explicit-overrides-default", 10, b"DUPLICATE_RESOURCE", identity)
             assert_records_locations(finding, paths)
         with replace(api_path, dict(api_model, resourceNamespace=fallback)):
             with replace(store_path, dict(duplicate, resourceNamespace="records-archive")):

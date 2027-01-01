@@ -25,6 +25,7 @@ final class ReleaseArtifacts {
     private final List<Source> sources = new ArrayList<>();
     private final Map<Integer, List<KubernetesDuplicateCheck.Inputs>> targetInputs = new LinkedHashMap<>();
     private final Map<String, List<String>> portableRoots = new LinkedHashMap<>();
+    private Map<ArtifactChecks.Finding, KubernetesDuplicateCheck.AggregateDiagnostic> targetDiagnostics = Map.of();
 
     static void requirePortableRoot(String deploymentKey) {
         try {
@@ -67,15 +68,18 @@ final class ReleaseArtifacts {
 
     Checked finish() {
         var snapshot = new ArtifactSnapshot(artifacts, transformations);
-        var checker = new KubernetesDuplicateCheck();
-        ArtifactChecks.check(snapshot, List.of(
-                new ArtifactChecks.Request<Void>((finished, ignored) -> rootConflicts(finished), null),
-                new ArtifactChecks.Request<>(checker::checkAggregate, new KubernetesDuplicateCheck.AggregateInputs(targetInputs))
-        )).requireValid();
+        var findings = new ArrayList<>(ArtifactChecks.destinations(snapshot));
+        findings.addAll(rootConflicts(snapshot));
+        var target = new KubernetesDuplicateCheck().aggregateReport(snapshot, new KubernetesDuplicateCheck.AggregateInputs(targetInputs));
+        targetDiagnostics = target.diagnostics();
+        findings.addAll(target.findings());
+        new ArtifactChecks.Report(findings).requireValid();
         return new Checked(snapshot, sources);
     }
 
     List<Source> sources() { return List.copyOf(sources); }
+
+    Map<ArtifactChecks.Finding, KubernetesDuplicateCheck.AggregateDiagnostic> targetDiagnostics() { return targetDiagnostics; }
 
     private List<ArtifactChecks.Finding> rootConflicts(ArtifactSnapshot snapshot) {
         var findings = new ArrayList<ArtifactChecks.Finding>();

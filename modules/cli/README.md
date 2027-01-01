@@ -553,13 +553,17 @@ Explicit resource namespaces take precedence. The external deployer supplies
 the agreed default for unqualified resources and owns apply, rollout and
 rollback. The published manifests retain their original namespace fields.
 
-Admission precedes publisher initialization. When the destination parent is
-missing, ScHelm creates it after the members and aggregate pass their checks.
+Admission and read-only output protection precede Model and Script execution.
+When the destination parent is missing, ScHelm creates it after the members
+and aggregate pass their checks.
 Model, render and check failures leave previous output intact. A check finding
-exits 10 and identifies the relevant member artifacts and documents. Ordinary
+exits 10 and identifies the relevant member artifacts and documents. Resource
+collisions include the group, kind, effective namespace and name. Conflicting
+fallbacks include the namespace used at each location. Ordinary
 publication I/O exits 11. Retirement or promotion failure exits 20 and can
 leave staging and backup for inspection. Cleanup failure exits 21 after
-the new directory is complete. See the [exit-status catalog](../../docs/reference/exit-status.md)
+the new directory is complete. Fatal diagnostics identify the release and stage.
+See the [exit-status catalog](../../docs/reference/exit-status.md)
 and [directory publication contract](../runtime/PUBLICATION.md) for the retained
 states and visibility limits.
 

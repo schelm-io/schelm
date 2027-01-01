@@ -111,6 +111,26 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
         return admit(AdmissionAction.REPLAY, null, null);
     }
 
+    RenderAdmission replayForRender() {
+        return new RenderAdmission(this, replay());
+    }
+
+    static final class RenderAdmission {
+        private final CheckoutRelease selection;
+        private final PackageResolver.ReleaseAdmission admission;
+
+        private RenderAdmission(CheckoutRelease selection, PackageResolver.ReleaseAdmission admission) {
+            this.selection = selection;
+            this.admission = admission;
+        }
+
+        PackageResolver.ReleaseAdmission proofFor(CheckoutRelease requested) {
+            if (selection != requested)
+                throw new CheckoutProblem("Release render requires Package proof from its exact checkout selection");
+            return admission;
+        }
+    }
+
     Path output(GitOpsTarget request, String override) throws IOException {
         var repository = first().repository();
         Path destination = repository.releasePublicationRoot().resolve(registration.id()).resolve(stage.getName());

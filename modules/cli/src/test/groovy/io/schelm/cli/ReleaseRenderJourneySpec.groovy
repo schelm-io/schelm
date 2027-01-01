@@ -3,6 +3,7 @@ package io.schelm.cli
 
 import groovy.yaml.YamlSlurper
 import io.schelm.artifact.ArtifactPublisher
+import io.schelm.artifact.FailingDirectoryPublisher
 import spock.lang.Issue
 import spock.lang.See
 import spock.lang.Specification
@@ -32,14 +33,15 @@ class ReleaseRenderJourneySpec extends Specification {
         String storeDescriptor = Files.readString(store)
         def release = select()
         release.admit(RESOLVE, null, null)
-        def admitted = release.replay()
+        def proof = release.replayForRender()
+        def admitted = proof.proofFor(release)
         def previewTarget = new GitOpsTarget(checkout, checkout.toString(), null, 'records-preview', null, null, 'test')
         GitOpsRenderer.resolve(previewTarget, null)
         def jars = admitted.members().values().collect { it.pair().application().product().role('applicationJar') }
         def parser = new YamlSlurper()
 
         when:
-        def finished = GitOpsRenderer.renderRelease(release, admitted)
+        def finished = GitOpsRenderer.renderRelease(release, proof)
         def output = finished.snapshot().artifacts()
         def documents = output.collect { parser.parseText(it.content()) }
         def independent = GitOpsRenderer.render(previewTarget).artifacts().first()
@@ -76,7 +78,10 @@ class ReleaseRenderJourneySpec extends Specification {
         result.out.empty
         result.err.contains('CONFLICTING_DEFAULT_NAMESPACE')
         result.err.contains('Align member namespace defaults')
-        BUNDLES.every { result.err.contains(it) }
+        result.err.readLines().any { it.contains("artifact='records-api/application.yaml'") &&
+                it.contains("document=1; fallback namespace='records'") }
+        result.err.readLines().any { it.contains("artifact='records-store/application.yaml'") &&
+                it.contains("document=1; fallback namespace='other'") }
         publishedFiles(destination) == previous
 
         when: 'the same identity is rendered by two individually valid original Scripts'
@@ -89,6 +94,7 @@ class ReleaseRenderJourneySpec extends Specification {
         result.code == 10
         result.out.empty
         result.err.contains('DUPLICATE_RESOURCE')
+        result.err.contains("group=''; kind='ConfigMap'; effective namespace='records'; name='records-api'")
         BUNDLES.each { path ->
             assert result.err.readLines().any { it.contains("artifact='$path'") && it.contains("member path='application.yaml'")
                     && it.contains('document=1') && it.contains('records.render.groovy') }
@@ -162,16 +168,50 @@ class ReleaseRenderJourneySpec extends Specification {
         BUNDLES.collect { Files.readAllBytes(destination.resolve(it)) } == previous
     }
 
-    def 'a cold release attempts rendering before protecting and creating the parent in either output spelling'() {
+    def 'release output protection runs before authored Models for either spelling with warm parent #warm'() {
         given:
         prepareRecords()
-        Path store = checkout.resolve('workloads/store/application.yaml')
-        String original = Files.readString(store)
         Path preview = checkout.resolve('workloads/preview/deployment.yaml')
-        Files.writeString(preview, Files.readString(preview).replace('defaultNamespace: records-preview',
+        String independent = Files.readString(preview)
+        Files.writeString(preview, independent.replace('defaultNamespace: records-preview',
                 'defaultNamespace: records-preview, output: published/releases/records'))
-        Files.writeString(store, 'serviceName: [')
+        Path project = checkout.resolve('ops/project.yaml')
+        Files.writeString(project, Files.readString(project).replace('ops/test.yaml', 'ops/test.groovy'))
+        Path callback = checkout.resolve('authored-model-ran')
+        Files.writeString(checkout.resolve('ops/test.groovy'), """
+            new File(new URI('${callback.toUri().toASCIIString()}')).text = 'evaluated'
+            platform { zone 'records-test' }
+        """.stripIndent())
         Path destination = checkout.resolve(DESTINATION)
+        if (warm) Files.createDirectories(destination.parent)
+
+        when:
+        def result = runRelease(override)
+
+        then:
+        result.code == 3
+        result.err.contains('protected checkout path')
+        result.out.empty
+        Files.notExists(callback)
+        Files.notExists(destination)
+        Files.exists(destination.parent) == warm
+
+        when:
+        Files.writeString(preview, independent)
+        def accepted = runRelease(override)
+
+        then:
+        accepted.code == 0
+        Files.readString(callback) == 'evaluated'
+
+        where:
+        [warm, override] << [[false, true], [[], ['-o', DESTINATION]]].combinations()
+    }
+
+    def 'a cold valid release destination stays absent after a Model failure'() {
+        given:
+        prepareRecords()
+        Files.writeString(checkout.resolve('workloads/store/application.yaml'), 'serviceName: [')
 
         when:
         def result = runRelease(override)
@@ -179,16 +219,8 @@ class ReleaseRenderJourneySpec extends Specification {
         then:
         result.code == 5
         result.err.contains("member='records-store'")
-        Files.notExists(destination.parent)
-
-        when:
-        Files.writeString(store, original)
-        def guarded = runRelease(override)
-
-        then:
-        guarded.code == 3
-        guarded.err.contains('protected checkout path')
-        Files.notExists(destination.parent)
+        result.out.empty
+        Files.notExists(checkout.resolve(DESTINATION).parent)
 
         where:
         override << [[], ['-o', DESTINATION]]
@@ -245,6 +277,7 @@ class ReleaseRenderJourneySpec extends Specification {
         result.code == code
         result.out.empty
         result.err.contains(phase)
+        result.err.contains("release='records'; stage='test'")
         !result.err.contains('Published ')
         !result.err.contains('SECRET_PUBLICATION_SENTINEL')
         def replacement = code == 20 ? paths.staging() : paths.destination()
@@ -309,17 +342,72 @@ class ReleaseRenderJourneySpec extends Specification {
         Files.writeString(descriptor, Files.readString(descriptor).replace('deploymentId: records-api', 'deploymentId: CON'))
         def release = select()
         release.admit(RESOLVE, null, null)
-        def admitted = release.replay()
+        def proof = release.replayForRender()
 
         when:
-        GitOpsRenderer.renderRelease(release, admitted)
+        GitOpsRenderer.renderRelease(release, proof)
 
         then:
-        admitted.members().keySet().toList() == ['CON', 'records-store']
+        proof.proofFor(release).members().keySet().toList() == ['CON', 'records-store']
         def failure = thrown(OperationFailure)
         failure.stage() == OperationFailure.Stage.DESCRIPTOR
         failure.cause.message.contains('CON')
         ExitClassification.classify(failure).status() == ExitStatus.CONFIGURATION
+    }
+
+    def 'admission for a same-labelled release with different Package choices cannot render this selection'() {
+        given:
+        prepareRecords()
+        def original = select()
+        def originalProof = original.replayForRender()
+        Path input = checkout.resolve('releases/records.yaml')
+        Files.writeString(input, Files.readString(input)
+                .replace('id: records-store, location: packages/records-store-', 'id: records-api, location: packages/records-api-'))
+        def changed = select()
+        changed.admit(RESOLVE, null, null)
+        def changedProof = changed.replayForRender()
+        def first = originalProof.proofFor(original)
+        def second = changedProof.proofFor(changed)
+
+        expect:
+        [first.release(), first.stage(), first.version(), first.members().keySet()] ==
+                [second.release(), second.stage(), second.version(), second.members().keySet()]
+        first.members()['records-store'].pair().application().product().metadata().id == 'records-store'
+        second.members()['records-store'].pair().application().product().metadata().id == 'records-api'
+
+        when:
+        GitOpsRenderer.renderRelease(changed, originalProof)
+
+        then:
+        def rejected = thrown(OperationFailure)
+        rejected.stage() == OperationFailure.Stage.DESCRIPTOR
+        rejected.cause.message.contains('exact checkout selection')
+        GitOpsRenderer.renderRelease(changed, changedProof).snapshot().artifacts()*.path() == BUNDLES
+    }
+
+    def 'callable release publication retains the typed fatal outcome and its paths'() {
+        given:
+        prepareRecords()
+        assert runRelease() == [code: 0, out: '', err: '']
+        def paths = ArtifactPublisher.publicationPaths(checkout.resolve(DESTINATION))
+        def request = new GitOpsTarget(checkout, checkout.toString(), null, null, null, 'records', 'test')
+        def publisher = new RenderOutputPolicy({ path -> FailingDirectoryPublisher.open(path, 2) })
+        def out = new StringWriter()
+
+        when:
+        GitOpsRenderer.renderTo(request, null, new PrintWriter(out), publisher)
+
+        then:
+        def failure = thrown(ReleaseRenderFailure)
+        failure.release == 'records'
+        failure.stage == 'test'
+        def fatal = failure.cause as ArtifactPublisher.FatalPublicationException
+        fatal.phase() == ArtifactPublisher.PublicationPhase.PROMOTE_STAGING
+        [fatal.destination(), fatal.staging(), fatal.backup()] == [paths.destination(), paths.staging(), paths.backup()]
+        def classification = ExitClassification.classify(failure)
+        classification.status() == ExitStatus.PUBLICATION
+        classification.diagnostic().is(fatal)
+        out.toString().empty
     }
 
     private CheckoutRelease select() {
