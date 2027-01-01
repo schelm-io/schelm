@@ -19,6 +19,7 @@ import spock.lang.TempDir
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
@@ -41,6 +42,7 @@ class OperationsInspectionSpec extends Specification {
     private static final String APP_JAR = 'lib/application.jar'
     private static final String OPS_JAR = 'lib/operator.jar'
     private static final String CONTRACT_JAR = 'lib/endpoint-1.jar'
+    private static final Map DATABASE_CONTRACT = [artifact: 'inspection:endpoint:1', types: ['inspection.contract.Endpoint']]
     private static final String MANAGED_TYPE = 'inspection.application.ManagedOrders'
     private static final String KEYED_TYPE = 'inspection.application.KeyedOrders'
     private static final List<String> SCHEMA_TYPES = [MANAGED_TYPE, KEYED_TYPE]
@@ -69,6 +71,10 @@ class OperationsInspectionSpec extends Specification {
         applicationJar = jar('application')
         operatorJar = jar('operator')
         contractJar = jar('contract')
+        archive('platform', descriptor('operator', 'platform') + [
+            jars: [OPS_JAR, CONTRACT_JAR], roots: [environment: [type: 'inspection.operator.Stage', jar: OPS_JAR]],
+            providesContracts: [database: DATABASE_CONTRACT + [jar: CONTRACT_JAR]]
+        ], [(OPS_JAR): operatorJar, (CONTRACT_JAR): contractJar])
         application = source('application.yaml', 'version: "1"\nrecords: {label: current}\n')
         environment = source('environment.yaml', 'zone: local\nprimary: {host: primary.test}\n')
         source(CATALOG, 'databaseKey: inventory.alias')
@@ -190,6 +196,12 @@ class OperationsInspectionSpec extends Specification {
     def 'checked evidence observes the original final output once while its compiled pair is open'() {
         given:
         def api = admit(joint(), false, 'catalog', 'inspection.application.Orders', 'records-api')
+        Path operatorArchive = checkout.resolve('platform.zip')
+        byte[] originalOperator = Files.readAllBytes(operatorArchive)
+        String originalOperatorDigest = digest(originalOperator)
+        // Make a rewrite observable even if both ZIPs fall in the same timestamp tick.
+        Files.setLastModifiedTime(operatorArchive, FileTime.fromMillis(0))
+        FileTime originalModified = Files.getLastModifiedTime(operatorArchive)
         def store = admit(joint(), false, 'catalog', 'inspection.application.Orders', 'records-store')
         source(CATALOG, 'databaseKey: inventory.alias\noutputCheck: accept')
         ClassLoader caller = Thread.currentThread().contextClassLoader
@@ -210,6 +222,10 @@ class OperationsInspectionSpec extends Specification {
         }
 
         then:
+        Files.getLastModifiedTime(operatorArchive) == originalModified
+        Files.readAllBytes(operatorArchive) == originalOperator
+        api.operator().product().archiveSha256() == originalOperatorDigest
+        store.operator().product().archiveSha256() == originalOperatorDigest
         checked == ordinary
         events*.phase() == ordinaryEvents + 'checked evidence'
         events.count { it.phase() == 'required check' } == 1
@@ -693,10 +709,9 @@ class OperationsInspectionSpec extends Specification {
 
     private PackageResolver.Admission admit(Map preparation = joint(), boolean script = false, String dataLink = 'catalog',
                                             String root = 'inspection.application.Orders', String appId = 'orders') {
-        def contract = [artifact: 'inspection:endpoint:1', types: ['inspection.contract.Endpoint']]
         def applicationDescriptor = descriptor('application', appId) + [
             jars: [APP_JAR], roots: [application: [type: root, jar: APP_JAR]],
-            preparation: preparation, requiresContracts: [database: contract + [sha256: digest(contractJar)]],
+            preparation: preparation, requiresContracts: [database: DATABASE_CONTRACT + [sha256: digest(contractJar)]],
             inputs: [(dataLink): [type: 'inspection.application.Catalog', jar: APP_JAR, required: true,
                 schemas: ['inspection.application.Catalog.schema.json']]],
             renderer: script ? [script: [bundle: 'result.yaml']] :
@@ -711,10 +726,6 @@ class OperationsInspectionSpec extends Specification {
             contents['render/main.render.groovy'] = 'intentionally invalid Groovy {'.bytes
         }
         archive(appId, applicationDescriptor, contents)
-        archive('platform', descriptor('operator', 'platform') + [
-            jars: [OPS_JAR, CONTRACT_JAR], roots: [environment: [type: 'inspection.operator.Stage', jar: OPS_JAR]],
-            providesContracts: [database: contract + [jar: CONTRACT_JAR]]
-        ], [(OPS_JAR): operatorJar, (CONTRACT_JAR): contractJar])
         def appPin = pin(appId, null)
         def opsPin = pin('platform', 'default')
         PackageResolver.admit(checkout, STAGE, PackageResolver.LockPolicy.OPTIONAL, appPin, opsPin, RESOLVE, null, null)
