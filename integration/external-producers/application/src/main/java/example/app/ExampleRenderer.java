@@ -17,7 +17,7 @@ import java.util.Map;
 public final class ExampleRenderer implements ApplicationPackageRenderer {
     @Override public RenderOutput render(PackageMetadata metadata, Environment environment, Application application, PackageRenderContext context) {
         if (((GroovyObject) application).getMetaClass().hasProperty(application, "environment") != null)
-            throw new IllegalStateException("Application must be independent of the selected Operator Environment");
+            throw new IllegalStateException("Application must be independent of the selected Operations Environment");
         var platform = PlatformFacts.class.cast(environment.getFacts().get("platform"));
         var binding = new Binding(new java.util.HashMap<>(Map.of("app", application, "platform", platform, "supplier", Messages.text())));
         var shell = new GroovyShell(context.classLoader(), binding);

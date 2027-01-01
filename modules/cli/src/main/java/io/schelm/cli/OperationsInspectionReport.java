@@ -149,7 +149,7 @@ final class OperationsInspectionReport {
         json.writeBooleanField("production", selection.stage().getProduction());
         json.writeStringField("policySource", selectedPath(selection.repository().source));
         json.writeStringField("operationsContext", selection.context().id());
-        json.writeStringField("operatorProfile", selection.context().profile());
+        json.writeStringField("operationsProfile", selection.context().profile());
         json.writeStringField("lockMode", token(admission.lockPolicy()));
         if (release != null) writeRelease(json);
         json.writeObjectFieldStart("application");
@@ -163,8 +163,8 @@ final class OperationsInspectionReport {
             out.writeEndObject();
         });
         json.writeEndObject();
-        json.writeObjectFieldStart("operator");
-        writePackage(json, report.inventory().operator(), admission.operator());
+        json.writeObjectFieldStart("operations");
+        writePackage(json, report.inventory().operations(), admission.operations());
         json.writeStringField("projectSource", selectedPath(selection.projectFile()));
         json.writeStringField("environmentFile", selectedPath(files.operations().environment().toPath()));
         var overlay = files.operations().overlay();
@@ -375,16 +375,16 @@ final class OperationsInspectionReport {
     String text() {
         var out = new StringBuilder();
         var application = report.application();
-        var operator = report.inventory().operator();
+        var operator = report.inventory().operations();
         out.append(selection.registration().id()).append(" operations inspection   ")
                 .append(humanIdentity(application.id())).append('@').append(humanIdentity(application.version()))
                 .append("   stage ").append(admission.stage()).append('\n');
-        out.append("Operator ").append(selection.context().id()).append("   ")
+        out.append("Operations ").append(selection.context().id()).append("   ")
                 .append(humanIdentity(operator.id())).append('@').append(humanIdentity(operator.version()))
                 .append("   ").append(display(selectedPath(selection.projectFile())))
                 .append(" · ").append(display(selectedPath(files.operations().environment().toPath()))).append('\n');
         out.append("Package proof (").append(token(admission.lockPolicy())).append(" locks)  Application: ")
-                .append(textProof(admission.application())).append(" · Operator: ").append(textProof(admission.operator())).append('\n');
+                .append(textProof(admission.application())).append(" · Operations: ").append(textProof(admission.operations())).append('\n');
         if (release != null) {
             out.append("Release ").append(humanIdentity(release.registration().id()))
                     .append(" · admitted ").append(release.members().size()).append(" members\n");

@@ -38,7 +38,7 @@ public abstract class WritePackageInputs extends DefaultTask {
         Map<String, Object> descriptor = (Map<String, Object>) new JsonSlurper().parseText(JsonOutput.toJson(getDescriptor().get()));
         for (String reserved : List.of("format", "representation", "runtime", "version", "jars", "targets", "requiresContracts", "providesContracts"))
             if (descriptor.containsKey(reserved)) throw new GradleException("Descriptor field '" + reserved + "' is supplied by the plugin");
-        descriptor.putAll(Map.of("format", "2", "representation", "compiled", "runtime", "2", "version", getPackageVersion().get()));
+        descriptor.putAll(Map.of("format", "1", "representation", "compiled", "runtime", "1", "version", getPackageVersion().get()));
         List<Map<String, Object>> artifacts = (List<Map<String, Object>>) evidence.get("artifacts");
         Map<String, File> selected = new TreeMap<>();
         for (var artifact : artifacts) if (artifact.get("location") != null)

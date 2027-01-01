@@ -5,7 +5,7 @@ import io.schelm.ops.OpsEnvironment
 import io.schelm.order.OrderApplication
 import io.schelm.order.OrderPreparer
 import io.schelm.order.OrderPackage
-import io.schelm.order.OrderAppOp
+import io.schelm.order.OrderPreparedView
 import io.schelm.order.OrderSettings
 import groovy.yaml.YamlSlurper
 import spock.lang.Specification
@@ -59,7 +59,7 @@ class OrderApplicationYamlSpec extends Specification {
         new YamlSlurper().parse(file).order.database.port == 5432
     }
 
-    private static OrderAppOp application(String stage) {
+    private static OrderPreparedView application(String stage) {
         Map<String, String> names = TOPICS
         def environment = OpsEnvironment.Create.With(stage) {
             messaging {

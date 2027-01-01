@@ -4,9 +4,9 @@ plugins {
     id 'java'
 }
 
-def productArtifactId = 'keycloak-operator-package'
+def productArtifactId = 'keycloak-operations-package'
 def productDescriptor = [
-    kind: 'operator', id: 'keycloak-test-platform',
+    kind: 'operations', id: 'keycloak-test-platform',
     roots: [environment: [type: 'io.schelm.keycloak.fixture.FixtureEnvironment']]
 ]
 schelmPackage {

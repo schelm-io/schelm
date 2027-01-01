@@ -75,7 +75,7 @@ public final class PreparationCompleteness {
                                 List<Type> contracts, List<Alias> aliases) {}
     public record PendingPublication(String handle, Type contract, String key, String origin, boolean effective) {}
     public record Conflict(Type contract, String key, String firstOrigin, String secondOrigin, boolean effective) {}
-    public record Inventory(PackageId operator, InventoryStatus status, boolean visibilityPending, List<InventoryFact> facts,
+    public record Inventory(PackageId operations, InventoryStatus status, boolean visibilityPending, List<InventoryFact> facts,
                             List<PendingPublication> pending, List<Conflict> conflicts) {}
     public record Problem(Site site, InputId input, String subject, String reason, ProblemKind kind) {}
     public record Report(String stage, boolean applicationScopeAvailable, PackageId application,
@@ -299,7 +299,7 @@ public final class PreparationCompleteness {
                     .filter(entry -> !originalFact(entry.getValue().getClass(), operator, loader)).toList();
             if (!foreign.isEmpty()) {
                 foreign.forEach(entry -> problems.add(new Problem(Site.INVENTORY, null, text(entry.getKey()),
-                        "Fact is outside the admitted Operator artifacts", ProblemKind.INVALID_INVENTORY)));
+                        "Fact is outside the admitted Operations artifacts", ProblemKind.INVALID_INVENTORY)));
                 return new Inventory(packageId(operator), InventoryStatus.INVALID, true, List.of(), List.of(), List.of());
             }
         }

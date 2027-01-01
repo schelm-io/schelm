@@ -1,5 +1,5 @@
 # $schema: ./schemas/test/deployments/neutral-api-service/io.schelm.cli.OperationsProject.schema.json
-operatorProfiles:
+profiles:
   default:
     package:
       id: reference-ops

@@ -59,19 +59,19 @@ primaryRecords: {publicationKey: orders.database}
 ```
 
 Orders builds and releases the ZIP independently using the Engine's
-`PostgresFacts` contract. The deployment selects the Operator Package and
+`PostgresFacts` contract. The deployment selects the Operations Package and
 Models. Its lock pins the Packages. See the [independent delivery journey](independent-delivery.md)
 for an Application and multiple Operator releases that share a custom contract.
 
 ## Supply the Records inventory
 
-Select the shipped `reference-ops` Operator Package and its default
+Select the shipped `reference-ops` Operations Package and its default
 `*.database.yaml` route. Operations authors YAML using the supplied Schema.
 For Test, the keyed Environment body in `stages/common.yaml` is `{}`.
 
 ```yaml
 # ops.schelm.yaml
-operatorProfiles:
+profiles:
   default:
     package:
       id: reference-ops
@@ -168,7 +168,7 @@ known blocker exists, inspection returns `14` with pending source and
 selector evidence. Joint preparation, imperative demand and rendering
 remain unassessed in each report.
 
-For Prod, write and review the Operator pin first and the Application pin
+For Prod, write and review the Operations pin first and the Application pin
 second. Pass `--format json` to retain the role proofs and exact Package,
 declaration and occurrence identities.
 
@@ -237,7 +237,7 @@ Of the two ConfigMap data entries, only `primaryHost` changes in Prod, first to
 
 ## Render Orders with YAML databases
 
-Use the shipped `reference-ops` Operator Package with the Order Application
+Use the shipped `reference-ops` Operations Package with the Order Application
 Package. Order asks for two `PostgresFacts` publications, `database` and
 `auditDatabase`. The reference Operator's `postgres` fragment accepts
 `*.database.yaml` files through the default route.
@@ -265,7 +265,7 @@ inputs in `stages/test.yaml` and omit its inline `database` and
 
 ```yaml
 # ops.schelm.yaml
-operatorProfiles:
+profiles:
   default:
     package:
       id: reference-ops
@@ -373,7 +373,7 @@ schelm render --deployment billing -s test
 ```
 
 Establish the Prod outputs too. If the central checkout still needs its
-reviewed Prod pins, write and review the shared Operator pin and the two
+reviewed Prod pins, write and review the shared Operations pin and the two
 Application pins first.
 
 ```sh

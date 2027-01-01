@@ -30,7 +30,7 @@ class HttpDeadlinePublicationSpec extends Specification {
         Files.writeString(checkout.resolve('schelm.yaml'), 'authored checkout configuration\n')
         Path models = Files.createDirectory(checkout.resolve('models'))
         Files.writeString(models.resolve('application.groovy'), 'throw new AssertionError("MODEL_EXECUTED")\n')
-        Path app = product('application'), ops = product('operator')
+        Path app = product('application'), ops = product('operations')
         def prepared = pinProducts(checkout, app, ops)
         // Keep BOTH prepared products intact; only a missing raw archive forces HTTP retrieval.
         String hash = prepared.application().product().directory().fileName.toString()
@@ -90,7 +90,7 @@ class HttpDeadlinePublicationSpec extends Specification {
     def 'fresh executable JVM returns TEMPORARY after stalled-body deadline and preserves output and reviewed inputs'() {
         given:
         Path checkout = Files.createDirectory(temporary.resolve('checkout'))
-        Path app = product('application'), ops = product('operator')
+        Path app = product('application'), ops = product('operations')
         def prepared = pinProducts(checkout, app, ops)
         Files.delete(checkout.resolve('.schelm/packages/' + prepared.application().product().directory().fileName + '/product.zip'))
         Path output = Files.createDirectory(temporary.resolve('output'))
@@ -160,19 +160,20 @@ class HttpDeadlinePublicationSpec extends Specification {
                 jar.putNextEntry(new JarEntry(name)); jar.write([0, 1] as byte[]); jar.closeEntry()
             }
         }
-        def descriptor = [format: '2', representation: 'compiled', runtime: '2', kind: kind,
-            id: kind == 'application' ? 'app' : 'ops', version: '1', jars: ["lib/${kind}.jar".toString()]]
+        String member = kind == 'application' ? 'lib/application.jar' : 'lib/operator.jar'
+        def descriptor = [format: '1', representation: 'compiled', runtime: '1', kind: kind,
+            id: kind == 'application' ? 'app' : 'ops', version: '1', jars: [member]]
         if (kind == 'application') descriptor.putAll(
-            roots: [application: [type: 'example.App', jar: 'lib/application.jar']],
+            roots: [application: [type: 'example.App', jar: member]],
             preparation: [mode: 'trivial'],
-            renderer: [type: 'example.Renderer', jar: 'lib/application.jar'])
-        else descriptor.roots = [environment: [type: 'example.Ops', jar: 'lib/operator.jar']]
+            renderer: [type: 'example.Renderer', jar: member])
+        else descriptor.roots = [environment: [type: 'example.Ops', jar: member]]
 
         Path path = temporary.resolve("${kind}.zip")
         new ZipOutputStream(Files.newOutputStream(path)).withCloseable { zip ->
             zip.putNextEntry(new ZipEntry('package.yaml'))
             zip.write(ProductDescriptor.fromStruct(descriptor, 'test fixture').yaml()); zip.closeEntry()
-            zip.putNextEntry(new ZipEntry("lib/${kind}.jar")); zip.write(inner.toByteArray()); zip.closeEntry()
+            zip.putNextEntry(new ZipEntry(member)); zip.write(inner.toByteArray()); zip.closeEntry()
         }
         path
     }

@@ -258,8 +258,8 @@ final class CheckoutRepository {
     }
 
     PackageSelection operatorSelection(Operations context, OperationsProject project) {
-        var profile = project.getOperatorProfiles().get(context.profile());
-        if (profile == null) throw new CheckoutProblem("Operator profile " + context.profile() + " is absent from " + context.project());
+        var profile = project.getProfiles().get(context.profile());
+        if (profile == null) throw new CheckoutProblem("Operations profile " + context.profile() + " is absent from " + context.project());
         return profile.getSelection();
     }
 

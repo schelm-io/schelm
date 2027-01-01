@@ -29,7 +29,7 @@ final class OperationsWorkbench {
         Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> deployment.local(request.getFile()));
         var proof = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cachedOperator);
-        var operator = proof.operator().product();
+        var operator = proof.operations().product();
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> new OperationsFilePlan(deployment, operator.descriptor()));
         var schemas = new SchemaExportService();
@@ -45,7 +45,7 @@ final class OperationsWorkbench {
                 var result = new LinkedHashMap<String, Object>();
                 result.put("validated", "operations");
                 result.put("stage", name);
-                result.put("operatorProfile", deployment.context().profile());
+                result.put("operationsProfile", deployment.context().profile());
                 result.put("factKeys", facts);
                 out.print(ManifestYaml.dump(result));
             }
@@ -69,7 +69,7 @@ final class OperationsWorkbench {
         var admission = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, target::replayMember);
         if (release != null) scoped = selection.readScopedApplication(release.version());
         var application = admission.application().product();
-        var operator = admission.operator().product();
+        var operator = admission.operations().product();
         var files = GitOpsRenderer.modelFiles(selection, operator.descriptor(), scoped);
         var report = OperationsInspection.inspect(application, operator, files.operations(), files.assignments(),
                 files.application(), selection.checkout(), selection.deployment().getModels().getInputs(),

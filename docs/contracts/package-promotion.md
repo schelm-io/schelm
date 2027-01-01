@@ -70,7 +70,7 @@ Promotion preserves shared contract requirements, Operator offers, original JARs
 and their BOM identities and dependency edges.
 
 The outer release designation can advance independently of the bundled JAR
-versions and their SBOM component identities. For example, an Operator Package
+versions and their SBOM component identities. For example, an Operations Package
 `3.2.0-rc.1` can promote to `3.2.0` with its Environment JAR still at `2.4.0`.
 Operations can select the promoted Operator for an existing Application with a
 new reviewed lock when it offers the exact original shared JARs that Application

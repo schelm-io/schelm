@@ -2,14 +2,14 @@
 package io.schelm.order
 
 import io.schelm.api.*
-import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.JointPreparer
 import io.schelm.supplier.SupplierKafkaProjection
 
-final class OrderPreparer implements AppOpPreparer<OrderApplication, Environment> {
+final class OrderPreparer implements JointPreparer<OrderApplication, Environment> {
     @Override
-    OrderAppOp prepare(PackageMetadata metadata, OrderApplication application, Environment environment, FactBindings bindings) {
+    OrderPreparedView prepare(PackageMetadata metadata, OrderApplication application, Environment environment, FactBindings bindings) {
         OrderSettings settings = bindings.view(OrderSettings)
         def messaging = SupplierKafkaProjection.prepare(metadata, environment, application, bindings)
-        new OrderAppOp(settings, environment, messaging)
+        new OrderPreparedView(settings, environment, messaging)
     }
 }

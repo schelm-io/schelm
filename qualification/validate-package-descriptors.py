@@ -23,7 +23,7 @@ PRODUCTS = {
     "order-package": "examples/order/order-package",
     "worker-package": "examples/worker/worker-package",
     "keycloak-package": "examples/keycloak/keycloak-package",
-    "keycloak-operator-package": "examples/keycloak/keycloak-operator-package",
+    "keycloak-operations-package": "examples/keycloak/keycloak-operator-package",
 }
 
 

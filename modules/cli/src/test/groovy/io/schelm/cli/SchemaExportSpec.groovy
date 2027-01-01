@@ -131,7 +131,7 @@ class SchemaExportSpec extends Specification {
         def exported = schemaOutput(descriptor.deploymentId)
         Files.isDirectory(exported)
         digests(checkout).findAll { !it.key.startsWith('schemas/') } == before
-        [descriptor.applicationPackage, project().operatorProfiles.default.package].each { selection ->
+        [descriptor.applicationPackage, project().profiles.default.package].each { selection ->
             def product = unzip(Files.readAllBytes(checkout.resolve(selection.location)))
             def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
             contract.roots.values().each { root ->
@@ -213,7 +213,7 @@ class SchemaExportSpec extends Specification {
     @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#operations-workbench')
     @Issue('https://github.com/schelm-io/schelm/issues/116')
-    def 'author and validate Operations with a shared Operator pin and no Application archive'() {
+    def 'author and validate Operations with a shared Operations pin and no Application archive'() {
         given:
         prepare()
         assert command('resolve', ['--operations', 'default', '-s', 'prod', '--write-lock']).status == 0
@@ -240,7 +240,7 @@ class SchemaExportSpec extends Specification {
         def report = new YamlSlurper().parseText(validated.out)
         report.validated == 'operations'
         report.stage == 'prod'
-        report.operatorProfile == 'default'
+        report.operationsProfile == 'default'
         report.factKeys == ['auditDatabase', 'database', 'messaging', 'network', 'vault']
         digests(checkout) == beforeValidation
 
@@ -297,7 +297,7 @@ class SchemaExportSpec extends Specification {
         Files.delete(checkout.resolve(descriptor.applicationPackage.location))
         Files.delete(checkout.resolve(descriptor.models.application))
         Files.delete(deployment)
-        Path archive = checkout.resolve(project().operatorProfiles.default.package.location)
+        Path archive = checkout.resolve(project().profiles.default.package.location)
         writeYaml(checkout.resolve('schelm-repo.yaml'), [
             deployments: [:], operationsProjects: [default: [project: 'ops.schelm.yaml']],
             stages: [prod: [production: true]]
@@ -320,12 +320,12 @@ class SchemaExportSpec extends Specification {
         def properties = new Properties()
         pin.toFile().withReader('UTF-8') { properties.load(it); true }
         properties['lockFormat'] == '1'
-        properties['scope'] == 'operator'
+        properties['scope'] == 'operations'
         properties['target'] == 'default'
         properties['stage'] == 'prod'
-        properties['operator.profile'] == 'default'
-        properties['operator.id'] == 'reference-ops'
-        properties['operator.sha256'] == HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(archive)))
+        properties['operations.profile'] == 'default'
+        properties['operations.id'] == 'reference-ops'
+        properties['operations.sha256'] == HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(archive)))
         Files.readAllBytes(appPin) == reviewed
 
         when:
@@ -337,19 +337,19 @@ class SchemaExportSpec extends Specification {
         then:
         validated.status == 0
         new YamlSlurper().parseText(validated.out) == [validated: 'operations', stage: 'prod',
-            operatorProfile: 'default', factKeys: ['auditDatabase', 'database', 'messaging', 'network', 'vault']]
+            operationsProfile: 'default', factKeys: ['auditDatabase', 'database', 'messaging', 'network', 'vault']]
         exported.status == 0
         Files.isRegularFile(checkout.resolve('ops-schemas/prod/operations/default/associations.yaml'))
         digests(checkout).findAll { !it.key.startsWith('ops-schemas/') } == before
 
         when:
-        Files.writeString(pin, Files.readString(pin).replace('operator.profile=default', 'operator.profile=other'))
+        Files.writeString(pin, Files.readString(pin).replace('operations.profile=default', 'operations.profile=other'))
         before = digests(checkout)
         def rejected = invoke(['ops', 'validate'] + context)
 
         then:
         rejected.status == 6
-        rejected.err.contains('operator.profile')
+        rejected.err.contains('operations.profile')
         rejected.err.contains('locks/prod/operations/default.lock')
         digests(checkout) == before
         Files.readAllBytes(appPin) == reviewed
@@ -359,7 +359,7 @@ class SchemaExportSpec extends Specification {
         given:
         prepare()
         def descriptor = new YamlSlurper().parse(checkout.resolve('schelm.yaml').toFile())
-        Path archive = checkout.resolve(project().operatorProfiles.default.package.location)
+        Path archive = checkout.resolve(project().profiles.default.package.location)
         def product = unzip(Files.readAllBytes(archive))
         def contract = new YamlSlurper().parseText(new String(product['package.yaml'], 'UTF-8'))
         def owner = contract.roots.environment.jar
@@ -470,12 +470,16 @@ class SchemaExportSpec extends Specification {
     }
 
     @Tag('documentary')
-    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/independent-operations.md#upgrade-a-shared-operator')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/independent-operations.md#upgrade-a-shared-operations-package')
     @Issue('https://github.com/schelm-io/schelm/issues/144')
-    def 'upgrade one shared Operator pin and admit each deployment independently'() {
+    def 'upgrade one shared Operations pin and admit each deployment independently'() {
         given:
         prepare('api-service')
-        String api = 'neutral-api-service', sync = 'neutral-sync-service'
+        String api = 'backend', sync = 'store'
+        Path apiDescriptor = checkout.resolve('schelm.yaml')
+        Map backend = new YamlSlurper().parse(apiDescriptor.toFile())
+        backend.deploymentId = api
+        writeYaml(apiDescriptor, backend)
         Path source = Path.of(System.getProperty('schelm.cli.fixtures'), 'sync-service')
         Path syncArchive = checkout.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip')
         Files.copy(source.resolve('packages/sync-service-package-0.1.0-SNAPSHOT.zip'), syncArchive)
@@ -483,6 +487,7 @@ class SchemaExportSpec extends Specification {
         Files.writeString(checkout.resolve('models/sync-trap.groovy'),
             "new File('${marker}').text = 'executed'\nthrow new AssertionError('SYNC_MODEL_EXECUTED')\n")
         Map syncDescriptor = new YamlSlurper().parse(source.resolve('schelm.yaml').toFile())
+        syncDescriptor.deploymentId = sync
         syncDescriptor.models.application = 'models/sync-trap.groovy'
         syncDescriptor.render.output = 'published/sync'
         writeYaml(checkout.resolve('sync.schelm.yaml'), syncDescriptor)
@@ -508,7 +513,6 @@ class SchemaExportSpec extends Specification {
         Path lockRoot = checkout.resolve('locks/test')
         Map originals = digests(lockRoot)
         Map apps = originals.findAll { path, sha -> path.startsWith('deployments/') }
-        Path apiDescriptor = checkout.resolve('schelm.yaml')
         Path syncPath = checkout.resolve('sync.schelm.yaml')
         Map selections = [api: Files.readAllBytes(apiDescriptor), sync: Files.readAllBytes(syncPath)]
 
@@ -518,7 +522,7 @@ class SchemaExportSpec extends Specification {
 
         then:
         stale.every {
-            it.status == 6 && it.err.contains('locks/test/operations/platform.lock') && it.err.contains('operator.version')
+            it.status == 6 && it.err.contains('locks/test/operations/platform.lock') && it.err.contains('operations.version')
         }
         digests(lockRoot) == originals
 
@@ -537,7 +541,7 @@ class SchemaExportSpec extends Specification {
         changed.keySet() == originals.keySet()
         changed.findAll { path, sha -> sha != originals[path] }.keySet() == ['operations/platform.lock'] as Set
         admissions.every {
-            def admitted = it.operator().product()
+            def admitted = it.operations().product()
             admitted.descriptor().version() == '1.8.1' && admitted.archiveSha256() == upgraded &&
                 admitted.memberDigests()[core.member] == core.sha256 && admitted.memberDigests()[extra.member] == extra.sha256
         }
@@ -613,8 +617,8 @@ class SchemaExportSpec extends Specification {
         Files.write(packageDir.resolve(archive), sealed)
         Path projectPath = checkout.resolve('ops.schelm.yaml')
         Map updated = project()
-        updated.operatorProfiles.default.package.version = version
-        updated.operatorProfiles.default.package.location = "packages/${archive}".toString()
+        updated.profiles.default.package.version = version
+        updated.profiles.default.package.location = "packages/${archive}".toString()
         writeYaml(projectPath, updated)
         sha256(sealed)
     }
@@ -623,7 +627,7 @@ class SchemaExportSpec extends Specification {
         HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(bytes))
     }
 
-    def 'a shared Operator pin may sit under a related deployment but cannot enter a foreign deployment'() {
+    def 'a shared Operations pin may sit under a related deployment but cannot enter a foreign deployment'() {
         given:
         prepare()
         deploymentDescriptor('orders')

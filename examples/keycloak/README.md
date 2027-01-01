@@ -2,9 +2,9 @@
 
 This reference build keeps thin Schema and renderer compile artifacts and assembles a complete
 `keycloak-package` ZIP from published Schelm dependencies. A separate
-`keycloak-operator-package` ZIP supplies the fixture Environment. The packaged
+`keycloak-operations-package` ZIP supplies the fixture Environment. The packaged
 CLI consumes exactly these two products in a separate GitOps checkout after
-`resolve` admits both ZIPs. Prod uses explicit Operator and Application pins.
+`resolve` admits both ZIPs. Prod uses explicit Operations and Application Package pins.
 
 The application selects a Keycloak version and a semantic resource class.
 Operations supplies the replica count, namespace, hostname, TLS Secret name,
@@ -15,7 +15,7 @@ and [production](native/prod.yaml) native manifests are hand-authored
 references for the same inputs.
 
 Keycloak's Operator and CRDs have their own installation lifecycle. The
-Schelm Operator Package in this fixture supplies Environment types and the
+ScHelm Operations Package in this fixture supplies Environment types and the
 shared input contract. Platform operators would install the upstream
 Operator separately and provision the database and Secrets before applying
 the instance manifest. [Keycloak Operator deployment guide](https://www.keycloak.org/operator/basic-deployment)
@@ -71,7 +71,7 @@ namespace. No maintained Keycloak target generator or historical Package support
 is introduced.
 
 The checks cover both Environments on both pins, a server upgrade with the
-old Operator pin still selected, and a coordinated version change. The old
+old Kubernetes Operator version still selected, and a coordinated version change. The old
 CRD lacks a served schema for `v2beta1`. A separate negative check supplies
 a string for `spec.instances` and exercises the new CRD's type assertion.
 
@@ -85,7 +85,7 @@ TLS, ingress, and readiness at the selected replica counts.
 
 The Application compiles against the published `schelm-keycloak-contract` and
 the Engine API. Its preparer selects a `KeycloakDeploymentFact` from the stage
-assignment file and checks the target version and sizing. The Operator bundles
+assignment file and checks the target version and sizing. The Operations Package bundles
 the original shared contract JAR and supplies its own compiled target and
 Environment. Each producer declares the original generated authoring schemas
 for its root.

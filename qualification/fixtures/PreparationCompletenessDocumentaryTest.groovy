@@ -33,14 +33,14 @@ class PreparationCompletenessDocumentaryTest extends Specification {
         'https://github.com/schelm-io/schelm/blob/main/modules/runtime/README.md#inspect-selected-operations'
     ])
     def 'Inspect compiled Orders and Records inputs before delivering any originals'() {
-        given: 'the locked, independently sealed Application, Supplier, contract and Operator artifacts'
+        given: 'the locked, independently sealed Application, Supplier, contract and Operations artifacts'
         def checkout = Path.of(System.getProperty('schelm.checkout'))
         def version = System.getProperty('schelm.ordersVersion')
         def products = admit(checkout, 'platform',
             new PackageResolver.Selection('orders', version, "packages/orders-package-${version}.zip"),
             new PackageResolver.Selection('standard-ops', '1.0', 'packages/a1-package-1.0.zip'))
         def appPackage = products.application().product()
-        def operator = products.operator().product()
+        def operator = products.operations().product()
         def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
             PreparationCompleteness.class.classLoader)
         def appType = appPackage.metadata().rootType('application', Application, loader)
@@ -267,7 +267,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
 
         then:
         def rejection = thrown(IllegalArgumentException)
-        rejection.message.contains('outside the admitted Operator artifacts')
+        rejection.message.contains('outside the admitted Operations artifacts')
         foreign.inventory().status() == PreparationCompleteness.InventoryStatus.INVALID
         foreign.problems()*.subject() == ['foreign-primary']
         deliveries.empty
@@ -291,7 +291,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
             new PackageResolver.Selection('orders', version, "packages/orders-package-${version}.zip"),
             new PackageResolver.Selection('reference-ops', '0.1.0-SNAPSHOT', 'packages/ops-package-0.1.0-SNAPSHOT.zip'))
         def appPackage = products.application().product()
-        def operator = products.operator().product()
+        def operator = products.operations().product()
         def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
             PreparationCompleteness.class.classLoader)
         def appType = appPackage.metadata().rootType('application', Application, loader)
@@ -352,7 +352,7 @@ class PreparationCompletenessDocumentaryTest extends Specification {
             new PackageResolver.Selection('orders', version, "packages/inventory-only-package-${version}.zip"),
             new PackageResolver.Selection('team-ops', '1.0', 'packages/b1-package-1.0.zip'))
         def appPackage = products.application().product()
-        def operator = products.operator().product()
+        def operator = products.operations().product()
         def loader = new URLClassLoader((appPackage.jars() + operator.jars()).collect { it.toURI().toURL() } as URL[],
             PreparationCompleteness.class.classLoader)
         def path = 'assignments/orders-test.yaml'

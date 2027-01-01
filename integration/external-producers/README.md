@@ -10,7 +10,7 @@ External production/Plugin Portal publication remains a separate decision.
 | Build | Responsibility / versions |
 | --- | --- |
 | `supplier` | Ordinary reusable Klum Schema, Java helper and validated raw render text, with transitive Java `private-leaf`; thin artifacts `5.1.0`. Defines the selected target in the inherited-target example. |
-| `operator` | Platform Schema thin JAR `2.4.0`, independently versioned Operator Package `3.2.0`. Generates full and Builder-body schemas. |
+| `operator` | Platform Schema thin JAR `2.4.0`, independently versioned Operations Package `3.2.0`. Generates full and Builder-body schemas. |
 | `application` | Application Schema and Java renderer JAR `9.0.0`; complete Application Package `1.2.0`; consumes published Supplier and Engine API types. |
 | `gitops` | Concrete Operations Models, late workload image identity, selected Package pair and normal CLI checkout. |
 

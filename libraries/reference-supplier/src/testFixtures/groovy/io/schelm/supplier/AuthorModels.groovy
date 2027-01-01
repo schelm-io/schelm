@@ -6,8 +6,8 @@ import io.schelm.ops.OpsEnvironment
 import io.schelm.api.FactBindings
 import io.schelm.api.KafkaCredentialManagement
 import io.schelm.api.PackageMetadata
-import io.schelm.renderer.PreparedAppOp
-import io.schelm.runtime.AppOpPreparation
+import io.schelm.renderer.PreparationResult
+import io.schelm.runtime.JointPreparation
 
 /** Fresh completed values for the Supplier's own neutral Application; no provider file is required. */
 final class AuthorModels {
@@ -29,8 +29,8 @@ final class AuthorModels {
         NeutralApplication.Create.With([version: '1'] + values) {}
     }
 
-    static PreparedAppOp prepare(NeutralApplication app, OpsEnvironment selected) {
-        AppOpPreparation.prepare(new NeutralAppOpPreparer(), new PackageMetadata('neutral', [:]),
+    static PreparationResult prepare(NeutralApplication app, OpsEnvironment selected) {
+        JointPreparation.prepare(new NeutralJointPreparer(), new PackageMetadata('neutral', [:]),
             app, selected, FactBindings.forPackage(selected, 'neutral', null), AuthorModels.classLoader)
     }
 }

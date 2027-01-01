@@ -59,7 +59,7 @@ configure([project(':sync-service'), project(':api-service')]) {
     def productDescriptor = [
         kind: 'application', id: project.name,
         roots: [application: [type: 'io.schelm.supplier.NeutralApplication']],
-        preparation: [mode: 'joint', type: 'io.schelm.supplier.NeutralAppOpPreparer'],
+        preparation: [mode: 'joint', type: 'io.schelm.supplier.NeutralJointPreparer'],
         renderer: [script: project.name == 'api-service' ? [bundle: 'manifests/resources.yml'] : [:]],
         scripts: [directory: 'render', entries: selectedEntries, helpers: ['SupplierRender.groovy']],
     ]

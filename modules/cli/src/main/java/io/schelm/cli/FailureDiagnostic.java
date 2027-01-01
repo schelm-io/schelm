@@ -82,7 +82,7 @@ public final class FailureDiagnostic {
                     + (release.member == null ? "" : "; member=" + identifier(release.member)));
         if (failure instanceof ModelRenderFailure model)
             for (var diagnostic : model.validationDiagnostics())
-                err.println("schelm: " + (model.stage() == ModelRenderFailure.Stage.APP_OP_PREPARATION
+                err.println("schelm: " + (model.stage() == ModelRenderFailure.Stage.JOINT_PREPARATION
                         ? identifier(diagnostic.location()) : diagnostic.location()) + ": " + diagnostic.advice());
         // Keep bounded, typed phase facts. Unknown messages/codes are deliberately not projected.
         var visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
@@ -148,7 +148,7 @@ public final class FailureDiagnostic {
                 String site = input.site() == PreparationInputFailure.Site.SOURCE ? "source" : "input";
                 err.println("schelm: Preparation " + site + " " + identifier(input.member()) + ": " + identifier(input.advice(), 240));
             }
-            if (failure instanceof ModelRenderFailure model && model.stage() == ModelRenderFailure.Stage.APP_OP_PREPARATION
+            if (failure instanceof ModelRenderFailure model && model.stage() == ModelRenderFailure.Stage.JOINT_PREPARATION
                     && current instanceof PreparedProvisionFailure provision && provision.packageId() != null) {
                 err.println("schelm: prepared provision " + provision.reason().name() + ": " + provision.reason().description()
                         + "; Package=" + identifier(provision.packageId()) + "; preparer=" + identifier(provision.preparer()));

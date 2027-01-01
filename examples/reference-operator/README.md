@@ -1,4 +1,4 @@
-# Reference Operator Package
+# Reference Operations Package
 
 This build packages the finished published
 [reference platform Schema](../../libraries/reference-platform-schema/README.md)

@@ -1,7 +1,7 @@
 # Neutral Kafka Supplier qualification
 
 This independently built fixture exercises Supplier-owned Kafka Topic
-management and access through published Application and Operator Packages.
+management and access through published Application and Operations Packages.
 
 `supplier-schema` retains the distinct semantic Kafka Schema and useful
 write/read/read-write subtypes. `application` consumes that library and the

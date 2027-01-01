@@ -27,7 +27,7 @@ class DeclaredInputJourneySpec extends Specification {
         entries[jar] = Files.readAllBytes(Path.of(System.getProperty('schelm.cli.diagnosticFixtures')))
         descriptor.jars.add(jar)
         descriptor.roots = [application: root('CatalogApplication', jar)]
-        descriptor.preparation.type = 'io.schelm.supplier.KafkaAppOpPreparer'
+        descriptor.preparation.type = 'io.schelm.supplier.KafkaJointPreparer'
         descriptor.inputs = [topicCatalog: root('TopicCatalog', jar) + [required: true],
                              extraCatalog: root('TopicCatalog', jar) + [required: false]]
         String supplierHelper = descriptor.scripts.helpers.find { it == 'SupplierRender.groovy' }

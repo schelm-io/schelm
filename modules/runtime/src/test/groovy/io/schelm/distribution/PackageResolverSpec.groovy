@@ -28,11 +28,11 @@ class PackageResolverSpec extends Specification {
     def setup() {
         checkout = Files.createDirectory(temporary.resolve('checkout'))
         app = product('application')
-        ops = product('operator')
+        ops = product('operations')
     }
 
     Map descriptor(String kind) {
-        def p = [format: '2', representation: 'compiled', runtime: '2', kind: kind,
+        def p = [format: '1', representation: 'compiled', runtime: '1', kind: kind,
             id: kind == 'application' ? 'sample-app' : 'sample-ops', version: '1.0']
         if (kind == 'application') p.putAll(
             jars: ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar'],
@@ -129,7 +129,7 @@ class PackageResolverSpec extends Specification {
     private PackageResolver.Admission pinPair(PackageResolver.Selection app = application(), PackageResolver.Selection ops = operator(),
                                                String repository = null) {
         def appPin = new PackageResolver.PackagePin(app, repository, lock(), 'orders', null)
-        def opsPin = new PackageResolver.PackagePin(ops, repository, lock('operator'), 'platform', 'default')
+        def opsPin = new PackageResolver.PackagePin(ops, repository, lock('operations'), 'platform', 'default')
         admit('test', PackageResolver.LockPolicy.REQUIRED, null, opsPin, PackageResolver.AdmissionAction.WRITE_LOCK)
         admit('test', PackageResolver.LockPolicy.REQUIRED, appPin, opsPin, PackageResolver.AdmissionAction.WRITE_LOCK)
     }
@@ -140,7 +140,7 @@ class PackageResolverSpec extends Specification {
 
     Path selectionIndex() { checkout.resolve('.schelm/resolutions.properties') }
 
-    private Map reviewedPins() { [application: digest(lock()), operator: digest(lock('operator'))] }
+    private Map reviewedPins() { [application: digest(lock()), operations: digest(lock('operations'))] }
 
     Properties pins(String role) {
         def p = new Properties()
@@ -177,34 +177,34 @@ class PackageResolverSpec extends Specification {
 
         then:
         resolved.application().proof() == PackageResolver.Proof.VERIFIED_LOCAL_SELECTION
-        resolved.operator().proof() == PackageResolver.Proof.VERIFIED_LOCAL_SELECTION
+        resolved.operations().proof() == PackageResolver.Proof.VERIFIED_LOCAL_SELECTION
         replay.lockPolicy() == PackageResolver.LockPolicy.OPTIONAL
         replay.stage() == 'test'
-        [replay.application(), replay.operator()].each { proof ->
+        [replay.application(), replay.operations()].each { proof ->
             assert Files.isDirectory(proof.product().directory())
             assert proof.descriptorSha256() == digest(proof.product().directory().resolve('package.yaml'))
             assert proof.product().memberDigests().keySet().contains('package.yaml')
             assert proof.lock() == (proof.product().descriptor().kind() == lockedRole ? checkout.relativize(owned.path()) : null)
         }
         replay.application().product().archiveSha256() == resolved.application().product().archiveSha256()
-        replay.operator().product().archiveSha256() == resolved.operator().product().archiveSha256()
+        replay.operations().product().archiveSha256() == resolved.operations().product().archiveSha256()
 
         when:
-        String missing = replay.operator().product().archiveSha256()
+        String missing = replay.operations().product().archiveSha256()
         Files.delete(checkout.resolve('.schelm/packages/' + missing + '/product.zip'))
         admit('test', PackageResolver.LockPolicy.OPTIONAL, application, operator, PackageResolver.AdmissionAction.REPLAY)
 
         then:
         def failure = thrown(PackageVerificationException)
-        failure.message.contains('Missing locally resolved Package archive for operator')
+        failure.message.contains('Missing locally resolved Package archive for operations')
         Files.readAllBytes(owned.path()) == reviewed
-        Files.isDirectory(replay.operator().product().directory())
+        Files.isDirectory(replay.operations().product().directory())
 
         where:
-        lockedRole << ['application', 'operator']
+        lockedRole << ['application', 'operations']
     }
 
-    def 'required stage uses one shared Operator pin while upgrading only one Application pin'() {
+    def 'required stage uses one shared Operations pin while upgrading only one Application pin'() {
         given:
         def policy = PackageResolver.LockPolicy.REQUIRED
         def write = PackageResolver.AdmissionAction.WRITE_LOCK
@@ -217,7 +217,7 @@ class PackageResolverSpec extends Specification {
 
         then:
         def missingOperator = thrown(PackageVerificationException)
-        missingOperator.message.contains('Missing required Operator lock locks/prod/operations/platform.lock')
+        missingOperator.message.contains('Missing required Operations lock locks/prod/operations/platform.lock')
         !Files.exists(application.path())
 
         when:
@@ -242,14 +242,14 @@ class PackageResolverSpec extends Specification {
         resolved.application().product().descriptor().version() == '1.1'
         resolved.application().product().archiveSha256() == digest(newer)
         resolved.application().lock() == checkout.relativize(application.path())
-        resolved.operator().lock() == checkout.relativize(operator.path())
+        resolved.operations().lock() == checkout.relativize(operator.path())
         Files.readAllBytes(operator.path()) == shared
         Files.readAllBytes(billing.path()) == sibling
         admit('prod', policy, billing, operator, PackageResolver.AdmissionAction.REPLAY)
             .application().product().descriptor().version() == '1.0'
     }
 
-    def 'an inaccessible optional Operator pin cannot fall back to a known local selection'() {
+    def 'an inaccessible optional Operations pin cannot fall back to a known local selection'() {
         given:
         def policy = PackageResolver.LockPolicy.OPTIONAL
         def operator = operatorPin()
@@ -339,8 +339,8 @@ class PackageResolverSpec extends Specification {
         def declarations = [jars: ['lib/ops.jar', member], providesContracts: [records: [
             artifact: artifact, types: anchors, jar: member
         ]]]
-        def standard = product('operator', declarations, [(member): contract])
-        def custom = product('operator', declarations + [id: 'team-ops',
+        def standard = product('operations', declarations, [(member): contract])
+        def custom = product('operations', declarations + [id: 'team-ops',
             'roots.environment.type': 'example.TeamOps'],
             [(member): contract, 'lib/ops.jar': jar(['example/TeamOps.class': [0, 2] as byte[]])])
         def candidate = Files.createDirectory(temporary.resolve('candidate'))
@@ -350,12 +350,12 @@ class PackageResolverSpec extends Specification {
         def second = resolveSelection(application(), new PackageResolver.Selection('team-ops', '1.0', custom.toString()), null, candidate)
 
         then:
-        first.operator().product().descriptor().environmentType() == 'example.Ops'
-        second.operator().product().descriptor().environmentType() == 'example.TeamOps'
+        first.operations().product().descriptor().environmentType() == 'example.Ops'
+        second.operations().product().descriptor().environmentType() == 'example.TeamOps'
         Files.mismatch(first.application().product().directory().resolve('package.yaml'),
             second.application().product().directory().resolve('package.yaml')) == -1
         [first, second].every {
-            Files.readAllBytes(it.operator().product().directory().resolve(member)) == contract
+            Files.readAllBytes(it.operations().product().directory().resolve(member)) == contract
         }
     }
 
@@ -368,7 +368,7 @@ class PackageResolverSpec extends Specification {
         app = product('application', [requiresContracts: [records: [
             artifact: 'example:shared:1.0', types: ['example.SharedFact'], sha256: contractDigest(compiled)
         ]]])
-        ops = product('operator', [jars: ['lib/ops.jar', member], providesContracts: [records: [
+        ops = product('operations', [jars: ['lib/ops.jar', member], providesContracts: [records: [
             artifact: "example:shared:$version".toString(), jar: member,
             types: [mismatch == 'anchor' ? 'example.OtherFact' : 'example.SharedFact']
         ]]], [(member): offered])
@@ -411,11 +411,11 @@ class PackageResolverSpec extends Specification {
         ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar'].every {
             Files.readAllBytes(prepared.directory().resolve(it)) == members('application')[it]
         }
-        pins('application') == [format: '2', runtime: '2', lockFormat: '1', scope: 'application', target: 'orders',
+        pins('application') == [format: '1', runtime: '1', lockFormat: '1', scope: 'application', target: 'orders',
             stage: 'test', 'application.id': 'sample-app', 'application.version': '1.0', 'application.sha256': digest(app)]
-        pins('operator') == [format: '2', runtime: '2', lockFormat: '1', scope: 'operator', target: 'platform',
-            stage: 'test', 'operator.id': 'sample-ops', 'operator.profile': 'default',
-            'operator.version': '1.0', 'operator.sha256': digest(ops)]
+        pins('operations') == [format: '1', runtime: '1', lockFormat: '1', scope: 'operations', target: 'platform',
+            stage: 'test', 'operations.id': 'sample-ops', 'operations.profile': 'default',
+            'operations.version': '1.0', 'operations.sha256': digest(ops)]
 
         when:
         Map reviewed = reviewedPins()
@@ -477,16 +477,16 @@ class PackageResolverSpec extends Specification {
         Files.readAllBytes(lock(role)) == existing
 
         where:
-        role          | key                  | value        | expected
-        'application' | 'application.sha256' | null         | 'Invalid fields'
-        'operator'    | 'operator.sha256'    | null         | 'Invalid fields'
-        'application' | 'supplier.sha256'    | '0' * 64     | 'Invalid fields'
-        'application' | 'application.id'     | 'other'      | 'application.id'
-        'operator'    | 'operator.version'   | '2.0'        | 'operator.version'
-        'application' | 'format'             | '1'          | 'format'
-        'application' | 'runtime'            | '1'          | 'runtime'
-        'application' | 'application.sha256' | 'A' * 64     | 'Invalid SHA-256'
-        'operator'    | 'operator.sha256'    | 'short'      | 'Invalid SHA-256'
+        role          | key                  | value    | expected
+        'application' | 'application.sha256' | null     | 'Invalid fields'
+        'operations'  | 'operations.sha256'  | null     | 'Invalid fields'
+        'application' | 'supplier.sha256'    | '0' * 64 | 'Invalid fields'
+        'application' | 'application.id'     | 'other'  | 'application.id'
+        'operations'  | 'operations.version' | '2.0'    | 'operations.version'
+        'application' | 'format'             | '99'     | 'format'
+        'application' | 'runtime'            | '99'     | 'runtime'
+        'application' | 'application.sha256' | 'A' * 64 | 'Invalid SHA-256'
+        'operations'  | 'operations.sha256'  | 'short'  | 'Invalid SHA-256'
     }
 
     def 'duplicate lock keys fail without refreshing reviewed pins'() {
@@ -509,7 +509,7 @@ class PackageResolverSpec extends Specification {
         Path source = role == 'application' ? app : ops
         String location = locator == 'file URL' ? source.toUri().toString() : source.toString()
         def appSelection = application(role == 'application' ? location : app.toString())
-        def opsSelection = operator(role == 'operator' ? location : ops.toString())
+        def opsSelection = operator(role == 'operations' ? location : ops.toString())
         pinPair(appSelection, opsSelection)
         Map reviewed = reviewedPins()
         String expected = digest(source)
@@ -534,7 +534,7 @@ class PackageResolverSpec extends Specification {
         }
 
         where:
-        [role, locator, cache] << [['application', 'operator'], ['path', 'file URL'], ['warm', 'cold']].combinations()
+        [role, locator, cache] << [['application', 'operations'], ['path', 'file URL'], ['warm', 'cold']].combinations()
     }
 
     def 'the explicit write preserves the reviewed #role and verified cache at the same version'() {
@@ -551,7 +551,7 @@ class PackageResolverSpec extends Specification {
 
         then:
         cached.application().product().archiveSha256() == pins('application')['application.sha256']
-        cached.operator().product().archiveSha256() == pins('operator')['operator.sha256']
+        cached.operations().product().archiveSha256() == pins('operations')['operations.sha256']
 
         when:
         admit('test', PackageResolver.LockPolicy.REQUIRED, role == 'application' ? appPin('orders') : null, operatorPin(),
@@ -566,7 +566,7 @@ class PackageResolverSpec extends Specification {
         !Files.exists(checkout.resolve('.schelm/packages').resolve(digest(replacement)).resolve('product.zip'))
 
         where:
-        role << ['application', 'operator']
+        role << ['application', 'operations']
     }
 
     def 'repeat resolve verifies unchanged sources but missing #role source requires explicit pinned replay'() {
@@ -593,23 +593,23 @@ class PackageResolverSpec extends Specification {
 
         then:
         replay.application().product().directory() == original.application().product().directory()
-        replay.operator().product().directory() == original.operator().product().directory()
+        replay.operations().product().directory() == original.operations().product().directory()
         reviewedPins() == reviewed
 
         where:
-        role << ['application', 'operator']
+        role << ['application', 'operations']
     }
 
     def 'a paired pin write validates both finished products before publishing the Application lock'() {
         given:
-        ops = product('operator', [id: 'wrong-ops'])
+        ops = product('operations', [id: 'wrong-ops'])
 
         when:
         admit('test', PackageResolver.LockPolicy.OPTIONAL, appPin('orders'), operatorPin(), PackageResolver.AdmissionAction.WRITE_LOCK)
 
         then:
         def failure = thrown(IllegalArgumentException)
-        failure.message.contains('operatorPackage expected')
+        failure.message.contains('operationsPackage expected')
         !Files.exists(lock())
         !Files.exists(selectionIndex())
     }
@@ -731,15 +731,15 @@ class PackageResolverSpec extends Specification {
 
         where:
         changes                                              | expected
-        [format: '1']                                        | 'format'
+        [format: '99']                                       | 'format'
         [representation: 'source']                           | 'representation'
-        [runtime: '1']                                       | 'runtime'
+        [runtime: '99']                                      | 'runtime'
         [kind: 'library']                                    | 'kind'
         [id: 'wrong-app']                                    | 'applicationPackage expected'
         [version: '2.0']                                     | 'applicationPackage expected'
         ['roots.application.type': 'example.Absent']                   | 'applicationType'
         ['renderer.type': 'example.Absent']                  | 'renderEntryPoint'
-        ['roots.environment.type': 'example.Absent', 'roots.environment.jar': 'lib/app.jar'] | 'Application cannot declare Operator roots'
+        ['roots.environment.type': 'example.Absent', 'roots.environment.jar': 'lib/app.jar'] | 'Application cannot declare Operations roots'
         [dependencies: 'private:lib:1.0']                     | 'external name'
         ['roots.application.jar': 'lib/private.jar']                   | 'applicationType'
         ['renderer.jar': 'lib/app.jar']                          | 'renderEntryPoint'
@@ -1169,7 +1169,7 @@ class PackageResolverSpec extends Specification {
             // Info-ZIP Unicode Path extra field: no alternative path interpretation is accepted.
             entry.extra = [0x75, 0x70, 0, 0] as byte[]
             output.putNextEntry(entry)
-            output.write("format: '2'\n".bytes)
+            output.write("format: '1'\n".bytes)
             output.closeEntry()
         }
 
@@ -1423,7 +1423,7 @@ class PackageResolverSpec extends Specification {
         byte[] three = jar(['three/a.txt': zeros, 'three/b.txt': zeros])
         app = product('application', [jars: ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar', 'lib/second.jar']],
             ['lib/private.jar': one, 'lib/second.jar': two])
-        ops = product('operator', [jars: ['lib/ops.jar', 'lib/third.jar']], ['lib/third.jar': three])
+        ops = product('operations', [jars: ['lib/ops.jar', 'lib/third.jar']], ['lib/third.jar': three])
 
         when:
         resolve()
@@ -1440,7 +1440,7 @@ class PackageResolverSpec extends Specification {
         given:
         app = product('application', [jars: ['lib/app.jar', 'lib/renderer.jar', 'lib/private.jar', 'lib/second.jar']],
             ['lib/private.jar': resourceJar('one'), 'lib/second.jar': resourceJar('two')])
-        ops = product('operator', [jars: ['lib/ops.jar', 'lib/third.jar']], ['lib/third.jar': resourceJar('three')])
+        ops = product('operations', [jars: ['lib/ops.jar', 'lib/third.jar']], ['lib/third.jar': resourceJar('three')])
 
         when:
         resolve()
@@ -1467,7 +1467,7 @@ class PackageResolverSpec extends Specification {
         def checks = []
         def operator = operatorPin()
         def members = ['api', 'sync', 'worker'].collectEntries { name ->
-            [(name): releaseMember(wide(name), operator, { checks << it } as PackageResolver.OperatorCheck)]
+            [(name): releaseMember(wide(name), operator, { checks << it } as PackageResolver.OperationsCheck)]
         }
         admit('test', REQUIRED, null, operator, WRITE_LOCK)
 
@@ -1480,7 +1480,7 @@ class PackageResolverSpec extends Specification {
         release.members().keySet() == members.keySet()
         checks.size() == 3
         checks.every { it.is(checks.first()) }
-        release.members().values().every { it.pair().operator().product().is(checks.first()) }
+        release.members().values().every { it.pair().operations().product().is(checks.first()) }
 
         when:
         group(members + [fourth: releaseMember(wide('fourth'), operator)], WRITE_LOCK, REQUIRED)
@@ -1551,7 +1551,7 @@ class PackageResolverSpec extends Specification {
         def guard = {
             switch (change) {
                 case 'release lock' -> Files.writeString(groupLock(), '# concurrent review\n', java.nio.file.StandardOpenOption.APPEND)
-                case 'Operator lock' -> Files.writeString(operator.path(), '# concurrent review\n', java.nio.file.StandardOpenOption.APPEND)
+                case 'Operations lock' -> Files.writeString(operator.path(), '# concurrent review\n', java.nio.file.StandardOpenOption.APPEND)
                 case 'interrupt' -> Thread.currentThread().interrupt()
                 case 'second writer' -> group(original, WRITE_LOCK, REQUIRED)
             }
@@ -1570,14 +1570,14 @@ class PackageResolverSpec extends Specification {
         then:
         rejected?.message?.contains(reason)
         Files.readString(groupLock()) == (change == 'release lock' ? reviewed + '# concurrent review\n' : reviewed)
-        Files.readString(operator.path()) == (change == 'Operator lock' ? reviewedOperator + '# concurrent review\n' : reviewedOperator)
+        Files.readString(operator.path()) == (change == 'Operations lock' ? reviewedOperator + '# concurrent review\n' : reviewedOperator)
         !Files.exists(selectionIndex())
         group(original, WRITE_LOCK, REQUIRED).members().keySet() == ['api'] as Set
 
         where:
         change          | reason
         'release lock'  | 'Lock changed'
-        'Operator lock' | 'Lock changed'
+        'Operations lock' | 'Lock changed'
         'interrupt'     | 'interrupted'
         'second writer' | 'Another resolve'
     }
@@ -1594,7 +1594,7 @@ class PackageResolverSpec extends Specification {
     }
 
     private Path finishedOperator() {
-        product('operator', ['roots.environment.type': 'inspection.operator.Stage'],
+        product('operations', ['roots.environment.type': 'inspection.operator.Stage'],
             ['lib/ops.jar': jar(compiledClasses('operator') + compiledClasses('contract'))])
     }
 
@@ -1612,7 +1612,7 @@ class PackageResolverSpec extends Specification {
     private Path groupLock() { checkout.resolve('locks/test/releases/records.lock') }
 
     private PackageResolver.MemberSelection releaseMember(PackageResolver.Selection selection,
-            PackageResolver.PackagePin operator = operatorPin(), PackageResolver.OperatorCheck check = null) {
+            PackageResolver.PackagePin operator = operatorPin(), PackageResolver.OperationsCheck check = null) {
         new PackageResolver.MemberSelection(selection, operator, check)
     }
 

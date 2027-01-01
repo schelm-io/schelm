@@ -24,7 +24,7 @@ import io.schelm.binding.Requires
 import io.schelm.renderexec.ContributionContent
 import io.schelm.renderexec.ContributionLedger
 import io.schelm.renderer.ApplicationPackageRenderer
-import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.JointPreparer
 import io.schelm.renderer.PackageRenderContext
 import io.schelm.renderer.RenderOutput
 
@@ -103,7 +103,7 @@ final class RecordsView {
     }
 }
 
-final class OrdersPreparer implements AppOpPreparer<Orders, Environment> {
+final class OrdersPreparer implements JointPreparer<Orders, Environment> {
     OrdersPreparer() { record('preparer constructor', this) }
 
     @Override

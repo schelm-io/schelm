@@ -68,7 +68,7 @@ The descriptor selects `models/test.environment.groovy` and `models/prod.yaml`
 from the shared Environment project. The Worker project supplies the
 Application Model and Prod Fact assignments.
 Test uses local selection evidence. For Prod, the two explicit writes create
-the shared Operator pin and the Worker Application pin.
+the shared Operations pin and the Worker Application pin.
 
 ```sh
 checkout="$demo/worker"

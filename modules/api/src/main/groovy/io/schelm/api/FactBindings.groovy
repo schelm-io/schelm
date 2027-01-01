@@ -51,7 +51,7 @@ final class FactBindings {
     /** Check the host's custody policy against the inventory already collected for this invocation. */
     void requireOriginals(Predicate<Class<?>> admittedOriginal) {
         if (inventory.facts.values().any { !admittedOriginal.test(it.getClass()) })
-            throw new IllegalArgumentException('Fact is outside the admitted Operator artifacts')
+            throw new IllegalArgumentException('Fact is outside the admitted Operations artifacts')
     }
 
     private FactBindings(Environment environment, FactInventory inventory, String assignmentOrigin, Map<String, String> assignments, Set<String> claimed,

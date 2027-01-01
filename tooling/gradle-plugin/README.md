@@ -20,7 +20,7 @@ group = 'example'
 schelmPackage {
     artifactId = 'platform-package'
     packageVersion = '3.2.0'
-    descriptor = [kind: 'operator', id: 'platform',
+    descriptor = [kind: 'operations', id: 'platform',
         roots: [environment: [type: 'example.ops.Platform']]]
 }
 dependencies {
@@ -402,4 +402,4 @@ Select always-required views by adding `views` under `preparation`, for example
 The plugin derives the defining JAR for each type from the bundled artifacts.
 The Package verifier checks the compiled constructor and source shape before
 publication. Retain the constructor parameter names in the view's own build.
-See [AppOp preparation and provisions](../../docs/contracts/script-package-renderer.md#appop-preparation-and-provisions).
+See [Joint Preparation and provisions](../../docs/contracts/script-package-renderer.md#joint-preparation-and-provisions).

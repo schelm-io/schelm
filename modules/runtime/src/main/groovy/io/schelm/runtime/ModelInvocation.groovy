@@ -239,10 +239,10 @@ final class ModelInvocation {
 
     void startPreparation(File application, File environment) {
         diagnostics.clear()
-        stage = APP_OP_PREPARATION
+        stage = JOINT_PREPARATION
         additionalDiagnostics = [
-            new ModelRenderFailure.ValidationDiagnostic(application.absolutePath, 'Application source for AppOp'),
-            new ModelRenderFailure.ValidationDiagnostic(environment.absolutePath, 'Environment source for AppOp')
+            new ModelRenderFailure.ValidationDiagnostic(application.absolutePath, 'Application source for Joint Preparation'),
+            new ModelRenderFailure.ValidationDiagnostic(environment.absolutePath, 'Environment source for Joint Preparation')
         ]
     }
 

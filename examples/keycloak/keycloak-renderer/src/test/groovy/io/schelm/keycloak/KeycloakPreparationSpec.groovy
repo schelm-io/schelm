@@ -7,7 +7,7 @@ import io.schelm.api.ModelFileLoader
 import io.schelm.api.PackageMetadata
 import io.schelm.api.ResourceClass
 import io.schelm.keycloak.fixture.FixtureEnvironment
-import io.schelm.runtime.AppOpPreparation
+import io.schelm.runtime.JointPreparation
 import spock.lang.Specification
 
 class KeycloakPreparationSpec extends Specification {
@@ -19,7 +19,7 @@ class KeycloakPreparationSpec extends Specification {
         def application = KeycloakApplication.Create.With { version '26.6.4'; resourceClass ResourceClass.MEDIUM }
 
         when:
-        AppOpPreparation.prepare(new KeycloakPreparer(), METADATA, application, target, bindings(target), getClass().classLoader)
+        JointPreparation.prepare(new KeycloakPreparer(), METADATA, application, target, bindings(target), getClass().classLoader)
 
         then:
         def failure = thrown(IllegalArgumentException)
@@ -34,7 +34,7 @@ class KeycloakPreparationSpec extends Specification {
 
         when:
         def selected = [test, prod].collect {
-            AppOpPreparation.prepare(new KeycloakPreparer(), METADATA, application, it, bindings(it), getClass().classLoader).view()
+            JointPreparation.prepare(new KeycloakPreparer(), METADATA, application, it, bindings(it), getClass().classLoader).view()
         }
 
         then:

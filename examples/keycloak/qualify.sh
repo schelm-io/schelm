@@ -25,7 +25,7 @@ checkout="$output/checkout"
 cp -R "$project/gitops" "$checkout"
 mkdir "$checkout/packages"
 cp "$project/keycloak-package/build/distributions/keycloak-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
-cp "$project/keycloak-operator-package/build/distributions/keycloak-operator-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
+cp "$project/keycloak-operator-package/build/distributions/keycloak-operations-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
 "$java" -jar "$cli" resolve "$checkout" -s test
 "$java" -jar "$cli" resolve --checkout "$checkout" --operations default -s prod --write-lock
 "$java" -jar "$cli" resolve "$checkout" -s prod --write-lock
@@ -55,7 +55,7 @@ test "$status" -eq 5 # MODEL: joint preparation rejects incompatible server and 
 test ! -s mismatch.stdout
 # The host projects the source role, never arbitrary validation messages/values.
 # The preparer unit test retains the exact incompatible-version validation assertion.
-grep -F 'Cannot complete APP_OP_PREPARATION' mismatch.stderr
+grep -F 'Cannot complete JOINT_PREPARATION' mismatch.stderr
 ! grep -F "cannot pair Keycloak" mismatch.stderr
 
 # Switch the declared Operator/CRD pin for both Environments and render again.

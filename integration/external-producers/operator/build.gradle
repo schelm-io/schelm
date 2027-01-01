@@ -42,7 +42,7 @@ tasks.named('jar') {
 schelmPackage {
     artifactId = 'example-operator-package'
     packageVersion = providers.gradleProperty('operatorPackageVersion').orElse('3.2.0')
-    descriptor = [kind: 'operator', id: 'example-ops', roots: [environment: [type: 'example.ops.Platform']]]
+    descriptor = [kind: 'operations', id: 'example-ops', roots: [environment: [type: 'example.ops.Platform']]]
 }
 // Standard Maven Publish repositories apply to thin JAR and verified Package publications.
 publishing { repositories { maven { name = 'qualification'; url = layout.buildDirectory.dir('repository') } } }

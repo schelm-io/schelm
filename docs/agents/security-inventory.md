@@ -53,7 +53,7 @@ when reviewing a finished archive.
 | Shaded CLI | The standard Gradle BOM describes the resolved runtime closure. The opt-in task compares Shadow's actual selected inputs against that closure. The detached binding identifies the finished JAR. Upstream-shaded components, including previously inspected components inside Woodstox, remain outside routine recognition. Recheck that coverage when shading inputs change or before the first public release. |
 | Engine and manifests thin JARs | The producer's resolved runtime requirements. The host can select different versions. Platform BOMs are dependency constraints (`type=pom`) with no shipped JAR and are outside the required runtime recognition set. |
 | Gradle plugin implementation JAR | The plugin project's Gradle runtime resolution. Local files from the Gradle distribution such as `localGroovy()`, the host Gradle API and separately selected tooling are outside this Maven inventory. The engine tooling JAR has its own inventory. |
-| Application and Operator Packages | The exact embedded BOM covers the bundled members and declared external requirements. Assembly verification checks its schema and member evidence. |
+| Application and Operations Packages | The exact embedded BOM covers the bundled members and declared external requirements. Assembly verification checks its schema and member evidence. |
 
 Compilation, annotation processing, tests, buildscript, CI, host JDK,
 plugin markers and alternate classifiers are outside this first slice.

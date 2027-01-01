@@ -123,7 +123,7 @@ render:
         'missing classification'| 'stages: {SECRET_STAGE: {lock: required}}\n'                                | null                                       | 3      | 'schelm-repo.yaml' | 'stages[1].production is required and must be a Boolean'
         'unknown policy input'  | 'stages: {SECRET_STAGE: {production: false, SECRET_MEMBER: SECRET_VALUE}}\n'| null                                       | 3      | 'schelm-repo.yaml' | 'unknown member under stages[1]; admitted members: lock, production'
         'missing Operations'    | OPS_CATALOG                                                                | null                                       | 4      | 'ops/project.yaml' | 'file is missing or is not a regular file'
-        'named Package input'   | OPS_CATALOG                                                                | OPS_PROJECT.replace('id: SECRET_ID, ', '') | 3      | 'ops/project.yaml' | 'operatorProfiles[1].package.id is required and must contain nonblank text'
+        'named Package input'   | OPS_CATALOG                                                                | OPS_PROJECT.replace('id: SECRET_ID, ', '') | 3      | 'ops/project.yaml' | 'profiles[1].package.id is required and must contain nonblank text'
         'unknown stage input'   | OPS_CATALOG                                                                | OPS_PROJECT + 'routes: [{SECRET_MEMBER: SECRET_VALUE, suffix: .database.yaml, root: postgres}]\n' | 3 | 'ops/project.yaml' | 'unknown member under routes[1]; admitted members: fileName, root, suffix'
         'invalid Ops YAML'      | OPS_CATALOG                                                                | 'stages: {SECRET_STAGE: [SECRET_VALUE\n'  | 3      | 'ops/project.yaml' | 'YAML error at line '
     }
@@ -135,7 +135,7 @@ stages:
   test: {production: false}
 '''
 
-    private static final String OPS_PROJECT = '''operatorProfiles:
+    private static final String OPS_PROJECT = '''profiles:
   default:
     package: {id: SECRET_ID, version: '1', location: SECRET_PACKAGE.zip}
 stages:

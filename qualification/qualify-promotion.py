@@ -167,7 +167,7 @@ def main():
     command('promoted-pair-schemas', 'schemas', checkout)
     assert lock.read_bytes() == lock_bytes and selection.read_bytes() == selection_bytes and model.read_bytes() == model_original
     assert 'application.sha256=' + digest(app_path) in lock.read_text()
-    assert 'operator.sha256=' + digest(ops_path) in operator_lock.read_text()
+    assert 'operations.sha256=' + digest(ops_path) in operator_lock.read_text()
     assert operator_lock.read_bytes() == operator_pin
     records.append({'check': 'normal-promoted-application-and-operator-consumption', 'resource': resource,
                     'sourceAndConsumerInputsPreserved': True})
@@ -186,7 +186,7 @@ def main():
 
         # A different Operator version must not silently reuse the reviewed lock.
         project = yaml.safe_load(original_project)
-        selected_operator = project['operatorProfiles']['default']['package']
+        selected_operator = project['profiles']['default']['package']
         assert selected_operator['version'] == '3.2.0'
         assert checkout / selected_operator['location'] == ops_path and ops_path.is_file()
         selected_operator['version'] = '3.2.0-rc.1'
@@ -196,7 +196,7 @@ def main():
         diagnostic = (output / 'changed-operator-selection.stderr').read_text()
         assert '[RESOLUTION]' in diagnostic
         operator_pin_path = operator_lock.relative_to(checkout)
-        assert f'Operator lock {operator_pin_path} for stage test differs from the selection at operator.version' in diagnostic
+        assert f'Operations lock {operator_pin_path} for stage test differs from the selection at operations.version' in diagnostic
         assert lock.read_bytes() == lock_bytes and operator_lock.read_bytes() == operator_pin
         assert not marker.exists() and trap.read_bytes() == trap_bytes
         assert {p.relative_to(render_directory): p.read_bytes() for p in render_directory.rglob('*') if p.is_file()} == published

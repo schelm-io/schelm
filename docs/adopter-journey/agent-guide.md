@@ -52,7 +52,7 @@ Render the original Chart twice with identical inputs; record any intrinsic
 output variability separately before selecting a comparison baseline.
 Create a reusable Supplier library
 for the selected common-Chart behavior and a consuming Application Package,
-with a compatible Operator Package and explicit concrete Models. Use the
+with a compatible Operations Package and explicit concrete Models. Use the
 ordinary verified resolve/render path from a separate GitOps checkout. Use a
 pragmatic producer build; no Maven integration or Gradle plugin is required.
 

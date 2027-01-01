@@ -8,11 +8,11 @@
 | `worker-package` | Worker Schema, preparer, Supplier, original Scripts and targets | Engine runtime |
 | `ops-package` | Reference Ops Schema and its private closure | Engine runtime |
 | `keycloak-package` | Keycloak Schema, preparer and class renderer | Engine runtime and exact Keycloak deployment contract |
-| `keycloak-operator-package` | Operator Schema and original Keycloak deployment contract | Engine runtime |
+| `keycloak-operations-package` | Environment Schema and original Keycloak deployment contract | Engine runtime |
 
 The CLI supplies the shared Engine API, Groovy 5.1.3, KlumAST 4.3.0-rc.2,
-validation, Kubernetes helpers and target support. Application and Operator
-Packages share one selected loader. Each Operator owns its concrete Environment.
+validation, Kubernetes helpers and target support. Application and Operations
+Packages share one selected loader. Each Operations Package owns its concrete Environment.
 See [independent delivery and layout](independent-operations.md).
 
 The [producer convention](../../tooling/gradle-plugin/README.md) uses
@@ -131,7 +131,7 @@ bundle, target-registration and Supplier-text selection rules, and [independent 
 Each Model root may declare `schemas`, a list of exact flat filenames below
 `META-INF/schelm/json-schema/` in that root's defining `jar`. The list is producer
 metadata for data-only authoring export. The Application declares the full root
-schema. The Operator declares the full Environment and keyed builder-body
+schema. The Operations Package declares the full Environment and keyed builder-body
 resources. The body describes the complete document for a stage whose key
 comes from the invocation. Other resources are selected by exact declaration.
 A missing resource fails export. Rendering uses the completed DSL factories.
@@ -140,7 +140,7 @@ Applications may also declare named `inputs` for checkout data. Each declaration
 fixes `type`, exact `jar`, root `schemas` and a mandatory Boolean `required` flag.
 It binds the same-named direct typed LINK before Application authoring; the
 Application Schema owns consumption. Input resources use the same flat filenames
-and exact-owner extraction. Operators cannot declare inputs. See the
+and exact-owner extraction. Operations Packages cannot declare inputs. See the
 [typed checkout contract](typed-checkout-inputs.md). These files are Git-owned
 deployment data, not extra archive roles or new lock entries.
 
@@ -178,11 +178,11 @@ and it does not establish reference correctness for other dialects/applicators.
 A producer needing broader semantics must use existing JSON Schema tooling and
 qualify that boundary separately; this helper is not a general resolver.
 
-Operators declare `roots.environment`. Applications declare `roots.application`
+Operations Packages declare `roots.environment`. Applications declare `roots.application`
 and a renderer. Every role's `jar` names an exact member of `jars`.
 The optional `requiresContracts` maps each Application contract ID to one
 main-JAR coordinate, its SHA-256 digest and the consumer's class anchors.
-`providesContracts` maps each Operator contract ID to the coordinate, exact
+`providesContracts` maps each Operations contract ID to the coordinate, exact
 bundled member and its offered class anchors. The selected original JAR must
 provide the declared types and match the consumer's coordinate and digest before
 a lock can be created. Byte-identical duplicate classes fail admission.
@@ -270,7 +270,7 @@ Missing, unknown, duplicate or inconsistent fields fail data preflight. Each roo
 renderer and target class must occur in its declared defining JAR. Thin descriptors
 remain incidental compile resources and cannot override any outer field. Only
 explicit member JARs become ordinary file URLs in one parent-first loader, in App
-then Operator descriptor order. The extraction directory itself is never a load URL.
+then Operations descriptor order. The extraction directory itself is never a load URL.
 The Script renderer’s `targets` sequence groups fully qualified target types by original
 `lib/` member. Each owner and each type occurs once across the sequence.
 
@@ -303,7 +303,7 @@ stages:
 ```yaml
 # ops.schelm.yaml
 repository: https://example.invalid/maven/
-operatorProfiles:
+profiles:
   default:
     package:
       id: reference-ops
@@ -346,7 +346,7 @@ Production requires a reviewed lock for each Package used by the command.
 Other stages default to optional; a repository can require locks there too.
 Any present applicable lock is binding. A pair may use a lock for one Package
 and an exact local selection receipt for the other. Intrinsic Operations
-consumes the Operator only.
+consumes the Operations Package.
 
 Ordinary `resolve` verifies any applicable locks and updates generated local
 receipts after the selected artifacts pass admission together. A local receipt
@@ -362,12 +362,15 @@ schelm resolve /path/to/gitops -s prod --write-lock
 ```
 
 The default lock paths are `locks/<stage>/operations/<context>.lock` for the
-shared Operator and `locks/<stage>/deployments/<deployment>.lock` for the
-Application. Each file records `lockFormat`, archive `format`, `runtime`,
-`scope`, `target`, `stage`, and the applicable role's `.id`, `.version` and
-`.sha256`. The Operator additionally records `operator.profile`. Hashes cover
-the complete ZIP. `--write-lock` updates one owned pin after role or pair
-admission. Application writes enforce the Operator's ordinary stage policy.
+shared Operations Package and `locks/<stage>/deployments/<deployment>.lock` for the
+Application. Operations, Application and Release Group pins each record
+`lockFormat=1`, `format=1` and `runtime=1`, plus `scope`, `target` and `stage`.
+An Operations pin sets `scope=operations` and records `operations.id`,
+`operations.version`, `operations.sha256` and `operations.profile`. An
+Application pin records the corresponding `application.id`,
+`application.version` and `application.sha256`. Archive digests cover the
+complete ZIP. `--write-lock` updates one owned pin after role or pair admission.
+Application writes enforce the selected Operations Package's stage policy.
 For an unchanged intrinsic role, ID and version, a write retains the reviewed
 digest even if the locator changes. Publish and select a new version for
 different bytes. Review changed pins alongside the authored selections.
@@ -418,7 +421,7 @@ repository policy, descriptors, Models, assignments and reviewed pins.
   `.schelm/packages/<digest>/product.zip` out of the checkout so resolve can
   restore it. With an already missing ZIP, start at resolve. Run ordinary
   `schelm resolve --deployment orders -s test` (or
-  `schelm resolve --operations platform -s test` for Operator-only recovery)
+  `schelm resolve --operations platform -s test` for Operations Package recovery)
   against the trusted Package source. With valid existing evidence, newer or
   changed bytes for that same selection fail the digest check. Confirm the
   admitted SHA-256 on stderr and rerun the original command. If the expected

@@ -20,11 +20,11 @@ import jakarta.validation.constraints.Size
 @JsonPropertyOrder(['format', 'representation', 'runtime', 'kind', 'id', 'version', 'jars', 'roots', 'inputs', 'preparation', 'renderer', 'targets', 'requiresContracts', 'providesContracts', 'scripts'])
 class PackageSchema {
     /** Descriptor format understood by this runtime. */
-    @Required @Struct.Required @Pattern(regexp = '2') String format
+    @Required @Struct.Required @Pattern(regexp = '1') String format
     /** Only finished compiled products enter consumption. */
     @Required @Struct.Required @Pattern(regexp = 'compiled') String representation
     /** Required ScHelm runtime contract. */
-    @Required @Struct.Required @Pattern(regexp = '2') String runtime
+    @Required @Struct.Required @Pattern(regexp = '1') String runtime
     /** Logical product role, independent of its locator. */
     @Required @Struct.Required PackageKind kind
     /** Logical product identity. No surrounding whitespace. */
@@ -38,7 +38,7 @@ class PackageSchema {
     /** Named standalone checkout data; Application-only. */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     Map<String, InputDeclaration> inputs
-    /** Required for Applications; absent for Operators. */
+    /** Preparation mode and selected views for an Application Package. */
     PreparationDeclaration preparation
     /** Application renderer implementation and exact defining JAR. */
     RendererDeclaration renderer
@@ -48,7 +48,7 @@ class PackageSchema {
     /** Shared main JARs needed by this Application. */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     Map<String, ContractRequirement> requiresContracts
-    /** Shared main JARs carried by this Operator. */
+    /** Shared main JARs carried by this Operations Package. */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     Map<String, ContractOffer> providesContracts
     /** Authoritative outer renderer text, ordered independently of ZIP order. */
@@ -62,7 +62,7 @@ class PackageSchema {
         assert jars.every { it ==~ /lib\/[A-Za-z0-9][A-Za-z0-9._+-]*\.jar/ }: 'Expected declared lib/*.jar membership'
         if (kind == PackageKind.APPLICATION) {
             assert roots.application != null && renderer != null: 'Application requires application root and renderer'
-            assert roots.environment == null && roots.fragments.isEmpty() && providesContracts.isEmpty(): 'Application cannot declare Operator roots or contract offers'
+            assert roots.environment == null && roots.fragments.isEmpty() && providesContracts.isEmpty(): 'Application cannot declare Operations roots or contract offers'
             assert preparation != null: 'Application requires explicit preparation mode'
             if (renderer.script != null) {
                 assert !targets.isEmpty(): 'Script renderer requires declared targets'
@@ -71,9 +71,9 @@ class PackageSchema {
                 assert targets.isEmpty(): 'Targets require the Script renderer'
             }
         } else {
-            assert roots.environment != null: 'Operator requires environment root'
+            assert roots.environment != null: 'Operations Package requires environment root'
             assert inputs.isEmpty() && roots.application == null && preparation == null && renderer == null && targets.isEmpty() && requiresContracts.isEmpty() && scripts == null:
-                'Operator cannot declare Application/preparation/renderer/target/requirement/Script roles'
+                'Operations Package cannot declare Application/preparation/renderer/target/requirement/Script roles'
         }
         def types = targets.collectMany { it.types }
         assert types.size() == types.toSet().size(): 'Duplicate target types across groups'

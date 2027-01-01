@@ -13,7 +13,7 @@ import io.schelm.distribution.ProductDescriptor
 import io.schelm.projection.Canvas
 import io.schelm.projection.Donor
 import io.schelm.projection.From
-import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.JointPreparer
 import io.schelm.renderexec.RenderExecutor
 import io.schelm.renderplan.*
 import io.schelm.renderscript.GroovyScriptRenderer
@@ -61,7 +61,7 @@ class SelectedPreparationSpec extends Specification {
 
         when:
         def facts = selection.construct(orders, bindings(operations))
-        def checked = AppOpPreparation.prepare(new RecordsPreparer(), METADATA, orders, operations, facts, getClass().classLoader)
+        def checked = JointPreparation.prepare(new RecordsPreparer(), METADATA, orders, operations, facts, getClass().classLoader)
         def rendered = []
         new RenderExecutor().execute(renderPlan(), [rendered: rendered], null, checked.values())
 
@@ -203,7 +203,7 @@ class SelectedPreparationSpec extends Specification {
     private static ProductDescriptor descriptor(List<Map> views, String mode = 'joint') {
         def preparation = [mode: mode, views: views] + (mode == 'joint' ? [type: RecordsPreparer.name, jar: JAR] : [:])
         ProductDescriptor.fromStruct([
-            format: '2', representation: 'compiled', runtime: '2', kind: 'application', id: 'example', version: '1',
+            format: '1', representation: 'compiled', runtime: '1', kind: 'application', id: 'example', version: '1',
             jars: [JAR, 'lib/bad.jar'], roots: [application: [type: PreparationOrders.name, jar: JAR]],
             renderer: [type: 'example.Renderer', jar: JAR], preparation: preparation
         ], 'selected preparation')
@@ -307,7 +307,7 @@ final class SelectorOnly {
 final class Unmarked { Unmarked(PostgresFacts database) {} }
 final class DoublyMarked { DoublyMarked(@FromModel @Requires PreparationOrders model) {} }
 
-final class RecordsPreparer implements AppOpPreparer<PreparationOrders, PreparationOperations> {
+final class RecordsPreparer implements JointPreparer<PreparationOrders, PreparationOperations> {
     CheckedRecords prepare(PackageMetadata metadata, PreparationOrders orders, PreparationOperations operations, FactBindings bindings) {
         def plain = bindings.view(PlainOrders)
         def archive = bindings.view(RecordsView, 'archive')

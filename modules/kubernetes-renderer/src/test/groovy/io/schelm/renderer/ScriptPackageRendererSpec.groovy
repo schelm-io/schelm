@@ -16,7 +16,7 @@ class ScriptPackageRendererSpec extends Specification {
     @TempDir Path temporary
 
     static ProductDescriptor descriptor(List<Class<?>> selected) {
-        ProductDescriptor.fromStruct([format: '2', representation: 'compiled', runtime: '2',
+        ProductDescriptor.fromStruct([format: '1', representation: 'compiled', runtime: '1',
             kind: 'application', preparation: [mode: 'trivial'], id: 'neutral', version: '1', jars: ['lib/targets.jar'],
             roots: [application: [type: 'neutral.Application', jar: 'lib/targets.jar']], renderer: [script: [:]],
             targets: [[jar: 'lib/targets.jar', types: selected*.name]],

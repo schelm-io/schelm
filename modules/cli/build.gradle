@@ -224,7 +224,7 @@ tasks.named('test', Test) {
 
 def publishedPackageTest = tasks.register('publishedPackageTest', Test) {
     group = 'verification'
-    description = 'Test the packaged CLI with independently published Application and Operator Packages.'
+    description = 'Test the packaged CLI with independently published Application and Operations Packages.'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     javaLauncher = fixtureJava

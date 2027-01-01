@@ -509,7 +509,7 @@ members:
         def request = new GitOpsTarget(root, null, null, null, null, 'records', 'test')
         switch (kind) {
             case 'Model' -> member('records-api', API, [models: [application: path]])
-            case 'Operator pin' -> file('schelm-repo.yaml', repo() + [lockDirectory: path])
+            case 'Operations pin' -> file('schelm-repo.yaml', repo() + [lockDirectory: path])
             case 'local ZIP' -> writeRelease(['records-api': [id: 'records-api', location: path], 'records-sync': releasePackage('sync')])
             case 'nested Git' -> Files.createDirectories(root.resolve(path))
         }
@@ -525,7 +525,7 @@ members:
         where:
         kind            | path                                                       | message
         'Model'         | 'published/releases/records/.test.schelm-staging/app.yaml'  | 'protected checkout path'
-        'Operator pin'  | 'published/releases/records/.test.schelm-backup'            | 'protected checkout path'
+        'Operations pin'  | 'published/releases/records/.test.schelm-backup'            | 'protected checkout path'
         'local ZIP'     | 'published/releases/records/test/app.zip'                  | 'protected checkout path'
         'nested Git'    | 'published/releases/records/test/nested/.git'              | 'replace a Git checkout'
     }
@@ -647,7 +647,7 @@ members:
     }
 
     private void project(String path, List<String> stages, Map extra = [:]) {
-        file(path, [operatorProfiles: [default: [package: [id: 'records-platform', version: '1.6.0',
+        file(path, [profiles: [default: [package: [id: 'records-platform', version: '1.6.0',
                 location: 'https://packages.example.invalid/operator/records-platform-1.6.0.zip']]],
                     stages: stages.collectEntries { [(it): [environment: Path.of(path).resolveSibling("${it}.yaml").toString()]] }] + extra)
     }

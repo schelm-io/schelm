@@ -8,9 +8,9 @@ import io.schelm.api.PackageMetadata;
 import io.schelm.distribution.PreparedProduct;
 import io.schelm.renderexec.PreparedProvisionFailure;
 import io.schelm.renderexec.PreparedValues;
-import io.schelm.renderer.AppOpPreparer;
-import io.schelm.renderer.AppOpProvider;
-import io.schelm.renderer.PreparedAppOp;
+import io.schelm.renderer.JointPreparer;
+import io.schelm.renderer.PreparedValueProvider;
+import io.schelm.renderer.PreparationResult;
 import io.schelm.binding.ProvisionDeclarations;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
@@ -19,18 +19,18 @@ import java.util.List;
 import static io.schelm.renderexec.PreparedProvisionFailure.Reason.*;
 
 /** Admits one Package-owned preparer and reads its intentional provisions once after preparation. */
-public final class AppOpPreparation {
-    private AppOpPreparation() {}
+public final class JointPreparation {
+    private JointPreparation() {}
 
-    static Constructor<? extends AppOpPreparer> admit(PreparedProduct product, ClassLoader loader) throws ReflectiveOperationException {
+    static Constructor<? extends JointPreparer> admit(PreparedProduct product, ClassLoader loader) throws ReflectiveOperationException {
         String name = product.descriptor().preparerType();
         if (name == null) return null;
-        var type = Class.forName(name, false, loader).asSubclass(AppOpPreparer.class);
+        var type = Class.forName(name, false, loader).asSubclass(JointPreparer.class);
         PackageRendererLoader.requireRootSource(type, product.role("preparerJar"), "preparerJar");
         return type.getConstructor();
     }
 
-    public static <A extends Application, E extends Environment> PreparedAppOp prepare(AppOpPreparer<A, E> preparer,
+    public static <A extends Application, E extends Environment> PreparationResult prepare(JointPreparer<A, E> preparer,
             PackageMetadata metadata, A application, E environment, FactBindings bindings, ClassLoader loader) throws ReflectiveOperationException {
         if (preparer == null) {
             if (bindings.hasAssignments())
@@ -45,7 +45,7 @@ public final class AppOpPreparation {
             if (view == null) throw new PreparedProvisionFailure(MISSING_VIEW, null, null);
             var result = new PreparedValues(packageId, preparerName, exportedValues(view));
             for (var provision : result.values()) verifyClassIdentity(provision, loader);
-            return new PreparedAppOp(view, result);
+            return new PreparationResult(view, result);
         } catch (PreparedProvisionFailure failure) {
             throw failure.inPreparation(packageId, preparerName);
         }
@@ -53,9 +53,9 @@ public final class AppOpPreparation {
 
     private static List<PreparedValues.Value> exportedValues(Object view) throws ReflectiveOperationException {
         var methods = ProvisionDeclarations.getters(view.getClass());
-        if (view instanceof AppOpProvider provider) {
+        if (view instanceof PreparedValueProvider provider) {
             if (!methods.isEmpty()) throw new PreparedProvisionFailure(MIXED_DECLARATIONS, null, null);
-            return provider.providedViews();
+            return provider.providedValues();
         }
         var values = new ArrayList<PreparedValues.Value>();
         var reads = new ProvisionDeclarations.Reads();

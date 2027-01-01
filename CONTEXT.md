@@ -12,9 +12,9 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 | Schema | KlumAST types that define the inputs, generated Builders, and JSON Schema for authoring. |
 | Model | Concrete input authored as a Groovy or YAML file. Operations supplies deployment-specific Models. |
 | Application Package | The maintainer's versioned ScHelm integration for a service, Kubernetes operator installation, a set of resources or a similar deployment. It includes the concrete Schema and rendering. |
-| Operations Package | The Operations-owned package providing its concrete Environment Schema and any original shared Fact contract JARs it offers. The archive descriptor currently uses `kind: operator`. |
+| Operations Package | The Operations-owned package providing its concrete Environment Schema and any original shared Fact contract JARs it offers. The archive descriptor uses `kind: operations`. |
 | Operations Project | Typed configuration for Operations Profiles and stage-specific Environment and Fact sources. Deployments can share it and keep independent selections, assignments and locks. |
-| Operations Profile | A named Operations Package selection in an Operations Project. The project descriptor currently registers these under `operatorProfiles`. |
+| Operations Profile | A named Operations Package selection in an Operations Project. The project descriptor registers these under `profiles`. |
 | Supplier Library | An ordinary dependency JAR containing reusable Schemas, helpers or render sources for Application Developers. |
 | Stage | A repository-declared selection such as `dev` or `prod` that selects Operations inputs and lock policy for the target. |
 | Environment Model | The typed Operations Model completed from the selected inputs. It supplies Facts and Operations values to the Application. |
@@ -24,7 +24,7 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 | Domain | A semantic part of the Application contract, such as Kafka messaging or HTTP access. A Domain is a leaf of the Domain structure and may contain its own submodels. |
 | DomainProvider | An Application or Supplier grouping that controls which Domains and child Providers it exposes. Provider and Domain are separate recommended roles. |
 | Domain path | Provider-defined virtual path, relative to the queried Provider. It is distinct from KlumAST Model provenance, Fact binding and physical resource identity. |
-| AppOp | A run-scoped joint view binding two independently completed Models and providing checked renderer inputs. |
+| Joint Preparation | Package-owned binding and validation of the completed Application and Environment Models. The preparer returns a typed Prepared View. The host pairs it with checked Shared Values in a `PreparationResult`. |
 | Renderer | The projection that turns a completed Application and its Environment into deployment output. |
 
 ## Binding vocabulary
@@ -40,8 +40,8 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 
 A binding address comprises its visibility scope, exact advertised `Class` and
 publication key. An inventory handle and a publication key can share a spelling
-by convention. One original can advertise several aliases. Checked AppOp
-exports seed the render catalog for one invocation. A Script publishes to
+by convention. One original can advertise several aliases. Checked values from Joint Preparation
+seed the render catalog for one invocation. A Script publishes to
 later entries after it succeeds.
 
 ## Model, Package and rendering contracts

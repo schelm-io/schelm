@@ -837,7 +837,7 @@ deployments:
         failure.cause.relatedSource().path == 'repository/example/orders/1/orders-1.zip'
     }
 
-    def 'selection diagnoses unselected defaults that physically alias the Operator lock'() {
+    def 'selection diagnoses unselected defaults that physically alias the Operations lock'() {
         given:
         catalog(['orders'], ['central'], [scopes: [other: [defaults: 'linked.yaml']]])
         file('locks/test/operations/central.lock', [previous: 'publication'])
@@ -909,7 +909,7 @@ deployments:
     private void project(String path, List<String> stages = ['test'], List<String> profiles = ['default'], Map extra = [:]) {
         def directory = Path.of(path).parent ?: Path.of('')
         file(path, [
-            operatorProfiles: profiles.collectEntries { [(it): [package: pkg(it)]] },
+            profiles: profiles.collectEntries { [(it): [package: pkg(it)]] },
             stages: stages.collectEntries { [(it): [environment: directory.resolve(it + '.yaml').toString()]] }
         ] + extra)
     }

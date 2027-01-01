@@ -22,7 +22,7 @@ TCCL after successful or failed input/preparation/render/check work.
 The [distribution boundary](../../docs/contracts/package-distribution.md) retrieves
 and verifies exactly two completed products and matching requirements and offers for
 the original shared contract JARs before execution. The [GitOps adapter](../cli/README.md)
-selects the deployment, stage and Operator profile. The [Order adapter](../../examples/order/RENDER-JOURNEY.md) owns its explicit
+selects the deployment, stage and Operations profile. The [Order adapter](../../examples/order/RENDER-JOURNEY.md) owns its explicit
 outer Script/target owner selection and complete checked bundle. Worker and Keycloak return
 artifacts through the same current contract. The CLI owns the one-YAML-artifact
 stdout boundary and rejects incompatible result shapes without discarding output.
@@ -44,7 +44,7 @@ identities, intended failure phases, source identity/value stability and cleanup
 ## Inspect selected Operations
 
 Use [`OperationsInspection.inspect`](src/main/groovy/io/schelm/runtime/OperationsInspection.groovy)
-after admitting the exact Application and Operator Packages as verified
+after admitting the exact Application and Operations Packages as verified
 `PreparedProduct` values and selecting the checkout files for one deployment
 and stage. `OperationsSources` carries the selected Environment, overlay and
 Fact fragments. Pass the selected assignment file, or `null` when the

@@ -21,7 +21,7 @@ import groovy.transform.CompileStatic
 final class KeycloakPackageRenderer implements ApplicationPackageRenderer {
     @Override
     RenderOutput render(PackageMetadata metadata, Environment environment, Application application, PackageRenderContext context) {
-        KeycloakRenderData view = context.requireAppOp(KeycloakRenderData)
+        KeycloakRenderData view = context.requirePreparedView(KeycloakRenderData)
         KeycloakApplication keycloak = view.application
         KeycloakDeploymentFact target = view.target
         String apiVersion = view.apiVersion

@@ -7,7 +7,7 @@ import io.schelm.binding.Provides
 import io.schelm.supplier.KafkaRenderInputs
 
 @Canvas
-final class OrderAppOp implements OrderRenderData {
+final class OrderPreparedView implements OrderRenderData {
     @Donor OrderSettings settings
     @Donor Environment environment
     @Donor KafkaRenderInputs messaging

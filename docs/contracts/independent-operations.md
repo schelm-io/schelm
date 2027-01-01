@@ -1,10 +1,10 @@
 # Independent Operations delivery
 
 Build the Application Package once against the Engine API and any shared Fact
-contracts it consumes. Each Operator Package carries its own concrete Environment
+contracts it consumes. Each Operations Package carries its own concrete Environment
 and the original shared contract JARs. The same finished Application can run
-with a different Operator or an upgraded Environment layout when both Operators
-carry the exact shared artifacts.
+with another Operations Package or an upgraded Environment layout when both
+Packages carry the exact shared artifacts.
 
 ## Publishing a shared contract
 
@@ -29,10 +29,10 @@ that configuration with the bundled selection. It subtracts only that artifact.
 Its transitive dependencies still follow their ordinary ownership. The Engine
 provided closure is resolved separately.
 
-Declare the same coordinates and anchors in the Operator's
+Declare the same coordinates and anchors in the Operations Package's
 `schelmPackage.contractExports`. The plugin obtains the owner from the actual
 bundled selection and keeps the original JAR. The Application descriptor records
-the digest of its compile artifact. An Operator carrying a rebuilt JAR at the
+the digest of its compile artifact. An Operations Package carrying a rebuilt JAR at the
 same coordinates or a different contract version fails admission. The Application
 can continue using that version while independently upgrading its bundled Supplier.
 
@@ -59,7 +59,7 @@ stages:
 
 ```yaml
 # ops.schelm.yaml
-operatorProfiles:
+profiles:
   default:
     package: {id: team-ops, version: '1.0', location: packages/team-ops-1.0.zip}
 stages:
@@ -83,7 +83,7 @@ schelm schemas --deployment orders
 schelm render --deployment orders -s test
 ```
 
-Each context shares one Operator pin per stage. Each deployment owns its own
+Each context shares one Operations pin per stage. Each deployment owns its own
 Application pin for that stage. The checkout shares the verified `.schelm`
 cache. Production requires both pins for a paired command. Test can use local
 selection evidence. Use `resolve --write-lock` to update the selected role's
@@ -148,7 +148,7 @@ assert selected.is(environment.primary.endpoints['pg-main'])
 ```
 
 The provider keeps the original object. The host checks assignment claims before
-it reads any AppOp exports. Trivial preparation requires empty assignments.
+it reads any prepared Shared Values. Trivial preparation requires empty assignments.
 See the [documentary test](../../modules/api/src/test/groovy/io/schelm/api/FactInventorySpec.groovy),
 “a completed keyed group and its assignment expose the original Fact,” for the
 same registration and identity assertion.
@@ -263,36 +263,36 @@ loader checks cross-document rules such as child absence in the base.
 Use complete Environment documents for other shapes. Unlisted fragments
 are ignored.
 
-## Upgrade a shared Operator
+## Upgrade a shared Operations Package
 
 Two deployments can use the same Operations context and keep their own reviewed
-Application pins. For example, `neutral-api-service` and `neutral-sync-service`
+Application pins. For example, `backend` and `store`
 share `platform` in a Test stage configured with `lock: required`.
 
-Change the selected Operator version in the existing context from `1.8.0` to
+Change the selected Operations Package version in the existing context from `1.8.0` to
 `1.8.1`. Until Operations updates the shared pin, ordinary resolve rejects
 both deployments because the pin still selects `1.8.0`.
 
 ```sh
 schelm resolve --operations platform -s test --write-lock
-schelm resolve --deployment neutral-api-service -s test
-schelm resolve --deployment neutral-sync-service -s test
+schelm resolve --deployment backend -s test
+schelm resolve --deployment store -s test
 ```
 
 The first command updates `locks/test/operations/platform.lock`. Both
 Application selections and their reviewed pins stay byte-for-byte identical.
-Each deployment then admits the new Operator archive separately and checks
+Each deployment then admits the new Operations Package archive separately and checks
 the exact original contract JARs it needs.
 
-If a later Operator update changes a contract used only by Sync, writing the
-Operator pin can succeed and the API deployment can still admit the pair.
-Sync's paired resolve and render reject the changed contract before Models or
+If a later Operations Package changes a contract used only by Store, writing
+the Operations pin can succeed and Backend can still admit the pair. Store’s
+paired resolve and render reject the changed contract before Models or
 Scripts run, preserving its previous output and Application pin. Run each
 affected deployment's joint render and checks before promoting the update.
 
 The [executable specification](../../modules/cli/src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
-covers “upgrade one shared Operator pin and admit each deployment
-independently,” including both compatible pairs and the rejected Sync pair.
+covers “upgrade one shared Operations pin and admit each deployment
+independently,” including both compatible pairs and the rejected Store pair.
 
 ## Granting Application Operations changes
 
@@ -359,7 +359,7 @@ The [documentary selection test](../../modules/cli/src/test/groovy/io/schelm/cli
 “a deployment uses its repository grant and standalone Operations uses the
 shared plan,” exercises these scopes and the selected origins. The
 [finished-Package qualification](../../qualification/qualify-independent-operations.py)
-renders both endpoints and exercises denied requests and custom Operator roots.
+renders both endpoints and exercises denied requests and custom Operations roots.
 
 ## Promoting one Application patch through stage branches
 
@@ -427,7 +427,7 @@ fi
 ```
 
 Update the Application pin deliberately. Verify it and the stage's unchanged
-Operator pin, then commit the reviewed Application pin and render that
+Operations pin, then commit the reviewed Application pin and render that
 commit.
 
 ```sh
@@ -459,7 +459,7 @@ clean cache. Run resolve and compare the admitted digest on that runner.
 The same locator and exact version in an optional stage can admit different
 bytes on two clean caches if the published bytes change. Use the retained
 producer and Test evidence to detect that before accepting a candidate.
-For Prod, keep the reviewed shared Operator pin. If that pin is missing
+For Prod, keep the reviewed shared Operations pin. If that pin is missing
 on first setup, write and review it explicitly with
 `schelm resolve --operations shared -s prod --write-lock` before updating the
 Application pin. A missing or stale required pin leaves the previous render
@@ -485,7 +485,7 @@ checks the policy and assertion. The
 Operator digests and proofs from each successful resolve. Its
 `stage-promotion.json` records those admissions, candidate commits, endpoints
 and the final release branch commit. The check also follows the generated
-modelines to their schemas, confirms the Prod Operator pin stays byte-identical
+modelines to their schemas, confirms the Prod Operations pin stays byte-identical
 and replays with the patch source absent.
 
 ## Operations-only authoring

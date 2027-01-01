@@ -1,6 +1,6 @@
 # Completed-Package CycloneDX SBOM
 
-Every producer-built Application and Operator Package contains standard CycloneDX
+Every producer-built Application and Operations Package contains standard CycloneDX
 JSON at `metadata/sbom.cdx.json`. This audit metadata describes the assembled
 product. The trusted outer `package.yaml`, two GitOps whole-product pins and SBOM
 have separate responsibilities. Consumption never resolves dependencies from the

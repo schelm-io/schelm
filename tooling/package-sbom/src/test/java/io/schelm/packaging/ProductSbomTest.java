@@ -22,7 +22,7 @@ class ProductSbomTest {
     private static final String LIBRARY = "lib/library.jar", HELPER = "lib/helper.jar";
 
     private ProductDescriptor descriptor(boolean external, boolean scripts) {
-        Map<String, Object> data = new LinkedHashMap<>(Map.of("format", "2", "runtime", "2", "representation", "compiled",
+        Map<String, Object> data = new LinkedHashMap<>(Map.of("format", "1", "runtime", "1", "representation", "compiled",
                 "kind", "application", "preparation", Map.of("mode", "trivial"), "id", "example", "version", "2",
                 "jars", external ? List.of(LIBRARY) : List.of(LIBRARY, HELPER),
                 "roots", Map.of("application", Map.of("type", "never.loaded.Root", "jar", LIBRARY)),

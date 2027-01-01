@@ -68,7 +68,7 @@ def prepare_checkout(checkout, repository):
     products = {}
     selections = {
         "applicationPackage": (descriptor["applicationPackage"], "order-package"),
-        "operatorPackage": (project["operatorProfiles"]["default"]["package"], "ops-package"),
+        "operationsPackage": (project["profiles"]["default"]["package"], "ops-package"),
     }
     for role, (selected, module) in selections.items():
         package = repository / "io/schelm" / module / selected["version"] / Path(selected["location"]).name
@@ -76,7 +76,7 @@ def prepare_checkout(checkout, repository):
         destination.parent.mkdir(exist_ok=True)
         shutil.copyfile(package, destination)
         products[role] = destination
-    with zipfile.ZipFile(products["operatorPackage"]) as operator:
+    with zipfile.ZipFile(products["operationsPackage"]) as operator:
         descriptor = yaml.safe_load(operator.read("package.yaml"))
         root = descriptor["roots"]["environment"]
         defining_jar = root["jar"]
@@ -239,7 +239,7 @@ def qualify_yaml_databases(run, work, repository):
     resource = "io.schelm.ops.ReferencePostgres.schema.json"
     assert associations["inventory/main.database.yaml"] == resource
     assert associations["inventory/audit.database.yaml"] == resource
-    operator = checkout / project["operatorProfiles"]["default"]["package"]["location"]
+    operator = checkout / project["profiles"]["default"]["package"]["location"]
     with zipfile.ZipFile(operator) as archive:
         operator_descriptor = yaml.safe_load(archive.read("package.yaml"))
         fragment = operator_descriptor["roots"]["fragments"]["postgres"]
@@ -279,7 +279,7 @@ def qualify_yaml_databases(run, work, repository):
     audit_file.write_text(yaml.safe_dump({"keys": ["another.audit"], "host": "pg-audit.internal", "port": 5432}))
     try:
         rejected = run("database-mandatory-audit", "render", relative, "-s", "test", "-o", published, status=5)
-        assert b"APP_OP_PREPARATION" in rejected.stderr and b"auditDatabase" in rejected.stderr
+        assert b"JOINT_PREPARATION" in rejected.stderr and b"auditDatabase" in rejected.stderr
         assert not rejected.stdout
         assert {path.relative_to(published): path.read_bytes() for path in published.rglob("*") if path.is_file()} == previous
         assert neighbor.read_text() == "neighbor: preserved\n"
@@ -515,7 +515,7 @@ def qualify_records_failures(invoke, checkout, stage_files, store, fallback):
     operator_pin = checkout / "locks/prod/operations/platform.lock"
     with replace(api_path, "application: ["):
         for role, pin, field, message in (
-                ("operator", operator_pin, "operator.sha256=", b"Missing required Operator lock"),
+                ("operations", operator_pin, "operations.sha256=", b"Missing required Operations lock"),
                 ("application", application_pin, "members.records-store.sha256=", b"Missing required release lock")):
             original = pin.read_bytes()
             pin.unlink()
@@ -646,8 +646,8 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
     assert report["scope"]["release"]["selection"] == release_file
     assert report["scope"]["release"]["versionPointer"] == "/version"
     assert report["scope"]["application"]["archiveSha256"] == sha256(api.read_bytes())
-    assert report["scope"]["operator"]["archiveSha256"] == sha256(operator.read_bytes())
-    for role in ("application", "operator"):
+    assert report["scope"]["operations"]["archiveSha256"] == sha256(operator.read_bytes())
+    for role in ("application", "operations"):
         assert report["scope"][role]["proof"] == {"source": "verified-local-selection", "lockPath": None}
     write(model("api"), dict(service, version=version))
     bad = invoke("authored-version", "ops", "inspect", "--deployment", api_member, "--format", "json", status=5)
@@ -662,7 +662,7 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
         pairs = {}
         for role, product, lock in (
                 ("application", products[member], "releases/records.lock"),
-                ("operator", operator_product, "operations/platform.lock")):
+                ("operations", operator_product, "operations/platform.lock")):
             fields = ("id", "version", "archiveSha256", "descriptorSha256")
             pair = scope[role]
             assert {field: pair[field] for field in fields} == {field: product[field] for field in fields}
@@ -706,7 +706,7 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
     write(release_file, maven_selection)
     release = ("resolve", "--release", "records", "--write-lock")
     missing = invoke("prod-missing-operator", *release, stage="prod", status=6)
-    assert b"Missing required Operator lock" in missing.stderr
+    assert b"Missing required Operations lock" in missing.stderr
     invoke("prod-operator", "resolve", "--operations", "platform", "--write-lock", stage="prod")
     invoke("prod-release", *release, stage="prod")
     invoke("test-replay-maven-selection", "resolve", "--release", "records")

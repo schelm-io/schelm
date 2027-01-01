@@ -6,7 +6,7 @@ import org.gradle.api.tasks.Sync;
 import org.gradle.api.file.DuplicatesStrategy;
 import org.gradle.api.tasks.bundling.Jar;
 
-/** Supplier is an ordinary reusable JAR; no Application/Operator descriptor or ZIP publication. */
+/** Supplier is an ordinary reusable JAR; no Application/Operations descriptor or ZIP publication. */
 public final class SchelmSupplierPlugin implements Plugin<Project> {
     @Override public void apply(Project project) {
         SchelmRenderSources.configure(project);

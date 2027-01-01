@@ -47,7 +47,7 @@ piece of the common Chart and one consuming Application. Make the supported
 scope explicit; record the remaining objects and behavior rather than silently
 dropping them.
 
-The completed runtime inputs remain an Application Package, an Operator Package
+The completed runtime inputs remain an Application Package, an Operations Package
 and concrete checkout-authored Models. Supplier libraries are producer
 dependencies embedded in the Application product. Start with Engine Fact
 types where they fit. Publish a small reusable contract JAR if both the
@@ -101,6 +101,6 @@ earlier validation and simpler authoring are outcomes of the experiment, even
 when the manifests intentionally remain equivalent.
 
 A useful first result is an independently built Supplier/Application pair,
-ordinary CLI consumption with a compatible Operator Package, and an explained
+ordinary CLI consumption with a compatible Operations Package, and an explained
 manifest comparison. Packaging convenience, broader target coverage and
 Environment composition should follow the demonstrated gaps.

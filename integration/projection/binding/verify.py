@@ -146,7 +146,7 @@ def main():
         reviewed = {path: path.read_bytes() for path in (app_pin, ops_pin)}
         app_digest = digest(app_product.read_bytes())
         assert f'application.sha256={app_digest}'.encode() in reviewed[app_pin]
-        assert f'operator.sha256={digest(ops_zip.read_bytes())}'.encode() in reviewed[ops_pin]
+        assert f'operations.sha256={digest(ops_zip.read_bytes())}'.encode() in reviewed[ops_pin]
         result = invoke(f'{label}-render', [java, f'-Dcanvas.fixture.packageDigest={app_digest}',
                                            '-jar', cli, '--stacktrace', 'render', checkout,
                                            '--stage', 'test'], expected, evidence / f'{label}.yaml')

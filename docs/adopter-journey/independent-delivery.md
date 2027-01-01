@@ -68,7 +68,7 @@ publishes an Operator patch from `1.8.0` to `1.8.1`, carrying the original
 contract 1.0 JAR. In a pinned Test stage, edit the selected Operator version
 and review one changed pin at `locks/test/operations/platform.lock`. The 50
 Application selections and their pins stay byte-for-byte identical. The
-standalone resolve admits the finished Operator artifact. Standalone
+standalone resolve admits the finished Operations artifact. Standalone
 `ops validate` completes the Environment and checks the effective inventory.
 
 ```sh
@@ -83,15 +83,15 @@ schelm render --deployment billing -s test
 ```
 
 For every affected deployment in that stage, resolve its exact Application
-and Operator pair, including any shared contract JARs. Review its declared
+and Operations Package pair, including any shared contract JARs. Review its declared
 bindings, assignments and unresolved evidence with `ops inspect`. Each
 invocation covers one deployment and stage. Then exercise actual joint
 preparation, checks and output with `render`. The
-[shared Operator upgrade example](../contracts/independent-operations.md#upgrade-a-shared-operator)
-demonstrates admission with two deployments and an incompatible Sync pair.
+[shared Operations Package upgrade example](../contracts/independent-operations.md#upgrade-a-shared-operations-package)
+demonstrates admission with two deployments and an incompatible Store pair.
 In the [archived Orders and Billing replay](../../qualification/qualify-independent-operations.py),
 the `a2` case in `exercise` inspects both deployments with the same reviewed
-Operator pin. Orders reports `satisfied`. Billing reports `partial` because
+Operations pin. Orders reports `satisfied`. Billing reports `partial` because
 its `database` assignment is outside the selected declarations.
 
 To stage a move to a new Environment root or typed Operations layout,

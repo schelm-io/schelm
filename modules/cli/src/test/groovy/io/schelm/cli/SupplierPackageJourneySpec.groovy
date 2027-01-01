@@ -289,7 +289,7 @@ scopes:
         then:
         result.status == 5
         result.out.empty
-        result.err.contains('APP_OP_PREPARATION')
+        result.err.contains('JOINT_PREPARATION')
         result.err.contains('explicit Kafka user name must be a valid Kubernetes resource name')
         !result.err.contains('Duplicate neutral configuration setting')
     }
@@ -344,7 +344,7 @@ scopes:
         then:
         result.status == 5
         result.out.empty
-        result.err.contains('APP_OP_PREPARATION')
+        result.err.contains('JOINT_PREPARATION')
         Files.readAllBytes(output.resolve('application.yaml')) == previous
     }
 
@@ -403,7 +403,7 @@ render(ConfigMap) {
 
         then:
         rejected.status == 5
-        rejected.err.contains('APP_OP_PREPARATION')
+        rejected.err.contains('JOINT_PREPARATION')
         if (reason != null) assert rejected.err.contains(reason)
         rejected.out.empty
         !Files.exists(marker)

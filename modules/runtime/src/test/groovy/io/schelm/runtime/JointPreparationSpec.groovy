@@ -3,8 +3,9 @@ package io.schelm.runtime
 
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.*
-import io.schelm.renderer.AppOpPreparer
-import io.schelm.renderer.AppOpProvider
+import io.schelm.renderer.JointPreparer
+import io.schelm.renderer.PackageRenderContext
+import io.schelm.renderer.PreparedValueProvider
 import io.schelm.renderexec.PreparedProvisionFailure
 import io.schelm.renderexec.PreparedValues
 import io.schelm.renderexec.RunKey
@@ -17,7 +18,7 @@ import spock.lang.See
 import spock.lang.Specification
 import spock.lang.Tag
 
-class AppOpPreparationSpec extends Specification {
+class JointPreparationSpec extends Specification {
     def 'unclaimed assignments reject the view before its provides getters run'() {
         given:
         def metadata = new PackageMetadata('example', [:])
@@ -25,10 +26,10 @@ class AppOpPreparationSpec extends Specification {
         def application = Source.Create.With { version '1' }
         def assignments = FactAssignments.Create.With('example') { roles unused: 'example-fact' }
         def view = new PreparedView(application: application, environment: environment)
-        def preparer = { selectedMetadata, selectedApplication, selectedEnvironment, bindings -> view } as AppOpPreparer
+        def preparer = { selectedMetadata, selectedApplication, selectedEnvironment, bindings -> view } as JointPreparer
 
         when:
-        AppOpPreparation.prepare(preparer, metadata, application, environment,
+        JointPreparation.prepare(preparer, metadata, application, environment,
             FactBindings.forPackage(environment, metadata.id, assignments), getClass().classLoader)
 
         then:
@@ -37,7 +38,7 @@ class AppOpPreparationSpec extends Specification {
         view.reads == 0
 
         when:
-        AppOpPreparation.prepare(null, metadata, application, environment,
+        JointPreparation.prepare(null, metadata, application, environment,
             FactBindings.forPackage(environment, metadata.id, assignments), getClass().classLoader)
 
         then:
@@ -45,17 +46,24 @@ class AppOpPreparationSpec extends Specification {
         trivial.message.contains('Trivial preparation')
     }
 
-    def 'only declared Provides methods are invoked once after the pair completes'() {
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/script-package-renderer.md#joint-preparation-and-provisions')
+    @Issue('https://github.com/schelm-io/schelm/issues/109')
+    def 'the render context exposes the prepared view and its checked values'() {
         given:
         def application = Source.Create.With { version '1' }
         def environment = Platform.Create.With('test') {}
         def loader = getClass().classLoader
+        def context = new PackageRenderContext(null, [:], null, [], [], 'example', null, null, null, null)
 
         when:
-        def result = AppOpPreparation.prepare(new Preparer(), new PackageMetadata('example', [:]),
+        def result = JointPreparation.prepare(new Preparer(), new PackageMetadata('example', [:]),
             application, environment, FactBindings.forPackage(environment, 'example', null), loader)
+        def invocation = context.forInvocation(loader, result)
 
         then:
+        invocation.preparationResult().is(result)
+        invocation.requirePreparedView(PreparedView).is(result.view())
         result.view().application.is(application)
         result.view().environment.is(environment)
         result.view().reads == 2
@@ -63,6 +71,14 @@ class AppOpPreparationSpec extends Specification {
         values.keySet() == [RunKey.forType(Environment), new RunKey('example/application', Application)] as Set
         values[RunKey.forType(Environment)].is(environment)
         values[new RunKey('example/application', Application)].is(application)
+
+        when:
+        def trivial = context.forInvocation(loader, null)
+        assert trivial.preparationResult() == null
+        trivial.requirePreparedView(PreparedView)
+
+        then:
+        thrown(IllegalStateException)
     }
 
     @Tag('documentary')
@@ -181,7 +197,7 @@ class AppOpPreparationSpec extends Specification {
         def selectedClass = selected.parseClass(source)
         assert exportedClass.name == selectedClass.name && !exportedClass.is(selectedClass)
         def view = { [new PreparedValues.Value(new RunKey('example/class', exportedClass),
-            exportedClass.getConstructor().newInstance(), 'class-export')] } as AppOpProvider
+            exportedClass.getConstructor().newInstance(), 'class-export')] } as PreparedValueProvider
 
         when:
         prepareView(view, selected)
@@ -199,7 +215,7 @@ class AppOpPreparationSpec extends Specification {
 
     private def prepareView(Object view, ClassLoader loader = getClass().classLoader) {
         def environment = Platform.Create.With('test') {}
-        AppOpPreparation.prepare({ metadata, application, selected, bindings -> view } as AppOpPreparer,
+        JointPreparation.prepare({ metadata, application, selected, bindings -> view } as JointPreparer,
             new PackageMetadata('example', [:]), Source.Create.With { version '1' },
             environment, FactBindings.forPackage(environment, 'example', null), loader)
     }
@@ -279,7 +295,7 @@ class AppOpPreparationSpec extends Specification {
         @Override DatabaseDetails getDatabaseDetails() { throw failure }
     }
 
-    static final class Preparer implements AppOpPreparer<Source, Platform> {
+    static final class Preparer implements JointPreparer<Source, Platform> {
         @Override Object prepare(PackageMetadata metadata, Source application, Platform environment, FactBindings bindings) {
             new PreparedView(application: application, environment: environment)
         }

@@ -1,9 +1,9 @@
-operatorProfiles:
+profiles:
   default:
     package:
       id: keycloak-test-platform
       version: 0.1.0-SNAPSHOT
-      location: packages/keycloak-operator-package-0.1.0-SNAPSHOT.zip
+      location: packages/keycloak-operations-package-0.1.0-SNAPSHOT.zip
 stages:
   test: {environment: models/test.yaml}
   prod: {environment: models/prod.yaml}

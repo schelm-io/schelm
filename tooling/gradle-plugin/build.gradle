@@ -30,7 +30,7 @@ gradlePlugin {
             id = 'io.schelm.package'
             implementationClass = 'io.schelm.gradle.SchelmPackagePlugin'
             displayName = 'ScHelm Package authoring'
-            description = 'Assembles and qualifies complete compiled ScHelm Application and Operator Packages.'
+            description = 'Assembles and qualifies complete compiled ScHelm Application and Operations Packages.'
         }
     }
 }

@@ -61,6 +61,7 @@ class OperationsInspectionSpec extends Specification {
 
         then:
         text.status == 0
+        text.out.contains('Operations default')
         text.out.contains('Declared scope  satisfied · 3/3 mounted roles · 2/2 Model inputs · 0 unverified assignments')
         text.out.contains('satisfied  database  inspection.contract.Endpoint')
         text.out.contains('databaseKey = inventory.alias → primary')
@@ -78,17 +79,18 @@ class OperationsInspectionSpec extends Specification {
         report.scope.application.modelFile == APPLICATION
         report.scope.application.defaultsMode == 'unscoped'
         report.scope.application.scopeLineage == []
-        report.scope.operator.projectSource == PROJECT
-        report.scope.operator.environmentFile == ENVIRONMENT
+        report.scope.operations.projectSource == PROJECT
+        report.scope.operationsProfile == 'default'
+        report.scope.operations.environmentFile == ENVIRONMENT
         report.scope.stage == 'test'
         !report.scope.production
         report.scope.lockMode == 'optional'
         report.scope.application.proof == [source: 'verified-local-selection', lockPath: null]
-        report.scope.operator.proof == [source: 'verified-lock', lockPath: 'locks/test/operations/default.lock']
+        report.scope.operations.proof == [source: 'verified-lock', lockPath: 'locks/test/operations/default.lock']
         report.scope.application.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(APP_ZIP)))
-        report.scope.operator.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(OPERATOR_ZIP)))
+        report.scope.operations.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(OPERATOR_ZIP)))
         report.scope.application.descriptorSha256 == memberDigest(APP_ZIP, 'package.yaml')
-        report.scope.operator.descriptorSha256 == memberDigest(OPERATOR_ZIP, 'package.yaml')
+        report.scope.operations.descriptorSha256 == memberDigest(OPERATOR_ZIP, 'package.yaml')
         report.declaredSelection.status == 'satisfied'
         report.jointPreparation == report.imperativeDemand && report.imperativeDemand == report.rendering
         report.rendering == 'unassessed'
@@ -472,11 +474,11 @@ class OperationsInspectionSpec extends Specification {
         report.declaredSelection.status == status
         report.bindings.empty && report.sources.empty && report.occurrences.empty
         report.scope.application.id == 'orders'
-        report.scope.operator.id == 'platform'
+        report.scope.operations.id == 'platform'
         report.scope.application.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(APP_ZIP)))
-        report.scope.operator.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(OPERATOR_ZIP)))
+        report.scope.operations.archiveSha256 == digest(Files.readAllBytes(checkout.resolve(OPERATOR_ZIP)))
         report.scope.application.proof.source == 'verified-local-selection'
-        report.scope.operator.proof.source == 'verified-local-selection'
+        report.scope.operations.proof.source == 'verified-local-selection'
         report.problems*.code == (assigned ? ['trivial-assignments'] : [])
 
         where:
@@ -533,7 +535,7 @@ class OperationsInspectionSpec extends Specification {
 
         then:
         result.status == 0
-        report.scope.operator.environmentFile == environment
+        report.scope.operations.environmentFile == environment
         report.inventory.originals.first().origin == expectedOrigin
         report.inventory.originals.first().aliases*.origin.unique() == [expectedOrigin]
         report.bindings*.resolution*.publicationOrigin.unique() == [expectedOrigin]
@@ -589,14 +591,14 @@ class OperationsInspectionSpec extends Specification {
         def report = jsonObject(admitted)
         report.scope.production && report.scope.lockMode == 'required'
         report.scope.application.proof == [source: 'verified-lock', lockPath: 'locks/prod/deployments/orders.lock']
-        report.scope.operator.proof == [source: 'verified-lock', lockPath: 'locks/prod/operations/default.lock']
+        report.scope.operations.proof == [source: 'verified-lock', lockPath: 'locks/prod/operations/default.lock']
         rejectedStage.status == 3 && rejectedStage.out.empty && rejectedStage.err.contains('activeStage')
         rejectedContext.status == 3 && rejectedContext.out.empty
         rejectedPath.status == 3 && rejectedPath.out.empty
         missingPath.status == 4 && missingPath.out.empty
 
         and:
-        for (def proof : [report.scope.application.proof, report.scope.operator.proof]) {
+        for (def proof : [report.scope.application.proof, report.scope.operations.proof]) {
             Path pin = checkout.resolve(proof.lockPath)
             byte[] original = Files.readAllBytes(pin)
             Files.delete(pin)
@@ -710,7 +712,7 @@ class OperationsInspectionSpec extends Specification {
             write('models/optional-catalog.yaml', 'databaseKey: optional\n')
         }
         write('schelm.yaml', ManifestYaml.dump(deployment))
-        write(PROJECT, ManifestYaml.dump([operatorProfiles: [default: [package: selection('platform', OPERATOR_ZIP)]],
+        write(PROJECT, ManifestYaml.dump([profiles: [default: [package: selection('platform', OPERATOR_ZIP)]],
             stages: [test: [environment: environmentPath], prod: [environment: environmentPath]]]))
         write(APPLICATION, 'version: "1"\nrecords: {label: current}\n')
         write(environmentPath, 'zone: local\nprimary: {host: primary.test}\n')
@@ -745,7 +747,7 @@ class OperationsInspectionSpec extends Specification {
             contents['render/main.render.groovy'] = 'intentionally not evaluated {'.bytes
         }
         archive(APP_ZIP, 'application', 'orders', applicationDescriptor, contents)
-        archive(OPERATOR_ZIP, 'operator', 'platform', [
+        archive(OPERATOR_ZIP, 'operations', 'platform', [
             jars: [OPERATOR_JAR, CONTRACT_JAR], roots: [environment: [type: 'inspection.operator.Stage', jar: OPERATOR_JAR]],
             providesContracts: [database: contract + [jar: CONTRACT_JAR]]
         ], [(OPERATOR_JAR): operatorJar, (CONTRACT_JAR): contractJar])
@@ -769,7 +771,7 @@ class OperationsInspectionSpec extends Specification {
         def target = new GitOpsTarget(checkout, null, null, 'orders', null, null, 'test')
         def selection = CheckoutRepository.select(target, CheckoutRepository.Command.INSPECT).selected()
         def admitted = selection.cached()
-        def operator = admitted.operator().product()
+        def operator = admitted.operations().product()
         def scoped = selection.readScopedApplication()
         def files = GitOpsRenderer.modelFiles(selection, operator.descriptor(), scoped)
         OperationsInspection.inspect(admitted.application().product(), operator, files.operations(), files.assignments(),
@@ -818,7 +820,7 @@ class OperationsInspectionSpec extends Specification {
         Path path = checkout.resolve(name)
         Files.createDirectories(path.parent)
         new ZipOutputStream(Files.newOutputStream(path)).withCloseable { zip ->
-            def identity = [format: '2', representation: 'compiled', runtime: '2', kind: kind, id: id, version: '1']
+            def identity = [format: '1', representation: 'compiled', runtime: '1', kind: kind, id: id, version: '1']
             entry(zip, 'package.yaml', ManifestYaml.dump(identity + descriptor).getBytes('UTF-8'))
             contents.each { member, bytes -> entry(zip, member, bytes) }
         }

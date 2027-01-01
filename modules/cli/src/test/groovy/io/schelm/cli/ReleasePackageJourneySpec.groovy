@@ -23,14 +23,14 @@ import java.util.zip.ZipFile
 import static java.nio.file.StandardOpenOption.APPEND
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
-/** Reuse the independently published original Application and Operator JARs in a cold checkout. */
+/** Reuse the independently published original Application and Operations JARs in a cold checkout. */
 class ReleasePackageJourneySpec extends Specification {
     private static final String VERSION = '0.1.0-SNAPSHOT'
     private static final String RELEASE = 'releases/records.yaml'
     private static final String PROJECT = 'ops/project.yaml'
     private static final String CATALOG = 'schelm-repo.yaml'
     private static final Map IDS = [api: 'api-service', sync: 'sync-service', orders: 'order-service']
-    private static final Map MODULES = [api: 'api-service', sync: 'sync-service', orders: 'order', operator: 'ops']
+    private static final Map MODULES = [api: 'api-service', sync: 'sync-service', orders: 'order', operations: 'ops']
 
     @TempDir Path root
     Map catalog
@@ -56,10 +56,10 @@ class ReleasePackageJourneySpec extends Specification {
             file(model(name), 'model: [not finished')
         }
         addMember('preview', [applicationPackage: [id: IDS.api, version: VERSION, location: packagePath('api')]])
-        project = [operatorProfiles: [default: [package: [id: 'reference-ops', version: VERSION, location: packagePath('operator')]]],
+        project = [profiles: [default: [package: [id: 'reference-ops', version: VERSION, location: packagePath('operations')]]],
                    stages: [test: [environment: 'ops/test.yaml'], prod: [environment: 'ops/prod.yaml']]]
         file(PROJECT, project)
-        copy(fixtures.resolve('order').resolve(packagePath('operator')), packagePath('operator'))
+        copy(fixtures.resolve('order').resolve(packagePath('operations')), packagePath('operations'))
         ['test', 'prod'].each { copy(fixtures.resolve('order/models/prod.yaml'), "ops/${it}.yaml") }
         writeSelection()
     }
@@ -78,12 +78,12 @@ class ReleasePackageJourneySpec extends Specification {
         test.err.contains("Verified release records:${VERSION} with 3 members")
         local.members().keySet() == IDS.keySet()
         local.members().values().every { member ->
-            member.operatorContext() == 'platform' && member.operatorProfile() == 'default' &&
+            member.operationsContext() == 'platform' && member.operationsProfile() == 'default' &&
                 member.pair().application().proof() == Proof.VERIFIED_LOCAL_SELECTION &&
-                member.pair().operator().proof() == Proof.VERIFIED_LOCAL_SELECTION
+                member.pair().operations().proof() == Proof.VERIFIED_LOCAL_SELECTION
         }
         IDS.every { name, id -> sameOriginal(local.members()[name].pair().application(), name, id) }
-        sameOriginal(local.members().api.pair().operator(), 'operator', 'reference-ops')
+        sameOriginal(local.members().api.pair().operations(), 'operations', 'reference-ops')
         !Files.exists(root.resolve('locks'))
 
         when:
@@ -95,12 +95,14 @@ class ReleasePackageJourneySpec extends Specification {
 
         then:
         denied.code == 6
-        denied.err.contains('Missing required Operator lock')
+        denied.err.contains('Missing required Operations lock')
         context.code == 0
         write.code == 0
         write.out.empty
         write.err.contains('locks/prod/releases/records.lock')
         write.err.contains('locks/prod/operations/platform.lock')
+        properties(groupLock('prod')).subMap(['format', 'runtime', 'lockFormat', 'scope']) ==
+            [format: '1', runtime: '1', lockFormat: '1', scope: 'release']
         properties(groupLock('prod')).keySet().findAll { it.startsWith('members.') }.toSet() ==
             IDS.keySet().collectMany { ["members.${it}.id".toString(), "members.${it}.sha256".toString()] }.toSet()
         reviewed.members().keySet() == IDS.keySet()
@@ -108,7 +110,7 @@ class ReleasePackageJourneySpec extends Specification {
             def pair = reviewed.members()[name].pair()
             sameOriginal(pair.application(), name, id) &&
                 pair.application().lock() == Path.of('locks/prod/releases/records.lock') &&
-                pair.operator().lock() == Path.of('locks/prod/operations/platform.lock')
+                pair.operations().lock() == Path.of('locks/prod/operations/platform.lock')
         }
         !Files.exists(root.resolve('locks/prod/deployments'))
         Files.readAllBytes(operatorLock('prod')) == reviewedOperator
@@ -136,14 +138,14 @@ class ReleasePackageJourneySpec extends Specification {
         result.code == 0
         report.scope.deploymentId == 'api'
         report.scope.operationsContext == 'platform'
-        report.scope.operatorProfile == 'default'
+        report.scope.operationsProfile == 'default'
         report.scope.release == [id: 'records', selectedMember: 'api', selection: RELEASE, versionPointer: '/version',
             version: VERSION, managedMember: 'io.schelm.api.Application#version', admittedMembers: ['api', 'orders', 'sync']]
         report.scope.application.modelFile == model('api')
         report.scope.application.archiveSha256 == proof.application().product().archiveSha256()
         report.scope.application.proof == [source: 'verified-lock', lockPath: 'locks/test/releases/records.lock']
-        report.scope.operator.archiveSha256 == proof.operator().product().archiveSha256()
-        report.scope.operator.proof == [source: 'verified-lock', lockPath: 'locks/test/operations/platform.lock']
+        report.scope.operations.archiveSha256 == proof.operations().product().archiveSha256()
+        report.scope.operations.proof == [source: 'verified-lock', lockPath: 'locks/test/operations/platform.lock']
         report.intrinsicOperations.models == 'completed'
         report.declaredSelection.status == 'satisfied'
         text.code == 0
@@ -350,7 +352,7 @@ class ReleasePackageJourneySpec extends Specification {
         pins['members.batch.id'] == IDS.orders
         !pins.containsKey('members.api.id')
         !Files.exists(operatorLock())
-        replay('test').members().web.pair().operator().proof() == Proof.VERIFIED_LOCAL_SELECTION
+        replay('test').members().web.pair().operations().proof() == Proof.VERIFIED_LOCAL_SELECTION
     }
 
     def 'group writes reject corrupt old evidence before transfers (#change)'() {
@@ -378,13 +380,13 @@ class ReleasePackageJourneySpec extends Specification {
         change                   | value
         'stage'                  | 'prod'
         'scope'                  | 'application'
-        'runtime'                | '1'
+        'runtime'                | '99'
         'release.version'        | '  '
         'members.orders.id'      | null
         'members.orders.sha256'  | 'ffffffff'
     }
 
-    def 'a malformed pin in a second Operator context fails the whole preflight before an Application transfer'() {
+    def 'a malformed pin in a second Operations context fails the whole preflight before an Application transfer'() {
         given:
         catalog.operationsProjects.secondary = [project: PROJECT, profile: 'default']
         catalog.deployments.orders.operationsContext = 'secondary'

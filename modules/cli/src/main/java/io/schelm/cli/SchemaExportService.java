@@ -34,10 +34,10 @@ public final class SchemaExportService {
         var resolved = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, target::replayMember);
         var release = target.release();
         var managed = release == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.AUTHORING_SCHEMA,
-                () -> OperationsInspection.managedMember(resolved.application().product(), resolved.operator().product()));
+                () -> OperationsInspection.managedMember(resolved.application().product(), resolved.operations().product()));
         var application = resolved.application().product().descriptor();
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
-                () -> new OperationsFilePlan(deployment, resolved.operator().product().descriptor()));
+                () -> new OperationsFilePlan(deployment, resolved.operations().product().descriptor()));
         var files = new TreeMap<String, String>();
         var physical = new LinkedHashMap<Path, String>();
         var models = deployment.deployment().getModels();
@@ -51,7 +51,7 @@ public final class SchemaExportService {
         }
         associateHostDocuments(deployment, files, physical);
         boolean overlays = associateOperations(deployment, plan, files, physical);
-        if (overlays) OperationsModels.verifyOverlay(resolved.operator().product());
+        if (overlays) OperationsModels.verifyOverlay(resolved.operations().product());
         var host = hostSchemas();
         var resources = managed == null ? PackagedSchemas.extract(resolved, host, overlays)
                 : PackagedSchemas.extractManaged(resolved, host, overlays, managed,

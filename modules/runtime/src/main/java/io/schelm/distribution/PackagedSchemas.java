@@ -59,14 +59,14 @@ public final class PackagedSchemas {
     public static ArtifactSnapshot extract(PackageResolver.Admission products, Map<String, byte[]> hostSchemas,
                                            boolean includeOverlay) {
         var application = products.application();
-        return export(application == null ? null : application.product(), products.operator().product(), hostSchemas, includeOverlay).snapshot();
+        return export(application == null ? null : application.product(), products.operations().product(), hostSchemas, includeOverlay).snapshot();
     }
 
     /** Extract originals plus the selected release member's authoring view. */
     public static ArtifactSnapshot extractManaged(PackageResolver.Admission products, Map<String, byte[]> hostSchemas,
                                                   boolean includeOverlay, ManagedMember managed, String versionOrigin) {
         var product = products.application().product();
-        var export = export(product, products.operator().product(), hostSchemas, includeOverlay);
+        var export = export(product, products.operations().product(), hostSchemas, includeOverlay);
         export.addManagedInput(product, managed, versionOrigin);
         return export.snapshot();
     }
