@@ -105,8 +105,7 @@ public final class GitOpsRenderer {
     }
 
     public static void schemas(GitOpsTarget request) throws IOException {
-        var input = CheckoutRepository.select(request, Command.SCHEMAS).requireManagedAuthoring("Schema export");
-        new SchemaExportService().export(input);
+        new SchemaExportService().export(CheckoutRepository.select(request, Command.SCHEMAS));
     }
 
     public static ArtifactSnapshot render(File checkout, String environmentName) {

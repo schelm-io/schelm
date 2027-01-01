@@ -7,6 +7,8 @@ import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.distribution.schema.RootDeclaration;
 import io.schelm.distribution.schema.EnvironmentDeclaration;
 import io.schelm.distribution.schema.TypeDeclaration;
+import io.schelm.runtime.ManagedMember;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -58,6 +60,15 @@ public final class PackagedSchemas {
                                            boolean includeOverlay) {
         var application = products.application();
         return export(application == null ? null : application.product(), products.operator().product(), hostSchemas, includeOverlay).snapshot();
+    }
+
+    /** Extract originals plus the selected release member's authoring view. */
+    public static ArtifactSnapshot extractManaged(PackageResolver.Admission products, Map<String, byte[]> hostSchemas,
+                                                  boolean includeOverlay, ManagedMember managed, String versionOrigin) {
+        var product = products.application().product();
+        var export = export(product, products.operator().product(), hostSchemas, includeOverlay);
+        export.addManagedInput(product, managed, versionOrigin);
+        return export.snapshot();
     }
 
     public static ArtifactSnapshot extractOperations(PreparedProduct operator, Map<String, byte[]> hostSchemas,
@@ -211,18 +222,81 @@ public final class PackagedSchemas {
         String fragment = URI.create(reference).getFragment();
         if (!reference.startsWith("#") || !("/$defs/" + builder).equals(fragment))
             throw problem(original.owner(), file, "Original generated schema does not select the admitted Application Builder", null);
-        JsonNode object = document.at(fragment);
+        managedObject(original, name, declaration);
+    }
+
+    public static String authoredInputName(String applicationType) { return applicationType + ".authored-input.schema.json"; }
+
+    private void addManagedInput(PreparedProduct application, ManagedMember managed, String versionOrigin) {
+        var root = application.descriptor().schema().getRoots().getApplication();
+        String rootName = root.getType() + ".schema.json";
+        String service = managed.serviceSchemaResource();
+        var owner = owner(application, root);
+        if (service == null)
+            throw problem(owner, rootName, "Managed Application authoring requires a declared keyless body schema", null);
+        if (!rootName.equals(managed.schemaResource())
+                || !(rootName.equals(service) || (root.getType() + ".builder-body.schema.json").equals(service))
+                || !root.getSchemas().contains(service) || !managed.rootNames().contains(managed.schemaProperty()))
+            throw problem(owner, rootName, "Managed authoring contract disagrees with the declared Application schema", null);
+
+        var source = resource(application, root, service);
+        String name = managed.schemaProperty();
+        var object = managedObject(source, name, ManagedMember.DECLARATION).deepCopy();
+        var properties = (ObjectNode) object.get("properties");
+        properties.remove(name);
+        for (String reserved : managed.rootNames()) {
+            if (properties.has(reserved))
+                throw problem(owner, service, "Application schema exposes another property for reserved root name " + reserved, null);
+        }
+        var required = (ArrayNode) object.get("required");
+        for (int i = 0; i < required.size(); i++) {
+            if (name.equals(required.get(i).textValue())) {
+                required.remove(i);
+                break;
+            }
+        }
+        var view = (ObjectNode) source.json().deepCopy();
+        var definitions = (ObjectNode) view.get("$defs");
+        String definition = "ScHelmManagedApplicationInput";
+        if (definitions.has(definition))
+            throw problem(owner, service, "Managed authoring definition conflicts with an original definition", null);
+        definitions.set(definition, object);
+        view.put("$ref", "#/$defs/" + definition);
+        String description = view.path("description").asText("");
+        view.put("description", (description.isEmpty() ? "" : description + "\n\n")
+                + versionOrigin + " supplies the Application root version. Edit the release selection file to change it. "
+                + "Independent nested versions are authored here.");
+        String file = authoredInputName(root.getType());
+        add(owner, file, view.toPrettyString().getBytes(StandardCharsets.UTF_8));
+        var derived = resource(application, root, file);
+        references(derived, derived.json());
+    }
+
+    private static ObjectNode managedObject(Resource original, String name, String declaration) {
+        var document = original.json();
+        String fragment = URI.create(document.path("$ref").asText()).getFragment();
+        JsonNode object = fragment == null ? JSON.missingNode() : document.at(fragment);
         JsonNode property = object.path("properties").path(name);
-        boolean required = false;
-        for (JsonNode member : object.path("required")) required |= name.equals(member.asText());
         if (!keywordsWithin(document, Set.of("$schema", "$defs", "$ref", "description", "x-klum-unsupported"))
                 || !"https://json-schema.org/draft/2020-12/schema".equals(document.path("$schema").asText())
+                || !document.path("$defs").isObject() || !object.isObject()
                 || !keywordsWithin(object, Set.of("type", "properties", "required", "additionalProperties"))
                 || !"object".equals(object.path("type").asText())
                 || !object.path("additionalProperties").isBoolean() || object.path("additionalProperties").booleanValue()
-                || !object.path("required").isArray() || !required || !"string".equals(property.path("type").asText())
+                || !object.path("properties").isObject() || !object.path("required").isArray()
+                || !"string".equals(property.path("type").asText())
                 || !declaration.equals(property.path("x-klum-constraint-source").asText()))
-            throw problem(original.owner(), file, "Original generated schema does not expose the admitted managed property " + name, null);
+            throw problem(original.owner(), original.name(),
+                    "Original generated schema does not expose the admitted managed property " + name
+                    + " in a supported closed Application root shape", null);
+        var names = new HashSet<String>();
+        for (JsonNode member : object.get("required")) {
+            if (!member.isTextual() || !object.get("properties").has(member.textValue()) || !names.add(member.textValue()))
+                throw problem(original.owner(), original.name(), "Invalid required properties in the managed Application root", null);
+        }
+        if (!names.contains(name))
+            throw problem(original.owner(), original.name(), "Original generated schema does not require the admitted managed property " + name, null);
+        return (ObjectNode) object;
     }
 
     /** The projected property shapes are also used to admit runtime overlay commands. */

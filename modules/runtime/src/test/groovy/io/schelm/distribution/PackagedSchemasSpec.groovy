@@ -2,6 +2,8 @@
 package io.schelm.distribution
 
 import groovy.json.JsonOutput
+import com.fasterxml.jackson.databind.ObjectMapper
+import io.schelm.runtime.ManagedMember
 import spock.lang.Specification
 import spock.lang.TempDir
 import java.nio.file.Files
@@ -67,6 +69,59 @@ class PackagedSchemasSpec extends Specification {
         exported.containsAll([ops, body, 'io.schelm.api.FactAssignments.builder-body.schema.json'])
         !(root in exported)
         !(override in exported)
+    }
+
+    def 'a managed keyed service copies only the keyless root and retains the original recursive definitions'() {
+        given:
+        String keyless = 'example.App.builder-body.schema.json'
+        String version = 'release-version'
+        Map recursive = ['$ref': '#/$defs/Keyed']
+        Map properties = [(version): [type: 'string', 'x-klum-constraint-source': ManagedMember.DECLARATION],
+                          domain: ['$ref': '#/$defs/Domain'], child: recursive]
+        Map keylessDefinition = [type: 'object', additionalProperties: false, properties: properties, required: [version, 'domain']]
+        Map keyed = keylessDefinition + [properties: properties + [id: [type: 'string']], required: [version, 'domain', 'id']]
+        Map domain = [type: 'object', properties: [version: [type: 'string']], required: ['version']]
+        Map document = ['$schema': 'https://json-schema.org/draft/2020-12/schema',
+                        '$defs': [Keyed: keyed, Body: keylessDefinition, Domain: domain], '$ref': '#/$defs/Keyed']
+        byte[] packaged = JsonOutput.toJson(document).bytes
+        byte[] bodyBytes = JsonOutput.toJson(document + ['$ref': '#/$defs/Body']).bytes
+        def admitted = products([(root): packaged, (keyless): bodyBytes], [:], ['roots.application.schemas': [root, keyless]])
+        def contract = new ManagedMember(['version', version] as Set, root, version, keyless)
+
+        when:
+        def exported = PackagedSchemas.extractManaged(admitted, [:], false, contract, 'records@1.0 at releases/records.yaml#/version')
+            .artifacts().collectEntries { [(it.path()): it.content()] }
+        def json = new ObjectMapper()
+        def view = json.readTree(exported['example.App.authored-input.schema.json'])
+        def authored = view.at(URI.create(view.get('$ref').textValue()).fragment)
+        def originalDefinitions = json.readTree(packaged).get('$defs')
+
+        then:
+        exported[root].bytes == packaged
+        exported[keyless].bytes == bodyBytes
+        authored.get('properties') == json.readTree(JsonOutput.toJson([domain: ['$ref': '#/$defs/Domain'], child: recursive]))
+        authored.get('required') == json.readTree('["domain"]')
+        authored.get('additionalProperties').booleanValue() == false
+        originalDefinitions.properties().every { view.get('$defs').get(it.key) == it.value }
+    }
+
+    def 'a missing or mismatched managed service resource has no fallback to the original root'() {
+        given:
+        def admitted = products()
+        def contract = new ManagedMember(['version'] as Set, root, 'version', service)
+
+        when:
+        PackagedSchemas.extractManaged(admitted, [:], false, contract, 'records@1.0 at releases/records.yaml#/version')
+
+        then:
+        def failure = thrown(PackagedSchemas.SchemaProblem)
+        failure.resource() == root
+        failure.problem().contains(diagnostic)
+
+        where:
+        service              | diagnostic
+        null                 | 'requires a declared keyless body schema'
+        'example.Other.json' | 'disagrees with the declared Application schema'
     }
 
     def 'the Application declares its complete authoring root'() {

@@ -7,6 +7,7 @@ import io.schelm.artifact.ArtifactPublisher;
 import io.schelm.artifact.ArtifactSnapshot;
 import io.schelm.distribution.PackagedSchemas;
 import io.schelm.distribution.PreparedProduct;
+import io.schelm.runtime.OperationsInspection;
 import io.schelm.runtime.OperationsModels;
 import io.schelm.runtime.OperationsSourceFailure;
 import org.slf4j.LoggerFactory;
@@ -23,20 +24,26 @@ import java.util.TreeMap;
 
 /** Exports original authoring resources and local associations from the selected deployment plan. */
 public final class SchemaExportService {
-    void export(CheckoutSelection deployment) throws IOException {
+    void export(CheckoutRepository.Target target) throws IOException {
+        var deployment = target.selected();
         Path output = deployment.schemaDirectory();
         GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
             deployment.protectPublication(output, deployment.protectedPaths(output, CheckoutSelection.Publication.SCHEMAS));
             return null;
         });
-        var resolved = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, deployment::cached);
+        var resolved = GitOpsRenderer.stage(OperationFailure.Stage.LOCK, target::replayMember);
+        var release = target.release();
+        var managed = release == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.AUTHORING_SCHEMA,
+                () -> OperationsInspection.managedMember(resolved.application().product(), resolved.operator().product()));
         var application = resolved.application().product().descriptor();
         var plan = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> new OperationsFilePlan(deployment, resolved.operator().product().descriptor()));
         var files = new TreeMap<String, String>();
         var physical = new LinkedHashMap<Path, String>();
         var models = deployment.deployment().getModels();
-        associate(deployment, files, physical, models.getApplication(), application.applicationType() + ".schema.json");
+        String serviceSchema = managed == null ? application.applicationType() + ".schema.json"
+                : PackagedSchemas.authoredInputName(application.applicationType());
+        associate(deployment, files, physical, models.getApplication(), serviceSchema);
         for (var entry : models.getInputs().entrySet()) {
             var declaration = application.inputs().get(entry.getKey());
             if (declaration == null) throw new IllegalArgumentException("Unknown models.inputs entry: " + entry.getKey());
@@ -45,11 +52,18 @@ public final class SchemaExportService {
         associateHostDocuments(deployment, files, physical);
         boolean overlays = associateOperations(deployment, plan, files, physical);
         if (overlays) OperationsModels.verifyOverlay(resolved.operator().product());
-        publish(output, PackagedSchemas.extract(resolved, hostSchemas(), overlays), files, false);
+        var host = hostSchemas();
+        var resources = managed == null ? PackagedSchemas.extract(resolved, host, overlays)
+                : PackagedSchemas.extractManaged(resolved, host, overlays, managed,
+                        release.registration().id() + "@" + release.version() + " at "
+                        + relative(deployment, release.registration().selection()) + "#/version");
+        publish(output, resources, files, false);
         if (!deployment.defaults().isEmpty()) {
-            LoggerFactory.getLogger(SchemaExportService.class).warn(
-                    "Scoped Application editor support is limited. The service uses the original complete Model schema. "
-                    + "Template schemas and a partial service view are unavailable. "
+            String service = managed == null
+                    ? "The service uses the original complete Model schema. Template schemas and a partial service view are unavailable. "
+                    : "The service schema accounts for the release-owned root version. ";
+            LoggerFactory.getLogger(SchemaExportService.class).warn("Scoped Application editor support is limited. "
+                    + service + "Defaults sources need Template-specific schemas and have no schema association. "
                     + "Defaults can supply fields that the editor marks as missing.");
         }
     }
@@ -139,7 +153,7 @@ public final class SchemaExportService {
         }
     }
 
-    private static boolean samePhysicalFile(Path first, Path second) throws IOException {
+    static boolean samePhysicalFile(Path first, Path second) throws IOException {
         return first.equals(second) || Files.exists(first) && Files.exists(second) && Files.isSameFile(first, second);
     }
 

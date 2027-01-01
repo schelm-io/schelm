@@ -2,7 +2,10 @@
 package io.schelm.cli
 
 import com.sun.net.httpserver.HttpServer
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import groovy.json.JsonSlurperClassic
+import groovy.yaml.YamlSlurper
 import io.schelm.distribution.PackageResolver.Proof
 import io.schelm.targets.yaml.ManifestYaml
 import spock.lang.Issue
@@ -12,12 +15,15 @@ import spock.lang.Tag
 import spock.lang.TempDir
 
 import java.nio.file.Files
+import java.nio.file.FileSystems
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.jar.JarFile
 import java.util.zip.ZipFile
 
 import static java.nio.file.StandardOpenOption.APPEND
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /** Reuse the independently published original Application and Operator JARs in a cold checkout. */
 class ReleasePackageJourneySpec extends Specification {
@@ -161,6 +167,140 @@ class ReleasePackageJourneySpec extends Specification {
         Files.readAllBytes(operatorLock()) == reviewedOperator
         Files.readString(schemas) == 'previous schemas'
         Files.readString(output) == 'previous output'
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#authoring-one-release-member')
+    @Issue('https://github.com/schelm-io/schelm/issues/148')
+    def 'Records exports a release-owned authoring schema for API and the original schema for Preview'() {
+        given:
+        file(model('api'), [config: [MESSAGE: 'records-api']])
+        file(model('preview'), [version: VERSION, config: [MESSAGE: 'records-preview']])
+        catalog.deployments.api.scope = 'records-inputs'
+        catalog.scopes = ['records-inputs': [defaults: 'defaults/api.yaml']]
+        file('defaults/api.yaml', [:])
+        writeSelection()
+        assert executable('resolve', '--release', 'records', '-e', 'test').code == 0
+        assert executable('resolve', '--deployment', 'preview', '-e', 'test').code == 0
+        def proof = replay('test').members().api.pair().application()
+
+        when:
+        def api = executable('schemas', '--deployment', 'api', '-e', 'test')
+        def preview = executable('schemas', '--deployment', 'preview', '-e', 'test')
+        def application = proof.product().descriptor().schema().roots.application
+        String originalName = application.type + '.schema.json'
+        String viewName = application.type + '.authored-input.schema.json'
+        Path apiSchemas = root.resolve('schemas/test/deployments/api')
+        Path previewSchemas = root.resolve('schemas/test/deployments/preview')
+        Map apiFiles = new YamlSlurper().parse(apiSchemas.resolve('associations.yaml').toFile()).files
+        Map previewFiles = new YamlSlurper().parse(previewSchemas.resolve('associations.yaml').toFile()).files
+        def json = new JsonSlurperClassic()
+        Map view = json.parse(apiSchemas.resolve(viewName).toFile())
+        Map original = json.parse(previewSchemas.resolve(originalName).toFile())
+        Map viewRoot = view['$defs'][view['$ref'].split('/').last()]
+        Map originalRoot = original['$defs'][URI.create(original['$ref']).fragment.split('/').last()]
+        Map otherProperties = originalRoot['properties'].findAll { it.key != 'version' }
+        List required = originalRoot['required']
+
+        then:
+        api.code == 0 && preview.code == 0
+        api.err.contains('Defaults sources need Template-specific schemas and have no schema association')
+        apiFiles[model('api')] == viewName
+        !apiFiles.containsKey('defaults/api.yaml')
+        !apiFiles.containsKey(model('sync'))
+        previewFiles[model('preview')] == originalName
+        !Files.exists(previewSchemas.resolve(viewName))
+        view['description'].contains("records@${VERSION} at ${RELEASE}#/version")
+        viewRoot['additionalProperties'] == false
+        viewRoot['properties'] == otherProperties
+        viewRoot['required'] == required - 'version'
+        view['$defs'].subMap(original['$defs'].keySet()) == original['$defs']
+        required.contains('version')
+        application.schemas.every { name ->
+            byte[] packaged = proof.product().directory().resolve(application.jar).toFile().with {
+                new JarFile(it).withCloseable { jar -> jar.getInputStream(jar.getJarEntry("META-INF/schelm/json-schema/${name}")).bytes }
+            }
+            Files.readAllBytes(apiSchemas.resolve(name)) == packaged &&
+                Files.readAllBytes(previewSchemas.resolve(name)) == packaged
+        }
+    }
+
+    def 'a #alias alias to a #neighbor source preserves the selected managed export'() {
+        given:
+        assert cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        assert cli('schemas', '--deployment', 'api', '-e', 'test').code == 0
+        Path exported = root.resolve('schemas/test/deployments/api/associations.yaml')
+        byte[] previous = Files.readAllBytes(exported)
+        byte[] reviewed = Files.readAllBytes(groupLock())
+        Path output = file('published/records/test/retained', 'previous output')
+        Path selected = root.resolve(model('api'))
+        String other = model(neighbor)
+        if (alias == 'lexical') {
+            Path descriptor = root.resolve(descriptor(neighbor))
+            Files.writeString(descriptor, Files.readString(descriptor).replace(other, 'workloads/api/./application.yaml'))
+            other = 'workloads/api/./application.yaml'
+        } else {
+            Path path = root.resolve(other)
+            Files.deleteIfExists(path)
+            if (alias == 'symlink') Files.createSymbolicLink(path, path.parent.relativize(selected))
+            else Files.createLink(path, selected)
+        }
+
+        when:
+        def failed = cli('schemas', '--deployment', 'api', '-e', 'test')
+
+        then:
+        failed.code == 3
+        failed.out.empty
+        failed.err.contains('Conflicting authoring schemas')
+        failed.err.contains("${neighbor} (${role})")
+        failed.err.contains('api (managed Application in release records)')
+        failed.err.contains(model('api')) && failed.err.contains(other)
+        Files.readAllBytes(exported) == previous
+        Files.readAllBytes(groupLock()) == reviewed
+        Files.readString(output) == 'previous output'
+
+        where:
+        alias      | neighbor  | role
+        'lexical'  | 'preview' | 'independent Application'
+        'symlink'  | 'sync'    | 'managed Application in release records'
+        'hardlink' | 'preview' | 'independent Application'
+        'hardlink' | 'sync'    | 'managed Application in release records'
+    }
+
+    def 'an unsupported generated root shape diagnoses the exact schema and preserves the export and reviewed pin'() {
+        given:
+        Path archive = root.resolve(packagePath('api'))
+        Path definingJar = root.resolve('modified-app.jar')
+        String schemaName
+        FileSystems.newFileSystem(archive).withCloseable { contents ->
+            Map descriptor = new YamlSlurper().parseText(Files.readString(contents.getPath('package.yaml')))
+            def application = descriptor.roots.application
+            schemaName = application.type + '.schema.json'
+            Files.copy(contents.getPath(application.jar), definingJar)
+            FileSystems.newFileSystem(definingJar).withCloseable { jar ->
+                Path schema = jar.getPath('META-INF/schelm/json-schema', schemaName)
+                Map document = new JsonSlurper().parseText(Files.readString(schema))
+                document.allOf = [[required: ['version']]]
+                Files.writeString(schema, JsonOutput.toJson(document))
+            }
+            Files.copy(definingJar, contents.getPath(application.jar), REPLACE_EXISTING)
+        }
+        assert cli('resolve', '--release', 'records', '-e', 'test', '--write-lock').code == 0
+        byte[] reviewed = Files.readAllBytes(groupLock())
+        Path previous = file('schemas/test/deployments/api/associations.yaml', 'previous associations')
+
+        when:
+        def result = cli('schemas', '--deployment', 'api', '-e', 'test')
+
+        then:
+        result.code == 6
+        result.out.empty
+        result.err.contains('[AUTHORING_SCHEMA]')
+        result.err.contains('supported closed Application root shape')
+        result.err.contains(IDS.api) && result.err.contains(schemaName)
+        Files.readString(previous) == 'previous associations'
+        Files.readAllBytes(groupLock()) == reviewed
     }
 
     def 'optional replay enforces a pin and a group write may rename, add and remove members without repinning an identity'() {

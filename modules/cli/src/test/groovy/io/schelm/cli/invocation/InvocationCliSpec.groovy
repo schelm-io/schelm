@@ -83,7 +83,7 @@ class InvocationCliSpec extends Specification {
         ['ops', '--version']                        | 'schelm '
         ['ops', 'inspect', '--help']               | '--format'
         ['ops', 'inspect', '--version']            | 'schelm '
-        ['schemas', '--help']                      | 'checkout schemas directory'
+        ['schemas', '--help']                      | 'Run resolve --release first'
         ['schemas', '--version']                   | 'schelm '
         ['render', '--version']                    | 'schelm '
         ['-h']                                    | 'resolve'

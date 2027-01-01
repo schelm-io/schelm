@@ -112,8 +112,10 @@ analysis and the coverage boundary in hosted CI.
   the Python environment described above.
 - CLI distribution: `./gradlew :schelm-cli:shadowDistTar` builds the versioned
   archive. The complete qualification path exercises its extracted launcher
-  against the independently built Order and Operator Packages. The log
-  records the host, Java build, archive and contained JAR digests.
+  against the independently built Order, API, Sync and Operator Packages.
+  The log records the host, Java build, archive and contained JAR digests.
+  It validates the exported release-member and independent authoring schemas
+  with a Draft 2020-12 validator.
 
 Use the complete path for changes to published contracts, Package verification,
 runtime assembly or a new engine/manifests pairing. It exercises original Script
@@ -138,7 +140,7 @@ export ORG_GRADLE_PROJECT_schelmManifestsVersion="$("$manifests/gradlew" -p "$ma
 "$manifests/gradlew" -p "$manifests" "-Dmaven.repo.local=$repository" \
   "-PschelmQualificationEngineVersion=$ORG_GRADLE_PROJECT_schelmEngineVersion" \
     publishToMavenLocal
-for producer in libraries/reference-supplier examples/reference-operator examples/order; do
+for producer in libraries/reference-supplier examples/reference-operator examples/order examples/standard-applications; do
     "$producer/gradlew" -p "$producer" "-Dmaven.repo.local=$repository" publishToMavenLocal
 done
 ```

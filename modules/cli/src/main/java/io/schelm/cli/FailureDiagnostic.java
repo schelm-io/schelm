@@ -57,8 +57,7 @@ public final class FailureDiagnostic {
                 summary = verification.getMessage();
             summary += " [" + operation.stage().name() + "]";
         } else if (failure instanceof io.schelm.distribution.PackagedSchemas.SchemaProblem schema) {
-            summary = identifier(schema.problem(), 512) + "; owner=" + identifier(schema.owner(), 320) + "; resource=" + identifier(schema.resource());
-            if (schema.conflictingOwner() != null) summary += "; conflicting owner=" + identifier(schema.conflictingOwner(), 320);
+            summary = schemaAdvice(schema);
         } else if (failure instanceof ModelRenderFailure model) {
             summary = "Cannot complete " + model.stage().name() + "; check the selected Package and Model source role";
         } else if (failure instanceof java.util.concurrent.CancellationException || failure instanceof InterruptedException) {
@@ -77,6 +76,8 @@ public final class FailureDiagnostic {
         boolean hostConfiguration = false;
         for (int depth = 0; current != null && depth < 12 && visited.add(current); depth++, current = current.getCause()) {
             if (current instanceof DescriptorProblem) hostConfiguration = true;
+            if (current != failure && current instanceof io.schelm.distribution.PackagedSchemas.SchemaProblem schema)
+                err.println("schelm: " + schemaAdvice(schema));
             if (current instanceof CheckoutProblem problem)
                 err.println("schelm: " + identifier(problem.getMessage(), 512));
             if (current instanceof WorkbenchProblem problem)
@@ -176,6 +177,13 @@ public final class FailureDiagnostic {
         if (stacktrace) CredentialTechnicalDiagnostic.print(original, err);
         return status;
     }
+    private static String schemaAdvice(io.schelm.distribution.PackagedSchemas.SchemaProblem schema) {
+        String advice = identifier(schema.problem(), 512) + "; owner=" + identifier(schema.owner(), 320)
+                + "; resource=" + identifier(schema.resource());
+        if (schema.conflictingOwner() != null) advice += "; conflicting owner=" + identifier(schema.conflictingOwner(), 320);
+        return advice;
+    }
+
     private static String provisionFields(PreparedProvisionFailure.Declaration declaration) {
         return "key=" + identifier(declaration.key()) + "; contract=" + identifier(declaration.contract())
                 + "; relationship=" + identifier(declaration.relationship());

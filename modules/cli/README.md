@@ -256,7 +256,7 @@ Application Package selection in the release file and omit per-member
 | --- | --- |
 | `schelm resolve --release records -e test` | Verifies the complete release at Test, including each member's selected Operator partner. |
 | `schelm resolve` or `schelm resolve releases/records.yaml` | Asks for `resolve --release records`. |
-| `schelm schemas workloads/api/deployment.yaml` | Verifies the complete release from local evidence. Export requires managed Application authoring from [#148](https://github.com/schelm-io/schelm/issues/148). |
+| `schelm schemas workloads/api/deployment.yaml` | Verifies the complete release from local evidence and exports the selected API authoring view. |
 | `schelm ops inspect --deployment records-sync` | Verifies the complete release, completes Sync with the release version, and reports the selected pair. |
 | `schelm ops validate` | Uses the default API deployment's Operations plan with the Operator only. |
 | `schelm ops schemas --operations platform` | Selects the Platform context alone. |
@@ -345,6 +345,83 @@ to API's YAML yields status `5` and a diagnostic at
 
 See “Records inspects the selected member with the release-owned version and
 rejects even the same authored value” in
+[ReleasePackageJourneySpec](src/test/groovy/io/schelm/cli/ReleasePackageJourneySpec.groovy).
+
+### Authoring one release member
+
+The executable fixture uses the short deployment keys `api`, `sync` and
+`preview`. Run group resolve first, then select one deployment for export.
+Use `schelm schemas --help` for the member selection options.
+
+```sh
+schelm resolve --release records -e test
+schelm schemas --deployment api -e test
+schelm resolve --deployment preview -e test
+schelm schemas --deployment preview -e test
+```
+
+In the executable Records fixture, `releases/records.yaml#/version` supplies
+`0.1.0-SNAPSHOT` to API and Sync. Preview makes its own Application Package
+selection and authors its own `version`, even when it uses the same API Package.
+
+```yaml
+# workloads/api/application.yaml
+config: {MESSAGE: records-api}
+```
+
+```yaml
+# workloads/preview/application.yaml
+version: '0.1.0-SNAPSHOT'
+config: {MESSAGE: records-preview}
+```
+
+Each export includes the original Package resources and an `associations.yaml`
+file with entries like these.
+
+```yaml
+# schemas/test/deployments/api/associations.yaml
+files:
+  workloads/api/application.yaml: io.schelm.supplier.NeutralApplication.authored-input.schema.json
+```
+
+```yaml
+# schemas/test/deployments/preview/associations.yaml
+files:
+  workloads/preview/application.yaml: io.schelm.supplier.NeutralApplication.schema.json
+```
+
+The API authoring schema rejects an explicit root `version`, including the
+same value or `null`. Nested fields retain their original schemas. Edit the
+release selection to change the managed version. Inspection reports the
+selection pointer and both selected Package proofs as shown in
+[Inspecting one release member](#inspecting-one-release-member).
+
+Map the YAML file to the exported resource shown in its association file.
+Use a stage-specific export when mapping another stage. If two deployments
+assign incompatible roles to the same physical Model file, schema export
+reports both paths and preserves the previous export.
+
+The example also registers a scope and an empty shared recipe.
+
+```yaml
+# schelm-repo.yaml (relevant entries)
+scopes:
+  records-inputs: {defaults: defaults/api.yaml}
+deployments:
+  api: {descriptor: workloads/api/deployment.yaml, operationsContext: platform, scope: records-inputs}
+```
+
+```yaml
+# defaults/api.yaml
+{}
+```
+
+The recipe needs a Template schema and gets no service schema association.
+The managed service view still shows requirements that a recipe may supply
+during completion.
+
+See “Records exports a release-owned authoring schema for API and the original
+schema for Preview” in
 [ReleasePackageJourneySpec](src/test/groovy/io/schelm/cli/ReleasePackageJourneySpec.groovy).
 
 ### Grouping deployments with scopes
@@ -460,10 +537,12 @@ this reader with qualified KlumAST metadata from
 
 #### Editor support for scoped defaults
 
-`schelm schemas` preserves the original complete Model schema for the service
-YAML. For a deployment with selected defaults it reports that Template schemas
-and a partial service view are unavailable. A required field supplied at
-runtime by a defaults recipe may still appear as missing in the editor.
+`schelm schemas` associates independent service YAML with the original complete
+Model schema. For a release member it associates the service YAML with the
+[managed authoring view](#authoring-one-release-member). A selected defaults
+source needs Template-specific schema metadata and gets no association. A
+required field supplied by a defaults recipe may still appear as missing in
+the editor.
 See “warn about scoped editor limits while preserving original schema export”
 in the [executable schema export example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy).
 
@@ -471,9 +550,7 @@ The runtime-first delivery has two editor follow-ups. [Engine #178](https://gith
 tracks Template-specific schemas and file associations pending the qualified
 [KlumAST #1238 capability](https://github.com/klum-dsl/klum-ast/issues/1238)
 on the 4.4 line. [Engine #179](https://github.com/schelm-io/schelm/issues/179)
-tracks the contextual service Model view for host and defaults inputs, with a
-shared design coordinated with [Engine #148](https://github.com/schelm-io/schelm/issues/148).
-The managed-version authoring view and runtime parity remain part of #148.
+tracks the contextual service Model view for host and defaults inputs.
 
 ### Package pins and stage policy
 

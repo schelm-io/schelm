@@ -111,10 +111,10 @@ abstract class TargetOperation extends CheckoutOperation {
     String target
 }
 
-/** Resolve and verify Package products for a checkout. Optional credential references apply to admitted retrieval. */
+/** Resolve and verify Package products for a checkout. Use --release to verify a complete release. */
 @DSL
 class ResolveInvocation extends TargetOperation {
-    /** Write the selected deployment's Application pin or the selected Operations context's Operator pin. */
+    /** Write the selected release or deployment's Application pin, or the selected Operations context's Operator pin. */
     @CliSyntax(options = ['--write-lock'])
     boolean writeLock = false
 
@@ -135,7 +135,7 @@ class ResolveInvocation extends TargetOperation {
     String passwordFile
 }
 
-/** Export packaged authoring schemas to the checkout schemas directory. Uses local verified Packages after resolve. */
+/** Export authoring schemas. Run resolve --release first for a release member, then choose that member with --deployment. */
 @DSL
 class SchemasInvocation extends TargetOperation {}
 
