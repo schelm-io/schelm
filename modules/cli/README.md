@@ -17,13 +17,17 @@ When it is omitted, the repository selection rules apply. The concrete
 command declares its optional output override.
 
 ```groovy
-/** Render the selected Environment from verified local Packages. */
+/** Render from verified local Packages. Select --release for checked directory publication. */
 @DSL
 @CliPolicy(shortAliases = CliSetting.ENABLED)
 class RenderInvocation extends TargetOperation {
-    /** Output directory overriding render.output. Use '-' to force stdout. With neither setting, emit one YAML artifact on stdout. */
-    @Validate({ it == null || !it.isBlank() })
+    /** Release output is fixed at published/releases/RELEASE/STAGE. For a deployment, override render.output or use '-' for stdout. */
     String output
+
+    @Validate
+    void independentOutput() {
+        assert release != null || output == null || !output.isBlank(): 'An explicit output path must not be blank'
+    }
 }
 ```
 
@@ -150,12 +154,13 @@ uses `deployments: {}`.
 | --- | --- |
 | `[TARGET]` | Select a registered descriptor, Operations project or containing directory. The checkout root supplies context and uses the default selection rules. |
 | `--deployment NAME` or `--operations NAME` | Select by catalog key. Use `--checkout DIR` to supply a root from outside the checkout. |
-| `--release NAME` | Select a registered local release for `resolve`. |
+| `--release NAME` | Select a registered local release for `resolve` or `render`. |
 | No target | Use `defaultDeployment` or the sole deployment. Multiple deployments need a selection. With zero deployments, `resolve` and intrinsic `ops` commands can select the sole Operations context. |
 | `-e STAGE` | Select a stage listed in the repository and supported by the Operations project. Confirm `activeStage` if set. If both are absent, use the sole eligible stage. |
 
-`render` and top-level `schemas` require a deployment. All checkout commands
-use the same discovery rules. A positional target or the current directory
+`render` accepts a deployment or an explicit release. Top-level `schemas`
+requires a deployment. All checkout commands use the same discovery rules.
+A positional target or the current directory
 anchors discovery at the nearest Git worktree root. A source export uses the
 nearest directory containing `schelm-repo.yaml`. Use an explicit `.` from a
 registered child directory to select that directory. A positional path and
@@ -193,6 +198,8 @@ declare its own Application Package selection.
 | Command | Selection |
 | --- | --- |
 | `schelm resolve --release records -e test` | Admits the complete release with each member's selected Operator partner. |
+| `schelm render --release records -e test` | Replays admission, renders and checks the members, and publishes one complete release directory. |
+| `schelm render` with a release member selected | Asks for `render --release records`. This applies to deployment names, positional paths, defaults and sole deployments. |
 | `schelm resolve` with a member as the default or sole deployment | Asks for explicit release resolve. |
 | `schelm resolve releases/records.yaml` | Asks for `resolve --release records`. |
 | `schelm schemas --deployment records-api -e test` | Replays the complete release and exports the selected member's authoring view. A registered descriptor path can select the same member. |
@@ -201,7 +208,9 @@ declare its own Application Package selection.
 | `schelm resolve --deployment records-preview -e test` | Admits the independent deployment and its Operator partner. |
 
 The selected stage must be supported by all member Operations contexts.
-Group rendering is tracked in [#149](https://github.com/schelm-io/schelm/issues/149).
+Use the configured `activeStage` or the sole eligible stage when omitting
+`-e`. Use `--release` explicitly when starting from a release selection
+file or its directory.
 
 ### Resolving and pinning a release
 
@@ -461,6 +470,8 @@ checks the selected assignments before rendering.
 
 ### Render output
 
+For an independent deployment, the following output choices apply.
+
 An explicit `--output DIRECTORY` overrides `render.output` and publishes the
 completed artifact set at that exact directory. Relative arguments resolve from
 the process working directory, and the destination's parent must exist.
@@ -498,6 +509,57 @@ checks both commands.
 
 Use `schelm render ./worker -e test --output ./rendered` to publish the same
 artifacts directly to `./rendered`.
+
+### Publish a release
+
+Set the common namespace fallback in both Records member descriptors
+(`workloads/api/deployment.yaml` and `workloads/store/deployment.yaml`).
+
+```yaml
+render:
+  defaultNamespace: records
+```
+
+After resolving Records for Test, run these commands from the checkout root.
+Both select the same directory.
+
+```sh
+schelm render --release records -e test
+schelm -q render --release records -e test --output published/releases/records/test
+```
+
+The checked snapshot contains `records-api/application.yaml` and
+`records-store/application.yaml` under `published/releases/records/test`.
+Each finished member artifact keeps its content and member-relative path
+under its registered deployment key. The CLI writes zero bytes to stdout.
+At INFO it reports the release, stage, published artifact count and
+destination on stderr. Quiet suppresses those status messages and keeps
+failure diagnostics. The [finished executable test](src/test/groovy/io/schelm/cli/ReleaseRenderJourneySpec.groovy)
+“publish both Records bundles to the fixed directory with empty stdout”
+checks both commands.
+
+Release output is directory-only. The checkout reserves `published/releases`
+when it registers release groups. An explicit `-o` or `--output` uses the caller's
+working directory and must select the same managed destination. Blank output,
+`-`, a different directory or an unsafe alias exits 3. ScHelm protects the
+selected stage directory and the publisher's staging and backup siblings from
+overlaps with checkout inputs and neighboring publications.
+
+ScHelm checks resource identities across members. Kubernetes resources that
+use a namespace default must share one effective default across the release.
+Explicit resource namespaces take precedence. The external deployer supplies
+the agreed default for unqualified resources and owns apply, rollout and
+rollback. The published manifests retain their original namespace fields.
+
+Admission precedes publisher initialization. When the destination parent is
+missing, ScHelm creates it after the members and aggregate pass their checks.
+Model, render and check failures leave previous output intact. A check finding
+exits 10 and identifies the relevant member artifacts and documents. Ordinary
+publication I/O exits 11. Retirement or promotion failure exits 20 and can
+leave staging and backup for inspection. Cleanup failure exits 21 after
+the new directory is complete. See the [exit-status catalog](../../docs/reference/exit-status.md)
+and [directory publication contract](../runtime/PUBLICATION.md) for the retained
+states and visibility limits.
 
 ### Diagnostics
 

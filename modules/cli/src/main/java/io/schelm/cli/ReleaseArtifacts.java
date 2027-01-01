@@ -75,6 +75,8 @@ final class ReleaseArtifacts {
         return new Checked(snapshot, sources);
     }
 
+    List<Source> sources() { return List.copyOf(sources); }
+
     private List<ArtifactChecks.Finding> rootConflicts(ArtifactSnapshot snapshot) {
         var findings = new ArrayList<ArtifactChecks.Finding>();
         for (List<String> keys : portableRoots.values()) {

@@ -399,16 +399,18 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     }
 
     /** Inputs and publication footprints from the explicit catalog, including other stages and scopes. */
-    enum Publication { RENDER, RENDER_BASE, SCHEMAS, OPERATIONS_SCHEMAS, TEMPLATE, LOCK, RELEASE_LOCK }
+    enum Publication { RENDER, RENDER_BASE, RELEASE_RENDER, SCHEMAS, OPERATIONS_SCHEMAS, TEMPLATE, LOCK, RELEASE_LOCK }
 
     List<Path> protectedPaths(Path destination, Publication publication) throws IOException {
         boolean releaseWrite = publication == Publication.RELEASE_LOCK;
+        boolean releaseRender = publication == Publication.RELEASE_RENDER;
         boolean lockWrite = publication == Publication.LOCK || releaseWrite;
         Path template = publication == Publication.TEMPLATE ? destination : null;
         var paths = new ArrayList<>(List.of(repository.source, checkout().resolve(".git"), checkout().resolve(".schelm"),
                 checkout().resolve(".idea"), checkout().resolve(".vscode")));
         paths.addAll(repository.releaseFiles());
         paths.addAll(repository.scopes.registeredDefaults(checkout()));
+        if (!releaseRender && !repository.releases.isEmpty()) paths.add(repository.releasePublicationRoot());
         // The resolver is the only publisher allowed to write its selected lock.
         if (!lockWrite) paths.add(repository.lockDirectory);
         if (publication != Publication.SCHEMAS) paths.add(checkout().resolve("schemas"));
@@ -428,7 +430,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 Path owner = descriptor.getParent();
                 boolean contextWrite = (template != null || lockWrite) && registration == null
                         && registered.context().equals(context.id());
-                if (releaseWrite ? !owner.equals(checkout())
+                if (releaseWrite || releaseRender ? !owner.equals(checkout())
                         : !contextWrite && !registered.equals(registration) && foreignDirectory(owner, destination))
                     paths.add(owner);
                 var model = registered.equals(registration) ? deployment
@@ -518,6 +520,10 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         addPackageSource(paths, model.getApplicationPackage(), model.getRepository());
         if (model.getRender() != null && model.getRender().getInputs() != null)
             paths.add(local(model.getRender().getInputs()));
+        if (publication == Publication.RELEASE_RENDER) {
+            Path base = outputBase(registered.id(), model);
+            if (base != null) paths.add(base);
+        }
         for (String name : repository.policy.getStages().keySet()) {
             addPublication(paths, schemaDirectory(name, registered.id()), destination, publication == Publication.SCHEMAS && registered.equals(registration));
             addPublication(paths, operationsSchemaDirectory(name, "deployments", registered.id()), destination, publication == Publication.OPERATIONS_SCHEMAS && registered.equals(registration));
@@ -593,10 +599,15 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     }
 
     void protectPublication(Path destination, List<Path> protectedPaths) throws IOException {
-        RenderOutputPolicy.protectPaths(checkout(), destination, protectedPaths);
+        protectPublication(repository.paths, destination, protectedPaths);
+    }
+
+    static void protectPublication(CheckoutPaths paths, Path destination, List<Path> protectedPaths) throws IOException {
+        Path checkout = paths.root();
+        RenderOutputPolicy.protectPaths(checkout, destination, protectedPaths);
         for (Path affected : RenderOutputPolicy.publicationFootprint(destination)) {
-            if (affected.startsWith(checkout())) repository.paths.ownPath(affected);
-            else if (RenderOutputPolicy.resolvedPath(affected).startsWith(checkout()))
+            if (affected.startsWith(checkout)) paths.ownPath(affected);
+            else if (RenderOutputPolicy.resolvedPath(affected).startsWith(checkout))
                 throw new CheckoutProblem("Output publication cannot enter the checkout through an alias: " + affected);
             CheckoutPaths.protectNestedCheckout(affected);
         }

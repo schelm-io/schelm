@@ -47,7 +47,7 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
                     case INTERRUPTED -> ExitStatus.INTERRUPTED;
                 }, firstOwned(path, failure));
             if (item instanceof ArtifactChecks.CheckFailure)
-                return new ExitClassification(ExitStatus.CHECK, firstOwned(path, failure));
+                return new ExitClassification(ExitStatus.CHECK, firstOwned(path, item));
         }
         for (Throwable item : path) {
             if (item instanceof OperationFailure operation) {
@@ -57,6 +57,7 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
                             || path.stream().anyMatch(fact -> fact instanceof DescriptorProblem problem && problem.unavailable())
                             ? ExitStatus.INPUT : ExitStatus.CONFIGURATION;
                     case MODEL_SOURCES, RENDER_INPUTS -> ExitStatus.INPUT;
+                    case RELEASE_AGGREGATION -> ExitStatus.RENDER;
                     case OUTPUT_PROTECTION -> cause instanceof IOException ? ExitStatus.OUTPUT : ExitStatus.CONFIGURATION;
                     case OUTPUT_PREPARATION -> ExitStatus.OUTPUT;
                     case OUTPUT -> cause instanceof IOException ? ExitStatus.OUTPUT : ExitStatus.RENDER;
@@ -100,6 +101,7 @@ public record ExitClassification(ExitStatus status, Throwable diagnostic) {
                 || item instanceof io.schelm.postprocess.RenderPipeline.ProcessingFailure
                 || item instanceof io.schelm.renderscript.PackageScriptFailure
                 || item instanceof CredentialFailure || item instanceof OperationFailure || item instanceof DescriptorProblem
+                || item instanceof ReleaseRenderFailure
                 || item instanceof CheckoutSelection.NeighborPublicationProblem
                 || item instanceof ModelRenderFailure || item instanceof io.schelm.runtime.DeclaredInputFailure
                 || item instanceof PackageVerificationException

@@ -3,6 +3,7 @@ package io.schelm.cli;
 
 import io.schelm.artifact.ArtifactPublisher;
 import io.schelm.artifact.ArtifactChecks;
+import io.schelm.artifact.ArtifactPath;
 import io.schelm.renderexec.PreparedProvisionFailure;
 import io.schelm.renderexec.RenderExecutionException;
 import io.schelm.renderplan.RenderPlanException;
@@ -11,8 +12,11 @@ import io.schelm.runtime.ModelRenderFailure;
 import io.schelm.runtime.PreparationInputFailure;
 import io.schelm.distribution.PackageVerificationException;
 import java.io.PrintWriter;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
 
 /** Controlled ordinary summaries; explicitly enabled technical diagnostics use the original JVM trace. */
@@ -20,10 +24,13 @@ public final class FailureDiagnostic {
     private FailureDiagnostic() {}
     private static final Set<String> CHECK_CODES = Set.of("MISSING_IDENTITY", "MISSING_NAMESPACE", "DUPLICATE_RESOURCE",
             "DESTINATION_CONFLICT", "INVALID_YAML", "INVALID_IDENTITY");
+    private static final Set<String> RELEASE_CHECK_CODES = Set.of("RELEASE_ROOT_CONFLICT", "TARGET_AUTHORITY",
+            "CONFLICTING_DEFAULT_NAMESPACE", "CONFLICTING_SCOPE");
     public static int report(Throwable failure, PrintWriter err, boolean stacktrace) {
         var classification = ExitClassification.classify(failure);
         Throwable original = failure;
         failure = classification.diagnostic();
+        var release = original instanceof ReleaseRenderFailure context ? context : null;
         int status = classification.status().code();
         String summary = "Unexpected operation failure; inspect the callable cause with the Package maintainer";
         if (failure instanceof ArtifactPublisher.FatalPublicationException fatal) {
@@ -60,12 +67,17 @@ public final class FailureDiagnostic {
             summary = schemaAdvice(schema);
         } else if (failure instanceof ModelRenderFailure model) {
             summary = "Cannot complete " + model.stage().name() + "; check the selected Package and Model source role";
+        } else if (release != null && failure instanceof ArtifactChecks.CheckFailure) {
+            summary = "Required release output check failed";
         } else if (failure instanceof java.util.concurrent.CancellationException || failure instanceof InterruptedException) {
             summary = "Invocation interrupted; inspect publication state before retrying";
         }
         if (failure instanceof OperationFailure || failure instanceof ModelRenderFailure)
             summary += ". Phase identifies the failing boundary; an implementation defect is also possible";
         err.println("schelm: " + summary);
+        if (release != null)
+            err.println("schelm: release=" + identifier(release.release) + "; stage=" + identifier(release.stage)
+                    + (release.member == null ? "" : "; member=" + identifier(release.member)));
         if (failure instanceof ModelRenderFailure model)
             for (var diagnostic : model.validationDiagnostics())
                 err.println("schelm: " + (model.stage() == ModelRenderFailure.Stage.APP_OP_PREPARATION
@@ -168,14 +180,70 @@ public final class FailureDiagnostic {
             else if (current instanceof RenderPipeline.ProcessingFailure)
                 err.println("schelm: renderer phase=POSTPROCESS; inspect contribution ownership and emitted YAML");
             else if (current instanceof ArtifactChecks.CheckFailure checks) {
-                for (var finding : checks.report().findings().stream().limit(8).toList())
+                for (var finding : checks.report().findings().stream().limit(8).toList()) {
                     err.println("schelm: output check=" + finding.status().name() + "; code="
-                            + (CHECK_CODES.contains(finding.code()) ? finding.code() : "OTHER"));
+                            + (CHECK_CODES.contains(finding.code())
+                            || release != null && RELEASE_CHECK_CODES.contains(finding.code()) ? finding.code() : "OTHER"));
+                    if (release != null) {
+                        if ("CONFLICTING_DEFAULT_NAMESPACE".equals(finding.code()))
+                            err.println("schelm: Align member namespace defaults or supply explicit namespaces");
+                        for (var location : releaseLocations(release, finding.locations()))
+                            reportReleaseLocation(release, location, err);
+                    }
+                }
+                if (release != null) break;
             }
 
         }
         if (stacktrace) CredentialTechnicalDiagnostic.print(original, err);
         return status;
+    }
+
+    private static List<ArtifactChecks.Location> releaseLocations(ReleaseRenderFailure release,
+                                                                  List<ArtifactChecks.Location> locations) {
+        int limit = 8;
+        if (locations.size() <= limit || release.member != null) return locations.stream().limit(limit).toList();
+        var prioritized = new ArrayList<ArtifactChecks.Location>();
+        var members = new HashSet<String>();
+        // Represent both sides of a conflict before showing more documents from any member.
+        for (var location : locations) {
+            var source = release.sourceAt(location.artifactPosition());
+            if (source != null && members.add(source.deploymentKey())) prioritized.add(location);
+            if (prioritized.size() == limit) return prioritized;
+        }
+        for (var location : locations) {
+            if (!prioritized.contains(location)) prioritized.add(location);
+            if (prioritized.size() == limit) break;
+        }
+        return prioritized;
+    }
+
+    private static void reportReleaseLocation(ReleaseRenderFailure release, ArtifactChecks.Location location, PrintWriter err) {
+        var source = release.sourceAt(location.artifactPosition());
+        if (source == null && release.member == null) return;
+        String member = source == null ? release.member : source.deploymentKey();
+        String path = source == null ? location.path() : source.memberPath();
+        if (!relativeArtifactPath(path)) return;
+        String artifact = source == null ? member + "/" + path : location.path();
+        if (!relativeArtifactPath(artifact)) return;
+        var line = new StringBuilder("schelm: member=").append(identifier(member))
+                .append("; artifact=").append(identifier(artifact, 320))
+                .append("; member path=").append(identifier(path, 320));
+        if (location.documentPosition() != null && location.documentPosition() >= 0)
+            line.append("; document=").append(1L + location.documentPosition());
+        var origins = location.origins().stream().filter(origin -> origin.source() != null)
+                .map(origin -> origin.source().relativePath()).filter(FailureDiagnostic::relativeArtifactPath)
+                .distinct().limit(4).map(pathname -> identifier(pathname, 320)).toList();
+        if (!origins.isEmpty()) line.append("; origins=").append(origins);
+        err.println(line);
+    }
+
+    private static boolean relativeArtifactPath(String path) {
+        try {
+            return path != null && path.equals(ArtifactPath.normalize(path));
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
     }
     private static String schemaAdvice(io.schelm.distribution.PackagedSchemas.SchemaProblem schema) {
         String advice = identifier(schema.problem(), 512) + "; owner=" + identifier(schema.owner(), 320)
@@ -190,11 +258,11 @@ public final class FailureDiagnostic {
     }
 
     // Presentation escaping for deliberately exposed selection identifiers, never general redaction.
-    private static String identifier(String value) {
+    static String identifier(String value) {
         return identifier(value, 120);
     }
 
-    private static String identifier(String value, int limit) {
+    static String identifier(String value, int limit) {
         if (value == null) return "'[unavailable]'";
         var result = new StringBuilder("'");
         value.codePoints().limit(limit).forEach(point -> {

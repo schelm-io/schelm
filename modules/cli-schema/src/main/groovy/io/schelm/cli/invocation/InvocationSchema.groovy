@@ -84,7 +84,7 @@ abstract class CheckoutOperation extends Operation {
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
     String operations
 
-    /** Select a release registered in schelm-repo.yaml for resolve. */
+    /** Select a release registered in schelm-repo.yaml for resolve or render. */
     @CliSyntax(options = ['--release'])
     @Validate({ it == null || it ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/ })
     String release
@@ -139,13 +139,17 @@ class ResolveInvocation extends TargetOperation {
 @DSL
 class SchemasInvocation extends TargetOperation {}
 
-/** Render the named Environment from verified local Packages to stdout or a complete output directory. */
+/** Render from verified local Packages. Select --release for checked directory publication. */
 @DSL
 @CliPolicy(shortAliases = CliSetting.ENABLED)
 class RenderInvocation extends TargetOperation {
-    /** Output directory overriding render.output. Use '-' to force stdout. With neither setting, emit one YAML artifact on stdout. */
-    @Validate({ it == null || !it.isBlank() })
+    /** Release output is fixed at published/releases/RELEASE/STAGE. For a deployment, override render.output or use '-' for stdout. */
     String output
+
+    @Validate
+    void independentOutput() {
+        assert release != null || output == null || !output.isBlank(): 'An explicit output path must not be blank'
+    }
 }
 
 /** Inspect declared bindings, validate inventory or author Operations for the selected target. */

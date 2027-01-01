@@ -11,6 +11,7 @@ public final class OperationFailure extends RuntimeException {
         AUTHORING_SCHEMA("Cannot verify the selected Application's managed root version; check the original schema, root ownership and KlumAST RC.2 input metadata"),
         MODEL_SOURCES("Cannot select Model sources; check the Operations stage and this deployment's application and Fact assignment paths"),
         RENDER_INPUTS("Cannot select render inputs; check render.inputs and Package roles"),
+        RELEASE_AGGREGATION("Cannot assemble or check the finished release artifacts"),
         OUTPUT_PREPARATION("Cannot prepare output; check destination, staging and backup directories"),
         OUTPUT_PROTECTION("Output directory must not replace the checkout, Operations inputs or neighboring deployment paths through publication"),
         OUTPUT("Cannot form or publish complete output; inspect destination, staging and backup directories");

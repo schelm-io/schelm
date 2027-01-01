@@ -10,7 +10,11 @@ final class PublicationFailureLauncher {
         int step = Integer.parseInt(args[0])
         SchelmCli.launch(Arrays.copyOfRange(args, 1, args.length), { selected ->
             new RenderHandler(selected, GitOpsRenderer::renderTo,
-                    new RenderOutputPolicy({ path -> FailingDirectoryPublisher.open(path, step) }))
+                    new RenderOutputPolicy({ path ->
+                        def publisher = FailingDirectoryPublisher.open(path, step)
+                        if (step == 0) Thread.currentThread().interrupt()
+                        publisher
+                    }))
         })
     }
 }
