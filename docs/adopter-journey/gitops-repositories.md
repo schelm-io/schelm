@@ -398,11 +398,11 @@ producer builds in that guide. Publish the reference Operator Package from
 its [separate build](../../examples/reference-operator) before copying the ZIPs.
 
 ```sh
+examples/reference-operator/gradlew -p examples/reference-operator \
+  "-Dmaven.repo.local=$repository" publishToMavenLocal
 examples/standard-applications/gradlew -p examples/standard-applications \
   "-Dmaven.repo.local=$repository" \
   :records-api:publishToMavenLocal :records-store:publishToMavenLocal
-examples/reference-operator/gradlew -p examples/reference-operator \
-  "-Dmaven.repo.local=$repository" publishToMavenLocal
 
 cp -R modules/cli/fixtures/records "$checkout"
 mkdir "$checkout/packages"
@@ -451,6 +451,7 @@ when it selects the same API Package.
 # workloads/api/deployment.yaml
 deploymentId: records-api
 models: {application: workloads/api/application.yaml}
+render: {defaultNamespace: records}
 ```
 
 ```yaml
@@ -461,6 +462,7 @@ applicationPackage:
   version: '0.1.0-SNAPSHOT'
   location: packages/records-api-package-0.1.0-SNAPSHOT.zip
 models: {application: workloads/preview/application.yaml}
+render: {defaultNamespace: records-preview}
 ```
 
 ### Admit the entire group and author one member
@@ -492,6 +494,7 @@ schelm ops inspect --deployment records-api -e test --format json > api-test.jso
 schelm ops inspect --deployment records-store -e test --format json > store-test.json
 schelm resolve --deployment records-preview -e test
 schelm schemas --deployment records-preview -e test
+schelm render --deployment records-preview -e test > preview.yaml
 ```
 
 The exported associations show the difference between the two views.
@@ -535,6 +538,41 @@ resolve to the same file, including symlinks and hardlinks, count as shared.
 A failed export preserves the previous files. Sharing a file between
 identical managed views remains an authoring limitation.
 
+### Publish the checked Test release
+
+```sh
+schelm render --release records -e test
+```
+
+The command renders both admitted pairs and publishes the complete checked
+output under `published/releases/records/test`. Each Package emits its default
+`application.yaml` bundle. The deployment key gives each bundle its own path.
+
+| File in the Test directory | Kubernetes identity | ConfigMap data |
+| --- | --- | --- |
+| `records-api/application.yaml` | `v1` ConfigMap `records/records-api` | `applicationVersion: 0.1.0-SNAPSHOT`, `connectorVersion: 3.2.0`, `zone: records-test` |
+| `records-store/application.yaml` | `v1` ConfigMap `records/records-store` | `applicationVersion: 0.1.0-SNAPSHOT`, `connectorVersion: 3.2.0`, `zone: records-test` |
+
+Both manifests leave `metadata.namespace` absent. Both deployment descriptors
+set `render.defaultNamespace: records`, so the checks use `records` as the
+common fallback. The deployer must also supply `records` when applying these
+unqualified manifests. An explicit `resourceNamespace` on a Records Model
+becomes the namespace in that member's manifest and takes precedence over
+the member default.
+
+The group emits no stdout. It reports the stage and destination on stderr at
+the default verbosity. From the checkout root, this command republishes the
+same directory without status messages.
+
+```sh
+schelm -q render --release records -e test -o published/releases/records/test
+```
+
+For example, changing Store's `serviceName` to `records-api` gives both
+ConfigMaps the same target identity. The next group render returns status 10,
+identifies both bundle paths, and preserves the previous directory byte for
+byte. Restore the Store name before continuing to Prod.
+
 ### Promote the same Application ZIPs to Prod
 
 Carry the catalog, release selection and intended Application Models forward
@@ -548,6 +586,7 @@ schelm resolve --operations platform -e prod --write-lock
 schelm resolve --release records -e prod --write-lock
 schelm ops inspect --deployment records-api -e prod --format json > api-prod.json
 schelm ops inspect --deployment records-store -e prod --format json > store-prod.json
+schelm render --release records -e prod
 ```
 
 Review `locks/prod/operations/platform.lock` with the Operations owners and
@@ -559,14 +598,16 @@ Applications report `verified-lock` against the single release lock. Review
 `scope.operator` in each stage independently. Here Prod's Operator proof
 points to `locks/prod/operations/platform.lock`.
 
-This journey establishes complete release input admission. Group rendering,
-cross-member target checks and one local aggregate publication are tracked
-in [#149](https://github.com/schelm-io/schelm/issues/149). External rollout
-belongs to the deployer's own tooling.
+Prod publishes the same two bundle paths under `published/releases/records/prod`.
+Both ConfigMaps carry the Prod Operations zone `records-prod` and the
+`schelm.io/environment: prod` annotation. The Test directory and Preview
+render retain their own stage and selection. The pins establish the admitted
+inputs. The published files establish the checked local output. The deployer's
+tooling owns application of the manifests, rollout, health and rollback.
 
 See the [local release CLI reference](../../modules/cli/README.md#selecting-a-local-release)
-for selection and lock rules. The scenario “Records promotes the admitted
-API and Store bytes with stage-owned Operations proof” in
+for selection and lock rules. See the [render command and recovery statuses](../../modules/cli/README.md#publish-a-release).
+The scenario “Records renders and publishes the complete local release” in
 [RecordsReleaseJourneySpec](../../modules/cli/src/test/groovy/io/schelm/cli/RecordsReleaseJourneySpec.groovy)
 uses this [checkout fixture](../../modules/cli/fixtures/records) and the
 finished Packages.

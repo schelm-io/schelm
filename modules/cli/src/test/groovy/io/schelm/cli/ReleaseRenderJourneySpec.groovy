@@ -14,7 +14,6 @@ import static io.schelm.distribution.PackageResolver.AdmissionAction.RESOLVE
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
 
@@ -29,10 +28,7 @@ class ReleaseRenderJourneySpec extends Specification {
     def 'Records API and Store produce one checked snapshot from their original, separately built Packages'() {
         given:
         copyRecords()
-        Path api = checkout.resolve('workloads/api/deployment.yaml')
         Path store = checkout.resolve('workloads/store/deployment.yaml')
-        Path preview = checkout.resolve('workloads/preview/deployment.yaml')
-        [api, store, preview].each { defaultNamespace(it) }
         String storeDescriptor = Files.readString(store)
         def release = select()
         release.admit(RESOLVE, null, null)
@@ -157,6 +153,13 @@ class ReleaseRenderJourneySpec extends Specification {
         second.err.empty
         bundles(destination) == BUNDLES
         BUNDLES.collect { Files.readAllBytes(destination.resolve(it)) } == previous
+
+        when: 'the callable host sends the quiet result to its own streams'
+        def callable = runRelease(['-o', DESTINATION])
+
+        then:
+        callable == [code: 0, out: '', err: '']
+        BUNDLES.collect { Files.readAllBytes(destination.resolve(it)) } == previous
     }
 
     def 'a cold release attempts rendering before protecting and creating the parent in either output spelling'() {
@@ -164,8 +167,9 @@ class ReleaseRenderJourneySpec extends Specification {
         prepareRecords()
         Path store = checkout.resolve('workloads/store/application.yaml')
         String original = Files.readString(store)
-        Files.writeString(checkout.resolve('workloads/preview/deployment.yaml'),
-                '\nrender: {output: published/releases/records}\n', StandardOpenOption.APPEND)
+        Path preview = checkout.resolve('workloads/preview/deployment.yaml')
+        Files.writeString(preview, Files.readString(preview).replace('defaultNamespace: records-preview',
+                'defaultNamespace: records-preview, output: published/releases/records'))
         Files.writeString(store, 'serviceName: [')
         Path destination = checkout.resolve(DESTINATION)
 
@@ -226,10 +230,13 @@ class ReleaseRenderJourneySpec extends Specification {
         given:
         prepareRecords()
         var paths = ArtifactPublisher.publicationPaths(checkout.resolve(DESTINATION))
-        Files.createDirectories(paths.destination())
-        Files.writeString(paths.destination().resolve('old.txt'), 'previous complete output')
+        assert runRelease() == [code: 0, out: '', err: '']
+        def old = publishedFiles(paths.destination())
+        Path storeModel = checkout.resolve('workloads/store/application.yaml')
+        Files.writeString(storeModel, Files.readString(storeModel).replace('3.2.0', '3.2.1'))
         if (phase == 'CLEANUP_BACKUP')
-            Files.setPosixFilePermissions(paths.destination(), PosixFilePermissions.fromString('r-x------'))
+            Files.setPosixFilePermissions(paths.destination().resolve('records-api'),
+                    PosixFilePermissions.fromString('r-x------'))
 
         when:
         def result = launch(['-q', 'render', '--release', 'records', '-e', 'test'], step)
@@ -240,19 +247,27 @@ class ReleaseRenderJourneySpec extends Specification {
         result.err.contains(phase)
         !result.err.contains('Published ')
         !result.err.contains('SECRET_PUBLICATION_SENTINEL')
+        def replacement = code == 20 ? paths.staging() : paths.destination()
+        bundles(replacement) == BUNDLES
+        BUNDLES.eachWithIndex { path, index ->
+            def doc = new YamlSlurper().parse(replacement.resolve(path).toFile())
+            assert doc.metadata.name == path.split('/')[0]
+            assert doc.data == [applicationVersion: '0.1.0-SNAPSHOT', connectorVersion: index == 0 ? '3.2.0' : '3.2.1',
+                                zone: 'records-test']
+        }
         if (code == 20) {
-            assert bundles(paths.staging()) == BUNDLES
             assert Files.exists(paths.destination()) == (step == 1)
             assert Files.exists(paths.backup()) == (step == 2)
+            assert publishedFiles(step == 1 ? paths.destination() : paths.backup()) == old
         } else {
-            assert bundles(paths.destination()) == BUNDLES
             assert Files.notExists(paths.staging())
             assert result.err.contains('new destination is complete; backup remains')
+            assert Files.isDirectory(paths.backup())
+            assert Files.readAllBytes(paths.backup().resolve('records-api/application.yaml')) == old[0][1]
         }
-        Files.readString((step == 1 ? paths.destination() : paths.backup()).resolve('old.txt')) == 'previous complete output'
 
         cleanup:
-        for (Path directory : [paths.destination(), paths.backup()])
+        for (Path directory : [paths.destination(), paths.backup()].collect { it.resolve('records-api') })
             if (Files.isDirectory(directory))
                 Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString('rwx------'))
 
@@ -267,9 +282,9 @@ class ReleaseRenderJourneySpec extends Specification {
         given:
         prepareRecords()
         var paths = ArtifactPublisher.publicationPaths(checkout.resolve(DESTINATION))
-        Files.createDirectories(paths.destination())
+        assert runRelease() == [code: 0, out: '', err: '']
+        def old = publishedFiles(paths.destination())
         Files.createDirectories(paths.staging())
-        Files.writeString(paths.destination().resolve('old.txt'), 'previous complete output')
 
         when:
         var result = launch(['render', '--release', 'records', '-e', 'test'], 0)
@@ -278,7 +293,7 @@ class ReleaseRenderJourneySpec extends Specification {
         result.code == 12
         result.out.empty
         !result.err.contains('Published ')
-        Files.readString(paths.destination().resolve('old.txt')) == 'previous complete output'
+        publishedFiles(paths.destination()) == old
         Files.notExists(paths.staging())
         Files.notExists(paths.backup())
     }
@@ -314,17 +329,12 @@ class ReleaseRenderJourneySpec extends Specification {
 
     private void prepareRecords() {
         copyRecords()
-        ['api', 'store'].each { defaultNamespace(checkout.resolve("workloads/$it/deployment.yaml")) }
         resolveRecords()
     }
 
     private void copyRecords() {
         checkout = checkout.toRealPath()
         ResolvedFixture.copyTree(Path.of(System.getProperty('schelm.cli.fixtures'), 'records'), checkout)
-    }
-
-    private static void defaultNamespace(Path descriptor) {
-        Files.writeString(descriptor, '\nrender: {defaultNamespace: records}\n', StandardOpenOption.APPEND)
     }
 
     private void resolveRecords() {

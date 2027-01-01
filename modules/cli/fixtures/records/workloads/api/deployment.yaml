@@ -1,2 +1,3 @@
 deploymentId: records-api
 models: {application: workloads/api/application.yaml}
+render: {defaultNamespace: records}

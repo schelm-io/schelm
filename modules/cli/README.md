@@ -512,8 +512,9 @@ artifacts directly to `./rendered`.
 
 ### Publish a release
 
-Set the common namespace fallback in both Records member descriptors
-(`workloads/api/deployment.yaml` and `workloads/store/deployment.yaml`).
+The [Records checkout](fixtures/records) sets the common namespace fallback in
+both member descriptors (`workloads/api/deployment.yaml` and
+`workloads/store/deployment.yaml`).
 
 ```yaml
 render:
@@ -536,7 +537,8 @@ At INFO it reports the release, stage, published artifact count and
 destination on stderr. Quiet suppresses those status messages and keeps
 failure diagnostics. The [finished executable test](src/test/groovy/io/schelm/cli/ReleaseRenderJourneySpec.groovy)
 “publish both Records bundles to the fixed directory with empty stdout”
-checks both commands.
+checks both commands. The [complete Test-to-Prod Records journey](../../docs/adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release)
+shows the finished inputs, stage-specific contents and independent Preview.
 
 Release output is directory-only. The checkout reserves `published/releases`
 when it registers release groups. An explicit `-o` or `--output` uses the caller's

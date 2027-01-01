@@ -138,6 +138,7 @@ cli="$root/modules/cli/build/libs/schelm-cli.jar"
 "$SCHELM_TARGETS_PYTHON" qualification/qualify-cli-distribution.py \
     "$root/modules/cli/build/distributions/schelm-$engine_version.tar.gz" "$cli" \
     "$evidence/maven-local" "$evidence/cli-distribution" \
+    --thin-launcher "$root/modules/cli/build/install/schelm/bin/schelm" \
     2>&1 | tee "$evidence/cli-distribution.log"
 "$SCHELM_TARGETS_PYTHON" qualification/qualify-tails.py \
     "$evidence" "$upstream" "$engine_version" "$manifests_version" "$coverage_agent" &

@@ -11,6 +11,7 @@ import io.schelm.api.ApplicationDomain
 class RecordsApplication extends Application {
     @Required @Struct.Required String serviceName
     @Required @Struct.Required Connector connector
+    String resourceNamespace
 }
 
 @DSL
