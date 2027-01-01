@@ -7,6 +7,5 @@ def connectorVersion = model.connector.version
 
 render(ConfigMap) {
     metadata { name serviceName }
-    data 'applicationVersion', applicationVersion
-    data 'connectorVersion', connectorVersion
+    data([applicationVersion: applicationVersion, connectorVersion: connectorVersion])
 }
