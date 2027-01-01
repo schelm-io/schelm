@@ -55,7 +55,7 @@ case "${1:-}" in
             engine/modules/cli/build/install/schelm
             engine/modules/cli/build/libs/schelm-cli.jar
             engine/examples/keycloak/keycloak-package/build/distributions/keycloak-package-0.1.0-SNAPSHOT.zip
-            engine/examples/keycloak/keycloak-operator-package/build/distributions/keycloak-operator-package-0.1.0-SNAPSHOT.zip
+            engine/examples/keycloak/keycloak-operator-package/build/distributions/keycloak-operations-package-0.1.0-SNAPSHOT.zip
             engine/examples/reference-operator/build/distributions/ops-package-0.1.0-SNAPSHOT.zip
             engine/examples/standard-applications/api-service/build/distributions/api-service-package-0.1.0-SNAPSHOT.zip
             engine/examples/standard-applications/records-api/build/distributions/records-api-package-0.1.0-SNAPSHOT.zip

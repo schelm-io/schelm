@@ -10,7 +10,7 @@ applications from loose model files without a root composite build.
 `RenderApplications` reads the finished outer descriptors and checks the
 original members used by its callable classpath. It completes one Operator
 Environment with the selected stage key and completes the Application from
-its own Model. The callable invoker then uses the AppOp and original selected
+its own Model. The callable invoker then uses the Prepared View and original selected
 Package Scripts to produce a single YAML artifact. The archived CLI tests
 exercise Package pair admission, locks and the verified cache separately.
 

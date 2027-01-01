@@ -39,7 +39,7 @@ final class OperationsFilePlan {
         }
         for (var route : routes)
             if (!fragments.containsKey(route.alias()))
-                throw new OperationsSourceFailure(deployment.projectFile().toFile(), "routes", "Unknown Operator fragment root in route " + route);
+                throw new OperationsSourceFailure(deployment.projectFile().toFile(), "routes", "Unknown Operations fragment root in route " + route);
     }
 
     record Payload(TypeDeclaration declaration, String schema) {}
@@ -73,7 +73,7 @@ final class OperationsFilePlan {
             requireYaml(base);
             requireYaml(overlay);
             if (environment.getStageOverrideMembers().isEmpty())
-                throw new IllegalArgumentException("Operator Environment does not declare stageOverrideMembers: " + overlay);
+                throw new IllegalArgumentException("Operations Environment does not declare stageOverrideMembers: " + overlay);
             selected.add(overlay);
             schemas.put(overlay, new Payload(environment, PackagedSchemas.overlayName(environment)));
         }

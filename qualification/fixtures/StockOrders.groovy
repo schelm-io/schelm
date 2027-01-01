@@ -13,7 +13,7 @@ import io.schelm.api.FactBindings
 import io.schelm.api.PackageMetadata
 import io.schelm.api.PostgresFacts
 import io.schelm.binding.Provides
-import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.JointPreparer
 import jakarta.validation.constraints.NotBlank
 import records.supplier.RecordsSettings
 import records.supplier.RecordsSupplier
@@ -43,7 +43,7 @@ import records.supplier.RecordsView
     @Validate void rememberConstructedValue() { constructed.set(this) }
 }
 
-final class Preparer implements AppOpPreparer<Orders, Environment> {
+final class Preparer implements JointPreparer<Orders, Environment> {
     Checked prepare(PackageMetadata metadata, Orders app, Environment environment, FactBindings bindings) {
         if (Boolean.getBoolean('schelm.qualify.noImperativePreparation'))
             throw new IllegalStateException('Archived imperative preparer tripwire')

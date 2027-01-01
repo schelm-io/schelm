@@ -246,7 +246,7 @@ class LocalPackageResolutionSpec extends Specification {
         where:
         role          | locator
         'application' | 'path'
-        'operator'    | 'file URL'
+        'operations'    | 'file URL'
     }
 
     def '#role #input manipulation stops before Model execution and preserves reviewed output'() {
@@ -281,7 +281,7 @@ class LocalPackageResolutionSpec extends Specification {
         input != 'cache' || rejected.stderr.contains('cached archive ' + target.canonicalPath)
 
         where:
-        [role, input] << [['application', 'operator'], ['cache', 'prepared']].combinations()
+        [role, input] << [['application', 'operations'], ['cache', 'prepared']].combinations()
     }
 
     private File lock(String role = 'application') {

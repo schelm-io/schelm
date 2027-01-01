@@ -210,7 +210,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 for (String value : operationsInputs(model))
                     addKnownInput(registeredInputs, () -> operationsSource(registered, value));
                 if (!defaults.isEmpty())
-                    for (var profile : model.getOperatorProfiles().values())
+                    for (var profile : model.getProfiles().values())
                         addKnownPackage(defaultsOnly, profile.getSelection(), model.getRepository());
             } catch (IOException | CheckoutProblem | DescriptorProblem ignored) {
                 // Unavailable configuration in another scope has no known sources to compare here.
@@ -382,7 +382,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 app, ops, action, authentication, beforeWrite, operatorCheck());
     }
 
-    PackageResolver.OperatorCheck operatorCheck() {
+    PackageResolver.OperationsCheck operatorCheck() {
         return applicationOperations.fragments().isEmpty() ? null : operator -> GitOpsRenderer.stage(
                         OperationFailure.Stage.MODEL_SOURCES, () -> {
                             applicationOperations.verifyRoots(checkout(), operator);
@@ -553,7 +553,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     private void addOperationsPaths(List<Path> paths, CheckoutRepository.Operations registered, OperationsProject model,
                                     Path destination, Path template, Publication publication) throws IOException {
         for (String value : operationsInputs(model)) addModelPath(paths, registered, value, template);
-        for (var profile : model.getOperatorProfiles().values())
+        for (var profile : model.getProfiles().values())
             addPackageSource(paths, profile.getSelection(), model.getRepository());
         for (String name : repository.policy.getStages().keySet()) {
             addPublication(paths, operationsSchemaDirectory(name, "operations", registered.id()), destination,

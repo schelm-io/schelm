@@ -40,7 +40,7 @@ class PackagedSchemasSpec extends Specification {
     private PackageResolver.Selection operatorWithSchemas(Map<String, byte[]> resources) {
         def entries = ['example/Ops.class': [0, 1] as byte[], (prefix + ops): '{}'.bytes, (prefix + body): '{}'.bytes]
         resources.each { key, value -> if (value == null) entries.remove(prefix + key); else entries[prefix + key] = value }
-        def operator = fixture.product('operator', ['roots.environment.schemas': [ops, body]], ['lib/ops.jar': PackageResolverSpec.jar(entries)])
+        def operator = fixture.product('operations', ['roots.environment.schemas': [ops, body]], ['lib/ops.jar': PackageResolverSpec.jar(entries)])
         new PackageResolver.Selection('sample-ops', '1.0', operator.toString())
     }
 
@@ -254,7 +254,7 @@ class PackagedSchemasSpec extends Specification {
     def 'required replay needs each reviewed pin and its local archive'() {
         given:
         def localApp = new PackageResolver.Selection('sample-app', '1.0', fixture.product('application').toString())
-        def localOps = new PackageResolver.Selection('sample-ops', '1.0', fixture.product('operator').toString())
+        def localOps = new PackageResolver.Selection('sample-ops', '1.0', fixture.product('operations').toString())
         admit(null, localOps, PackageResolver.AdmissionAction.WRITE_LOCK, PackageResolver.LockPolicy.REQUIRED)
         admit(localApp, localOps, PackageResolver.AdmissionAction.WRITE_LOCK, PackageResolver.LockPolicy.REQUIRED)
         def app = new PackageResolver.Selection('sample-app', '1.0', 'https://127.0.0.1:1/app.zip')

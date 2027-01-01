@@ -164,11 +164,11 @@ class HttpPackageJourneySpec extends Specification {
             File project = new File(checkout, 'ops.schelm.yaml')
         project.text = project.text.replace('maven:io.schelm:ops-package:0.1.0-SNAPSHOT', remoteProduct('ops-package').toURI().toString())
         }
-        if (missing in ['application', 'operator']) assert cacheProduct(missing).delete()
+        if (missing in ['application', 'operations']) assert cacheProduct(missing).delete()
         else {
-            Properties lock = readPin('operator')
-            lock.remove('operator.sha256')
-            writePin('operator', lock)
+            Properties lock = readPin('operations')
+            lock.remove('operations.sha256')
+            writePin('operations', lock)
         }
         // Keep all prepared trees and original sources: neither substitutes for the required archive/pin.
         File marker = new File(directory, 'model-executed')
@@ -190,7 +190,7 @@ class HttpPackageJourneySpec extends Specification {
         then:
         result.exit == 6
         result.stdout.empty
-        (missing == 'pin' ? result.stderr.contains('Invalid fields in Operator lock') : result.stderr.contains('Missing locally resolved Package archive'))
+        (missing == 'pin' ? result.stderr.contains('Invalid fields in Operations lock') : result.stderr.contains('Missing locally resolved Package archive'))
         requests.empty
         !marker.exists()
         !result.stderr.contains('MODEL_EXECUTED')
@@ -205,7 +205,7 @@ class HttpPackageJourneySpec extends Specification {
         !checkout.list().any { it.contains('staging') || it.contains('backup') }
 
         where:
-        [command, missing, locator] << [['render', 'schemas'], ['application', 'operator', 'pin'], ['HTTP', 'local']].combinations()
+        [command, missing, locator] << [['render', 'schemas'], ['application', 'operations', 'pin'], ['HTTP', 'local']].combinations()
     }
 
     def 'warm schemas uses verified archives with zero requests and works after source shutdown'() {
@@ -275,7 +275,7 @@ class HttpPackageJourneySpec extends Specification {
         [warmResolve, opsPin, appPin]*.exit == [0, 0, 0]
         warmResolve.stderr.contains('local selection')
         requests.size() == 2
-        pins().stringPropertyNames().findAll { it.endsWith('.sha256') }.toSet() == ['application.sha256', 'operator.sha256'].toSet()
+        pins().stringPropertyNames().findAll { it.endsWith('.sha256') }.toSet() == ['application.sha256', 'operations.sha256'].toSet()
         new File(checkout, '.schelm/packages').listFiles().every { it.name ==~ /[a-f0-9]{64}/ }
 
         when:
@@ -446,7 +446,7 @@ class HttpPackageJourneySpec extends Specification {
         copyTree(new File(verifiedCheckout, '.schelm'), new File(checkout, '.schelm'))
         Map lock = treeDigests(new File(checkout, 'locks'))
         String applicationHash = pins().getProperty('application.sha256')
-        String operatorHash = pins().getProperty('operator.sha256')
+        String operatorHash = pins().getProperty('operations.sha256')
         removeApplicationCache(applicationHash)
         File output = new File(directory, 'output')
         output.mkdirs()
@@ -650,9 +650,9 @@ SupplierRender.renderConfig(this, view)""")
             return
         }
         if (problem in ['missing pin', 'extra pin', 'inconsistent selection']) {
-            String role = problem == 'missing pin' ? 'operator' : 'application'
+            String role = problem == 'missing pin' ? 'operations' : 'application'
             Properties lock = readPin(role)
-            if (problem == 'missing pin') lock.remove('operator.sha256')
+            if (problem == 'missing pin') lock.remove('operations.sha256')
             if (problem == 'extra pin') lock.setProperty('supplier.sha256', 'a' * 64)
             if (problem == 'inconsistent selection') lock.setProperty('application.version', '99')
             writePin(role, lock)
@@ -665,8 +665,8 @@ SupplierRender.renderConfig(this, view)""")
         if (problem == 'class collision') {
             File operator = remoteProduct('ops-package')
             rewriteMember(operator, 'environmentJar', [:], ['io/schelm/order/OrderApplication.class': [0] as byte[]])
-            repin(operator, 'operator')
-            cachePinned(operator, 'operator')
+            repin(operator, 'operations')
+            cachePinned(operator, 'operations')
             return
         }
         if (problem.startsWith('YAML ') || problem.endsWith(' YAML') || problem == 'missing renderer') {
@@ -723,7 +723,7 @@ SupplierRender.renderConfig(this, view)""")
     }
     private Properties pins() {
         Properties all = readPin('application')
-        all.putAll(readPin('operator'))
+        all.putAll(readPin('operations'))
         all
     }
     private Properties readPin(String role) {

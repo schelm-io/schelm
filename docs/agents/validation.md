@@ -113,7 +113,7 @@ analysis and the coverage boundary in hosted CI.
 - CLI distribution: `./gradlew :schelm-cli:shadowDistTar` builds the versioned
   archive. The complete qualification path exercises its extracted launcher
   against the independently built Order, Records API, Records Store and
-  Operator Packages.
+  Operations Packages.
   The log records the host, Java build, archive and contained JAR digests.
   It validates the exported release selection, grouped and independent
   descriptors and Application authoring views with a Draft 2020-12 validator.
@@ -181,6 +181,11 @@ JAVA_HOME="$jre" "$SCHELM_TARGETS_PYTHON" qualification/qualify-cli-distribution
     modules/cli/build/libs/schelm-cli.jar "$repository" /absolute/path/to/new-archive-results \
     --thin-launcher modules/cli/build/install/schelm/bin/schelm
 ```
+
+The typed Invocation generates CLI help and supplies the callable entry points.
+Check it through the typed Invocation and the packaged CLI. Published JSON Schema
+checks cover checkout descriptors and role schemas, including `OperationsProject`
+and the outer `package.yaml` contract.
 
 ## Source license headers
 

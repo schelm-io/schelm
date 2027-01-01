@@ -3,8 +3,8 @@ package example.diagnostics
 
 import com.blackbuild.klum.ast.*
 import io.schelm.api.*
-import io.schelm.renderer.AppOpPreparer
-import io.schelm.renderer.AppOpProvider
+import io.schelm.renderer.JointPreparer
+import io.schelm.renderer.PreparedValueProvider
 import io.schelm.renderexec.PreparedValues
 import io.schelm.renderexec.RunKey
 import io.schelm.binding.Provides
@@ -16,7 +16,7 @@ import jakarta.validation.constraints.Pattern
     Supplier supplier
 }
 /** Joint fixture checks the selected pair and provides optional malformed declarations for CLI diagnostics. */
-final class DiagnosticPreparation implements AppOpPreparer<DiagnosticApplication, Environment> {
+final class DiagnosticPreparation implements JointPreparer<DiagnosticApplication, Environment> {
     @Override
     Object prepare(PackageMetadata metadata, DiagnosticApplication application, Environment environment, FactBindings bindings) {
         if (application.version == 'incompatible' && environment.name == 'test') {
@@ -35,8 +35,8 @@ final class DuplicateProvisions {
     @Provides String first() { 'SECRET_FIRST_VALUE' }
     @Provides String second() { 'SECRET_SECOND_VALUE' }
 }
-final class InvalidProvisions implements AppOpProvider {
-    @Override List<PreparedValues.Value> providedViews() {
+final class InvalidProvisions implements PreparedValueProvider {
+    @Override List<PreparedValues.Value> providedValues() {
         [new PreparedValues.Value(new RunKey('example/invalid', Number), 'SECRET_INVALID_VALUE',
             'invalid\n\u202e' + ('x' * 160) + 'TRUNCATED_IDENTIFIER')]
     }

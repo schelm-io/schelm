@@ -75,7 +75,7 @@ final class RenderRuntime {
                 PackageRendererLoader.requireRootSource(type, applicationProduct.role('rendererJar'), 'rendererJar')
                 type.getConstructor()
             }
-            def preparerFactory = AppOpPreparation.admit(applicationProduct, loader)
+            def preparerFactory = JointPreparation.admit(applicationProduct, loader)
             def preparation = SelectedPreparation.admit(applicationProduct, applicationType, loader, admittedContract)
             DeclaredInputs inputs = DeclaredInputs.admit(applicationProduct, applicationType, loader)
             def scopedAdmission = invocation.admitScopedApplication(applicationProduct, applicationType, scoped, inputs)
@@ -96,11 +96,11 @@ final class RenderRuntime {
             invocation.startPreparation(applicationSource, environmentSource)
             bindings = preparation.construct(application, bindings)
             def preparer = preparerFactory?.newInstance()
-            def appOp = AppOpPreparation.prepare(preparer, applicationPackage, application, selected, bindings, loader)
+            def preparationResult = JointPreparation.prepare(preparer, applicationPackage, application, selected, bindings, loader)
             invocation.startRendering()
             ApplicationPackageRenderer renderer = scriptRenderer
                 ?: PackageRendererLoader.load(applicationPackage, applicationProduct.role('rendererJar'), loader)
-            def rendered = renderer.render(applicationPackage, selected, application, renderContext.forInvocation(loader, appOp))
+            def rendered = renderer.render(applicationPackage, selected, application, renderContext.forInvocation(loader, preparationResult))
             ArtifactSnapshot checked = RenderPipeline.finish(rendered, operations, schelm)
             afterChecks?.accept(checked, rendered.checks())
             return checked

@@ -9,20 +9,20 @@ import java.util.Objects;
 /** Exact compiled-member and authoritative text inputs selected by a completed Package. */
 public record PackageRenderContext(Path rendererArtifact, Map<String, Path> targetOwners, Path packageScripts,
         List<String> scriptEntries, List<String> scriptHelpers, String packageSource,
-        Path inputDirectory, String defaultNamespace, ClassLoader classLoader, PreparedAppOp appOp) {
+        Path inputDirectory, String defaultNamespace, ClassLoader classLoader, PreparationResult preparationResult) {
     public PackageRenderContext {
         targetOwners = Map.copyOf(targetOwners);
         scriptEntries = List.copyOf(scriptEntries);
         scriptHelpers = List.copyOf(scriptHelpers);
     }
-    public PackageRenderContext forInvocation(ClassLoader loader, PreparedAppOp prepared) {
+    public PackageRenderContext forInvocation(ClassLoader loader, PreparationResult prepared) {
         return new PackageRenderContext(rendererArtifact, targetOwners, packageScripts, scriptEntries, scriptHelpers,
                 packageSource, inputDirectory, defaultNamespace, Objects.requireNonNull(loader), prepared);
     }
 
     /** Access the prepared view through its renderer-facing contract. */
-    public <T> T requireAppOp(Class<T> contract) {
-        if (appOp == null) throw new IllegalStateException("Package has no prepared AppOp");
-        return contract.cast(appOp.view());
+    public <T> T requirePreparedView(Class<T> contract) {
+        if (preparationResult == null) throw new IllegalStateException("Package has no prepared view");
+        return contract.cast(preparationResult.view());
     }
 }

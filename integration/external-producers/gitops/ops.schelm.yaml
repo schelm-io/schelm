@@ -1,4 +1,4 @@
-operatorProfiles:
+profiles:
   default:
     package:
       id: example-ops

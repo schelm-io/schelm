@@ -137,7 +137,7 @@ that publishes them. An independently versioned product belongs in its own
 repository.
 
 The Worker Model's `version: '0.1.0'` identifies the application to deploy.
-It is an application input. The Application and Operator Package coordinates
+It is an application input. The Application and Operations Package coordinates
 in the checkout identify the build artifacts used to render that input.
 
 The [checkout descriptor](../../modules/cli/fixtures/worker/schelm.yaml)

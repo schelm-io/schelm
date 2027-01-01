@@ -71,7 +71,7 @@ class OperationsInspectionSpec extends Specification {
         applicationJar = jar('application')
         operatorJar = jar('operator')
         contractJar = jar('contract')
-        archive('platform', descriptor('operator', 'platform') + [
+        archive('platform', descriptor('operations', 'platform') + [
             jars: [OPS_JAR, CONTRACT_JAR], roots: [environment: [type: 'inspection.operator.Stage', jar: OPS_JAR]],
             providesContracts: [database: DATABASE_CONTRACT + [jar: CONTRACT_JAR]]
         ], [(OPS_JAR): operatorJar, (CONTRACT_JAR): contractJar])
@@ -106,8 +106,8 @@ class OperationsInspectionSpec extends Specification {
         report.assessment() == SATISFIED
         report.application().archiveSha256() == digest(Files.readAllBytes(checkout.resolve('orders.zip')))
         report.application().descriptorSha256() == admitted.application().descriptorSha256()
-        report.inventory().operator().archiveSha256() == digest(Files.readAllBytes(checkout.resolve('platform.zip')))
-        report.inventory().operator().descriptorSha256() == admitted.operator().descriptorSha256()
+        report.inventory().operations().archiveSha256() == digest(Files.readAllBytes(checkout.resolve('platform.zip')))
+        report.inventory().operations().descriptorSha256() == admitted.operations().descriptorSha256()
         report.imperativeDemand().name() == 'UNASSESSED'
         report.jointPreparation().name() == 'UNASSESSED'
         report.rendering().name() == 'UNASSESSED'
@@ -155,7 +155,7 @@ class OperationsInspectionSpec extends Specification {
         def outcome = new AtomicReference<Throwable>()
         def caller = Thread.startVirtualThread {
             try {
-                ModelInvocation.withPackages(admitted.application().product(), admitted.operator().product(), scoped) {
+                ModelInvocation.withPackages(admitted.application().product(), admitted.operations().product(), scoped) {
                     started.countDown()
                     try {
                         if (!release.await(10, SECONDS)) throw new IllegalStateException('Package action was not released')
@@ -224,8 +224,8 @@ class OperationsInspectionSpec extends Specification {
         then:
         Files.getLastModifiedTime(operatorArchive) == originalModified
         Files.readAllBytes(operatorArchive) == originalOperator
-        api.operator().product().archiveSha256() == originalOperatorDigest
-        store.operator().product().archiveSha256() == originalOperatorDigest
+        api.operations().product().archiveSha256() == originalOperatorDigest
+        store.operations().product().archiveSha256() == originalOperatorDigest
         checked == ordinary
         events*.phase() == ordinaryEvents + 'checked evidence'
         events.count { it.phase() == 'required check' } == 1
@@ -288,7 +288,7 @@ class OperationsInspectionSpec extends Specification {
         List defaults = recipe == 'none' ? [] : [
             yaml('defaults.yaml', recipe == 'empty' ? [:] : ['observe-recipe': 'base', features: ['base']])
         ]
-        def tokens = OperationsInspection.managedMember(admitted.application().product(), admitted.operator().product())
+        def tokens = OperationsInspection.managedMember(admitted.application().product(), admitted.operations().product())
         assert events.empty
 
         when:
@@ -413,7 +413,7 @@ class OperationsInspectionSpec extends Specification {
         def admitted = admit(joint(), false, 'versionAlias', MANAGED_TYPE)
 
         when:
-        OperationsInspection.managedMember(admitted.application().product(), admitted.operator().product())
+        OperationsInspection.managedMember(admitted.application().product(), admitted.operations().product())
 
         then:
         def tokenFailure = thrown(ModelRenderFailure)
@@ -434,7 +434,7 @@ class OperationsInspectionSpec extends Specification {
     def 'a keyed Application uses the filename identity and identifies the keyless schema for service input'() {
         given:
         def admitted = admit([mode: 'trivial'], false, 'catalog', KEYED_TYPE)
-        def tokens = OperationsInspection.managedMember(admitted.application().product(), admitted.operator().product())
+        def tokens = OperationsInspection.managedMember(admitted.application().product(), admitted.operations().product())
         assert events.empty
 
         when:
@@ -482,7 +482,7 @@ class OperationsInspectionSpec extends Specification {
 
         when: 'strict Operations validation evaluates the deferred publication'
         events.clear()
-        OperationsModels.validate(admitted.operator().product(), operations(), checkout, STAGE)
+        OperationsModels.validate(admitted.operations().product(), operations(), checkout, STAGE)
 
         then:
         events*.phase().containsAll(['strict inventory', 'computed publication'])
@@ -574,7 +574,7 @@ class OperationsInspectionSpec extends Specification {
         report.assessment() == SATISFIED
         report.application().id() == 'orders'
         report.application().archiveSha256() == admitted.application().product().archiveSha256()
-        report.inventory().operator().id() == 'platform'
+        report.inventory().operations().id() == 'platform'
         report.sources().empty && report.bindings().empty
         report.problems()*.kind() == [DESCRIPTION_UNAVAILABLE]
         events*.phase() == ['data', 'environment', 'inventory', 'application']
@@ -593,7 +593,7 @@ class OperationsInspectionSpec extends Specification {
         given:
         def admitted = admit([mode: 'trivial'])
         def app = admitted.application().product()
-        def ops = admitted.operator().product()
+        def ops = admitted.operations().product()
         def urls = (app.jars() + ops.jars()).collect { it.toURI().toURL() } as URL[]
         def loader = new URLClassLoader(urls, getClass().classLoader)
         def other = new URLClassLoader(urls, getClass().classLoader)
@@ -676,7 +676,7 @@ class OperationsInspectionSpec extends Specification {
     }
 
     private PreparationCompleteness.Report inspect(PackageResolver.Admission admitted, Map<String, String> selections = [catalog: CATALOG]) {
-        OperationsInspection.inspect(admitted.application().product(), admitted.operator().product(), operations(),
+        OperationsInspection.inspect(admitted.application().product(), admitted.operations().product(), operations(),
             assignment, application, checkout, selections, STAGE)
     }
 
@@ -684,7 +684,7 @@ class OperationsInspectionSpec extends Specification {
                                                            List<ScopedApplication.Yaml> defaults) {
         def scoped = new ScopedApplication(defaults, yaml('application.yaml', service),
                 admitted.application().product().descriptor().version())
-        OperationsInspection.inspect(admitted.application().product(), admitted.operator().product(), operations(),
+        OperationsInspection.inspect(admitted.application().product(), admitted.operations().product(), operations(),
             assignment, application, checkout, [catalog: CATALOG], STAGE, scoped)
     }
 
@@ -697,7 +697,7 @@ class OperationsInspectionSpec extends Specification {
         def app = admitted.application().product()
         def context = new PackageRenderContext(app.role('rendererJar'), app.targetOwners(), app.scriptDirectory(),
             app.scriptEntries(), app.scriptHelpers(), app.source(), null, null, null, null)
-        RenderRuntime.render(app, admitted.operator().product(), operations(), assignment, application, checkout,
+        RenderRuntime.render(app, admitted.operations().product(), operations(), assignment, application, checkout,
             [catalog: CATALOG], STAGE, context, [], [], null, afterChecks)
     }
 
@@ -738,7 +738,7 @@ class OperationsInspectionSpec extends Specification {
     }
 
     private static Map descriptor(String kind, String id) {
-        [format: '2', representation: 'compiled', runtime: '2', kind: kind, id: id, version: '1']
+        [format: '1', representation: 'compiled', runtime: '1', kind: kind, id: id, version: '1']
     }
 
     private static Map joint() {

@@ -139,7 +139,7 @@ while this Schema owns consumption. Imports are from `com.blackbuild.klum.ast.*`
 ```
 
 The Operator defines the concrete Environment and completes its Kafka Facts.
-The AppOp preparer selects and checks those original Facts through
+The Joint Preparer selects and checks those original Facts through
 `FactBindings`. Application construction owns the semantics of its declared
 catalog. See [independent Operations delivery](independent-operations.md).
 Names, management, access and positive partitions remain semantic responsibilities:

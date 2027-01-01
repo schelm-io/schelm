@@ -76,7 +76,7 @@ final class OperationsModels {
         admitProvisions(environment, sources.environment(), false)
         (sources.shared() + sources.stage()).each { fragment ->
             Root selected = fragments[fragment.alias()]
-            if (selected == null) throw new IllegalArgumentException("Unknown Operator fragment alias: ${fragment.alias()}")
+            if (selected == null) throw new IllegalArgumentException("Unknown Operations fragment alias: ${fragment.alias()}")
             admitProvisions(selected.type(), fragment.source(), roles[fragment.alias()] == 'fact')
         }
         def override = sources.overlay() == null ? null : overlay(product, environment, loader)
@@ -122,7 +122,7 @@ final class OperationsModels {
         new URLClassLoader(urls, OperationsModels.class.classLoader).withCloseable(action)
     }
 
-    /** Complete the same Environment and effective inventory as render using only Operator JARs. */
+    /** Complete the same Environment and effective inventory as render using only Operations JARs. */
     static List<String> validate(PreparedProduct operator, OperationsSources sources, Path checkout, String stageName) {
         def jars = operator.jars()
         withOperatorLoader(operator) { loader ->
@@ -247,7 +247,7 @@ final class OperationsModels {
 
     private Contribution contribution(OperationsSources.Fragment fragment) {
         Root root = fragments[fragment.alias()]
-        if (root == null) throw new IllegalArgumentException("Unknown Operator fragment alias: ${fragment.alias()}")
+        if (root == null) throw new IllegalArgumentException("Unknown Operations fragment alias: ${fragment.alias()}")
         boolean fact = roles[fragment.alias()] == 'fact'
         if ((fact || root.keyed()) != (fragment.key() != null))
             throw new OperationsSourceFailure(fragment.source(), null, 'Fragment key does not match the admitted root')

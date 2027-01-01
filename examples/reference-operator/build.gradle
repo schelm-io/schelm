@@ -9,7 +9,7 @@ schelmPackage {
     licenseFile = rootProject.file('../../LICENSE')
     artifactId = 'ops-package'
     packageVersion = project.version.toString()
-    descriptor = [kind: 'operator', id: 'reference-ops',
+    descriptor = [kind: 'operations', id: 'reference-ops',
                   roots: [
                       environment: [type: 'io.schelm.ops.OpsEnvironment'],
                       fragments: [postgres: [

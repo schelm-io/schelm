@@ -190,7 +190,7 @@ An Operator build needs the Engine API, the contracts it offers and its own
 concrete Environment implementation. Once their respective compile artifacts
 are available, the Application and Operator builds can run independently.
 An Operator can build while the Supplier publishes, and an Application can
-ship before any concrete Operator Package is built.
+ship before any concrete Operations Package is built.
 
 For a complete custom-contract producer graph, see the
 [`project()` and `prepare_products()` producer declarations](../../qualification/qualify-independent-operations.py).
@@ -221,9 +221,9 @@ time by updating its selected version and applicable Application pin.
 Use ordinary `resolve` to admit the artifacts. Production requires both
 applicable pins for a pair. Optional stages can use local selection evidence
 for an unpinned role. Use standalone `resolve --operations <context> --write-lock`
-for a deliberate Operator pin change and deployment-scoped
+for a deliberate Operations pin change and deployment-scoped
 `resolve --deployment <id> --write-lock` for an Application pin change.
-An Application patch can keep the shared Operator pin. An Operator patch can
+An Application patch can keep the shared Operations pin. An Operator patch can
 keep every Application pin while each affected deployment checks the new pair.
 For each custom contract, admission matches the contract ID, Class anchors,
 exact main JAR coordinate and digest. A publisher's API compatibility claim
@@ -237,7 +237,7 @@ adopt each release on their own schedules.
 Use the [Order checkout documents](../../modules/cli/fixtures/order)
 and [Models](../../examples/gitops/order-model/models) as concrete
 input-shape references. Select your actual Package IDs/versions/local locations,
-Operator profile and stage paths, Application input, stage Fact assignments
+Operations profile and stage paths, Application input, stage Fact assignments
 and stable `deploymentId`. Keep
 names, namespaces, image references and Secret references consistent across
 projections. The Operator owns the concrete type used to load each stage, and

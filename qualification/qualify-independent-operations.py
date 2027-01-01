@@ -303,7 +303,7 @@ def app_source(audit, use_supplier=True):
     return f"""package records.apps
 import com.blackbuild.klum.ast.DSL
 import io.schelm.api.*
-import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.JointPreparer
 import io.schelm.binding.*
 import jakarta.validation.constraints.NotBlank
 import records.AuditFacts
@@ -314,7 +314,7 @@ import records.AuditFacts
     {sources}
 }}
 
-final class Preparer implements AppOpPreparer<Orders, Environment> {{
+final class Preparer implements JointPreparer<Orders, Environment> {{
     Object prepare(PackageMetadata metadata, Orders app, Environment selected, FactBindings bindings) {{
         {selection}
         assert selected.facts.values().any {{ it.is(primary) }}
@@ -509,7 +509,7 @@ def prepare_products(args):
             ("c2", "future-ops", "2.0", "FutureStage", "FutureServices", "services", "2.0")]:
         source = ops_source(name, root, group, "host" if contract_version == "1.0" else "address", member)
         qualified = f"records.ops.{name}.{root}"
-        info = definition("operator", identity, version, qualified)
+        info = definition("operations", identity, version, qualified)
         package = project(args, name, version, source, [f"{GROUP}:records-contract:{contract_version}"],
                           info, contract_version)
         with ZipFile(package) as archive:
@@ -540,7 +540,7 @@ def prepare_products(args):
 def exercise_contract_admission(args, archived, thin):
     """Run the same finished Application and Operator through both Engine layouts."""
     app_info = definition("application", "orders", ORDERS_VERSION, "records.apps.Orders")
-    ops_info = definition("operator", "admission-ops", "1.0", "records.ops.a1.StandardStage")
+    ops_info = definition("operations", "admission-ops", "1.0", "records.ops.a1.StandardStage")
     for product in (app_info, ops_info):
         product["anchors"] = [API, ENDPOINT_VIEW]
     contract = f"{GROUP}:records-contract:1.0"
@@ -585,7 +585,7 @@ def exercise_contract_admission(args, archived, thin):
             else:
                 before = read_tree(output)
                 run(args, label, launcher, "render", "--checkout", checkout, *selection, expected=5,
-                    contains=("APP_OP_PREPARATION", "UNADMITTED_CONTRACT", rejected))
+                    contains=("JOINT_PREPARATION", "UNADMITTED_CONTRACT", rejected))
                 assert read_tree(output) == before
 
 
@@ -674,7 +674,7 @@ def checkout_for(args, name, app, operator, billing=None):
     checkout = args.output / name
     (checkout / "published").mkdir(parents=True)
     package, info, member = operator
-    project = dict(operatorProfiles={"default": {"package": dict(id=info["id"], version=info["version"],
+    project = dict(profiles={"default": {"package": dict(id=info["id"], version=info["version"],
                                                                  location=install_file(checkout, package))}},
                    stages={stage: {"environment": f"stages/{stage}.yaml"} for stage in ("test", "prod")})
     first = name == "a1"
@@ -716,7 +716,7 @@ def checkout_for(args, name, app, operator, billing=None):
 def build_typed_operator(args, c1):
     owner = "records.ops.typed"
     version = "2.1.0-rc.1"
-    info = definition("operator", "standard-ops", version, f"{owner}.RegionStage")
+    info = definition("operations", "standard-ops", version, f"{owner}.RegionStage")
     info["fragments"] = {
         "postgres": dict(role="fact", type=f"{owner}.Endpoint", keyed=True),
         "databaseGroup": dict(role="group", type=f"{owner}.RegionalServices", keyed=False),
@@ -939,7 +939,7 @@ def exercise_typed_files(args, cli, apps, operator, equivalent):
         failure(f"ambiguous-{verb}", project_path, changed, "test", 4, "Ambiguous fragment routes",
                 "fileName=databases.yaml", "suffix=.yaml", verb=verb)
     changed["routes"] = [dict(fileName="databases.yaml", root="absent")]
-    failure("unknown-root", project_path, changed, "test", 4, "Unknown Operator fragment root")
+    failure("unknown-root", project_path, changed, "test", 4, "Unknown Operations fragment root")
     changed = copy.deepcopy(plan)
     changed["stages"]["test"]["fragments"][0]["path"] = "inventory/../inventory/test-audit.database.yaml"
     failure("traversal", project_path, changed, "test", 3, "DESCRIPTOR")
@@ -1126,7 +1126,7 @@ def exercise_workbench(args, cli, control, test_associations, prod_associations,
     good_assignment = assignments.read_bytes()
     write_yaml(assignments, {"roles": {"database": "absent", "records.audit": "audit"}})
     run(args, "workbench-preparer-control", cli, "render", "--checkout", checkout, *orders, "-s", "test", expected=5,
-        contains=("APP_OP_PREPARATION",), environment=environment)
+        contains=("JOINT_PREPARATION",), environment=environment)
     assignments.write_bytes(good_assignment)
     descriptor["render"]["inputs"] = "render-trap"
     write_yaml(descriptor_path, descriptor)
@@ -1154,7 +1154,7 @@ def exercise_workbench(args, cli, control, test_associations, prod_associations,
     for stage in ("test", "prod"):
         result = yaml.safe_load(run(args, "workbench-validate-" + stage, cli, "ops", "validate", "--checkout", checkout, *orders,
                                     "-s", stage, environment=environment))
-        assert result == dict(validated="operations", stage=stage, operatorProfile="default",
+        assert result == dict(validated="operations", stage=stage, operationsProfile="default",
                               factKeys=["audit", "backup", "primary", "unrelated"])
         assert read_tree(checkout) == before
 
@@ -1168,7 +1168,7 @@ def exercise_workbench(args, cli, control, test_associations, prod_associations,
     lock = lock_path.read_bytes()
     lock_path.unlink()
     reject("missing-lock", "validate", ["-s", "test"], 6, "LOCK")
-    lock_path.write_bytes(lock.replace(b"operator.profile=default", b"operator.profile=wrong"))
+    lock_path.write_bytes(lock.replace(b"operations.profile=default", b"operations.profile=wrong"))
     reject("wrong-lock", "validate", ["-s", "test"], 6, "LOCK")
     lock_path.write_bytes(lock)
     for path, replacement, stage in [("stages/prod.yaml", b"archivePolicy: {}\n", "prod"),
@@ -1194,7 +1194,11 @@ def exercise_workbench(args, cli, control, test_associations, prod_associations,
     assert {key: value for key, value in read_tree(checkout).items() if not key.is_relative_to(
         generated.relative_to(checkout))} == before
     files = yaml.safe_load((generated / "associations.yaml").read_text())["files"]
-    assert files["ops.schelm.yaml"] == "io.schelm.cli.OperationsProject.schema.json"
+    project_schema = files["ops.schelm.yaml"]
+    assert project_schema == "io.schelm.cli.OperationsProject.schema.json"
+    schema = json.loads((generated / project_schema).read_text())
+    Draft202012Validator.check_schema(schema)
+    Draft202012Validator(schema).validate(yaml.safe_load((checkout / "ops.schelm.yaml").read_text()))
     assert all(files[path] == schema for path, schema in test_associations.items()
                if path.startswith(("inventory/", "stages/")))
     for name in files.values():
@@ -1366,7 +1370,7 @@ def bindings_by_role(report):
 
 def verify_stock_inspection(report, application, operator, app_lock, ops_lock):
     verify_inspected_package(report, "application", application, app_lock)
-    verify_inspected_package(report, "operator", operator, ops_lock)
+    verify_inspected_package(report, "operations", operator, ops_lock)
     occurrences = {row["id"]: row for row in report["occurrences"]}
     sources = {row["occurrence"]: row for row in report["sources"]}
     assert len(occurrences) == len(sources) == 2
@@ -1448,8 +1452,8 @@ def exercise_stock_inspection(args, cli, checkout, application, operator, archiv
     assert sum(len(row["aliases"]) for row in satisfied["inventory"]["originals"]) == 3
     assert bindings_by_role(satisfied)["records.audit"]["resolution"]["publicationOrigin"] == "inventory/archive.database.yaml#/"
     traps = [
-        ("noSelectedConstruction", 5, "APP_OP_PREPARATION", "noSelectedConstruction"),
-        ("noImperativePreparation", 5, "APP_OP_PREPARATION", "Archived imperative preparer tripwire"),
+        ("noSelectedConstruction", 5, "JOINT_PREPARATION", "noSelectedConstruction"),
+        ("noImperativePreparation", 5, "JOINT_PREPARATION", "Archived imperative preparer tripwire"),
         ("noRendererExecution", 9, "RENDER", "Archived renderer tripwire"),
     ]
     options = os.environ.get("SCHELM_OPTS", "")
@@ -1462,17 +1466,17 @@ def exercise_stock_inspection(args, cli, checkout, application, operator, archiv
         run(args, "stock-render-trap-" + property_name, cli, "render", "--checkout", checkout, "-s", "test",
             "--stacktrace", expected=code, contains=(phase, message), environment=environment)
         assert read_tree(checkout) == before
-    for role, pin, other in [("application", app_lock, ops_lock), ("operator", ops_lock, app_lock)]:
+    for role, pin, other in [("application", app_lock, ops_lock), ("operations", ops_lock, app_lock)]:
         path = checkout / pin
         original = path.read_bytes()
         path.unlink()
         try:
-            if role == "operator":
+            if role == "operations":
                 run(args, "stock-inspect-optional-operator-resolve", cli, "resolve", "--checkout", checkout,
                     "--operations", "platform", "-s", "test")
             optional = inspect("optional-" + role)
             verify_inspected_package(optional, role, application if role == "application" else operator)
-            verify_inspected_package(optional, "operator" if role == "application" else "application",
+            verify_inspected_package(optional, "operations" if role == "application" else "application",
                                      operator if role == "application" else application, other)
         finally:
             path.write_bytes(original)
@@ -1489,7 +1493,7 @@ def exercise_stock_inspection(args, cli, checkout, application, operator, archiv
     assert replaced["origin"] == "inventory/primary-prod.database.yaml#/"
     assert replaced["replacedOrigin"] == "inventory/primary.database.yaml#/"
     assert replaced["replacementDeclaration"] == "ops.schelm.yaml#/stages/prod/fragments/0/replaces/0"
-    for role, pin in zip(("application", "operator"), prod_locks):
+    for role, pin in zip(("application", "operations"), prod_locks):
         path = checkout / pin
         original = path.read_bytes()
         path.unlink()
@@ -1540,7 +1544,7 @@ def exercise_stock_inspection(args, cli, checkout, application, operator, archiv
         inspect("declared-satisfied-before-joint-rejection")
         before = read_tree(checkout)
         run(args, "stock-inspect-joint-rejection", cli, "render", "--checkout", checkout, "-s", "test",
-            "--stacktrace", expected=5, contains=("APP_OP_PREPARATION", "Archive endpoint policy"))
+            "--stacktrace", expected=5, contains=("JOINT_PREPARATION", "Archive endpoint policy"))
         assert read_tree(checkout) == before
     finally:
         archive_path.write_bytes(archive_fact)
@@ -1820,7 +1824,7 @@ def exercise_stock_records(args, cli):
     fragments = [{"path": f"inventory/{name}.database.yaml", "key": handle}
                  for name, handle in [("primary", "pg-main"), ("archive", "pg-archive")]]
     project_model = dict(
-        operatorProfiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
+        profiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
                                                       location=install_file(checkout, operator))}},
         shared=fragments,
         stages={
@@ -1899,7 +1903,7 @@ def exercise_stock_records(args, cli):
         run(args, "stock-records-valid-with-missing-requirement", cli, "ops", "validate", "--checkout", checkout, "-s", "test")
         before = read_tree(checkout)
         run(args, "stock-records-missing-publication", cli, "render", "--checkout", checkout, "-s", "test", expected=5,
-            contains=("APP_OP_PREPARATION", "records.audit", "MISSING"))
+            contains=("JOINT_PREPARATION", "records.audit", "MISSING"))
         assert read_tree(checkout) == before
     finally:
         archive_path.write_bytes(original)
@@ -1916,7 +1920,7 @@ def exercise_database_cutover(args, cli, application, operator):
     context = "platform"
     deployments = {}
     project_model = dict(
-        operatorProfiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
+        profiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
                                                       location=operator.as_uri())}},
         stages={
             "test": {"environment": "ops/platform/test.yaml"},
@@ -2024,7 +2028,7 @@ def exercise_stage_branches(args, cli, application, patch, operator):
     repo = dict(deployments={"orders": dict(descriptor=app_descriptor, operationsContext="shared", assignments={})},
                 operationsProjects={"shared": {"project": "ops/shared/project.yaml"}},
                 stages={stage: {"production": stage == "prod"} for stage in stage_branches})
-    project_model = dict(operatorProfiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
+    project_model = dict(profiles={"default": {"package": dict(id="reference-ops", version=REFERENCE_OPS_VERSION,
                                                                        location=operator.as_uri())}},
                          routes=[dict(suffix=".database.yaml", root="postgres")],
                          shared=[dict(path="ops/shared/archive.database.yaml", key="pg-archive")],
@@ -2125,13 +2129,13 @@ def exercise_stage_branches(args, cli, application, patch, operator):
             assert f"application.sha256={archive_digest}" in app_lock.read_text()
             assert git("production-pin-diff", "diff", "--name-only") == "locks/prod/deployments/orders.lock"
             proofs = {"application": "lock locks/prod/deployments/orders.lock",
-                      "operator": "lock locks/prod/operations/shared.lock"}
+                      "operations": "lock locks/prod/operations/shared.lock"}
         else:
             invoke(stage + "-wrong-assertion", "resolve", stage="prod", expected=3, contains=("conflicts with activeStage",))
             inspect_deployment(args, "stage-" + stage + "-wrong-inspection-stage", cli, checkout,
                                "--deployment", "orders", "-s", "prod", expected=3, contains=("conflicts with activeStage",))
             assert not (checkout / "locks" / stage).exists()
-            proofs = dict(application="local selection", operator="local selection")
+            proofs = dict(application="local selection", operations="local selection")
         # Record what the successful ordinary resolve actually admitted, before using it.
         resolve_label = stage + "-resolve"
         invoke(resolve_label, "resolve", stage=stage)
@@ -2142,8 +2146,8 @@ def exercise_stage_branches(args, cli, application, patch, operator):
         admitted = {
             "application": verify_resolve_proof(stderr, "application", f"orders:{STOCK_ORDERS_PATCH}",
                                                 archive_digest, proofs["application"]),
-            "operator": verify_resolve_proof(stderr, "operator", f"reference-ops:{REFERENCE_OPS_VERSION}",
-                                             operator_digest, proofs["operator"]),
+            "operations": verify_resolve_proof(stderr, "operations", f"reference-ops:{REFERENCE_OPS_VERSION}",
+                                             operator_digest, proofs["operations"]),
         }
         if stage == "prod":
             git("production-pin-commit", "commit", "-am", "Review Orders patch Application pin")
@@ -2170,8 +2174,8 @@ def exercise_stage_branches(args, cli, application, patch, operator):
                                         "--deployment", "orders", "-s", stage)
             assert report["scope"]["stage"] == stage and report["scope"]["lockMode"] == lock_policy
             assert report["scope"]["application"]["modelFile"] == app_model
-            assert report["scope"]["operator"]["environmentFile"] == f"ops/shared/{stage}/environment.yaml"
-            for role, product in [("application", parked), ("operator", operator)]:
+            assert report["scope"]["operations"]["environmentFile"] == f"ops/shared/{stage}/environment.yaml"
+            for role, product in [("application", parked), ("operations", operator)]:
                 lock = proofs[role].removeprefix("lock ") if stage == "prod" else None
                 verify_inspected_package(report, role, product, lock)
             chosen = bindings_by_role(report)["primaryRecords.audit"]
@@ -2391,7 +2395,7 @@ def exercise(args, cli, apps, operators, frozen):
                     assert selected["scope"]["deploymentId"] == deployment
                     verify_inspected_package(selected, "application", apps[deployment],
                                              f"locks/test/deployments/{deployment}.lock")
-                    verify_inspected_package(selected, "operator", operators[name][0], "locks/test/operations/platform.lock")
+                    verify_inspected_package(selected, "operations", operators[name][0], "locks/test/operations/platform.lock")
                     if deployment == "billing":
                         assert [row["role"] for row in selected["unverifiedAssignments"]] == ["database"]
             run(args, name + "-billing-render", cli, "render", "--checkout", checkout, *billing, "-s", "test")
@@ -2399,10 +2403,10 @@ def exercise(args, cli, apps, operators, frozen):
             billing_lock = (checkout / "locks/test/deployments/billing.lock").read_text()
             assert f"application.sha256={digest(frozen)}" in orders_lock
             assert f"application.sha256={digest(apps['billing'].read_bytes())}" in billing_lock
-            assert "operator.sha256" not in orders_lock + billing_lock
+            assert "operations.sha256" not in orders_lock + billing_lock
             shared_pin = checkout / "locks/test/operations/platform.lock"
             shared_bytes = shared_pin.read_bytes()
-            assert f"operator.sha256={digest(operators[name][0].read_bytes())}" in shared_pin.read_text()
+            assert f"operations.sha256={digest(operators[name][0].read_bytes())}" in shared_pin.read_text()
         if name == "b1":
             exercise_imperative_assignment(args, cli, checkout, *selection)
             neighbor = checkout / "published/billing/test"
@@ -2434,8 +2438,8 @@ def exercise(args, cli, apps, operators, frozen):
             original_lock = app_pin.read_bytes()
             package, info, member = operators["a2"]
             project = yaml.safe_load(shared.read_text())
-            project["operatorProfiles"]["same-release"] = {
-                "package": dict(project["operatorProfiles"]["default"]["package"])}
+            project["profiles"]["same-release"] = {
+                "package": dict(project["profiles"]["default"]["package"])}
             write_yaml(shared, project)
             policy_path = checkout / "schelm-repo.yaml"
             policy = yaml.safe_load(policy_path.read_text())
@@ -2446,7 +2450,7 @@ def exercise(args, cli, apps, operators, frozen):
             assert app_pin.read_bytes() == original_lock and shared_pin.read_bytes() == shared_bytes
             policy["operationsProjects"]["platform"].pop("profile")
             policy["stages"]["test"]["lock"] = "required"
-            project["operatorProfiles"]["candidate"] = {"package": {
+            project["profiles"]["candidate"] = {"package": {
                 "id": info["id"], "version": info["version"], "location": install_file(checkout, package)}}
             for stage in ("test", "prod"):
                 project["stages"][stage]["environment"] = f"candidate/{stage}.yaml"
@@ -2498,7 +2502,7 @@ def exercise(args, cli, apps, operators, frozen):
             for label, roles, document, advice in [
                     ("missing", {"database": "primary"}, original, "records.audit"),
                     ("wrong", {"database": "primary", "records.audit": "unrelated"}, original, "WRONG_TYPE"),
-                    ("pair-rule", {"database": "primary", "records.audit": "primary"}, original, "APP_OP_PREPARATION"),
+                    ("pair-rule", {"database": "primary", "records.audit": "primary"}, original, "JOINT_PREPARATION"),
                     ("duplicates", {"database": "primary", "records.audit": "audit"},
                      dict(original, local={"databases": {"primary": {"host": "other.test", "keys": ["other"]}}}), "Duplicate Fact key")]:
                 write_yaml(assignment, {"roles": roles})
@@ -2557,7 +2561,7 @@ def exercise(args, cli, apps, operators, frozen):
     unadmitted = checkout_for(args, "unadmitted-contract", apps["unadmitted"], operators["b1"])
     run(args, "unadmitted-contract-resolve", cli, "resolve", "-s", "test", "--checkout", unadmitted, "--deployment", "orders")
     run(args, "unadmitted-contract-render", cli, "render", "--checkout", unadmitted, "--deployment", "orders", "-s", "test",
-        expected=5, contains=("APP_OP_PREPARATION", "UNADMITTED_CONTRACT", API))
+        expected=5, contains=("JOINT_PREPARATION", "UNADMITTED_CONTRACT", API))
     assert not list((unadmitted / "published").rglob("*.yaml"))
     zero = checkout_for(args, "zero-consumers", apps["inventory-only"], operators["b1"])
     policy_path = zero / "schelm-repo.yaml"
@@ -2569,7 +2573,7 @@ def exercise(args, cli, apps, operators, frozen):
     target = ("--deployment", "orders", "-s", "test")
     complete = inspect_deployment(args, "zero-consumers-inspect", cli, zero, *target)
     verify_inspected_package(complete, "application", apps["inventory-only"])
-    verify_inspected_package(complete, "operator", operators["b1"][0])
+    verify_inspected_package(complete, "operations", operators["b1"][0])
     assert complete["occurrences"] == complete["sources"] == complete["bindings"] == []
     assert complete["intrinsicOperations"]["inventory"] == "complete"
     prior = read_tree(zero / "published/orders")
@@ -2580,7 +2584,7 @@ def exercise(args, cli, apps, operators, frozen):
     authored = yaml.safe_load((zero / "assignments/orders-test.yaml").read_text())["roles"]
     assert {row["role"]: row["assignment"]["handle"] for row in blocked["unverifiedAssignments"]} == authored
     run(args, "zero-consumers-reject-assignment", cli, "render", "--checkout", zero, "--deployment", "orders", "-s", "test",
-        "--stacktrace", expected=5, contains=("APP_OP_PREPARATION", "cannot consume Fact assignments"))
+        "--stacktrace", expected=5, contains=("JOINT_PREPARATION", "cannot consume Fact assignments"))
     assert read_tree(zero / "published/orders") == prior
     config["deployments"]["orders"].pop("assignments")
     write_yaml(policy_path, config)
@@ -2603,7 +2607,7 @@ def exercise_selected_failures(args, cli, checkout, *selection):
     def rejected(label, tokens, environment=None, extra=()):
         before = read_tree(checkout)
         run(args, label, cli, "render", "--checkout", checkout, *selection, "-s", "test", *extra, expected=5,
-            contains=("APP_OP_PREPARATION", *tokens), environment=environment)
+            contains=("JOINT_PREPARATION", *tokens), environment=environment)
         assert read_tree(checkout) == before
 
     try:
@@ -2649,7 +2653,7 @@ def exercise_imperative_assignment(args, cli, checkout, *selection):
         assert {row["role"] for row in unknown["unverifiedAssignments"]} == {"dedicatedArchive", "recrods.audit"}
         before = read_tree(checkout)
         run(args, "selected-unclaimed-assignment", cli, "render", "--checkout", checkout, *selection, "-s", "test", expected=5,
-            contains=("APP_OP_PREPARATION", "UNKNOWN_ROLE", "recrods.audit", "/roles/recrods.audit"))
+            contains=("JOINT_PREPARATION", "UNKNOWN_ROLE", "recrods.audit", "/roles/recrods.audit"))
         assert read_tree(checkout) == before
     finally:
         model.write_bytes(authored_model)
@@ -2696,7 +2700,7 @@ def verify_config_map(equivalent):
 def verify_promotion(args, cli, application, operator, expected):
     final = "2.0.0"
     promoted = []
-    for role, source in [("application", application), ("operator", operator[0])]:
+    for role, source in [("application", application), ("operations", operator[0])]:
         target = args.output / f"promoted-{role}.zip"
         original_digest = digest(source.read_bytes())
         run(args, f"promote-exact-{role}", cli, "promote", source, "--to-version", final, "-o", target)

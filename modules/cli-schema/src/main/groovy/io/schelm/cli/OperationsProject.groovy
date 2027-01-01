@@ -14,7 +14,7 @@ class OperationsProject {
     String repository
 
     @Struct.Required @Size(min = 1)
-    Map<String, OperatorProfile> operatorProfiles
+    Map<String, OperationsProfile> profiles
 
     /** Explicit Environment and fragment plan per supported stage. */
     @Struct.Required @Size(min = 1)
@@ -25,7 +25,7 @@ class OperationsProject {
 }
 
 @DSL
-class OperatorProfile {
+class OperationsProfile {
     @Key String name
 
     @Required @Struct.Required @Struct.Name('package')

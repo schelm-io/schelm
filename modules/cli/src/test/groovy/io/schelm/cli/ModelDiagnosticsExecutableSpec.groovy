@@ -91,9 +91,9 @@ render(ConfigMap) {
 
         then:
         result.status == 5
-        result.err.contains('APP_OP_PREPARATION')
-        result.err.contains('Application source for AppOp')
-        result.err.contains('Environment source for AppOp')
+        result.err.contains('JOINT_PREPARATION')
+        result.err.contains('Application source for Joint Preparation')
+        result.err.contains('Environment source for Joint Preparation')
         !Files.exists(marker)
         Files.readAllBytes(output.resolve('application.yaml')) == previousOutput
 
@@ -107,7 +107,7 @@ render(ConfigMap) {
     }
 
     @Tag('documentary')
-    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#appop-provision-admission')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#prepared-value-admission')
     @Issue('https://github.com/schelm-io/schelm/issues/112')
     def 'ordinary CLI identifies invalid prepared provisions without exposing supplied values'() {
         given:
@@ -121,9 +121,9 @@ render(ConfigMap) {
         then:
         result.status == 5
         result.out.empty
-        result.err.contains('APP_OP_PREPARATION')
-        result.err.contains('Application source for AppOp')
-        result.err.contains('Environment source for AppOp')
+        result.err.contains('JOINT_PREPARATION')
+        result.err.contains('Application source for Joint Preparation')
+        result.err.contains('Environment source for Joint Preparation')
         result.err.contains("prepared provision ${reason}")
         result.err.contains("Package='sync-service'")
         result.err.contains("preparer='example.diagnostics.DiagnosticPreparation'")
@@ -159,7 +159,7 @@ render(ConfigMap) {
         then:
         result.status == 5
         result.out.empty
-        result.err.contains('APP_OP_PREPARATION')
+        result.err.contains('JOINT_PREPARATION')
         !result.err.contains('prepared provision')
         !result.err.contains('SECRET_PROVIDER_EXCEPTION')
         !Files.exists(temporary.resolve('diagnostic-render.marker'))

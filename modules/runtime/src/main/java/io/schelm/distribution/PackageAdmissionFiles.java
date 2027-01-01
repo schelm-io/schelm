@@ -202,7 +202,7 @@ final class PackageAdmissionFiles {
         var headers = new TreeMap<>(headers(role, stage, input.target()));
         headers.put(role + ".id", input.selection().id());
         headers.put(role + ".version", input.selection().version());
-        if (input.profile() != null) headers.put("operator.profile", input.profile());
+        if (input.profile() != null) headers.put("operations.profile", input.profile());
 
         byte[] original = read(path, MAX_PIN_BYTES);
         if (original == null) {
@@ -226,7 +226,7 @@ final class PackageAdmissionFiles {
             String key = entry.getKey();
             if (entry.getValue().equals(fields.getProperty(key))) continue;
             matches = false;
-            if (!write || !identity.contains(key) && !key.equals("operator.profile"))
+            if (!write || !identity.contains(key) && !key.equals("operations.profile"))
                 throw new PackageVerificationException(owner + " differs from the selection at " + key
                         + "; review the selected scope and its explicit lock write");
         }
@@ -235,7 +235,7 @@ final class PackageAdmissionFiles {
     }
 
     private static String label(String role) {
-        return role.equals("operator") ? "Operator lock" : "Application lock";
+        return role.equals("operations") ? "Operations lock" : "Application lock";
     }
 
     private static void checkPinPath(Path root, Path path, boolean createParents) throws IOException {

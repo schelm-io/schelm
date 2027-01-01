@@ -7,15 +7,15 @@ import io.schelm.api.ResourceClass
 import io.schelm.api.ResourceClassDefinition
 import io.schelm.ops.OpsEnvironment
 import io.schelm.order.OrderApplication
-import io.schelm.order.OrderAppOp
+import io.schelm.order.OrderPreparedView
 import io.schelm.order.OrderPreparer
 import io.schelm.order.OrderPackage
 import io.schelm.order.OrderSettings
 import spock.lang.Specification
 
 class OrderModelSpec extends Specification {
-    private OrderAppOp testApplication
-    private OrderAppOp prodApplication
+    private OrderPreparedView testApplication
+    private OrderPreparedView prodApplication
 
     def 'demo model loads without errors'() {
         when:
@@ -91,7 +91,7 @@ class OrderModelSpec extends Specification {
         prodApplication = prepare(application, environment('prod'))
     }
 
-    private static OrderAppOp prepare(OrderApplication app, OpsEnvironment selected) {
+    private static OrderPreparedView prepare(OrderApplication app, OpsEnvironment selected) {
         new OrderPreparer().prepare(OrderPackage.METADATA, app, selected,
             FactBindings.forPackage(selected, OrderPackage.METADATA.id, null)
                 .withViews(['': new OrderSettings(app, selected.database, selected.auditDatabase)]))

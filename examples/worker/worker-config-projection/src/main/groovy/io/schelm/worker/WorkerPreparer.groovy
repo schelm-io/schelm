@@ -2,14 +2,14 @@
 package io.schelm.worker
 
 import io.schelm.api.*
-import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.JointPreparer
 import io.schelm.supplier.KafkaService
 import io.schelm.supplier.SupplierKafkaProjection
 
-final class WorkerPreparer implements AppOpPreparer<WorkerApplication, Environment> {
+final class WorkerPreparer implements JointPreparer<WorkerApplication, Environment> {
     @Override
-    WorkerAppOp prepare(PackageMetadata metadata, WorkerApplication application, Environment environment, FactBindings bindings) {
+    WorkerPreparedView prepare(PackageMetadata metadata, WorkerApplication application, Environment environment, FactBindings bindings) {
         def services = SupplierKafkaProjection.prepareServices(metadata, environment, bindings.view(KafkaService, 'services'))
-        new WorkerAppOp(application, environment, services)
+        new WorkerPreparedView(application, environment, services)
     }
 }

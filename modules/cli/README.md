@@ -110,7 +110,7 @@ for complete layouts and commands for shared, team-owned and mixed inputs.
 Start at the checkout root with these three documents. With both catalogs
 omitted, the repository registers the root deployment and the Operations
 context named `default`. The Operations Project registers its Operations
-Profiles under the current descriptor key `operatorProfiles`.
+Profiles under the descriptor key `profiles`.
 
 ```yaml
 # schelm-repo.yaml
@@ -128,7 +128,7 @@ models:
 
 ```yaml
 # ops.schelm.yaml
-operatorProfiles:
+profiles:
   default:
     package: {id: default, version: '1.0', location: packages/default.zip}
 stages:
@@ -256,7 +256,7 @@ deployments author their root Application version.
 After it admits all pairs, `ops inspect --deployment <member> --format json`
 opens the selected deployment's Models. The report's `scope.release` gives
 the selected member, complete admitted member set and release version source.
-The `scope.application` and `scope.operator` entries give actual identities
+The `scope.application` and `scope.operations` entries give actual identities
 and proof paths for the selected pair.
 
 ### Authoring one release member
@@ -811,9 +811,9 @@ technical cause; these can contain additional operational/source information.
 See the [diagnostic policy](README.md) for bounds,
 escaping and precise disclosure rules.
 
-### AppOp provision admission
+### Prepared Value admission
 
-If two AppOp getters provide the default `String` key, ordinary CLI diagnostics
+If two Prepared View getters provide the default `String` key, ordinary CLI diagnostics
 report `DUPLICATE_KEY`, the key `type/java.lang.String`, and both getter
 declarations. The same diagnostics in quiet mode include the Package, preparer
 and contract when a provision cannot be admitted. Fields are bounded and escaped.
@@ -890,7 +890,7 @@ schelm ops validate --checkout ./gitops --operations default -s prod
 schelm ops schemas --checkout ./gitops --operations default -s prod
 ```
 
-The test “author and validate Operations with a shared Operator pin and no
+The test “author and validate Operations with a shared Operations pin and no
 Application archive” uses that Operations Package pin with a deployment selected. Run `template` when the selected Environment YAML is missing.
 Populate the generated outline before validation.
 
@@ -942,7 +942,7 @@ and leave editor settings under your control.
 [JetBrains JSON Schema mappings](https://www.jetbrains.com/help/idea/json.html#create-a-custom-json-schema-association)
 
 The [executable authoring example](src/test/groovy/io/schelm/cli/SchemaExportSpec.groovy)
-“author and validate Operations with a shared Operator pin and no Application
+“author and validate Operations with a shared Operations pin and no Application
 archive” covers the deployment-scoped commands. Intrinsic Operations uses
 the applicable Operations Package pin or, in an optional stage without that pin,
 verified local evidence for the Operations Package. Use paired `resolve` and `render` to
@@ -1003,8 +1003,9 @@ and leaves report stdout empty. Quiet mode still emits the report.
 
 `--format json` emits one object with `schemaVersion: 1`. Read
 `declaredSelection.status` for `satisfied`, `incomplete` or `partial`. The
-`scope` records the checkout-relative selection and both Package IDs, versions,
-archive and descriptor digests, including when there are zero declarations.
+`scope` records the checkout-relative selection and the selected
+`operationsProfile`. Its `application` and `operations` entries carry Package IDs,
+versions, archive and descriptor digests, including when there are zero declarations.
 Each Package's `proof.source` is `verified-lock` or
 `verified-local-selection`. The related `lockPath` is checkout-relative for a
 verified lock and `null` for verified local evidence.

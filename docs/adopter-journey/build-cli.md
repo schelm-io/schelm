@@ -101,7 +101,7 @@ java -jar "$schelm_cli" render "$schelm_gitops" -s test -o "$schelm_gitops/rende
 ```
 
 Test resolves exact versions using local cache evidence by default.
-Production requires the Operator context's shared pin and the deployment's
+Production requires the Operations context's shared pin and the deployment's
 Application pin. Review both with the selected inputs. After selecting a newer
 Package version, update an existing pin with the role's explicit
 `resolve --write-lock` command. See the [CLI stage policy and commands](../../modules/cli/README.md#package-pins-and-stage-policy).

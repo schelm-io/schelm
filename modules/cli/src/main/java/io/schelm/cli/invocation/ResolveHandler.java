@@ -37,8 +37,8 @@ public final class ResolveHandler implements InvocationCli.Handler {
                 logger.info("Verified release {}:{} with {} members", display(release.release()), display(release.version()),
                         release.members().size());
                 release.members().forEach((name, member) -> {
-                    logger.info("Release member {} with Operator context {}/{}", display(name),
-                            display(member.operatorContext()), display(member.operatorProfile()));
+                    logger.info("Release member {} with Operations context {}/{}", display(name),
+                            display(member.operationsContext()), display(member.operationsProfile()));
                     logPair(logger, member.pair());
                 });
             }
@@ -47,7 +47,7 @@ public final class ResolveHandler implements InvocationCli.Handler {
 
     private static void logPair(Logger logger, Admission pair) {
         if (pair.application() != null) log(logger, pair.application());
-        log(logger, pair.operator());
+        log(logger, pair.operations());
     }
 
     private static void log(Logger logger, AdmittedPackage proof) {

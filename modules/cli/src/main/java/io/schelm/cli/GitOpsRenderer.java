@@ -237,7 +237,7 @@ public final class GitOpsRenderer {
                                            BiConsumer<ArtifactSnapshot, List<ArtifactChecks.Request<?>>> afterChecks) {
         String environmentName = input.stageName();
         var application = resolved.application().product();
-        var operator = resolved.operator().product();
+        var operator = resolved.operations().product();
         var metadata = application.metadata();
         var models = input.deployment().getModels();
 

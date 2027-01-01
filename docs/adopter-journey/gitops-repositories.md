@@ -44,7 +44,7 @@ explicit root when its Operations inputs live in a different subtree.
 relative paths supplied as CLI arguments such as `--checkout` and positional targets.
 
 The examples use the reference Operations Package. Every layout can select a custom
-Operations ZIP in `operatorProfiles.<profile>.package`. Its concrete Environment
+Operations ZIP in `profiles.<profile>.package`. Its concrete Environment
 and Fact Schemas determine the YAML bodies and routes. The layout, deployment
 registration and pin ownership follow the same rules. Pair admission checks the
 Application's required shared contracts against the selected Operations Package.
@@ -88,7 +88,7 @@ render: {defaultNamespace: orders, output: published/orders}
 
 ```yaml
 # ops.schelm.yaml
-operatorProfiles:
+profiles:
   default:
     package: {id: reference-ops, version: 0.1.0-SNAPSHOT, location: packages/ops-package-0.1.0-SNAPSHOT.zip}
 shared:
@@ -182,7 +182,7 @@ stages:
 
 ```yaml
 # ops/platform/project.yaml
-operatorProfiles:
+profiles:
   default:
     package: {id: reference-ops, version: 0.1.0-SNAPSHOT, location: packages/ops-package-0.1.0-SNAPSHOT.zip}
 shared:
@@ -595,7 +595,7 @@ Review `locks/prod/operations/platform.lock` with the Operations owners and
 each member's Test and Prod report. Those values agree in this promotion.
 The Test Applications report `verified-local-selection` and the Prod
 Applications report `verified-lock` against the single release lock. Review
-`scope.operator` in each stage independently. Here the Prod Operations Package proof
+`scope.operations` in each stage independently. Here the Prod Operations Package proof
 points to `locks/prod/operations/platform.lock`.
 
 Prod publishes the same two bundle paths under `published/releases/records/prod`.
@@ -655,7 +655,7 @@ render: {defaultNamespace: orders, output: published/orders}
 
 ```yaml
 # teams/commerce/ops/project.yaml
-operatorProfiles:
+profiles:
   team:
     package: {id: reference-ops, version: 0.1.0-SNAPSHOT, location: packages/ops-package-0.1.0-SNAPSHOT.zip}
 shared:
@@ -728,7 +728,7 @@ applicationOperations:
 
 ```yaml
 # ops/platform/project.yaml
-operatorProfiles:
+profiles:
   default:
     package: {id: reference-ops, version: 0.1.0-SNAPSHOT, location: packages/ops-package-0.1.0-SNAPSHOT.zip}
 routes:

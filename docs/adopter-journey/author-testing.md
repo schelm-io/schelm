@@ -231,10 +231,10 @@ inspect the stored finding and its `Rules.provisioningContract()` origin before
 explicitly verifying the same Model.
 
 Order's supported partition ranges still belong to the Order Schema, and
-fixed access directions belong to the Kafka topic types. AppOp checks require
+fixed access directions belong to the Kafka topic types. Joint Preparation checks require
 both the completed Application and the completed Environment, for example when
 checking whether two declarations resolve to the same physical topic after
-binding Kafka Facts. AppOp's ScHelm Canvas has its own lifecycle. Keep those
+binding Kafka Facts. The ScHelm Canvas has its own lifecycle. Keep those
 joint checks in preparation after binding.
 
 ## Construct Models before reaching for files

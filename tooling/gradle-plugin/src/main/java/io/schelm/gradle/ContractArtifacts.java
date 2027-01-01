@@ -59,7 +59,7 @@ final class ContractArtifacts {
         provides.forEach((id, raw) -> {
             var artifact = match(id, raw, bundledArtifacts);
             var original = match(id, raw, originals.computeIfAbsent(artifact.coordinate(), coordinate -> mainArtifact(project, coordinate)));
-            requireSameBytes(original, artifact, "Operator bundle");
+            requireSameBytes(original, artifact, "Operations bundle");
             offered.put(id, artifact);
         });
         return new Selection(Map.copyOf(required), Map.copyOf(offered));

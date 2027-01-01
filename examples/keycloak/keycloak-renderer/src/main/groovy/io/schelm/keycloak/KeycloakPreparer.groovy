@@ -7,11 +7,11 @@ import io.schelm.api.Environment
 import io.schelm.api.FactBindings
 import io.schelm.api.PackageMetadata
 import io.schelm.api.ResourceClassDefinition
-import io.schelm.renderer.AppOpPreparer
+import io.schelm.renderer.JointPreparer
 import io.schelm.keycloak.contract.KeycloakDeploymentFact
 
 @CompileStatic
-final class KeycloakPreparer implements AppOpPreparer<KeycloakApplication, Environment> {
+final class KeycloakPreparer implements JointPreparer<KeycloakApplication, Environment> {
     private static final Map<String, String> API_VERSIONS = [
         '26.4.7': 'v2alpha1',
         '26.6.4': 'v2beta1'

@@ -25,7 +25,7 @@ class RecordsReleaseJourneySpec extends Specification {
     @TempDir Path checkout
 
     def 'Records renders and publishes the complete local release'() {
-        given: 'a cold Records checkout with separately published Application and Operator Packages'
+        given: 'a cold Records checkout with separately published Application and Operations Packages'
         Path fixture = Path.of(System.getProperty('schelm.cli.fixtures'), 'records')
         Files.walk(fixture).withCloseable { paths ->
             paths.forEach { source ->
@@ -49,8 +49,8 @@ class RecordsReleaseJourneySpec extends Specification {
             scope.release.selectedMember == member && scope.release.admittedMembers == MEMBERS &&
                 scope.release.selection == 'releases/records.yaml' && scope.release.versionPointer == '/version' &&
                 scope.application.id == member && scope.application.version == VERSION &&
-                scope.application.archiveSha256 == digest(member) && scope.operator.id == 'reference-ops' &&
-                [scope.application, scope.operator].every { it.proof == [source: 'verified-local-selection', lockPath: null] }
+                scope.application.archiveSha256 == digest(member) && scope.operations.id == 'reference-ops' &&
+                [scope.application, scope.operations].every { it.proof == [source: 'verified-local-selection', lockPath: null] }
         }
 
         when: 'the Test group publishes both bundles from one checked render'
@@ -84,7 +84,7 @@ class RecordsReleaseJourneySpec extends Specification {
         preview.data.zone == 'records-test'
         bundles(testOutput) == testBundles
 
-        when: 'Prod establishes its Operator pin and then its complete Application release pin'
+        when: 'Prod establishes its Operations pin and then its complete Application release pin'
         run('resolve', '--operations', 'platform', '-s', 'prod', '--write-lock')
         Path operatorPin = checkout.resolve('locks/prod/operations/platform.lock')
         byte[] reviewedOperator = Files.readAllBytes(operatorPin)
@@ -102,7 +102,7 @@ class RecordsReleaseJourneySpec extends Specification {
             application.subMap(['id', 'version', 'archiveSha256', 'descriptorSha256']) ==
                 test[member].application.subMap(['id', 'version', 'archiveSha256', 'descriptorSha256']) &&
                 application.proof == [source: 'verified-lock', lockPath: 'locks/prod/releases/records.lock'] &&
-                prod[member].operator.proof == [source: 'verified-lock', lockPath: 'locks/prod/operations/platform.lock'] &&
+                prod[member].operations.proof == [source: 'verified-lock', lockPath: 'locks/prod/operations/platform.lock'] &&
                 pin.getProperty("members.${member}.id") == member &&
                 pin.getProperty("members.${member}.sha256") == application.archiveSha256
         }

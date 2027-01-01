@@ -126,7 +126,7 @@ scopes:
     @See(['https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/gitops-repositories.md#share-typed-application-defaults',
           'https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#fold-application-defaults'])
     def 'share an Order timeout and isolate a service override across three deployments'() {
-        given: 'three separate Models and outputs using the same finished Application and Operator Packages'
+        given: 'three separate Models and outputs using the same finished Application and Operations Packages'
         File checkout = orderCheckout { it }
         assert new File(checkout, 'schelm.yaml').delete()
         new File(checkout, 'schelm-repo.yaml').text = '''deployments:

@@ -65,7 +65,7 @@ check reads, validated by `TreeBuilder.kindOf` for Script runs and test support
 alike. The tree gives no schema checking of the output. A Package still declares
 its targets; a Package whose selected Scripts only write trees renders as usual.
 
-## AppOp preparation and provisions
+## Joint Preparation and provisions
 
 Every Application Package declares its preparation mode. Use
 `preparation: {mode: trivial}` when the selected renderer needs only the two
@@ -73,20 +73,26 @@ independently completed Models. For a joint Package declare its
 `preparation: {mode: joint, type: example.DeploymentPreparer, jar: lib/example.jar}`.
 The Gradle producer supplies the JAR through `preparationOwner`, selected from
 the bundled dependencies. The host checks the original defining JAR and
-calls the public `AppOpPreparer` once before invoking the renderer.
+calls the public `JointPreparer` once before invoking the renderer.
 
 The preparer validates its joint requirements before returning a view.
-AppOp can expose only the required consumer contracts through its declared
-public instance `@Provides` methods with no arguments, including methods
-marked on an implemented interface, or return an `AppOpProvider` that supplies
-explicit records. Annotated methods run once.
+The Prepared View can expose consumer contracts through public instance `@Provides` methods with no arguments, including methods
+marked on an implemented interface, or implement `PreparedValueProvider` and return a
+`List<PreparedValues.Value>` from `providedValues()`. Annotated methods run once.
 A bare `@Provides` uses the return type's existing default key. Use
 `@Provides('example/archive')` to name one of multiple views of a contract.
 Methods can also declare a different assignable contract with `type`.
 The original references become initial Shared Values before selected-entry
 preflight. Renderer Scripts read them through matching typed `@Requires`
-local declarations. JVM renderers can use `context.requireAppOp(Contract.class)`.
+local declarations. A JVM renderer uses `context.requirePreparedView(Contract.class)`
+for its typed view, or `context.preparationResult()` for the host’s view and
+checked values together. The result is absent in trivial mode.
 A joint Package prepares even when its view supplies zero values.
+
+The [JointPreparationSpec](../../modules/runtime/src/test/groovy/io/schelm/runtime/JointPreparationSpec.groovy)
+scenario “the render context exposes the prepared view and its checked values”
+checks that these two accessors preserve the original view and provision
+references, and that requiring a view in trivial mode fails.
 
 The [Worker Package](../../examples/worker/worker-package/build.gradle) selects
 the Supplier's `KafkaService` view over its `services` child. A deployment can
@@ -168,7 +174,7 @@ runs if the renderer reads no exports. Use ordinary typed constructors and the
 same `FactBindings` for conditional requirements and for final composition.
 
 ```groovy
-final class RecordsPreparer implements AppOpPreparer<PreparationOrders, PreparationOperations> {
+final class RecordsPreparer implements JointPreparer<PreparationOrders, PreparationOperations> {
     CheckedRecords prepare(PackageMetadata metadata, PreparationOrders orders,
                            PreparationOperations operations, FactBindings bindings) {
         def plain = bindings.view(PlainOrders)
@@ -219,7 +225,7 @@ public interface DatabaseProvider {
 }
 ```
 
-When a prepared AppOp implements `DatabaseProvider`, the host calls the
+When a Prepared View implements `DatabaseProvider`, the host calls the
 implementation once and publishes the original reference under the default
 `DatabaseDetails` key. A covariant implementation keeps the key declared on
 the annotated interface. An ordinary RenderScript can select a Canvas that
@@ -233,7 +239,7 @@ are checked by exact contract and key. Distinct advertised contracts may share
 a key.
 
 “A DatabaseProvider getter publishes under the declared interface return type”
-in [AppOpPreparationSpec](../../modules/runtime/src/test/groovy/io/schelm/runtime/AppOpPreparationSpec.groovy)
+in [JointPreparationSpec](../../modules/runtime/src/test/groovy/io/schelm/runtime/JointPreparationSpec.groovy)
 checks the default key, original reference and one getter call. “A selected
 projection publishes its interface getter after successful completion” in
 [ProvidesSpec](../../modules/runtime/src/test/groovy/io/schelm/renderscript/ProvidesSpec.groovy)

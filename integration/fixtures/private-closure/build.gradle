@@ -14,7 +14,7 @@ plugins {
 group = 'ordinary'
 version = '1'
 def productArtifactId = 'fixture-package'
-def productDescriptor = [kind: 'operator', id: 'fixture', roots: [environment: [type: 'fixture.Root']]]
+def productDescriptor = [kind: 'operations', id: 'fixture', roots: [environment: [type: 'fixture.Root']]]
 if (providers.gradleProperty('operatorMismatch').isPresent()) {
     productDescriptor.provided = [operator: [id: 'wrong-ops', version: '0.1.0-SNAPSHOT']]
 }

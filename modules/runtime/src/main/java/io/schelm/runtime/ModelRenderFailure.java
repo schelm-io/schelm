@@ -3,7 +3,7 @@ package io.schelm.runtime;
 
 /** Controlled source roles; arbitrary Model/provider failures remain available as the cause. */
 public final class ModelRenderFailure extends RuntimeException {
-    public enum Stage { PACKAGE_LOADING, DATA_INPUTS, ENVIRONMENT_MODEL, FACT_ASSIGNMENTS, FACT_INVENTORY, APPLICATION_MODEL, APP_OP_PREPARATION, RENDERING }
+    public enum Stage { PACKAGE_LOADING, DATA_INPUTS, ENVIRONMENT_MODEL, FACT_ASSIGNMENTS, FACT_INVENTORY, APPLICATION_MODEL, JOINT_PREPARATION, RENDERING }
     private final Stage stage;
     public record ValidationDiagnostic(String location, String advice) {}
     private final java.util.List<ValidationDiagnostic> validationDiagnostics;

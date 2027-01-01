@@ -19,8 +19,8 @@ class PackagePromoterTest {
     private static final String JAR = "lib/component-9.0.0-rc.4.jar";
 
     private Map<String, byte[]> product(String version, boolean operator) throws Exception {
-        Map<String, Object> data = new LinkedHashMap<>(Map.of("format", "2", "runtime", "2", "representation", "compiled",
-                "kind", operator ? "operator" : "application", "id", "sample", "version", version, "jars", List.of(JAR),
+        Map<String, Object> data = new LinkedHashMap<>(Map.of("format", "1", "runtime", "1", "representation", "compiled",
+                "kind", operator ? "operations" : "application", "id", "sample", "version", version, "jars", List.of(JAR),
                 "roots", Map.of(operator ? "environment" : "application", Map.of("type", "never.loaded.Root", "jar", JAR))));
         if (!operator) {
             data.put("preparation", Map.of("mode", "trivial"));

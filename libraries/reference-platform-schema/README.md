@@ -3,7 +3,7 @@
 ## Provided by
 
 This library supplies the concrete Environment Schema bundled by the
-[reference Operator Package](../../examples/reference-operator/README.md).
+[reference Operations Package](../../examples/reference-operator/README.md).
 Applications such as Order and Worker consume the Engine's shared Fact types.
 
 It currently provides:

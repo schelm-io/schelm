@@ -8,7 +8,7 @@ import io.schelm.supplier.KafkaRenderInputs
 import io.schelm.supplier.KafkaServicesData
 
 @Canvas
-final class WorkerAppOp implements WorkerRenderData, KafkaServicesData {
+final class WorkerPreparedView implements WorkerRenderData, KafkaServicesData {
     @Donor WorkerApplication application
     @Donor Environment environment
     @Donor KafkaServicesData services

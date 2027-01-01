@@ -35,7 +35,7 @@ public final class PackageResolver {
         LockPolicy lockPolicy();
     }
 
-    /** One role's selection and owned pin location. Only the Operator has a profile. */
+    /** One role's selection and owned pin location. Only Operations has a profile. */
     public record PackagePin(Selection selection, String repository, Path path, String target, String profile) {}
 
     /** Actual verified bytes and, when applicable, the checkout-relative reviewed pin. */
@@ -45,10 +45,10 @@ public final class PackageResolver {
     }
 
     /** The Application is absent for intrinsic Operations. */
-    public record Admission(String stage, LockPolicy lockPolicy, AdmittedPackage application, AdmittedPackage operator)
+    public record Admission(String stage, LockPolicy lockPolicy, AdmittedPackage application, AdmittedPackage operations)
             implements Resolution {}
 
-    public record ReleaseMember(Admission pair, String operatorContext, String operatorProfile) {}
+    public record ReleaseMember(Admission pair, String operationsContext, String operationsProfile) {}
 
     /** A complete release proof. Map keys are the exact registered member set, in checkout order. */
     public record ReleaseAdmission(String release, String stage, String version, LockPolicy lockPolicy,
@@ -58,7 +58,7 @@ public final class PackageResolver {
         }
     }
 
-    public record MemberSelection(Selection application, PackagePin operator, OperatorCheck checkOperator) {}
+    public record MemberSelection(Selection application, PackagePin operations, OperationsCheck checkOperations) {}
 
     @FunctionalInterface
     public interface BeforeLockWrite {
@@ -66,11 +66,11 @@ public final class PackageResolver {
     }
 
     @FunctionalInterface
-    public interface OperatorCheck {
+    public interface OperationsCheck {
         void verify(PreparedProduct product);
     }
 
-    private record LocatedMember(Selection application, URI source, LocatedPin operator, OperatorCheck checkOperator) {}
+    private record LocatedMember(Selection application, URI source, LocatedPin operations, OperationsCheck checkOperations) {}
     private record BoundedProduct(Product product, ProductArchive.Budget budget) {}
 
     /** Verify every finished pair using shared immutable preparation and one checkout writer. */
@@ -95,17 +95,17 @@ public final class PackageResolver {
             if (!releaseName(name) || !PackageAdmissionFiles.literalIdentity(application.id())
                     || !application.version().equals(version))
                 throw new IllegalArgumentException("Invalid Application identity for release member " + safe(name));
-            var operator = member.operator();
+            var operator = member.operations();
             if (!releaseName(operator.target()) || !releaseName(operator.profile()) || operator.path().equals(pin))
-                throw new IllegalArgumentException("Invalid Operator pin for release member " + safe(name));
+                throw new IllegalArgumentException("Invalid Operations pin for release member " + safe(name));
             var partner = locate(root, operator, authentication);
             var previous = operators.putIfAbsent(operator.path(), partner);
             if (previous != null && !previous.equals(partner))
-                throw new IllegalArgumentException("Conflicting Operator selections for lock " + safe(operator.path().toString()));
+                throw new IllegalArgumentException("Conflicting Operations selections for lock " + safe(operator.path().toString()));
             URI source = locateSource(root, repository, application, authentication);
             sources.add(source);
             sources.add(partner.source());
-            members.put(name, new LocatedMember(application, source, partner, member.checkOperator()));
+            members.put(name, new LocatedMember(application, source, partner, member.checkOperations()));
         });
         if (authentication != null) authentication.requireSelected(sources.toArray(URI[]::new));
 
@@ -129,7 +129,7 @@ public final class PackageResolver {
         var pin = PackageAdmissionFiles.releasePin(root, path, stage, policy, release, version, applications, write);
         var operatorPins = new LinkedHashMap<Path, PackageAdmissionFiles.Pin>();
         for (var entry : operators.entrySet())
-            operatorPins.put(entry.getKey(), PackageAdmissionFiles.pin(root, "operator", stage, policy, entry.getValue().pin(), false));
+            operatorPins.put(entry.getKey(), PackageAdmissionFiles.pin(root, "operations", stage, policy, entry.getValue().pin(), false));
 
         var index = new PackageAdmissionFiles.Index(root);
         var budget = ProductArchive.Budget.release();
@@ -141,13 +141,13 @@ public final class PackageResolver {
             checkCancellation();
             String name = entry.getKey();
             var member = entry.getValue();
-            var operator = member.operator().pin();
+            var operator = member.operations().pin();
             var operatorPin = operatorPins.get(operator.path());
             try {
                 var partner = partners.get(operator.path());
                 if (partner == null) {
                     var opsBudget = new ProductArchive.Budget(budget);
-                    var ops = admitProduct(root, operatorPin, member.operator().source(), index, opsBudget,
+                    var ops = admitProduct(root, operatorPin, member.operations().source(), index, opsBudget,
                             retrieve, remaining(deadline), authentication);
                     partner = new BoundedProduct(ops, opsBudget);
                     partners.put(operator.path(), partner);
@@ -159,7 +159,7 @@ public final class PackageResolver {
                     throw new PackageVerificationException("Members selecting the same Application ID and version require identical archive digests");
                 validateScope(app, partner.product());
                 PackageModelTypes.verifyPair(app.prepared(), partner.product().prepared());
-                if (member.checkOperator() != null) member.checkOperator().verify(partner.product().prepared());
+                if (member.checkOperations() != null) member.checkOperations().verify(partner.product().prepared());
                 var pair = new Admission(stage, policy, pin.proof(root, app.prepared()),
                         operatorPin.proof(root, partner.product().prepared()));
                 admitted.put(name, new ReleaseMember(pair, operator.target(), operator.profile()));
@@ -167,9 +167,9 @@ public final class PackageResolver {
                 String detail = failure instanceof PackageVerificationException || failure instanceof SelectionMismatch
                         ? ". " + failure.getMessage() : "";
                 throw new PackageVerificationException("Cannot admit release " + safe(release) + " member " + safe(name)
-                        + " (" + selectedLabel(member.application(), "application") + ") with Operator "
+                        + " (" + selectedLabel(member.application(), "application") + ") with Operations "
                         + safe(operator.target()) + "/" + safe(operator.profile()) + " ("
-                        + selectedLabel(operator.selection(), "operator") + ")" + detail, failure);
+                        + selectedLabel(operator.selection(), "operations") + ")" + detail, failure);
             }
         }
 
@@ -213,7 +213,7 @@ public final class PackageResolver {
 
     /**
      * Admit the selected scope using its independent proofs. Only WRITE_LOCK can replace or create
-     * an owned pin: the Application for a pair, or the Operator for intrinsic Operations.
+     * an owned pin: the Application for a pair, or the Operations Package for intrinsic Operations.
      */
     public static Admission admit(Path checkout, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
                                   AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite) {
@@ -227,20 +227,20 @@ public final class PackageResolver {
         return admit(checkout, stage, policy, application, operator, action, authentication, beforeWrite, deadline, null);
     }
 
-    /** Apply a caller's Operator metadata check before publishing selection evidence or a pin. */
+    /** Apply a caller's Operations metadata check before publishing selection evidence or a pin. */
     public static Admission admit(Path checkout, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
                                   AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite,
-                                  OperatorCheck checkOperator) {
+                                  OperationsCheck checkOperations) {
         return admit(checkout, stage, policy, application, operator, action, authentication, beforeWrite,
-                Duration.ofSeconds(60), checkOperator);
+                Duration.ofSeconds(60), checkOperations);
     }
 
     private static Admission admit(Path checkout, String stage, LockPolicy policy, PackagePin application, PackagePin operator,
                                    AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite,
-                                   Duration deadline, OperatorCheck checkOperator) {
+                                   Duration deadline, OperationsCheck checkOperations) {
         if (operator.profile() == null || operator.profile().isBlank()
                 || application != null && (application.profile() != null || application.path().equals(operator.path())))
-            throw new IllegalArgumentException("Admission requires distinct Package pins and an Operator profile");
+            throw new IllegalArgumentException("Admission requires distinct Package pins and an Operations profile");
         if (action == AdmissionAction.WRITE_LOCK) Objects.requireNonNull(beforeWrite);
         if (action == AdmissionAction.REPLAY && authentication != null)
             throw new IllegalArgumentException("Replay cannot use repository credentials");
@@ -251,9 +251,9 @@ public final class PackageResolver {
             authentication.requireSelected(appSource == null ? new URI[]{opsSource.source()} : new URI[]{appSource.source(), opsSource.source()});
         try {
             if (action == AdmissionAction.REPLAY)
-                return admitScope(root, stage, policy, appSource, opsSource, action, null, null, deadline, checkOperator);
+                return admitScope(root, stage, policy, appSource, opsSource, action, null, null, deadline, checkOperations);
             return PackageAdmissionFiles.withWriter(root,
-                    () -> admitScope(root, stage, policy, appSource, opsSource, action, authentication, beforeWrite, deadline, checkOperator));
+                    () -> admitScope(root, stage, policy, appSource, opsSource, action, authentication, beforeWrite, deadline, checkOperations));
         } catch (IOException failure) {
             throw new PackageVerificationException("Cannot verify or publish Package evidence for stage " + safe(stage), failure);
         }
@@ -263,18 +263,18 @@ public final class PackageResolver {
 
     private static Admission admitScope(Path root, String stage, LockPolicy policy, LocatedPin application, LocatedPin operator,
                                         AdmissionAction action, RepositoryAuthentication authentication, BeforeLockWrite beforeWrite,
-                                        Duration deadline, OperatorCheck checkOperator) throws IOException {
+                                        Duration deadline, OperationsCheck checkOperations) throws IOException {
         boolean paired = application != null;
         boolean write = action == AdmissionAction.WRITE_LOCK;
         boolean retrieve = action != AdmissionAction.REPLAY;
         var app = paired ? PackageAdmissionFiles.pin(root, "application", stage, policy, application.pin(), write) : null;
-        var ops = PackageAdmissionFiles.pin(root, "operator", stage, policy, operator.pin(), write && !paired);
+        var ops = PackageAdmissionFiles.pin(root, "operations", stage, policy, operator.pin(), write && !paired);
         var index = new PackageAdmissionFiles.Index(root);
         var budget = new ProductArchive.Budget();
         Product appProduct = paired ? admitProduct(root, app, application.source(), index, budget, retrieve, deadline, authentication) : null;
         Product opsProduct = admitProduct(root, ops, operator.source(), index, budget, retrieve, deadline, authentication);
         validateScope(appProduct, opsProduct);
-        if (checkOperator != null) checkOperator.verify(opsProduct.prepared());
+        if (checkOperations != null) checkOperations.verify(opsProduct.prepared());
 
         if (retrieve) checkCancellation();
         var owned = paired ? app : ops;
@@ -344,7 +344,7 @@ public final class PackageResolver {
             var required = entry.getValue();
             var offered = operator.descriptor().providesContracts().get(id);
             String selection = "Application " + safe(application.descriptor().id()) + ":" + safe(application.descriptor().version())
-                    + " requires contract " + id + " artifact " + required.getArtifact() + "; selected Operator "
+                    + " requires contract " + id + " artifact " + required.getArtifact() + "; selected Operations Package "
                     + safe(operator.descriptor().id()) + ":" + safe(operator.descriptor().version());
             if (offered == null)
                 throw new PackageVerificationException(selection + " does not offer " + id);

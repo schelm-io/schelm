@@ -26,7 +26,7 @@ import java.util.*;
 /** Authoritative outer contract, constructed only through ScHelm's fixed trusted Schema. */
 public record ProductDescriptor(PackageSchema schema) {
     public static final String PATH = "package.yaml";
-    public static final String FORMAT = "2", RUNTIME = "2";
+    public static final String FORMAT = "1", RUNTIME = "1";
     private static final int MAX_DEPTH = 12;
     private static final ObjectMapper STRUCTURED_OUTPUT = JsonMapper.builder()
             .addModule(new KlumAstModule())
@@ -121,7 +121,7 @@ public record ProductDescriptor(PackageSchema schema) {
 
     /** Ordinary KlumAST/Jackson output of the fixed trusted Schema; no Package types are inspected. */
     public Map<String, Object> toStruct() { return STRUCTURED_OUTPUT.convertValue(schema, STRUCTURED_TYPE); }
-    public String kind() { return schema.getKind() == PackageKind.APPLICATION ? "application" : "operator"; }
+    public String kind() { return schema.getKind() == PackageKind.APPLICATION ? "application" : "operations"; }
     public String id() { return schema.getId(); }
     public String version() { return schema.getVersion(); }
     public List<String> jars() { return schema.getJars(); }
@@ -139,7 +139,7 @@ public record ProductDescriptor(PackageSchema schema) {
     }
     public String applicationType() { return schema.getRoots().getApplication() == null ? null : schema.getRoots().getApplication().getType(); }
     public String environmentType() { return schema.getRoots().getEnvironment() == null ? null : schema.getRoots().getEnvironment().getType(); }
-    @SuppressWarnings("java:S2583") // A valid Operator Package has no preparation declaration.
+    @SuppressWarnings("java:S2583") // A valid Operations Package has no preparation declaration.
     public String preparerType() { return schema.getPreparation() == null ? null : schema.getPreparation().getType(); }
     public List<PreparationView> preparationViews() {
         return schema.getPreparation() == null ? List.of() : schema.getPreparation().getViews();
@@ -165,7 +165,7 @@ public record ProductDescriptor(PackageSchema schema) {
             default -> throw new IllegalArgumentException("Unknown product JAR role: " + role);
         };
     }
-    @SuppressWarnings("java:S2583") // A valid Operator Package has no preparation JAR to report.
+    @SuppressWarnings("java:S2583") // A valid Operations Package has no preparation JAR to report.
     private String preparerJar() {
         return schema.getPreparation() == null ? null : schema.getPreparation().getJar();
     }

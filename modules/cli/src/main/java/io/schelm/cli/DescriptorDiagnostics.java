@@ -24,7 +24,7 @@ final class DescriptorDiagnostics {
     private static final Set<Class<?>> SECTIONS = Set.of(GitOpsDescriptor.class, PackageSelection.class,
             ModelSources.class, RenderSelection.class, GitOpsRepository.class, RegisteredDeployment.class,
             RegisteredScope.class, RegisteredOperations.class, RegisteredRelease.class, GitOpsRelease.class,
-            ReleaseApplication.class, RepositoryStage.class, OperationsProject.class, OperatorProfile.class,
+            ReleaseApplication.class, RepositoryStage.class, OperationsProject.class, OperationsProfile.class,
             OperationsStage.class, SharedOperationsFragment.class, StageOperationsFragment.class, OperationsRoute.class,
             ApplicationOperationsGrant.class, ApplicationOperationsChanges.class);
     private static final int MAX_FACTS = 16;

@@ -123,7 +123,7 @@ A key uses its exact contract Class and name. Each address has one provider
 in the render scope. Several contracts can use the same name. The contract defaults
 to the local type. An explicit `type` allows a narrower provider local or a
 wider consumer local. Dependencies are validated before any body runs.
-A requirement resolves to a checked initial AppOp export or to a unique
+A requirement resolves to a checked initial value from Joint Preparation or to a unique
 provider at a strictly earlier descriptor position. Exact Class identity
 applies even when two classes have the same binary name. Checked exports use
 the render address space and keep their preparation origin. Prepared default keys use the same

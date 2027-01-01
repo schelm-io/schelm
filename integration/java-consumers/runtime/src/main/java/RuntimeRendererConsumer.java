@@ -5,6 +5,7 @@ import io.schelm.distribution.ProductDescriptor;
 import io.schelm.api.Application;
 import io.schelm.api.Environment;
 import io.schelm.api.PackageMetadata;
+import io.schelm.renderer.JointPreparer;
 import io.schelm.renderer.PackageRenderContext;
 import io.schelm.runtime.RenderRuntime;
 import io.schelm.runtime.ModelRenderFailure;
@@ -34,7 +35,7 @@ public class RuntimeRendererConsumer {
         var selected = PackageResolver.admit(root, "test", PackageResolver.LockPolicy.OPTIONAL, applicationPin, operatorPin,
                 PackageResolver.AdmissionAction.RESOLVE, null, null);
         var applicationProduct = selected.application().product();
-        var operatorProduct = selected.operator().product();
+        var operatorProduct = selected.operations().product();
         File application = applicationProduct.role("applicationJar").toFile();
         if (applicationProduct.role("rendererJar") != null || !applicationProduct.descriptor().scriptRenderer())
             throw new AssertionError("Order must use the platform Script renderer without a renderer artifact");
@@ -176,6 +177,11 @@ public class RuntimeRendererConsumer {
                     throw new AssertionError("Application and Environment no longer share the admitted loader");
                 if (!Path.of(model.getClass().getProtectionDomain().getCodeSource().getLocation().toURI()).equals(application.toPath()))
                     throw new AssertionError("Application did not come from selected Schema JAR");
+                var preparer = Class.forName(applicationProduct.descriptor().preparerType(), false, loader)
+                        .asSubclass(JointPreparer.class);
+                var preparerJar = Path.of(preparer.getProtectionDomain().getCodeSource().getLocation().toURI());
+                if (!preparerJar.equals(applicationProduct.role("preparerJar")))
+                    throw new AssertionError("Joint Preparer did not come from its selected JAR");
 
                 // Same binary names in another loader cannot masquerade as the selected Models.
                 try (var other = new URLClassLoader(artifacts.stream().map(file -> {

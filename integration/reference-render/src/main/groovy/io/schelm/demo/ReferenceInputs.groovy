@@ -11,7 +11,7 @@ import io.schelm.api.ModelFileLoader
 import io.schelm.api.PackageMetadata
 import io.schelm.order.OrderPreparer
 import io.schelm.worker.WorkerPreparer
-import io.schelm.runtime.AppOpPreparation
+import io.schelm.runtime.JointPreparation
 import io.schelm.runtime.OperationsContracts
 import io.schelm.runtime.SelectedPreparation
 import io.schelm.renderer.PackageRenderContext
@@ -61,7 +61,7 @@ final class ReferenceInputs {
         ModelFileLoader.load(applicationType, applicationSource(name), [:], overrides) as Application
     }
 
-    static io.schelm.renderer.PreparedAppOp prepare(String name, Environment selected, Application application) {
+    static io.schelm.renderer.PreparationResult prepare(String name, Environment selected, Application application) {
         def preparer = name == 'order' ? new OrderPreparer() : new WorkerPreparer()
         requireOriginal(name, descriptor(name).roleJar('preparerJar'), preparer.class)
         def metadata = metadata(name)
@@ -71,7 +71,7 @@ final class ReferenceInputs {
             assignments = ModelFileLoader.fromMap(FactAssignments, ModelFileLoader.readYaml(source), source.absolutePath, metadata.id)
         }
         def bindings = FactBindings.forPackage(selected, metadata.id, assignments)
-        AppOpPreparation.prepare(preparer, metadata, application, selected,
+        JointPreparation.prepare(preparer, metadata, application, selected,
             preparation(name).construct(application, bindings), ReferenceInputs.class.classLoader)
     }
 

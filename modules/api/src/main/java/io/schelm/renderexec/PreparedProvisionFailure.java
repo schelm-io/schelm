@@ -22,9 +22,9 @@ public final class PreparedProvisionFailure extends IllegalArgumentException {
         INVALID_METHOD("@Provides requires a public instance method with no arguments and a reference return type"),
         INCOMPATIBLE_RETURN("@Provides return type is not assignable to its declared contract"),
         WRONG_CLASS_IDENTITY("contract does not have the selected Package's Class identity"),
-        MIXED_DECLARATIONS("AppOp must choose either @Provides methods or AppOpProvider"),
+        MIXED_DECLARATIONS("Prepared View must choose either @Provides methods or PreparedValueProvider"),
         MISSING_VIEW("joint preparer returned no view"),
-        MISSING_EXPORT_LIST("AppOpProvider returned no export list"),
+        MISSING_EXPORT_LIST("PreparedValueProvider returned no export list"),
         MISSING_EXPORT("export list contains a null entry"),
         MISSING_RELATIONSHIP("provision must declare a relationship");
 

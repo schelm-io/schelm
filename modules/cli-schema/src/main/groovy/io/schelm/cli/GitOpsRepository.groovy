@@ -91,7 +91,7 @@ class RegisteredOperations {
     @Validate
     void validNames() {
         assert GitOpsRepository.validName(name): 'Invalid Operations context name'
-        assert GitOpsRepository.validName(profile): 'Invalid Operator profile name'
+        assert GitOpsRepository.validName(profile): 'Invalid Operations profile name'
     }
 }
 
