@@ -880,9 +880,12 @@ def qualify(archive, jar, repository, output, thin_launcher=None):
     assert b"-s, --stage=<stage>" in render_help and b"-st, --stacktrace" in render_help
     promote_help = run("promote-help", "promote", "--help").stdout
     assert b"--to-version" in promote_help and b"--stage" not in promote_help
+    promotion = ("promote", "missing.zip", "--to-version", "1.0.0", "-o", "promoted.zip")
+    missing = run("promote-missing-source", *promotion, status=4)
+    assert not missing.stdout and b"Cannot read promotion source" in missing.stderr
     for selector in ("-s", "--stage"):
-        invalid = run(f"promote-stage-{selector.lstrip('-')}", "promote", selector, "dev", status=2)
-        assert not invalid.stdout and selector.encode() in invalid.stderr
+        invalid = run(f"promote-stage-{selector.lstrip('-')}", *promotion, selector, "dev", status=2)
+        assert not invalid.stdout and b"Invalid command arguments" in invalid.stderr
     version_result = run("version", "--version")
     assert version.encode() in version_result.stdout and not version_result.stderr
     assert not run("usage", "--unknown", status=2).stdout

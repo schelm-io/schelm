@@ -69,7 +69,7 @@ to bind two occurrences of one view to independent Operations YAML.
   across applications. A deployment file can focus on the version and
   application-specific overrides while the shared environment supplies the
   Kafka endpoint or database host. Before promoting a shared Operations Package update,
-  [inspect each affected deployment's declared bindings](docs/adopter-journey/independent-delivery.md#4-upgrade-a-shared-operator)
+  [inspect each affected deployment's declared bindings](docs/adopter-journey/independent-delivery.md#4-upgrade-a-shared-operations-package)
   to see which Facts it would select and which requirements are missing or
   still uncertain.
 - **Supplier authors** implement, test and version an integration with its

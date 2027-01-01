@@ -287,7 +287,7 @@ the selected product loader on both success and failure. Deployment input never
 selects JVM class names. Typed Environment roots
 provide the same independently completed Environment to both renderer forms.
 
-## Supplier recipe and qualified examples
+## Supplier Library and qualified examples
 
 `libraries/reference-supplier` is an independently published Schema,
 projection and text library. Its SupplierKafkaProjection resolves shared names
@@ -300,11 +300,11 @@ that interface.
 Order and Worker each own their configuration-entry mapping and select the
 Supplier Kafka resource entries and ordinary derived providers. Producers copy explicitly
 selected text from the finished Supplier JAR into the authoritative outer
-render plan, preserving the original Supplier JAR. The two neutral Application products `sync-service` and
-`api-service` select the same Supplier entry/helper/optional-output Scripts. They
-do not enumerate low-level resource renderers. Both declare the Supplier-owned
-complete Environment definition and use different `deadLetter` names solely from
-Environment data. api-service also exercises `manifests/resources.yml`.
+render plan, preserving the original Supplier JAR. The two Supplier-backed
+Application fixtures select the same Supplier entry, helper and optional-output
+Scripts. Both declare the Supplier-owned Environment definition and use
+different `deadLetter` names supplied by Environment data. One writes the
+checked bundle as `manifests/resources.yml`.
 
 Disabled optional output contributes nothing. Enabled optional output without its
 required value fails in the later Supplier Script after earlier contributions,

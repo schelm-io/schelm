@@ -38,9 +38,9 @@ to all producer and consumer Wrappers. The plugin marker group is
 `io.schelm.package`; its implementation and tooling group is
 `io.schelm`. No public release/Plugin Portal publication is implied.
 
-`packageVersion` is mandatory and independent of `project.version`, Operator,
-workload and image versions. Callers can supply a Provider from their own version
-policy. The plugin has no Git-version algorithm or promotion lifecycle.
+`packageVersion` is mandatory and independent of `project.version`, workload
+and image versions. Callers can supply a Provider from their own version policy.
+The plugin has no Git-version algorithm or promotion lifecycle.
 `artifactId` defaults to `<project-name>-package`; `groupId` defaults to its Maven group.
 Thin and complete publications must have distinct Maven coordinates, so their
 different POM contracts cannot overwrite each other.
@@ -205,7 +205,7 @@ declarations directly. See the [Package contract](../../docs/contracts/package-d
 and [Script renderer contract](../../docs/contracts/script-package-renderer.md).
 
 Use `contractRequirements` in the Application and `contractExports` in the
-Operator for a shared main JAR. Point `contractCompileClasspath` at each
+Operations Package for a shared main JAR. Point `contractCompileClasspath` at each
 Application compile configuration that consumes it. Assembly matches those
 artifacts and bytes against the original JAR selected by the bundled graph.
 The producer records the compile digest on the requirement, preserves the

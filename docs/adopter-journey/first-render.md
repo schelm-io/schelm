@@ -58,8 +58,8 @@ export ORG_GRADLE_PROJECT_schelmEngineVersion ORG_GRADLE_PROJECT_schelmManifests
 
 The Engine supplies the CLI and build dependencies. Manifests supplies typed
 Kubernetes and Strimzi resources. The Supplier build provides shared Kafka
-schemas and rendering. The last two builds assemble and publish the Operator
-and Worker ZIPs.
+schemas and rendering. The last two builds publish the reference Operations
+Package and the Worker Application Package.
 
 ## Prepare and render the checkout
 

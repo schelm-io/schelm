@@ -61,7 +61,7 @@ primaryRecords: {publicationKey: orders.database}
 Orders builds and releases the ZIP independently using the Engine's
 `PostgresFacts` contract. The deployment selects the Operations Package and
 Models. Its lock pins the Packages. See the [independent delivery journey](independent-delivery.md)
-for an Application and multiple Operator releases that share a custom contract.
+for an Application and multiple Operations Package releases that share a custom contract.
 
 ## Supply the Records inventory
 
@@ -239,7 +239,7 @@ Of the two ConfigMap data entries, only `primaryHost` changes in Prod, first to
 
 Use the shipped `reference-ops` Operations Package with the Order Application
 Package. Order asks for two `PostgresFacts` publications, `database` and
-`auditDatabase`. The reference Operator's `postgres` fragment accepts
+`auditDatabase`. The reference Operations Package's `postgres` fragment accepts
 `*.database.yaml` files through the default route.
 
 In the checkout, write the two independently completed database Models.
@@ -542,7 +542,7 @@ results using finished artifacts from the independent Operations qualification.
 The [archived CLI check](../../qualification/qualify-independent-operations.py)
 exercises the assignment claims during render.
 
-## Publish from a custom Operator Schema
+## Publish from a custom Operations Schema
 
 Declare the consumer-facing contract and one JavaBean selector on the selected
 Fact type. A `String` selects one key. A typed `Collection<String>` selects

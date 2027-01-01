@@ -227,14 +227,14 @@ applicable pins for a pair. Optional stages can use local selection evidence
 for an unpinned role. Use standalone `resolve --operations <context> --write-lock`
 for a deliberate Operations pin change and deployment-scoped
 `resolve --deployment <id> --write-lock` for an Application pin change.
-An Application patch can keep the shared Operations pin. An Operator patch can
+An Application patch can keep the shared Operations pin. An Operations Package patch can
 keep every Application pin while each affected deployment checks the new pair.
 For each custom contract, admission matches the contract ID, Class anchors,
 exact main JAR coordinate and digest. A publisher's API compatibility claim
 does not admit a different artifact. The
 [archived CLI check](../../qualification/qualify-independent-operations.py)
 builds the example producers and exercises shared-contract admission, multiple
-Operator implementations and exact replay. Follow the
+Operations implementations and exact replay. Follow the
 [independent delivery journey](independent-delivery.md) to see how teams
 adopt each release on their own schedules.
 
@@ -244,5 +244,5 @@ input-shape references. Select your actual Package IDs/versions/local locations,
 Operations profile and stage paths, Application input, stage Fact assignments
 and stable `deploymentId`. Keep
 names, namespaces, image references and Secret references consistent across
-projections. The Operator owns the concrete type used to load each stage, and
+projections. The Operations Package supplies the concrete Environment Schema, and
 the Application carries the Supplier code selected at build time.

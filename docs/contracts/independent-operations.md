@@ -155,13 +155,13 @@ same registration and identity assertion.
 
 The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
 builds Orders and Billing with different Supplier releases and selects one frozen
-Orders ZIP with three independently compiled Operator products.
+Orders ZIP with three independently compiled Operations Packages.
 
 ## Composing a stage
 
-An Operator can declare independently completed roots under
+An Operations Package can declare independently completed roots under
 `roots.fragments`. Each alias names a `fact` or `group` role, a concrete
-type and its exact original bundled JAR. For example, an Operator producer
+type and its exact original bundled JAR. For example, an Operations producer
 can include these entries in its existing `schelmPackage.descriptor`.
 
 ```groovy
@@ -180,11 +180,11 @@ authored directly in ordinary typed maps when the concrete Schema supports
 keys. A single-Fact file uses the explicit key supplied by the plan,
 including when its concrete type is unkeyed.
 
-Declare the selected files in the Operations project alongside the Operator
-profiles. Paths are relative to the checkout. Basenames and dot suffixes are
+Declare the selected files alongside the profiles in the Operations Project.
+Paths are relative to the checkout. Basenames and dot suffixes are
 case-sensitive. Each selected fragment needs exactly one route. With no
 `routes` member, `databases.yaml` selects `databaseGroup` and
-`*.database.yaml` selects `postgres` when the selected Operator offers those
+`*.database.yaml` selects `postgres` when the selected Operations Package offers those
 aliases. An explicit routes list supplies the entire route table.
 
 ```yaml
@@ -331,9 +331,9 @@ operationsChanges:
     assignments: workloads/orders/ops-inputs/assignments.yaml
 ```
 
-In the Operations project, declare the `.database.yaml` suffix route to the
-Operator's `postgres` Fact root, and list the original `pg-archive` under
-`shared`. Author the dedicated and replacement YAML bodies with the Operator's
+In the Operations Project, route the `.database.yaml` suffix to the
+Operations Package's `postgres` Fact root and list the original `pg-archive`
+under `shared`. Author the dedicated and replacement YAML bodies with the
 PostgreSQL fields, such as `keys: [orders.dedicated]` and `keys: [orders.audit]`
 respectively. The assignment body `roles: {primaryRecords.audit: orders-dedicated}`
 redirects the Orders role to the new Fact. For example, render supplies
@@ -349,7 +349,7 @@ An Application assignment conflicts with a repository assignment for the same
 deployment and stage.
 
 `schelm ops validate --deployment orders` includes the granted fragments in
-the Operator inventory, and `schelm ops schemas --deployment orders` exports
+the Operations inventory, and `schelm ops schemas --deployment orders` exports
 their payload associations and the selected assignment schema association.
 `schelm ops validate --operations central` strictly checks the shared inventory,
 including the original archive Fact. Paired `ops inspect` reports declared
@@ -364,8 +364,8 @@ renders both endpoints and exercises denied requests and custom Operations roots
 ## Promoting one Application patch through stage branches
 
 Prepare Dev, Approval and Prod branches from a common baseline. Start
-`release-line` with reviewed pins for its current Orders and shared Operator
-ZIPs. Set
+`release-line` with reviewed pins for the current Orders Application Package
+and its shared Operations Package. Set
 `activeStage: dev`, `approval` or `prod` in each branch's `schelm-repo.yaml`.
 Keep each stage's Operations Environment, Facts and role assignments in its
 own explicit plan. Give Orders a `render.output` of `published/orders`.
@@ -482,7 +482,7 @@ Application Model can keep the same blob. The
 checks the policy and assertion. The
 [independent Operations qualification](../../qualification/qualify-independent-operations.py),
 `exercise_stage_branches`, compares both Git blobs and the Application and
-Operator digests and proofs from each successful resolve. Its
+Operations Package digests and proofs from each successful resolve. Its
 `stage-promotion.json` records those admissions, candidate commits, endpoints
 and the final release branch commit. The check also follows the generated
 modelines to their schemas, confirms the Prod Operations pin stays byte-identical
@@ -492,11 +492,10 @@ and replays with the patch source absent.
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
 uses the same typed file plan as render. A deployment and its registered
-Operations context share the Operator's proof. To write the Prod pin directly,
-run `schelm resolve --operations platform -s prod --write-lock` and review
-`locks/prod/operations/platform.lock`. The workbench uses the Operator ZIP and
-the stage's applicable evidence.
-`ops validate` admits and completes the Operator Models and strictly checks the
+Operations context share the Operations Package's proof. To write the Prod pin
+directly, run `schelm resolve --operations platform -s prod --write-lock` and
+review `locks/prod/operations/platform.lock`.
+`ops validate` admits and completes the Operations Models and strictly checks the
 effective inventory. A standalone selection checks the shared stage inventory.
 With a deployment selected, validation includes its permitted fragments.
 [Paired `ops inspect`](../../modules/cli/README.md#inspect-a-deployments-declared-operations)
@@ -504,7 +503,7 @@ completes both Models and reports selected declarations, inventory and assignmen
 evidence. The report can contain pending publications or unverified assignments.
 `render` runs actual Fact binding and joint preparation and checks, then renders
 the selected deployment.
-`ops schemas` exports Operator authoring resources and path
+`ops schemas` exports Operations authoring resources and path
 associations with the same data-only boundary as full schema export.
 `ops template` also links the compiled roots without initializing them before
 creating an incomplete YAML outline. Editor mapping output uses the same

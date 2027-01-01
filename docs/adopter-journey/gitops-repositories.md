@@ -243,7 +243,7 @@ separately. Prod uses both applicable pins per deployment. Test in this
 example uses local selection evidence when a pin is absent. Any applicable
 pin that exists is binding. Test and Prod publish to separate directories,
 such as `published/billing/test/` and `published/billing/prod/`.
-See [shared Operations Package upgrades](independent-delivery.md#4-upgrade-a-shared-operator)
+See [shared Operations Package upgrades](independent-delivery.md#4-upgrade-a-shared-operations-package)
 and the [two-deployment database example](database-publications.md#move-one-deployment-to-a-new-database).
 
 ### Share typed Application defaults

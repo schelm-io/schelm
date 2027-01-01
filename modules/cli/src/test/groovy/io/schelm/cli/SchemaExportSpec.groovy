@@ -475,6 +475,7 @@ class SchemaExportSpec extends Specification {
     def 'upgrade one shared Operations pin and admit each deployment independently'() {
         given:
         prepare('api-service')
+        List<String> stage = ['-s', 'dev']
         String backendId = 'backend', store = 'store'
         Path backendDescriptor = checkout.resolve('schelm.yaml')
         Path projectPath = checkout.resolve('ops.schelm.yaml')
@@ -508,10 +509,10 @@ class SchemaExportSpec extends Specification {
         requireContracts(storeArchive, [core, extra])
         List applicationDigests = [backendArchive, storeArchive].collect { sha256(Files.readAllBytes(it)) }
         selectOperator('1.8.0', [core, extra])
-        def initialOperator = command('resolve', ['--operations', 'platform', '--write-lock', '--stacktrace'])
+        def initialOperator = command('resolve', stage + ['--operations', 'platform', '--write-lock', '--stacktrace'])
         assert initialOperator.status == 0 : initialOperator.err
         [backendId, store].each { id ->
-            def initialApplication = command('resolve', ['--deployment', id, '--write-lock', '--stacktrace'])
+            def initialApplication = command('resolve', stage + ['--deployment', id, '--write-lock', '--stacktrace'])
             assert initialApplication.status == 0 : initialApplication.err
         }
         Path lockRoot = checkout.resolve('locks/dev')
@@ -522,7 +523,7 @@ class SchemaExportSpec extends Specification {
 
         when:
         String upgraded = selectOperator('1.8.1', [core, extra])
-        def stale = [backendId, store].collect { id -> command('resolve', ['--deployment', id]) }
+        def stale = [backendId, store].collect { id -> command('resolve', stage + ['--deployment', id]) }
 
         then:
         stale.every {
@@ -531,10 +532,10 @@ class SchemaExportSpec extends Specification {
         digests(lockRoot) == originals
 
         when:
-        def update = command('resolve', ['--operations', 'platform', '--write-lock'])
+        def update = command('resolve', stage + ['--operations', 'platform', '--write-lock'])
         Map changed = digests(lockRoot)
         def admissions = [backendId, store].collect { id ->
-            assert command('resolve', ['--deployment', id]).status == 0
+            assert command('resolve', stage + ['--deployment', id]).status == 0
             def target = new GitOpsTarget(checkout, null, null, id, null, null, 'dev')
             CheckoutRepository.select(target, CheckoutRepository.Command.SCHEMAS).selected().cached()
         }
@@ -558,13 +559,13 @@ class SchemaExportSpec extends Specification {
 
         when:
         String incompatibleOperator = selectOperator('1.8.2', [core, compileContract('StoreFacts', 'int')])
-        def written = command('resolve', ['--operations', 'platform', '--write-lock'])
-        def compatible = command('resolve', ['--deployment', backendId])
-        def incompatible = command('resolve', ['--deployment', store])
+        def written = command('resolve', stage + ['--operations', 'platform', '--write-lock'])
+        def compatible = command('resolve', stage + ['--deployment', backendId])
+        def incompatible = command('resolve', stage + ['--deployment', store])
         Path output = Files.createDirectories(checkout.resolve('published/store/dev')).resolve('application.yaml')
         Files.writeString(output, 'prior: complete\n')
         Map previousOutput = digests(output.parent)
-        def render = command('render', ['--deployment', store])
+        def render = command('render', stage + ['--deployment', store])
 
         then:
         written.status == 0

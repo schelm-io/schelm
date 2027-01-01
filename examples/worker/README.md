@@ -10,7 +10,7 @@ The Worker requires one JVM workload and one Kafka Domain with a consumed jobs
 topic. `WorkerServices` is a separate `DomainProvider`, mounted as `services`;
 `application.getAllDomains(Kafka)` exposes its original Kafka instance at
 `services/messaging`. Worker uses the Engine `Environment` and shared Kafka Fact types.
-The Operator supplies the concrete stage and the deployment can select
+Operations declares the Stage and the deployment can select
 different assignments for each stage.
 
 ## Position in the flow
@@ -36,7 +36,7 @@ the same organization values conventions and common Kafka templates as Order.
 and Script renderer with their original owners. The autonomous build publishes
 `worker-schema` and `worker-config-projection`. Its Model GDSL supports
 `*.acme-worker-application.groovy`. The current reference Models use YAML and
-the JSON Schemas embedded in the Schema JAR. The Operator publishes and owns
+the JSON Schemas embedded in the Schema JAR. The Operations Package producer owns and publishes
 the Environment authoring schema.
 
 See [independent Operations delivery](../../docs/contracts/independent-operations.md).

@@ -335,8 +335,10 @@ final class Checked implements PreparedValueProvider {{
     private final AuditFacts fact
     {constructor}
 
+    AuditFacts primary() {{ fact }}
+
     @Override List<PreparedValues.Value> providedValues() {{
-        [new PreparedValues.Value(new RunKey<AuditFacts>('records/primary', AuditFacts), fact, 'primary')]
+        [new PreparedValues.Value(new RunKey<AuditFacts>('records/primary', AuditFacts), primary(), 'primary')]
     }}
 }}
 """
@@ -2392,7 +2394,7 @@ def exercise(args, cli, apps, operators, frozen):
             billing = ["--deployment", "billing"]
             run(args, name + "-billing-resolve", cli, "resolve", "-s", "test", "--checkout", checkout, *billing, "--write-lock")
             if name == "a2":
-                # docs/adopter-journey/independent-delivery.md#4-upgrade-a-shared-operator
+                # docs/adopter-journey/independent-delivery.md#4-upgrade-a-shared-operations-package
                 for deployment, expected in [("orders", 0), ("billing", 14)]:
                     selected = inspect_deployment(args, f"upgrade-inspect-{deployment}", cli, checkout,
                                                   "--deployment", deployment, "-s", "test",
