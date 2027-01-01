@@ -37,7 +37,7 @@ def main():
         (output / (name + '.log')).write_text(log)
         assert (process.returncode == 0 if expected is None else process.returncode != 0 and expected in log), name + '\n' + log[-12000:]
         print('Author testing gate: ' + name + (' rejected as expected' if expected else ' passed'), flush=True)
-        results.append({'check': name, 'expectedFailure': expected, 'exitCode': process.returncode, 'elapsedSeconds': round(duration, 3)})
+        results.append({'check': name, 'argv': command, 'expectedFailure': expected, 'exitCode': process.returncode, 'elapsedSeconds': round(duration, 3)})
         return log
 
     # Metadata-only inherited/default role checks use the same published plugin marker.

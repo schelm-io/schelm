@@ -722,7 +722,11 @@ def main():
     results.append({'check': 'published-marker-and-implementation', 'marker': str(marker), 'implementation': str(implementation), 'sha256': digest(implementation)})
 
     def run(name, command, cwd=checkout, expected=None, expected_code=None):
-        process = subprocess.run([str(a) for a in command], cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        argv = [str(arg) for arg in command]
+        process = subprocess.run(argv, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with (output / 'commands.jsonl').open('a') as ledger:
+            ledger.write(json.dumps({'check': name, 'argv': argv, 'status': process.returncode,
+                                     'expectedError': expected, 'expectedCode': expected_code}) + '\n')
         combined = process.stdout + process.stderr
         (output / (name + '.log')).write_text(combined)
         (output / (name + '.stdout')).write_text(process.stdout)

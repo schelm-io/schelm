@@ -43,7 +43,11 @@ schelmPackage.descriptor.put('inputs', [catalog:[type:'example.app.CheckoutCatal
     java = Path(os.environ['JAVA_HOME']) / 'bin/java'
 
     def run(name, command, success=True):
-        result = subprocess.run([str(x) for x in command], cwd=producer, capture_output=True, text=True)
+        argv = [str(arg) for arg in command]
+        result = subprocess.run(argv, cwd=producer, capture_output=True, text=True)
+        with (output / 'commands.jsonl').open('a') as ledger:
+            ledger.write(json.dumps({'check': name, 'argv': argv, 'status': result.returncode,
+                                     'expectedSuccess': success}) + '\n')
         (output / (name + '.log')).write_text(result.stdout + result.stderr)
         assert (result.returncode == 0) == success, name + '\n' + result.stderr[-10000:] + result.stdout[-10000:]
         return result.stdout
