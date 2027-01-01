@@ -150,7 +150,7 @@ public final class FailureDiagnostic {
             }
             // DescriptorDiagnostics has already projected the safe location. Its parser pointer can contain authored keys.
             if (!hostConfiguration && current instanceof io.schelm.api.StructuredInputProblem input)
-                err.println("schelm: parser source=" + identifier(input.source()) + "; pointer=" + identifier(input.pointer())
+                err.println("schelm: parser source=" + identifier(input.source(), 1026) + "; pointer=" + identifier(input.pointer())
                         + "; line=" + input.line() + "; column=" + input.column());
             if (current instanceof io.schelm.distribution.CredentialFailure credential)
                 err.println("schelm: repository authentication boundary=" + credential.kind().name());

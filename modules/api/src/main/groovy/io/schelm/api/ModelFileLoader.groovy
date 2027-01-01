@@ -4,6 +4,8 @@ package io.schelm.api
 import com.blackbuild.klum.ast.runtime.KlumFactory
 import org.codehaus.groovy.runtime.InvokerHelper
 
+import java.nio.file.Path
+
 /** Loose Groovy and YAML input using the selected Schema's ordinary construction lifecycle. */
 final class ModelFileLoader {
     private ModelFileLoader() {}
@@ -107,6 +109,11 @@ final class ModelFileLoader {
     /** Reads one structured mapping from a caller-owned YAML string. */
     static Map<String, Object> readYaml(String text, String sourceName) {
         StructuredFileReader.read(text, sourceName, false)
+    }
+
+    /** Decodes an admitted file with a caller-provided source label and preserves checked source I/O failures. */
+    static Map<String, Object> readYaml(Path source, String sourceName) throws IOException {
+        StructuredFileReader.read(source, sourceName, false)
     }
 
     /** Standalone declared checkout data, never executable Groovy or a target fragment. */

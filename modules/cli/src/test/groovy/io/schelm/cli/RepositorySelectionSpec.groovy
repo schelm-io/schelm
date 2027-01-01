@@ -704,7 +704,7 @@ scopes: ${scopes}
 
         then:
         def failure = thrown(OperationFailure)
-        failure.stage() == OperationFailure.Stage.DESCRIPTOR
+        failure.stage() == (problem == 'a missing file' ? OperationFailure.Stage.MODEL_SOURCES : OperationFailure.Stage.DESCRIPTOR)
         def diagnostic = failure.cause
         (diagnostic instanceof DescriptorProblem ? diagnostic.advice() : diagnostic.message).contains(expected)
 

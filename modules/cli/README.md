@@ -216,14 +216,21 @@ publication footprint before resolve” in the [executable examples](src/test/gr
 
 With the `defaults` declaration above and a file containing `{}`, `resolve`
 and `ops validate` still work. `render` and `ops inspect` read the selected
-defaults and Application sources as YAML mappings and reject duplicate keys.
-For example, `options: {format: json, format: text}` in either source causes
-both commands to report that source and exit without producing output. See
-“render and inspect admit selected defaults and service YAML before evaluation”
-in the [executable examples](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
+defaults and Application sources as YAML mappings. For example,
+`options: {format: json, format: text}` in a selected source causes both
+commands to return MODEL (5) with the source, declaration and parser position.
+Invalid YAML syntax also returns MODEL (5), including in the same Application
+file with no defaults selected. A missing or unreadable source returns INPUT
+(4). These failures leave stdout empty and preserve existing output.
+See “render and inspect preserve the failure phase” in the
+[executable examples](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
 
-For well-formed YAML they report the selected sources and exit because scoped
-Application execution is unavailable. Existing output stays in place. See
+With defaults selected, a readable source in another format also returns
+MODEL (5). The [Operations inspection tests](src/test/groovy/io/schelm/cli/OperationsInspectionSpec.groovy)
+cover a Groovy Model with and without selected defaults.
+
+For well-formed YAML they report the selected sources and return INPUT (4)
+because scoped Application execution is unavailable. See
 “group an Orders deployment and distinguish a referenced file
 from a grouping scope” in the [executable example](src/test/groovy/io/schelm/cli/ExecutableJarSpec.groovy).
 

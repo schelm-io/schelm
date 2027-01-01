@@ -48,8 +48,9 @@ final class CheckoutScopes {
     }
 
     private static Path defaultsPath(CheckoutPaths paths, RegisteredScope scope) throws IOException {
+        Path file;
         try {
-            Path file = paths.local(scope.getDefaults());
+            file = paths.local(scope.getDefaults());
             paths.ownPath(file);
             for (String reserved : List.of(".git", ".schelm")) {
                 var state = paths.root().resolve(reserved);
@@ -57,11 +58,17 @@ final class CheckoutScopes {
                         || RenderOutputPolicy.overlaps(file, RenderOutputPolicy.resolvedPath(state)))
                     throw new CheckoutProblem("Defaults path overlaps managed checkout state: " + scope.getDefaults());
             }
-            CheckoutPaths.requireInput(file);
-            return paths.root().relativize(file);
         } catch (IOException | IllegalArgumentException failure) {
             throw new CheckoutProblem(member(scope.getName(), "defaults") + ": invalid source " + scope.getDefaults(), failure);
         }
+        return GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
+            try {
+                CheckoutPaths.requireInput(file);
+                return paths.root().relativize(file);
+            } catch (IOException failure) {
+                throw new CheckoutProblem(member(scope.getName(), "defaults") + " cannot read " + scope.getDefaults(), failure);
+            }
+        });
     }
 
     void requireMembership(String deployment, String scope) {

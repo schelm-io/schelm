@@ -13,6 +13,10 @@ public final class ModelRenderFailure extends RuntimeException {
         this.stage = stage;
         this.validationDiagnostics = java.util.List.copyOf(validationDiagnostics);
     }
+    /** Application Model decoding before Package and Schema admission. */
+    public static ModelRenderFailure applicationModel(Throwable cause) {
+        return new ModelRenderFailure(Stage.APPLICATION_MODEL, java.util.List.of(), cause);
+    }
     public java.util.List<ValidationDiagnostic> validationDiagnostics() { return validationDiagnostics; }
     public Stage stage() { return stage; }
 }

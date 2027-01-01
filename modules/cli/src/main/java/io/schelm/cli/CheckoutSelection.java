@@ -7,6 +7,7 @@ import io.schelm.distribution.ArtifactCoordinate;
 import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackageResolver.AdmissionAction;
 import io.schelm.distribution.RepositoryAuthentication;
+import io.schelm.runtime.ModelRenderFailure;
 
 import java.io.IOException;
 import java.net.URI;
@@ -100,34 +101,52 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     List<Path> defaults() { return CheckoutScopes.defaults(lineage); }
 
     void requireApplicationCompletion() {
-        var layers = lineage.stream().filter(scope -> scope.defaults() != null).toList();
-        if (layers.isEmpty()) return;
-
-        GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
-            var admitted = new ArrayList<ScopedYaml>();
-            for (var scope : layers) admitted.add(readScopedYaml(scope.defaults(), scope.defaultsDeclaration()));
-            var service = checkout().relativize(local(deployment.getModels().getApplication()));
-            String declaration = checkout().relativize(descriptor()) + " / models.application";
-            admitted.add(readScopedYaml(service, declaration));
-            throw new CheckoutProblem("Application defaults execution is unavailable for deployment "
-                    + registration.id() + ": " + String.join("; ", admitted.stream().map(ScopedYaml::selection).toList()));
-        });
+        var admitted = readScopedApplication();
+        if (!admitted.isEmpty())
+            throw new OperationFailure(OperationFailure.Stage.MODEL_SOURCES,
+                    new CheckoutProblem("Application defaults execution is unavailable for deployment "
+                            + registration.id() + ": " + String.join("; ", admitted.stream().map(ScopedYaml::selection).toList())));
     }
 
-    private record ScopedYaml(Path source, String declaration, Map<?, ?> body) {
+    /** Decoded defaults in lineage order, followed by the service body. Empty selects ordinary completion. */
+    List<ScopedYaml> readScopedApplication() {
+        var layers = lineage.stream().filter(scope -> scope.defaults() != null).toList();
+        if (layers.isEmpty()) return List.of();
+
+        var admitted = new ArrayList<ScopedYaml>();
+        for (var scope : layers) admitted.add(readScopedYaml(scope.defaults().toString(), scope.defaultsDeclaration()));
+        admitted.add(readScopedYaml(deployment.getModels().getApplication(),
+                checkout().relativize(descriptor()) + " / models.application"));
+        return List.copyOf(admitted);
+    }
+
+    record ScopedYaml(Path source, String declaration, Map<?, ?> body) {
         String selection() { return declaration + " selects " + source; }
     }
 
-    private ScopedYaml readScopedYaml(Path source, String declaration) {
+    private ScopedYaml readScopedYaml(String path, String declaration) {
+        var file = GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES, () -> {
+            try {
+                return CheckoutPaths.requireInput(local(path));
+            } catch (IOException failure) {
+                throw new CheckoutProblem(declaration + " cannot read " + path, failure);
+            }
+        });
+        Path source = checkout().relativize(file.toPath());
+        String selection = declaration + " selects " + source;
+        if (!ModelFileLoader.isYaml(file))
+            throw ModelRenderFailure.applicationModel(
+                    new CheckoutProblem(selection + ": Scoped Application sources require .yaml or .yml"));
+
         try {
-            var file = CheckoutPaths.requireInput(local(source.toString()));
-            if (!ModelFileLoader.isYaml(file))
-                throw new CheckoutProblem("Scoped Application sources require .yaml or .yml");
-            return new ScopedYaml(source, declaration, ModelFileLoader.readYaml(file));
+            return new ScopedYaml(source, declaration, ModelFileLoader.readYaml(file.toPath(), source.toString()));
+        } catch (IOException failure) {
+            throw new OperationFailure(OperationFailure.Stage.MODEL_SOURCES,
+                    new CheckoutProblem(declaration + " cannot read " + source, failure));
         } catch (StructuredInputProblem failure) {
-            throw new CheckoutProblem(declaration + ": " + failure.getMessage(), failure);
-        } catch (IOException | IllegalArgumentException failure) {
-            throw new CheckoutProblem(declaration + ": invalid scoped YAML source " + source, failure);
+            throw ModelRenderFailure.applicationModel(new CheckoutProblem(selection + ": " + failure.getMessage(), failure));
+        } catch (RuntimeException | LinkageError | AssertionError failure) {
+            throw ModelRenderFailure.applicationModel(new CheckoutProblem(selection + ": cannot decode YAML", failure));
         }
     }
 
