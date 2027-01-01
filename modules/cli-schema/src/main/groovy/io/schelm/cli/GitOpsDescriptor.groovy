@@ -15,8 +15,8 @@ class GitOpsDescriptor {
     /** Optional Maven-layout repository URL for maven: locators. */
     String repository
 
-    /** Application Package root artifact. */
-    @Required @Struct.Required PackageSelection applicationPackage
+    /** Application Package root artifact for an independent deployment. */
+    @Struct.Required PackageSelection applicationPackage
 
     /** Package rendering inputs; required members depend on the selected Package. */
     RenderSelection render

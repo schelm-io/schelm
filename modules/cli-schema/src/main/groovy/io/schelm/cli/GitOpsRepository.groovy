@@ -13,6 +13,7 @@ class GitOpsRepository {
     Map<String, RegisteredDeployment> deployments
     Map<String, RegisteredOperations> operationsProjects
     Map<String, RegisteredScope> scopes
+    Map<String, RegisteredRelease> releases
     /** Grants indexed by Operations context, deployment ID and stage. */
     @Struct.RawData Map<String, Object> applicationOperations
 
@@ -29,6 +30,19 @@ class GitOpsRepository {
 
     static boolean validName(String name) {
         name ==~ /[A-Za-z0-9][A-Za-z0-9_-]{0,127}/
+    }
+}
+
+@DSL
+class RegisteredRelease {
+    @Key String name
+    @MandatoryInput String selection
+    @Struct.Required @Size(min = 1)
+    List<String> members
+
+    @Validate
+    void validName() {
+        assert GitOpsRepository.validName(name): 'Invalid release name'
     }
 }
 

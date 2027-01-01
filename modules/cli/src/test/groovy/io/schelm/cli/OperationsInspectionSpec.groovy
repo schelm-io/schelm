@@ -351,7 +351,7 @@ class OperationsInspectionSpec extends Specification {
         write(APPLICATION, 'version: "1"\nrecords: {label: service}\n')
 
         when:
-        def selected = CheckoutRepository.select(new GitOpsTarget(checkout, null, null, 'orders', null, 'test'), false)
+        def selected = CheckoutRepository.select(new GitOpsTarget(checkout, null, null, 'orders', null, null, 'test'), CheckoutRepository.Command.INSPECT).selected()
         def admitted = selected.readScopedApplication()
 
         then:
@@ -766,8 +766,8 @@ class OperationsInspectionSpec extends Specification {
     }
 
     private def callableReport() {
-        def target = new GitOpsTarget(checkout, null, null, 'orders', null, 'test')
-        def selection = CheckoutRepository.select(target, false)
+        def target = new GitOpsTarget(checkout, null, null, 'orders', null, null, 'test')
+        def selection = CheckoutRepository.select(target, CheckoutRepository.Command.INSPECT).selected()
         def admitted = selection.cached()
         def operator = admitted.operator().product()
         def scoped = selection.readScopedApplication()

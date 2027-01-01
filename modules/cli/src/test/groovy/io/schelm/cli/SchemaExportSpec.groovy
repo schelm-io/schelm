@@ -527,8 +527,8 @@ class SchemaExportSpec extends Specification {
         Map changed = digests(lockRoot)
         def admissions = [api, sync].collect { id ->
             assert command('resolve', ['--deployment', id]).status == 0
-            def target = new GitOpsTarget(checkout, null, null, id, null, 'test')
-            CheckoutRepository.select(target, false).cached()
+            def target = new GitOpsTarget(checkout, null, null, id, null, null, 'test')
+            CheckoutRepository.select(target, CheckoutRepository.Command.SCHEMAS).selected().cached()
         }
 
         then:

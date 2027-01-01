@@ -2,6 +2,7 @@
 package io.schelm.cli;
 
 import com.blackbuild.klum.cli.KlumCli;
+import io.schelm.cli.CheckoutRepository.Command;
 import io.schelm.cli.invocation.OpsAction;
 import io.schelm.cli.invocation.OpsFormat;
 import io.schelm.cli.invocation.OpsInvocation;
@@ -22,7 +23,8 @@ final class OperationsWorkbench {
     ExitStatus execute(OpsInvocation request, PrintWriter out) throws IOException {
         KlumCli.checkCancellation();
         boolean inspect = request.getAction() == OpsAction.INSPECT;
-        var deployment = CheckoutRepository.select(GitOpsTarget.from(request), !inspect);
+        var deployment = CheckoutRepository.select(GitOpsTarget.from(request),
+                inspect ? Command.INSPECT : Command.INTRINSIC_OPERATIONS).independentAdmission(OperationFailure.Stage.LOCK);
         if (inspect) return inspect(deployment, request.getFormat(), out);
         Path file = request.getFile() == null ? null : GitOpsRenderer.stage(OperationFailure.Stage.MODEL_SOURCES,
                 () -> deployment.local(request.getFile()));

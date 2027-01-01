@@ -197,6 +197,11 @@ public final class PackageResolver {
                     + previous + " and " + member);
         }
     }
+    /** Validate and expand an existing Package locator without retrieving it or accessing the cache. */
+    public static URI source(Path root, String repository, Selection selection) {
+        return source(root, repository, selection, false);
+    }
+
     private static URI source(Path root, String repository, Selection selection, boolean credentialAdmission) {
         String location = selection.location();
         if (location.startsWith("maven:")) {

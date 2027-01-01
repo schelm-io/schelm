@@ -23,7 +23,8 @@ import java.util.Set;
 final class DescriptorDiagnostics {
     private static final Set<Class<?>> SECTIONS = Set.of(GitOpsDescriptor.class, PackageSelection.class,
             ModelSources.class, RenderSelection.class, GitOpsRepository.class, RegisteredDeployment.class,
-            RegisteredScope.class, RegisteredOperations.class, RepositoryStage.class, OperationsProject.class, OperatorProfile.class,
+            RegisteredScope.class, RegisteredOperations.class, RegisteredRelease.class, GitOpsRelease.class,
+            ReleaseApplication.class, RepositoryStage.class, OperationsProject.class, OperatorProfile.class,
             OperationsStage.class, SharedOperationsFragment.class, StageOperationsFragment.class, OperationsRoute.class,
             ApplicationOperationsGrant.class, ApplicationOperationsChanges.class);
     private static final int MAX_FACTS = 16;
@@ -84,6 +85,8 @@ final class DescriptorDiagnostics {
             } else if (field.getType() == Map.class && value instanceof Map<?, ?> entries) {
                 describeMapping(field, entries, member, facts);
             } else if (field.getType() == List.class && value instanceof List<?> entries) {
+                var size = field.getAnnotation(Size.class);
+                if (size != null && entries.size() < size.min()) facts.add(member + " must contain at least " + size.min() + " entry");
                 Class<?> element = elementType(field, 0);
                 for (int i = 0; i < Math.min(entries.size(), MAX_ENTRIES) && facts.size() < MAX_FACTS; i++)
                     describeValue(element, entries.get(i), member + "[" + (i + 1) + "]", facts);

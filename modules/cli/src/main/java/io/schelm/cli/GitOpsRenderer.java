@@ -2,6 +2,7 @@
 package io.schelm.cli;
 
 import io.schelm.artifact.ArtifactSnapshot;
+import io.schelm.cli.CheckoutRepository.Command;
 import io.schelm.distribution.PackageResolver;
 import io.schelm.distribution.PackageResolver.AdmissionAction;
 import io.schelm.distribution.ProductDescriptor;
@@ -42,7 +43,7 @@ public final class GitOpsRenderer {
 
     public static PackageResolver.Admission resolve(GitOpsTarget request, RepositoryAuthentication authentication,
                                                     boolean writeLock) {
-        var input = CheckoutRepository.select(request, true);
+        var input = CheckoutRepository.select(request, Command.RESOLVE).independentAdmission(OperationFailure.Stage.RESOLUTION);
         boolean paired = input.registration() != null;
         var guard = writeLock ? lockWriteGuard(request, input) : null;
         var action = writeLock ? AdmissionAction.WRITE_LOCK : AdmissionAction.RESOLVE;
@@ -63,7 +64,7 @@ public final class GitOpsRenderer {
                     if (!Arrays.equals(snapshots.get(i), Files.readAllBytes(path)))
                         throw new CheckoutProblem("Selection document changed during resolution: " + input.checkout().relativize(path));
                 }
-                var current = CheckoutRepository.select(request, true);
+                var current = CheckoutRepository.select(request, Command.RESOLVE).selected();
                 if (input.lockMode() != current.lockMode() || !input.stageName().equals(current.stageName())
                         || !input.operatorPin().equals(current.operatorPin())
                         || !Objects.equals(input.applicationPin(), current.applicationPin()))
@@ -85,7 +86,8 @@ public final class GitOpsRenderer {
     }
 
     public static void schemas(GitOpsTarget request) throws IOException {
-        new SchemaExportService().export(CheckoutRepository.select(request, false));
+        var input = CheckoutRepository.select(request, Command.SCHEMAS).independentAdmission(OperationFailure.Stage.LOCK);
+        new SchemaExportService().export(input);
     }
 
     public static ArtifactSnapshot render(File checkout, String environmentName) {
@@ -93,17 +95,17 @@ public final class GitOpsRenderer {
     }
 
     public static ArtifactSnapshot render(GitOpsTarget request) {
-        var input = CheckoutRepository.select(request, false);
+        var input = CheckoutRepository.select(request, Command.RENDER).selected();
         return render(input, input.readScopedApplication());
     }
 
     private static GitOpsTarget request(File checkout, String deployment, String stage) {
-        return new GitOpsTarget(Path.of("").toAbsolutePath(), checkout.getPath(), null, deployment, null, stage);
+        return new GitOpsTarget(Path.of("").toAbsolutePath(), checkout.getPath(), null, deployment, null, null, stage);
     }
 
     public static void renderTo(GitOpsTarget request, String output, PrintWriter out,
                          RenderOutputPolicy publisher) throws IOException {
-        var input = CheckoutRepository.select(request, false);
+        var input = CheckoutRepository.select(request, Command.RENDER).selected();
         var scoped = input.readScopedApplication();
         Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
             if (output == null) return input.configuredOutput();

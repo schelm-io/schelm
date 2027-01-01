@@ -28,10 +28,11 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     static CheckoutSelection create(CheckoutRepository repository, CheckoutRepository.Deployment registration,
                                     GitOpsDescriptor deployment, CheckoutRepository.Operations context,
                                     CheckoutRepository.Authored<OperationsProject> project,
-                                    RepositoryStage stage, PackageSelection operator) throws IOException {
+                                    RepositoryStage stage, PackageResolver.Selection application,
+                                    PackageSelection operator) throws IOException {
         var selection = new CheckoutSelection(repository, registration, deployment, context, project.model(),
                 project.input().containsKey("routes"), stage,
-                deployment == null ? null : selection(repository.paths, deployment.getApplicationPackage()),
+                application,
                 selection(repository.paths, operator),
                 ApplicationOperationsPlan.select(repository, registration, deployment, project.model(), stage.getName()),
                 repository.scopes.lineage(registration == null ? null : registration.scope()));
@@ -39,10 +40,13 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         return selection;
     }
 
-    private static PackageResolver.Selection selection(CheckoutPaths paths, PackageSelection product) throws IOException {
-        String location = product.getLocation();
+    static PackageResolver.Selection selection(CheckoutPaths paths, PackageSelection product) throws IOException {
+        return selection(paths, product.getId(), product.getVersion(), product.getLocation());
+    }
+
+    static PackageResolver.Selection selection(CheckoutPaths paths, String id, String version, String location) throws IOException {
         if (!uri(location)) paths.local(location);
-        return new PackageResolver.Selection(product.getId(), product.getVersion(), location);
+        return new PackageResolver.Selection(id, version, location);
     }
 
     Path checkout() { return repository.paths.root(); }
@@ -153,8 +157,9 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         return path;
     }
 
-    private List<Path> selectedPaths() throws IOException {
+    List<Path> selectedPaths() throws IOException {
         var inputs = new ArrayList<>(List.of(repository.source, projectFile()));
+        inputs.addAll(repository.releaseFiles());
         var config = project.getStages().get(stageName());
         inputs.add(operationsSource(config.getEnvironment()));
         if (config.getOverlay() != null) inputs.add(operationsSource(config.getOverlay()));
@@ -210,7 +215,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
             registeredInputs.add(registered.descriptor());
             for (String value : registered.assignments().values()) addKnownInput(registeredInputs, () -> local(value));
             try {
-                var model = registered.equals(registration) ? deployment : repository.readDeployment(registered.descriptor());
+                var model = registered.equals(registration) ? deployment
+                        : repository.readDeployment(registered, repository.membership.get(registered.id())).model();
                 addKnownInput(registeredInputs, () -> local(model.getModels().getApplication()));
                 for (String value : model.getModels().getInputs().values()) addKnownInput(registeredInputs, () -> local(value));
                 if (!registered.equals(registration)) addKnownGrantInputs(registeredInputs, registered, model);
@@ -223,6 +229,15 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 }
             } catch (IOException | CheckoutProblem | DescriptorProblem ignored) {
                 // Selection keeps descriptor errors in their owning scope.
+            }
+        }
+        if (!defaults.isEmpty()) {
+            for (var release : repository.releases.values()) {
+                try {
+                    defaultsOnly.addAll(CheckoutRelease.localSources(repository, release));
+                } catch (IOException | IllegalArgumentException | DescriptorProblem ignored) {
+                    // The owning selection or publication diagnoses unavailable neighboring metadata.
+                }
             }
         }
         OperationsFilePlan.requireSeparateInputs(checkout(), granted, registeredInputs);
@@ -242,6 +257,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 checkDefaultsDirectory(defaults, operationsSchemaDirectory(stage, "operations", registered.id()));
                 checkDefaultsPath(defaults, operatorLock(stage, registered.id()));
             }
+            for (var release : repository.releases.values())
+                checkDefaultsPath(defaults, repository.releaseLock(stage, release.id()));
         }
     }
 
@@ -279,6 +296,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     }
 
     private void addKnownPackage(List<Path> inputs, PackageSelection selection, String repositoryUrl) {
+        if (selection == null) return;
         try {
             String location = selection.getLocation();
             if (location.startsWith("maven:") && repositoryUrl != null && repositoryUrl.startsWith("file:")) {
@@ -333,6 +351,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     }
 
     PackageResolver.PackagePin applicationPin() {
+        if (registration != null && repository.membership.containsKey(registration.id()))
+            throw new CheckoutProblem("Release member " + registration.id() + " has no independent Application pin");
         return registration == null ? null
                 : new PackageResolver.PackagePin(application, deployment.getRepository(), applicationLock(), registration.id(), null);
     }
@@ -378,6 +398,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
         Path template = publication == Publication.TEMPLATE ? destination : null;
         var paths = new ArrayList<>(List.of(repository.source, checkout().resolve(".git"), checkout().resolve(".schelm"),
                 checkout().resolve(".idea"), checkout().resolve(".vscode")));
+        paths.addAll(repository.releaseFiles());
         paths.addAll(repository.scopes.registeredDefaults(checkout()));
         // The resolver is the only publisher allowed to write its selected lock.
         if (!lockWrite) paths.add(repository.lockDirectory);
@@ -398,7 +419,8 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                         && registered.context().equals(context.id());
                 if (!contextWrite && !registered.equals(registration) && foreignDirectory(owner, destination))
                     paths.add(owner);
-                var model = registered.equals(registration) ? deployment : repository.readDeployment(descriptor);
+                var model = registered.equals(registration) ? deployment
+                        : repository.readDeployment(registered, repository.membership.get(registered.id())).model();
                 addDeploymentPaths(paths, registered, model, destination, publication);
             } catch (Exception | LinkageError | AssertionError failure) {
                 if (registered.equals(registration)) throw failure;
@@ -415,6 +437,15 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
                 if (registered.equals(context)) throw failure;
                 throw new NeighborPublicationProblem(checkout().relativize(projectPath), failure);
             }
+        }
+        for (var release : repository.releases.values()) {
+            try {
+                paths.addAll(CheckoutRelease.localSources(repository, release));
+            } catch (Exception | LinkageError | AssertionError failure) {
+                throw new NeighborPublicationProblem(checkout().relativize(release.selection()), failure);
+            }
+            for (String stage : repository.policy.getStages().keySet())
+                paths.add(repository.releaseLock(stage, release.id()));
         }
         for (String name : repository.policy.getStages().keySet())
             for (var deployed : repository.deployments.values()) {
@@ -500,6 +531,7 @@ record CheckoutSelection(CheckoutRepository repository, CheckoutRepository.Deplo
     }
 
     private void addPackageSource(List<Path> paths, PackageSelection selection, String repositoryUrl) throws IOException {
+        if (selection == null) return;
         String location = selection.getLocation();
         if (!uri(location)) paths.add(local(location));
         else if (location.startsWith("file:")) paths.add(Path.of(URI.create(location)));

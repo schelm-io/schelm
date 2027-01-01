@@ -36,6 +36,7 @@ final class ApplicationOperationsPolicy {
             reserved.add(context.project());
         });
         repository.deployments.values().forEach(deployment -> reserved.add(deployment.descriptor()));
+        reserved.addAll(repository.releaseFiles());
 
         int contextPosition = 0;
         for (var context : repository.policy.getApplicationOperations().entrySet()) {
