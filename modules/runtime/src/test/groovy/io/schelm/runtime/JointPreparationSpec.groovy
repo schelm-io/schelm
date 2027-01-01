@@ -82,6 +82,27 @@ class JointPreparationSpec extends Specification {
     }
 
     @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/script-package-renderer.md#provide-values-explicitly')
+    @Issue('https://github.com/schelm-io/schelm/issues/109')
+    def 'an explicit provision carries the original Fact under its exact contract and key'() {
+        given:
+        DatabaseDetails details = new ResolvedDatabase(endpoint: 'pg.dev')
+        def view = new ExplicitProvisions(details)
+
+        when:
+        def result = prepareView(view)
+
+        then:
+        result.view().is(view)
+        result.values().values().size() == 1
+        def provision = result.values().values().first()
+        provision.key() == new RunKey('records/primary', DatabaseDetails)
+        provision.key().type().is(DatabaseDetails)
+        provision.value().is(details)
+        provision.value().endpoint == 'pg.dev'
+    }
+
+    @Tag('documentary')
     @See('https://github.com/schelm-io/schelm/blob/main/docs/contracts/script-package-renderer.md#provides-on-an-interface')
     @Issue('https://github.com/schelm-io/schelm/issues/112')
     def 'a DatabaseProvider getter publishes under the declared interface return type'() {
@@ -222,6 +243,12 @@ class JointPreparationSpec extends Specification {
 
     static final class ResolvedDatabase implements DatabaseDetails {
         String endpoint
+    }
+
+    record ExplicitProvisions(DatabaseDetails details) implements PreparedValueProvider {
+        @Override List<PreparedValues.Value> providedValues() {
+            [new PreparedValues.Value(new RunKey<DatabaseDetails>('records/primary', DatabaseDetails), details, 'primary')]
+        }
     }
 
     interface PrimaryDatabaseProvider extends DatabaseProvider {}

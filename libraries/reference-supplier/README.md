@@ -1,4 +1,4 @@
-# Reference Supplier
+# Reference Supplier Library
 
 This independently built library publishes concrete typed Environment/neutral
 Application Schemas, a compiled shared Kafka projection and explicitly selected
@@ -7,8 +7,8 @@ Scripts/helpers live in `src/main/render`. The
 [Supplier plugin](../../tooling/gradle-plugin/README.md#render-sources-and-supplier-libraries)
 validates each declared entry with its helpers, then packages those exact bytes
 under `META-INF/schelm/supplier/`. Applications select text with `fromSupplier`;
-validation classes stay under `build/` and do not enter the published library. `sync-service` and `api-service` are separate finished
-Application ZIPs using that library, not an additional runtime Package role.
+validation classes stay under `build/`. Two independent Application producers
+use the published library to build finished Application ZIPs.
 
 The Application Package explicitly selects and orders preparation and resource
 entries. The Supplier resolves names once, prepares ordered Topic views, then
@@ -68,5 +68,5 @@ build and publish the Supplier and its test fixtures:
   -Dmaven.repo.local=/absolute/repository check publishToMavenLocal
 ```
 
-[Sync Service and API Service](../../examples/standard-applications/README.md)
+The [reference Application producers](../../examples/standard-applications/README.md)
 assemble complete ZIPs from that published library.

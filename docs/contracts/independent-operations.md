@@ -16,7 +16,7 @@ an anchor.
 ```groovy
 schelmPackage {
     contractRequirements = ['records.audit': [
-        artifact: 'example.records:records-contract:1.0',
+        artifact: 'example.records.qualification:records-contract:1.0',
         types: ['records.AuditFacts']
     ]]
     contractCompileClasspath(configurations.compileClasspath)
@@ -155,13 +155,13 @@ same registration and identity assertion.
 
 The [archived CLI qualification](../../qualification/qualify-independent-operations.py)
 builds Orders and Billing with different Supplier releases and selects one frozen
-Orders ZIP with three independently compiled Operator products.
+Orders ZIP with three independently compiled Operations Packages.
 
 ## Composing a stage
 
-An Operator can declare independently completed roots under
+An Operations Package can declare independently completed roots under
 `roots.fragments`. Each alias names a `fact` or `group` role, a concrete
-type and its exact original bundled JAR. For example, an Operator producer
+type and its exact original bundled JAR. For example, an Operations producer
 can include these entries in its existing `schelmPackage.descriptor`.
 
 ```groovy
@@ -180,11 +180,11 @@ authored directly in ordinary typed maps when the concrete Schema supports
 keys. A single-Fact file uses the explicit key supplied by the plan,
 including when its concrete type is unkeyed.
 
-Declare the selected files in the Operations project alongside the Operator
-profiles. Paths are relative to the checkout. Basenames and dot suffixes are
+Declare the selected files alongside the profiles in the Operations Project.
+Paths are relative to the checkout. Basenames and dot suffixes are
 case-sensitive. Each selected fragment needs exactly one route. With no
 `routes` member, `databases.yaml` selects `databaseGroup` and
-`*.database.yaml` selects `postgres` when the selected Operator offers those
+`*.database.yaml` selects `postgres` when the selected Operations Package offers those
 aliases. An explicit routes list supplies the entire route table.
 
 ```yaml
@@ -267,19 +267,19 @@ are ignored.
 
 Two deployments can use the same Operations context and keep their own reviewed
 Application pins. For example, `backend` and `store`
-share `platform` in a Test stage configured with `lock: required`.
+share `platform` in a Dev stage configured with `lock: required`.
 
 Change the selected Operations Package version in the existing context from `1.8.0` to
 `1.8.1`. Until Operations updates the shared pin, ordinary resolve rejects
 both deployments because the pin still selects `1.8.0`.
 
 ```sh
-schelm resolve --operations platform -s test --write-lock
-schelm resolve --deployment backend -s test
-schelm resolve --deployment store -s test
+schelm resolve --operations platform -s dev --write-lock
+schelm resolve --deployment backend -s dev
+schelm resolve --deployment store -s dev
 ```
 
-The first command updates `locks/test/operations/platform.lock`. Both
+The first command updates `locks/dev/operations/platform.lock`. Both
 Application selections and their reviewed pins stay byte-for-byte identical.
 Each deployment then admits the new Operations Package archive separately and checks
 the exact original contract JARs it needs.
@@ -309,11 +309,11 @@ deployments:
 operationsProjects:
   central: {project: ops/central/project.yaml}
 stages:
-  test: {production: false}
+  dev: {production: false}
 applicationOperations:
   central:
     orders:
-      test:
+      dev:
         sourceRoot: workloads/orders/ops-inputs
         additions: true
         replacements: true
@@ -324,20 +324,20 @@ applicationOperations:
 ```yaml
 # workloads/orders/descriptor.yaml (in addition to the usual Package and Model selection)
 operationsChanges:
-  test:
+  dev:
     fragments:
       - {path: workloads/orders/ops-inputs/dedicated.database.yaml, key: orders-dedicated}
       - {path: workloads/orders/ops-inputs/faster-archive.database.yaml, key: pg-archive, replaces: [pg-archive]}
     assignments: workloads/orders/ops-inputs/assignments.yaml
 ```
 
-In the Operations project, declare the `.database.yaml` suffix route to the
-Operator's `postgres` Fact root, and list the original `pg-archive` under
-`shared`. Author the dedicated and replacement YAML bodies with the Operator's
+In the Operations Project, route the `.database.yaml` suffix to the
+Operations Package's `postgres` Fact root and list the original `pg-archive`
+under `shared`. Author the dedicated and replacement YAML bodies with the
 PostgreSQL fields, such as `keys: [orders.dedicated]` and `keys: [orders.audit]`
 respectively. The assignment body `roles: {primaryRecords.audit: orders-dedicated}`
 redirects the Orders role to the new Fact. For example, render supplies
-`dedicated.test.internal` for primary and `archive.fast.test.internal` for archive
+`dedicated.dev.internal` for primary and `archive.fast.dev.internal` for archive
 when the two bodies use those hosts.
 
 An omitted switch denies its operation. An omitted `replaceHandles` allows
@@ -349,7 +349,7 @@ An Application assignment conflicts with a repository assignment for the same
 deployment and stage.
 
 `schelm ops validate --deployment orders` includes the granted fragments in
-the Operator inventory, and `schelm ops schemas --deployment orders` exports
+the Operations inventory, and `schelm ops schemas --deployment orders` exports
 their payload associations and the selected assignment schema association.
 `schelm ops validate --operations central` strictly checks the shared inventory,
 including the original archive Fact. Paired `ops inspect` reports declared
@@ -363,10 +363,10 @@ renders both endpoints and exercises denied requests and custom Operations roots
 
 ## Promoting one Application patch through stage branches
 
-Prepare Test, Staging and Prod branches from a common baseline. Start
-`release-line` with reviewed pins for its current Orders and shared Operator
-ZIPs. Set
-`activeStage: test`, `staging` or `prod` in each branch's `schelm-repo.yaml`.
+Prepare Dev, Approval and Prod branches from a common baseline. Start
+`release-line` with reviewed pins for the current Orders Application Package
+and its shared Operations Package. Set
+`activeStage: dev`, `approval` or `prod` in each branch's `schelm-repo.yaml`.
 Keep each stage's Operations Environment, Facts and role assignments in its
 own explicit plan. Give Orders a `render.output` of `published/orders`.
 A branch can use any name. The optional `-s` selector asserts the checkout's
@@ -383,7 +383,7 @@ receipt's digest and run the following checks after each candidate merge.
 
 ```sh
 set -e
-: "${EXPECTED_ORDERS_SHA256:?set the producer or verified Test digest}"
+: "${EXPECTED_ORDERS_SHA256:?set the producer or verified Dev digest}"
 
 check_orders_candidate() {
     for file in workloads/orders/deployment.yaml workloads/orders/application.yaml; do
@@ -400,14 +400,14 @@ check_orders_candidate() {
 
 git switch verify-candidate
 git merge --no-ff promote/orders-patch
-check_orders_candidate test
-schelm ops validate --deployment orders -s test
-schelm render --deployment orders -s test
+check_orders_candidate dev
+schelm ops validate --deployment orders -s dev
+schelm render --deployment orders -s dev
 
 git switch acceptance-line
 git merge --no-ff promote/orders-patch
-check_orders_candidate staging
-schelm render --deployment orders -s staging
+check_orders_candidate approval
+schelm render --deployment orders -s approval
 ```
 
 In the production candidate, ordinary resolve first rejects the stale
@@ -452,13 +452,13 @@ test "$(git rev-parse HEAD)" = "$tested_prod_commit"
 ```
 
 The same finished ZIP and Model produce
-`primary.test.internal`, `primary.staging.internal` and
+`primary.dev.internal`, `primary.approval.internal` and
 `primary.prod.internal` under `published/orders/<stage>/`. The stage's
 assignment selects the concrete Fact. Each stage runner can start with a
 clean cache. Run resolve and compare the admitted digest on that runner.
 The same locator and exact version in an optional stage can admit different
 bytes on two clean caches if the published bytes change. Use the retained
-producer and Test evidence to detect that before accepting a candidate.
+producer and Dev evidence to detect that before accepting a candidate.
 For Prod, keep the reviewed shared Operations pin. If that pin is missing
 on first setup, write and review it explicitly with
 `schelm resolve --operations shared -s prod --write-lock` before updating the
@@ -482,7 +482,7 @@ Application Model can keep the same blob. The
 checks the policy and assertion. The
 [independent Operations qualification](../../qualification/qualify-independent-operations.py),
 `exercise_stage_branches`, compares both Git blobs and the Application and
-Operator digests and proofs from each successful resolve. Its
+Operations Package digests and proofs from each successful resolve. Its
 `stage-promotion.json` records those admissions, candidate commits, endpoints
 and the final release branch commit. The check also follows the generated
 modelines to their schemas, confirms the Prod Operations pin stays byte-identical
@@ -492,11 +492,10 @@ and replays with the patch source absent.
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
 uses the same typed file plan as render. A deployment and its registered
-Operations context share the Operator's proof. To write the Prod pin directly,
-run `schelm resolve --operations platform -s prod --write-lock` and review
-`locks/prod/operations/platform.lock`. The workbench uses the Operator ZIP and
-the stage's applicable evidence.
-`ops validate` admits and completes the Operator Models and strictly checks the
+Operations context share the Operations Package's proof. To write the Prod pin
+directly, run `schelm resolve --operations platform -s prod --write-lock` and
+review `locks/prod/operations/platform.lock`.
+`ops validate` admits and completes the Operations Models and strictly checks the
 effective inventory. A standalone selection checks the shared stage inventory.
 With a deployment selected, validation includes its permitted fragments.
 [Paired `ops inspect`](../../modules/cli/README.md#inspect-a-deployments-declared-operations)
@@ -504,7 +503,7 @@ completes both Models and reports selected declarations, inventory and assignmen
 evidence. The report can contain pending publications or unverified assignments.
 `render` runs actual Fact binding and joint preparation and checks, then renders
 the selected deployment.
-`ops schemas` exports Operator authoring resources and path
+`ops schemas` exports Operations authoring resources and path
 associations with the same data-only boundary as full schema export.
 `ops template` also links the compiled roots without initializing them before
 creating an incomplete YAML outline. Editor mapping output uses the same

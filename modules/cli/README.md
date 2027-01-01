@@ -839,6 +839,19 @@ for diagnostics. Each request retains its owner backlink to the same Invocation.
 Input provenance uses Struct pointers such as `/render/stage`,
 `/tool/level` and `/tool/stacktrace`.
 
+Checkout commands accept `-s` or `--stage` alongside `-st` or
+`--stacktrace`. The Package promotion command has its own options.
+The [Invocation parser tests](src/test/groovy/io/schelm/cli/invocation/InvocationCliSpec.groovy)
+exercise the typed mapping and command boundaries, and the
+[archive qualification](../../qualification/qualify-cli-distribution.py)
+checks generated help and selection against finished Packages.
+
+Published editor JSON Schemas come from the checkout and Package descriptor
+roots. The CLI exports the repository, independent deployment, release member,
+release selection and Operations Project schemas with the selected Package's
+authoring resources. The compiled Invocation is used through its typed requests
+and generated command grammar.
+
 The CLI defers automatic verification only during the synchronous factory call.
 Construction still runs Model validation and stores findings. Before binding a
 handler, the CLI verifies the selected subtree and checks root and shared

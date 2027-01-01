@@ -42,12 +42,12 @@ configuration projection exposes the new name and partition count through
 Its Kafka Domain declares logical topics and their access direction. It does
 not select a Kafka cluster, physical topic or user names, a consumer group, or
 credential Secrets. The current shared Strimzi adapter applies the candidate
-convention of one user per Kafka Domain. A Supplier Recipe may later own that
+convention of one user per Kafka Domain. A Supplier Library may later own that
 convention for a family of applications, while an Application Package can
 replace it with an explicit client projection or optional linked client when
 the application needs a different identity model.
 
-A Supplier Recipe is a reusable dependency that may contribute base Schema and
+A Supplier Library is a reusable dependency that may contribute base Schema and
 conventions to this Package. It is distinct from both the Application
 Development team and the resulting Application Package.
 
@@ -122,7 +122,7 @@ with the application; they are not inferred from host and port alone.
 
 `order-package/build.gradle` declares the Application's concrete roots, renderer,
 target and ordered Script/helper selections. The producer emits
-`package.yaml` with exact defining JARs. The Operator supplies the complete
+`package.yaml` with exact defining JARs. The Operations Package supplies the complete
 stage Environment, and Order's preparer selects the shared database and Kafka
 Facts for the deployment.
 
@@ -140,6 +140,6 @@ Import this directory as one Gradle project so IntelliJ sees both modules. The
 Order Schema publishes portable GDSL metadata for external
 `*.acme-order-application.groovy` Models. The reference Application input is
 YAML and uses the generated JSON Schema from this Package. Operations inputs
-use the selected Operator's schema.
+use the selected Operations Package's Schema.
 
 See the [Order render journey](RENDER-JOURNEY.md) for the full delivery example.

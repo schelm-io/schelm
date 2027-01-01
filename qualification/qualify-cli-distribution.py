@@ -33,6 +33,14 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def verify_pin(path, **expected):
+    fields = dict(line.split("=", 1) for line in path.read_text().splitlines() if not line.startswith("#"))
+    assert {name: fields[name] for name in ("format", "runtime", "lockFormat")} == {
+        "format": "1", "runtime": "1", "lockFormat": "1",
+    }
+    assert {name: fields[name] for name in expected} == expected
+
+
 def extract(archive, jar, output):
     stem = archive.name.removesuffix(".tar.gz")
     assert archive.name == stem + ".tar.gz" and stem.startswith("schelm-"), archive
@@ -291,21 +299,44 @@ def qualify_yaml_databases(run, work, repository):
 
 
 
-def qualify_checkout_schemas(managed, independent, grouped_files, preview_files, api_path, preview_path,
-                             release_path, api, preview, release, maven_release, store_member):
+def qualify_checkout_schemas(source_jar, checkout, managed, independent, grouped_files, preview_files,
+                             api_path, preview_path, release_path, release, maven_release, store_member):
+    resources = {}
+
     def validator(output, associations, document, schema_name):
         assert associations[document] == schema_name
-        schema = json.loads((output / schema_name).read_bytes())
+        content = (output / schema_name).read_bytes()
+        with zipfile.ZipFile(source_jar) as archive:
+            assert content == archive.read(f"META-INF/schelm/json-schema/{schema_name}")
+        resources[schema_name] = sha256(content)
+        schema = json.loads(content)
         Draft202012Validator.check_schema(schema)
         return Draft202012Validator(schema)
+
+    def read(path):
+        return yaml.safe_load((checkout / path).read_text())
 
     grouped_schema = "io.schelm.cli.GitOpsDescriptor.grouped.schema.json"
     independent_schema = "io.schelm.cli.GitOpsDescriptor.schema.json"
     release_schema = "io.schelm.cli.GitOpsRelease.schema.json"
+    repository_path = "schelm-repo.yaml"
+    project_path = "ops/project.yaml"
     grouped = validator(managed, grouped_files, api_path, grouped_schema)
     standalone = validator(independent, preview_files, preview_path, independent_schema)
     release_validator = validator(managed, grouped_files, release_path, release_schema)
+    repository = validator(managed, grouped_files, repository_path, "io.schelm.cli.GitOpsRepository.schema.json")
+    operations = validator(managed, grouped_files, project_path, "io.schelm.cli.OperationsProject.schema.json")
 
+    catalog = read(repository_path)
+    repository.validate(catalog)
+    assert not repository.is_valid(dict(catalog, activeStage=[]))
+    project = read(project_path)
+    operations.validate(project)
+    assert not operations.is_valid(dict(project, profiles=[]))
+    invalid_stage = dict(project["stages"]["prod"], environment=[])
+    assert not operations.is_valid(dict(project, stages=project["stages"] | {"prod": invalid_stage}))
+
+    api, preview = read(api_path), read(preview_path)
     grouped.validate(api)
     grouped.validate(dict(api, render={"defaultNamespace": "records", "inputs": "scripts"}))
     assert not grouped.is_valid(dict(api, applicationPackage=preview["applicationPackage"]))
@@ -325,14 +356,15 @@ def qualify_checkout_schemas(managed, independent, grouped_files, preview_files,
                     {"location": "packages/store.zip", "module": ""}):
         invalid = dict(release, members=release["members"] | {store_member: {"id": store_member, **locator}})
         assert not release_validator.is_valid(invalid), invalid
-    return {name: sha256((directory / name).read_bytes()) for name, directory in (
-        (grouped_schema, managed), (independent_schema, independent), (release_schema, managed))}
+    return resources
 
 
 def records_product(path, role):
     with zipfile.ZipFile(path) as archive:
         descriptor = archive.read("package.yaml")
         metadata = yaml.safe_load(descriptor)
+        assert (metadata["format"], metadata["runtime"]) == ("1", "1")
+        assert metadata["kind"] == ("application" if role == "application" else "operations")
         root = metadata["roots"][role]
         defining_jar = archive.read(root["jar"])
         with zipfile.ZipFile(BytesIO(defining_jar)) as jar:
@@ -488,7 +520,9 @@ def qualify_records_failures(invoke, checkout, stage_files, store, fallback):
     # missing. The same finished Script fails when it reads that Fact.
     catalog_model = yaml.safe_load(catalog.read_text())
     store_context = "store-without-platform"
-    catalog_model["operationsProjects"][store_context] = {"project": "ops/store-project.yaml", "profile": "default"}
+    catalog_model["operationsProjects"][store_context] = {
+        "project": "ops/store-project.yaml", "profile": catalog_model["operationsProjects"]["platform"]["profile"],
+    }
     catalog_model["deployments"]["records-store"]["operationsContext"] = store_context
     store_project = yaml.safe_load((checkout / "ops/project.yaml").read_text())
     store_project["stages"] = {"test": {"environment": "ops/store-test.yaml"}}
@@ -608,6 +642,15 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
         shutil.copyfile(archive, local)
         return local
 
+    # Exercise a named Operations Profile independently of the Stage and context IDs.
+    profile = "records-platform"
+    catalog = read("schelm-repo.yaml")
+    catalog["operationsProjects"]["platform"]["profile"] = profile
+    write("schelm-repo.yaml", catalog)
+    project = read("ops/project.yaml")
+    project["profiles"][profile] = project["profiles"].pop("default")
+    write("ops/project.yaml", project)
+
     api, store, operator = map(package, ("records-api-package", "records-store-package", "ops-package"))
     api_product, api_schemas = records_product(api, "application")
     store_product, store_schemas = records_product(store, "application")
@@ -641,6 +684,9 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
         assert b"Verified release" in resolved.stderr and not resolved.stdout
     assert not (checkout / "locks").exists()
     report = json.loads(invoke("test-inspect", "ops", "inspect", "--deployment", api_member, "--format", "json").stdout)
+    assert report["schemaVersion"] == 1
+    assert report["scope"]["operationsContext"] == "platform"
+    assert report["scope"]["operationsProfile"] == profile
     assert report["scope"]["release"]["selectedMember"] == api_member
     assert report["scope"]["release"]["admittedMembers"] == [api_member, store_member]
     assert report["scope"]["release"]["selection"] == release_file
@@ -709,6 +755,10 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
     assert b"Missing required Operations lock" in missing.stderr
     invoke("prod-operator", "resolve", "--operations", "platform", "--write-lock", stage="prod")
     invoke("prod-release", *release, stage="prod")
+    verify_pin(checkout / "locks/prod/operations/platform.lock", scope="operations",
+               stage="prod", target="platform", **{"operations.profile": profile,
+                                                    "operations.sha256": operator_product["archiveSha256"]})
+    verify_pin(checkout / "locks/prod/releases/records.lock", scope="release", stage="prod", target="records")
     invoke("test-replay-maven-selection", "resolve", "--release", "records")
     proofs["prod"] = {member: inspect_member(member, "prod", "verified-lock") for member in members}
     class_sources["archiveProd"] = publish("prod", "publish-prod", archive_jar)
@@ -723,13 +773,24 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
         assert records_tree(prod_target) == prod_files
     invoke("prod-schemas", "schemas", "--deployment", api_member, stage="prod")
     invoke("store-schemas", "schemas", "--deployment", store_member, stage="prod")
-    invoke("preview-resolve", "resolve", "--deployment", preview_member)
+    invoke("preview-resolve", "resolve", "--deployment", preview_member, "--write-lock")
+    verify_pin(checkout / f"locks/test/deployments/{preview_member}.lock", scope="application",
+               stage="test", target=preview_member, **{"application.sha256": api_product["archiveSha256"]})
     invoke("preview-schemas", "schemas", "--deployment", preview_member)
     preview_render = invoke("preview-render", "render", "--deployment", preview_member)
     preview, = yaml.safe_load_all(preview_render.stdout)
     assert preview["metadata"]["name"] == preview_member and preview["data"] == {
         "applicationVersion": version, "connectorVersion": "3.2.0", "zone": "records-test"}
     assert_records_ownership(preview, preview_member, api_member, version, "test")
+    write("schelm-repo.yaml", dict(catalog, activeStage="test"))
+    try:
+        agreed = run("records-preview-stage-agreement", "render", "--checkout", checkout,
+                     "--deployment", preview_member, "--stage", "test", "-st")
+        assert agreed.stdout == preview_render.stdout
+        conflict = invoke("preview-stage-conflict", "render", "--deployment", preview_member, stage="prod", status=3)
+        assert not conflict.stdout and b"conflicts with activeStage" in conflict.stderr
+    finally:
+        write("schelm-repo.yaml", catalog)
     assert records_tree(test_target) == test_files and records_tree(prod_target) == prod_files
     managed = checkout / "schemas/prod/deployments" / api_member
     independent = checkout / "schemas/test/deployments" / preview_member
@@ -738,8 +799,8 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
     assert model("store") not in grouped_files
     assert release_file not in preview_files
     configuration_schemas = qualify_checkout_schemas(
-        managed, independent, grouped_files, preview_files, api_descriptor, preview_descriptor,
-        release_file, read(api_descriptor), read(preview_descriptor), selection, maven_selection, store_member,
+        archive_jar, checkout, managed, independent, grouped_files, preview_files, api_descriptor,
+        preview_descriptor, release_file, selection, maven_selection, store_member,
     )
     view, original = grouped_files[model("api")], preview_files[model("preview")]
     assert view.endswith(".authored-input.schema.json") and view != original
@@ -817,6 +878,14 @@ def qualify(archive, jar, repository, output, thin_launcher=None):
     assert b"Usage: schelm" in help_result.stdout and not help_result.stderr
     render_help = run("render-stage-help", "render", "--help").stdout
     assert b"-s, --stage=<stage>" in render_help and b"-st, --stacktrace" in render_help
+    promote_help = run("promote-help", "promote", "--help").stdout
+    assert b"--to-version" in promote_help and b"--stage" not in promote_help
+    promotion = ("promote", "missing.zip", "--to-version", "1.0.0", "-o", "promoted.zip")
+    missing = run("promote-missing-source", *promotion, status=4)
+    assert not missing.stdout and b"Cannot read promotion source" in missing.stderr
+    for selector in ("-s", "--stage"):
+        invalid = run(f"promote-stage-{selector.lstrip('-')}", *promotion, selector, "dev", status=2)
+        assert not invalid.stdout and b"Invalid command arguments" in invalid.stderr
     version_result = run("version", "--version")
     assert version.encode() in version_result.stdout and not version_result.stderr
     assert not run("usage", "--unknown", status=2).stdout

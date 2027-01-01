@@ -341,18 +341,19 @@ class RepositorySelectionSpec extends Specification {
     @Issue('https://github.com/schelm-io/schelm/issues/144')
     def 'a deployment uses its repository grant and standalone Operations uses the shared plan'() {
         given:
-        mixed([additions: true, replacements: true, replaceHandles: ['pg-archive'], assignments: true])
+        mixed([additions: true, replacements: true, replaceHandles: ['pg-archive'], assignments: true],
+                'central', null, [], 'dev')
         def fragment = [path: 'workloads/orders/ops-inputs/dedicated.database.yaml', key: 'orders-dedicated']
         def replacement = [path: 'workloads/orders/ops-inputs/faster-archive.database.yaml',
                            key: 'pg-archive', replaces: ['pg-archive']]
-        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [test: [
+        deployment('orders', 'workloads/orders/descriptor.yaml', [operationsChanges: [dev: [
                 fragments: [fragment, replacement], assignments: 'workloads/orders/ops-inputs/assignments.yaml'
         ]]])
 
         expect:
         select().applicationOperations().fragments()*.key() == ['orders-dedicated', 'pg-archive']
         select().applicationOperations().fragments().last().replacementSource().members() ==
-                ['operationsChanges', 'test', 'fragments', '1', 'replaces']
+                ['operationsChanges', 'dev', 'fragments', '1', 'replaces']
         root.relativize(select().assignment()).toString() == 'workloads/orders/ops-inputs/assignments.yaml'
         select(operations: 'central').applicationOperations().fragments().empty
         select(operations: 'central').assignment() == null
@@ -513,19 +514,20 @@ class RepositorySelectionSpec extends Specification {
                 (replacement ? [replaces: ['pg-archive']] : [:])
     }
 
-    private void mixed(Map grant, String context = 'central', String assignment = null, List<String> claims = []) {
+    private void mixed(Map grant, String context = 'central', String assignment = null, List<String> claims = [],
+                       String stage = 'test') {
         def registration = [descriptor: 'workloads/orders/descriptor.yaml', operationsContext: context]
-        if (assignment) registration.assignments = [test: assignment]
+        if (assignment) registration.assignments = [(stage): assignment]
         file('schelm-repo.yaml', [
                 deployments: [orders: registration],
                 operationsProjects: [central: [project: 'ops/central/project.yaml'], east: [project: 'ops/east/project.yaml']],
-                stages: [test: [production: false]],
-                applicationOperations: [central: [orders: [test: [sourceRoot: 'workloads/orders/ops-inputs'] + grant]]]
+                stages: [(stage): [production: false]],
+                applicationOperations: [central: [orders: [(stage): [sourceRoot: 'workloads/orders/ops-inputs'] + grant]]]
         ])
         project('ops/east/project.yaml')
-        project('ops/central/project.yaml', ['test'], ['default'], [
+        project('ops/central/project.yaml', [stage], ['default'], [
                 routes: [[suffix: '.database.yaml', root: 'postgres']],
-                stages: [test: [environment: 'ops/central/test.yaml', fragments: claims.collect {
+                stages: [(stage): [environment: "ops/central/${stage}.yaml", fragments: claims.collect {
                     [path: 'ops/central/override.database.yaml', key: it, replaces: [it]]
                 }]]
         ])
@@ -538,9 +540,9 @@ class RepositorySelectionSpec extends Specification {
         given:
         catalog(['orders'], ['central'], [
             activeStage: 'prod',
-            stages: [test: [production: false], prod: [production: true], staging: [production: false, lock: 'required']]
+            stages: [dev: [production: false], prod: [production: true], approval: [production: false, lock: 'required']]
         ])
-        project('ops/central/project.yaml', ['test', 'prod', 'staging'])
+        project('ops/central/project.yaml', ['dev', 'prod', 'approval'])
 
         expect:
         select().stageName() == 'prod'
@@ -548,23 +550,23 @@ class RepositorySelectionSpec extends Specification {
         select().applicationLock() == root.resolve('locks/prod/deployments/orders.lock')
 
         when:
-        select(stage: 'test')
+        select(stage: 'dev')
 
         then:
         def failure8 = thrown(OperationFailure)
         failure8.cause.message.contains('conflicts with activeStage')
 
         when:
-        catalog(['orders'], ['central'], [stages: [test: [production: false], staging: [production: false, lock: 'required']]])
-        project('ops/central/project.yaml', ['test', 'staging'])
+        catalog(['orders'], ['central'], [stages: [dev: [production: false], approval: [production: false, lock: 'required']]])
+        project('ops/central/project.yaml', ['dev', 'approval'])
         select()
 
         then:
         def failure9 = thrown(OperationFailure)
-        failure9.cause.message.contains('Select a stage with -s/--stage: [test, staging]')
+        failure9.cause.message.contains('Select a stage with -s/--stage: [dev, approval]')
 
         expect:
-        select(stage: 'staging').lockMode() == LockMode.REQUIRED
+        select(stage: 'approval').lockMode() == LockMode.REQUIRED
 
         when:
         catalog(['orders'], ['central'], [stages: [prod: [production: true, lock: 'optional']]])

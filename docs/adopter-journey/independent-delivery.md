@@ -15,7 +15,7 @@ ZIPs with the extracted launcher. The
 declarations, checkout files and CLI behavior. For copyable end-to-end commands
 with the reference Packages, start with [First Render](first-render.md).
 The [Records and PostgreSQL walkthrough](database-publications.md#bind-the-records-supplier-twice)
-shows both Records mounts with the stock Operator and authored YAML.
+shows both Records mounts with the reference Operations Package and authored YAML.
 
 ## 1. Publish a new Supplier release
 
@@ -38,7 +38,7 @@ Orders selects Supplier 2 and builds Orders 2 once, still against contract 1.0.
 It tests its completed Model, preparer and renderer with representative
 Environment and Fact fixtures. The finished ZIP contains Supplier 2 and the
 selected original Scripts. Its descriptor records the shared compile artifact.
-Orders needs no concrete Operator Schema or production data to publish.
+Orders needs no concrete Environment Schema or production data to publish.
 
 Billing keeps Billing 1 with Supplier 1 and contract 1.0. Operators update
 the local Application selection when they choose to adopt Orders 2. In a
@@ -49,23 +49,23 @@ Billing build, operator release or change to any existing deployment.
 ## 3. Use the same Orders ZIP with different operators
 
 One operator selects Orders 2 with its infrastructure-oriented Standard
-Operator. Another selects the byte-identical Orders 2 ZIP with its independently
-compiled Team Operator. Each Operator ZIP carries the original contract 1.0
+Operations Package. Another selects the byte-identical Orders 2 ZIP with its independently
+compiled Team Operations Package. Each Operations ZIP carries the original contract 1.0
 JAR and defines its own concrete roots. Each deployment reviews its selected
 profile, stage and Fact assignments, then resolves its selected Packages. Production pins the Application per deployment
-and the Operator per context. `render` completes both Models, selects the original
+and the Operations Package per context. `render` completes both Models, selects the original
 Facts and runs joint checks before generating output.
 
 Different endpoints or naming policy can produce different output. Equivalent
 effective inputs in the archive control yield the same Test output across
-Operators with different compiled roots and JARs. The Orders team publishes
+Operations Packages with different compiled roots and JARs. The Orders team publishes
 once, and each operator adopts without coordinating a change among the others.
 
-## 4. Upgrade a shared Operator
+## 4. Upgrade a shared Operations Package
 
 The Standard operator supports 50 deployments in context `platform`. It
-publishes an Operator patch from `1.8.0` to `1.8.1`, carrying the original
-contract 1.0 JAR. In a pinned Test stage, edit the selected Operator version
+publishes an Operations Package patch from `1.8.0` to `1.8.1`, carrying the original
+contract 1.0 JAR. In a pinned Test stage, edit the selected Operations Package version
 and review one changed pin at `locks/test/operations/platform.lock`. The 50
 Application selections and their pins stay byte-for-byte identical. The
 standalone resolve admits the finished Operations artifact. Standalone
@@ -105,7 +105,7 @@ same finished ZIPs through that Operations change.
 An ordinary Orders Application patch follows the reverse ownership path.
 Update Orders' descriptor and any necessary Model fields. If the stage
 requires an Application pin or one already exists, update and review just
-that pin before ordinary resolve and render. Billing and the shared Operator
+that pin before ordinary resolve and render. Billing and the shared Operations
 pin stay on their selected artifacts. The
 [stage-branch walkthrough](../contracts/independent-operations.md#promoting-one-application-patch-through-stage-branches)
 shows that patch through Prod.
@@ -143,7 +143,7 @@ deployments have separate assignments and locks. If a later Orders release
 needs incompatible contract 2.0, the operator can move it to a profile that
 carries that exact artifact. Billing can stay on its current profile and lock,
 with a separate Operations project if the two releases need different layouts.
-Orders 2 and the incompatible Operator fail admission before a new lock is
+Orders 2 and the incompatible Operations Package fail admission before a new lock is
 written. Other operators can leave their selections in place.
 
 For replay, restore the matching checkout revision, Operations project, profile,
@@ -157,7 +157,7 @@ rollback separately.
 ## Check the selected stage during authoring
 
 The [Operations workbench](../../modules/cli/README.md#operations-workbench)
-uses the local Operator ZIP and the applicable context pin or optional-stage
+uses the local Operations ZIP and the applicable context pin or optional-stage
 selection evidence. It validates with a deployment or standalone context
 selected. Use
 `ops schemas` to verify selected schema resources, ownership, file paths and

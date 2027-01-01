@@ -41,7 +41,7 @@ Kafka partitions are separate inputs.
 
 ## Use the editor schema and check a rejected Model
 
-The Application and Operator builds package their generated input schemas.
+The Application and Operations Package builds package their generated input schemas.
 Export them from the resolved Packages, then point the copied Worker YAML
 files at that export. The checkout descriptor already points to this
 directory.
@@ -141,7 +141,7 @@ It is an application input. The Application and Operations Package coordinates
 in the checkout identify the build artifacts used to render that input.
 
 The [checkout descriptor](../../modules/cli/fixtures/worker/schelm.yaml)
-selects the Worker and Operator ZIPs, both Environment Models, the Worker
+selects the Worker Application and Operations ZIPs, both Environment Models, the Worker
 Application Model and Prod Fact assignments. Review the Prod pins at
 `locks/prod/operations/default.lock` and
 `locks/prod/deployments/acme-worker.lock` with the descriptor and Model changes.

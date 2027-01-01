@@ -1,11 +1,11 @@
 # ScHelm Gradle Package plugin
 
-`io.schelm.package` builds the ordinary compiled Application or Operator
+`io.schelm.package` builds the ordinary compiled Application or Operations
 ZIP from an explicitly selected Schema/renderer graph. Supplier libraries are
 ordinary producer dependencies. It does not inspect a workload runtime classpath.
 Java 21 and Gradle 9.7.1 are the current qualification baseline.
 
-The [standalone Operator example](../../integration/external-producers/operator/build.gradle) combines
+The [standalone Operations Package example](../../integration/external-producers/operator/build.gradle) combines
 normal Groovy/Klum compilation, generated editor schemas, a thin JAR publication
 and a complete Package. Copy its entire directory to a new location. Its Wrapper
 and build use published plugin markers/artifacts, without `includeBuild`,
@@ -38,9 +38,9 @@ to all producer and consumer Wrappers. The plugin marker group is
 `io.schelm.package`; its implementation and tooling group is
 `io.schelm`. No public release/Plugin Portal publication is implied.
 
-`packageVersion` is mandatory and independent of `project.version`, Operator,
-workload and image versions. Callers can supply a Provider from their own version
-policy. The plugin has no Git-version algorithm or promotion lifecycle.
+`packageVersion` is mandatory and independent of `project.version`, workload
+and image versions. Callers can supply a Provider from their own version policy.
+The plugin has no Git-version algorithm or promotion lifecycle.
 `artifactId` defaults to `<project-name>-package`; `groupId` defaults to its Maven group.
 Thin and complete publications must have distinct Maven coordinates, so their
 different POM contracts cannot overwrite each other.
@@ -175,7 +175,7 @@ dependencies {
 }
 ```
 
-With the finished engine, Manifests, Operator and Supplier publications in an
+With the finished engine, Manifests, Operations Package and Supplier Library publications in an
 isolated Maven repository, run from that Application directory:
 
 ```sh
@@ -205,7 +205,7 @@ declarations directly. See the [Package contract](../../docs/contracts/package-d
 and [Script renderer contract](../../docs/contracts/script-package-renderer.md).
 
 Use `contractRequirements` in the Application and `contractExports` in the
-Operator for a shared main JAR. Point `contractCompileClasspath` at each
+Operations Package for a shared main JAR. Point `contractCompileClasspath` at each
 Application compile configuration that consumes it. Assembly matches those
 artifacts and bytes against the original JAR selected by the bundled graph.
 The producer records the compile digest on the requirement, preserves the
@@ -385,7 +385,7 @@ convention adds no fixture registry, discovery, semantic Application or Environm
 The [author-testing journey](../../docs/adopter-journey/author-testing.md)
 contains copyable setup, ownership, manual non-Gradle dependency selection,
 prepared rendering and completed-Package boundaries. The independent
-[external Application](../../integration/external-producers/author-tests) consumes Supplier and Operator
+[external Application](../../integration/external-producers/author-tests) consumes a Supplier Library and Operations Package
 fixtures from Maven coordinates. `qualify-author-testing.py` exercises that
 published boundary after the ordinary producer gate, with private Maven state,
 source/resource invalidation, configuration-cache replay and runtime/product/BOM
