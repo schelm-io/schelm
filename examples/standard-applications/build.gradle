@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 plugins {
     id 'io.schelm.package' version "${schelmEngineVersion}" apply false
+    id 'com.blackbuild.convention.groovy' version '4.3.0-rc.2' apply false
+    id 'com.blackbuild.klum-ast-schema' version '4.3.0-rc.2' apply false
 }
 
 group = 'io.schelm'
@@ -13,11 +15,39 @@ subprojects {
     java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 }
 
+configure([project(':records-api'), project(':records-store')]) {
+    apply plugin: 'com.blackbuild.convention.groovy'
+    apply plugin: 'com.blackbuild.klum-ast-schema'
+    apply plugin: 'io.schelm.package'
+    groovyDependencies { groovyVersion = '5.1.3' }
+    def applicationType = 'example.records.RecordsApplication'
+    sourceSets.main.groovy.srcDir(rootProject.file('records/src/main/groovy'))
+    klumSchema.jsonSchema.rootTypes.add(applicationType)
+    tasks.named('jar') {
+        dependsOn tasks.named('generateKlumJsonSchema')
+        from(klumSchema.jsonSchema.outputDirectory) { include '*.schema.json'; into 'META-INF/schelm/json-schema' }
+    }
+    schelmRender.sourceDirectory = rootProject.file('records/src/main/render')
+    schelmPackage {
+        licenseFile = rootProject.file('../../LICENSE')
+        packageVersion = project.version.toString()
+        descriptor = [kind: 'application', id: project.name, preparation: [mode: 'trivial'],
+                      roots: [application: [type: applicationType]], renderer: [script: [:]],
+                      scripts: [directory: 'render', entries: ['records.render.groovy']]]
+    }
+    dependencies {
+        implementation "io.schelm:schelm-api:${schelmEngineVersion}"
+        bundled files(tasks.named('jar'))
+        applicationOwner files(tasks.named('jar'))
+        targetLibraries "io.schelm:schelm-manifests-kubernetes:${schelmManifestsVersion}"
+    }
+}
+
 def kafkaPreparation = ['provide-kafka-topics.render.groovy', 'prepare-kafka-user.render.groovy']
 def neutralEntries = ['10-neutral.render.groovy', '2-kafka.render.groovy', '3-kafka-user.render.groovy', '20-options.render.groovy']
 
 // Both neutral consumers deliberately package the reusable Supplier graph.
-subprojects {
+configure([project(':sync-service'), project(':api-service')]) {
     apply plugin: 'io.schelm.package'
     def productArtifactId = project.name + '-package'
     def supplierPreparation = project.name == 'sync-service' ? [] : ['prepare-neutral.render.groovy']

@@ -82,6 +82,7 @@ public final class SchemaExportService {
 
     private static final String OPERATIONS_MARKER = ".schelm-operations";
     private static final String OPERATIONS_OWNER = "ScHelm Operations schema output\n";
+    private static final String GROUPED_DESCRIPTOR = GitOpsDescriptor.class.getName() + ".grouped.schema.json";
 
     void publishOperations(CheckoutSelection deployment, OperationsExport export) throws IOException {
         Path output = deployment.operationsSchemaDirectory();
@@ -110,10 +111,11 @@ public final class SchemaExportService {
 
     private static Map<String, byte[]> hostSchemas() {
         var schemas = new TreeMap<String, byte[]>();
-        for (var schema : List.of(GitOpsRepository.class, GitOpsDescriptor.class, OperationsProject.class)) {
+        for (var schema : List.of(GitOpsRepository.class, GitOpsDescriptor.class, GitOpsRelease.class, OperationsProject.class)) {
             String name = schema.getName() + ".schema.json";
             schemas.put(name, PackagedSchemas.trusted(schema, name));
         }
+        schemas.put(GROUPED_DESCRIPTOR, PackagedSchemas.trusted(GitOpsDescriptor.class, GROUPED_DESCRIPTOR));
         return schemas;
     }
 
@@ -123,9 +125,14 @@ public final class SchemaExportService {
                 GitOpsRepository.class.getName() + ".schema.json");
         associate(deployment, files, physical, relative(deployment, deployment.projectFile()),
                 OperationsProject.class.getName() + ".schema.json");
-        if (deployment.descriptor() != null)
+        if (deployment.descriptor() != null) {
+            var release = deployment.repository().membership.get(deployment.registration().id());
             associate(deployment, files, physical, relative(deployment, deployment.descriptor()),
-                    GitOpsDescriptor.class.getName() + ".schema.json");
+                    release == null ? GitOpsDescriptor.class.getName() + ".schema.json" : GROUPED_DESCRIPTOR);
+            if (release != null)
+                associate(deployment, files, physical, relative(deployment, release.selection()),
+                        GitOpsRelease.class.getName() + ".schema.json");
+        }
         if (deployment.assignment() != null)
             associate(deployment, files, physical, relative(deployment, deployment.assignment()),
                     "io.schelm.api.FactAssignments.builder-body.schema.json");

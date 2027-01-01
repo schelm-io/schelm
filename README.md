@@ -235,7 +235,9 @@ The **Operator Package** defines the concrete Environment Schema and carries
 any custom shared Fact contracts the deployment uses. The CLI admits those
 contracts by exact artifact. Production reviews the Application pin for the
 deployment and the Operator pin shared by its Operations context alongside the
-authored Models and assignments.
+authored Models and assignments. A [local release group](docs/adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release)
+admits all its Application and Operator pairs with one Application-side group
+pin and separately owned Operator-context pins.
 
 - `ops validate` completes the selected Operations Model and strictly checks
   its intrinsic inventory and publications.

@@ -1,0 +1,2 @@
+deploymentId: records-store
+models: {application: workloads/store/application.yaml}

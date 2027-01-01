@@ -172,129 +172,52 @@ For Application-owned Facts or role assignments, see
 
 ### Selecting a local release
 
-The Records checkout registers API and Sync in one release. Preview is a
-separate deployment and selects its own finished Application Package.
+Register the release, its selection file and exact nonempty set of deployments
+in `schelm-repo.yaml`. Each member can belong to one release. Scopes and
+Operations contexts are selected independently. Follow the
+[Records API, Store and Preview journey](../../docs/adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release)
+for a complete checkout and its executable example.
 
-```yaml
-# schelm-repo.yaml
-stages:
-  test: {production: false}
-  prod: {production: true}
-activeStage: test
-defaultDeployment: records-api
-deployments:
-  records-api: {descriptor: workloads/api/deployment.yaml, operationsContext: platform}
-  records-sync: {descriptor: workloads/sync/deployment.yaml, operationsContext: platform}
-  records-preview: {descriptor: workloads/preview/deployment.yaml, operationsContext: platform}
-operationsProjects:
-  platform: {project: ops/project.yaml, profile: default}
-releases:
-  records:
-    selection: releases/records.yaml
-    members: [records-api, records-sync]
-```
+The selection file declares a shared literal `version`. Under `members`, each
+registered deployment key has its intrinsic Package `id` and one nonblank
+`module` or `location`. A `module` of `group:artifact` expands to
+`maven:group:artifact:<version>` using the release's `repository`. Explicit
+Maven coordinates must agree with the release version. Locations also accept
+checkout-relative ZIP paths and absolute `file:`, HTTP and HTTPS URLs.
 
-```yaml
-# releases/records.yaml
-version: '2.7.4'
-repository: https://packages.example.invalid/releases/
-members:
-  records-api: {id: records-api, module: 'example.records:api'}
-  records-sync: {id: records-sync, module: 'example.records:sync'}
-```
-
-```yaml
-# workloads/api/deployment.yaml
-deploymentId: records-api
-models: {application: workloads/api/application.yaml}
-render: {defaultNamespace: records}
-```
-
-```yaml
-# workloads/sync/deployment.yaml
-deploymentId: records-sync
-models: {application: workloads/sync/application.yaml}
-render: {defaultNamespace: records}
-```
-
-```yaml
-# workloads/preview/deployment.yaml
-deploymentId: records-preview
-applicationPackage: {id: records-api, version: '2.7.3', location: artifacts/api-2.7.3.zip}
-models: {application: workloads/preview/application.yaml}
-render: {defaultNamespace: records-preview, output: published/records-preview}
-```
-
-```yaml
-# ops/project.yaml
-operatorProfiles:
-  default:
-    package:
-      id: records-platform
-      version: '1.6.0'
-      location: https://packages.example.invalid/operator/records-platform-1.6.0.zip
-stages:
-  test: {environment: ops/test.yaml}
-  prod: {environment: ops/prod.yaml}
-```
-
-The catalog owns the exact nonempty set. Each member is a registered deployment
-and belongs to one release at most. A release can span scopes. Its selection
-file must list exactly the catalog members, each with a Package ID and either
-`module` or `location`. The shortcut expands API to
-`maven:example.records:api:2.7.4`, using the release's repository. An explicit
-Maven coordinate uses the same repository and must agree with the release
-version. Locations also accept checkout-relative ZIP paths and absolute
-`file:`, HTTP and HTTPS URLs.
-
-Members declare YAML Application sources. The group preflight checks the
-declared source kind for every member without opening their Models. Keep the
-Application Package selection in the release file and omit per-member
-`render.output` and independent Application locks.
+Release member descriptors declare YAML Application inputs. Omit
+`applicationPackage`, `repository` and `render.output` from these descriptors.
+Use the release pin for those Applications. An independent deployment must
+declare its own Application Package selection.
 
 | Command | Selection |
 | --- | --- |
-| `schelm resolve --release records -e test` | Verifies the complete release at Test, including each member's selected Operator partner. |
-| `schelm resolve` or `schelm resolve releases/records.yaml` | Asks for `resolve --release records`. |
-| `schelm schemas workloads/api/deployment.yaml` | Verifies the complete release from local evidence and exports the selected API authoring view. |
-| `schelm ops inspect --deployment records-sync` | Verifies the complete release, completes Sync with the release version, and reports the selected pair. |
-| `schelm ops validate` | Uses the default API deployment's Operations plan with the Operator only. |
-| `schelm ops schemas --operations platform` | Selects the Platform context alone. |
-| `schelm resolve --deployment records-preview` | Selects Preview's independent pair at Application version `2.7.3`. |
+| `schelm resolve --release records -e test` | Admits the complete release with each member's selected Operator partner. |
+| `schelm resolve` with a member as the default or sole deployment | Asks for explicit release resolve. |
+| `schelm resolve releases/records.yaml` | Asks for `resolve --release records`. |
+| `schelm schemas --deployment records-api -e test` | Replays the complete release and exports the selected member's authoring view. A registered descriptor path can select the same member. |
+| `schelm ops inspect --deployment records-store -e test` | Replays the complete release and inspects the selected deployment. |
+| `schelm ops validate --operations platform -e test` | Uses the Operator Package and intrinsic Stage inputs. |
+| `schelm resolve --deployment records-preview -e test` | Admits the independent deployment and its Operator partner. |
 
-Group selection uses one stage supported by every member's Operations context.
-The checkout's default and sole-deployment rules still select a deployment.
-Grouped rendering, including `--output -`, is tracked in [#149](https://github.com/schelm-io/schelm/issues/149).
-See the executable example “Records selects a release explicitly and keeps
-member and Operations scopes” in [ReleaseSelectionSpec](src/test/groovy/io/schelm/cli/ReleaseSelectionSpec.groovy).
+The selected stage must be supported by all member Operations contexts.
+Group rendering is tracked in [#149](https://github.com/schelm-io/schelm/issues/149).
 
 ### Resolving and pinning a release
 
-`resolve` admits every finished Application and its Operator before reporting
-the release and each member's proof. It can run before any Model is written.
-The report includes each archive digest and its proof source, with the
-Operator context and profile for each member.
+Group resolve verifies every finished Application and applicable Operator
+before returning a result. It can run before the Models are authored. The log
+includes per-member Package IDs, versions, archive digests and proof sources.
+Java callers can get the complete `ReleaseAdmission` from
+`GitOpsRenderer.resolveScope`.
 
-Run the Test command against the Test checkout shown above. Run the Prod
-commands where `activeStage` is `prod` or is omitted.
-
-```sh
-schelm resolve --release records -e test
-schelm resolve --operations platform -e prod --write-lock
-schelm resolve --release records -e prod --write-lock
-```
-
-In the executable example these commands verify three members against the
-same `platform/default` Operator. Test can use verified local selections.
-Prod records the Operator in `locks/prod/operations/platform.lock` and the
-exact Application membership in `locks/prod/releases/records.lock`. Operations
-owns the context pin and the release owns the Application pin. Establish each
-used Operator pin before writing a production release pin. An existing
-applicable pin also binds optional stages.
-
-The group lock records the stage, release version and a `members.<deployment>.id`
-and `members.<deployment>.sha256` for every registered member. Java callers can
-get the complete `ReleaseAdmission` from `GitOpsRenderer.resolveScope`.
+An explicit `resolve --release <release> -e <stage> --write-lock` writes one
+Application-side pin under `locks/<stage>/releases/`. The pin records the
+stage, release version, and `members.<deployment>.id` and
+`members.<deployment>.sha256` for every registered member. Operators use
+separate context pins under `locks/<stage>/operations/`. Establish all
+applicable Operator pins before writing a production group pin. A present
+pin is binding in optional stages too.
 
 Review the group lock with the catalog and release selection. An explicit
 write can replace an old member set or release version after all pairs pass.
@@ -303,126 +226,49 @@ when you move its ZIP or rename its deployment. A repeat write that needs no
 change preserves the reviewed bytes. After a selection or admission failure,
 the existing reviewed file stays in place.
 
-The original per-archive and per-pair limits apply to every pair. One release
-supports up to eight members and caps total inner JAR verification at
-768 MiB and 98,304 entries, the combined allowance of three full pairs.
-Members using the same Operator context share its verification work. Each
-pair still gets its own class, contract and grant checks.
-
-See “Records resolves three original pairs and writes a single reviewed
-Application release pin” in [ReleasePackageJourneySpec](src/test/groovy/io/schelm/cli/ReleasePackageJourneySpec.groovy).
+One release supports up to eight members and caps total inner JAR verification
+at 768 MiB and 98,304 entries. The original per-archive and per-pair limits
+apply to every pair. Members using the same Operator context share its
+verification work. Each pair gets its own class, contract and grant checks.
 
 ### Inspecting one release member
 
-The version in the release selection supplies the inherited Application
-`version`. Omit that root key from the member YAML and from every selected
-defaults file. An explicit key fails even when it repeats the release value
-or contains `null`. Nested version fields still belong to their own Models.
-Independent deployments still supply their own Application version.
+The release supplies the inherited Application `version`. Omit this root
+key from the member YAML and from every selected defaults file. An explicit
+key fails with status `5` even when it repeats the release value or contains
+`null`. Nested version fields belong to their own Models. Independent
+deployments author their root Application version.
 
-The executable Records fixture registers API as `api` and uses independently
-published `0.1.0-SNAPSHOT` Packages. Its Application YAML contains only the
-input authored for API.
-
-```yaml
-# workloads/api/application.yaml
-config: {MESSAGE: records-api}
-```
-
-```sh
-schelm resolve --operations platform -e test --write-lock
-schelm resolve --release records -e test --write-lock
-schelm ops inspect --deployment api -e test --format json
-```
-
-Inspection verifies every pair before opening API's YAML. The report names
-API as the selected member and lists `api`, `orders`, and `sync` as admitted.
-It records the version's origin as `releases/records.yaml#/version` and
-the selected pair's proof paths as `locks/test/releases/records.lock` and
-`locks/test/operations/platform.lock`. Adding `version: '0.1.0-SNAPSHOT'`
-to API's YAML yields status `5` and a diagnostic at
-`workloads/api/application.yaml#/version`.
-
-See “Records inspects the selected member with the release-owned version and
-rejects even the same authored value” in
-[ReleasePackageJourneySpec](src/test/groovy/io/schelm/cli/ReleasePackageJourneySpec.groovy).
+After it admits all pairs, `ops inspect --deployment <member> --format json`
+opens the selected deployment's Models. The report's `scope.release` gives
+the selected member, complete admitted member set and release version source.
+The `scope.application` and `scope.operator` entries give actual identities
+and proof paths for the selected pair.
 
 ### Authoring one release member
 
-The executable fixture uses the short deployment keys `api`, `sync` and
-`preview`. Run group resolve first, then select one deployment for export.
-Use `schelm schemas --help` for the member selection options.
+Run group resolve first and then choose a member with `--deployment` or its
+registered descriptor path. The export includes original Package schemas,
+a managed authored-input view for the selected service, and file associations
+in `schemas/<stage>/deployments/<deployment>/associations.yaml`. The managed
+view rejects the explicit root `version` and preserves nested requirements.
+Independent deployments use their original service schema.
 
-```sh
-schelm resolve --release records -e test
-schelm schemas --deployment api -e test
-schelm resolve --deployment preview -e test
-schelm schemas --deployment preview -e test
-```
+The same associations select the grouped or independent checkout descriptor
+schema and map the registered release selection for a member. The release
+schema checks the shape of the member choices. Runtime selection enforces
+the exact membership declared in the separate catalog.
 
-In the executable Records fixture, `releases/records.yaml#/version` supplies
-`0.1.0-SNAPSHOT` to API and Sync. Preview makes its own Application Package
-selection and authors its own `version`, even when it uses the same API Package.
+Map each YAML file to the resource listed in its association file. Use a
+stage-specific export when mapping another stage. Across deployments a
+managed Application Model must have its own physical file, even when two
+views could be identical. The alias check includes symlinks and hardlinks.
+A conflicting export reports the paths and preserves the previous files.
+Identical managed views cannot share a file in the current authoring flow.
 
-```yaml
-# workloads/api/application.yaml
-config: {MESSAGE: records-api}
-```
-
-```yaml
-# workloads/preview/application.yaml
-version: '0.1.0-SNAPSHOT'
-config: {MESSAGE: records-preview}
-```
-
-Each export includes the original Package resources and an `associations.yaml`
-file with entries like these.
-
-```yaml
-# schemas/test/deployments/api/associations.yaml
-files:
-  workloads/api/application.yaml: io.schelm.supplier.NeutralApplication.authored-input.schema.json
-```
-
-```yaml
-# schemas/test/deployments/preview/associations.yaml
-files:
-  workloads/preview/application.yaml: io.schelm.supplier.NeutralApplication.schema.json
-```
-
-The API authoring schema rejects an explicit root `version`, including the
-same value or `null`. Nested fields retain their original schemas. Edit the
-release selection to change the managed version. Inspection reports the
-selection pointer and both selected Package proofs as shown in
-[Inspecting one release member](#inspecting-one-release-member).
-
-Map the YAML file to the exported resource shown in its association file.
-Use a stage-specific export when mapping another stage. If two deployments
-assign incompatible roles to the same physical Model file, schema export
-reports both paths and preserves the previous export.
-
-The example also registers a scope and an empty shared recipe.
-
-```yaml
-# schelm-repo.yaml (relevant entries)
-scopes:
-  records-inputs: {defaults: defaults/api.yaml}
-deployments:
-  api: {descriptor: workloads/api/deployment.yaml, operationsContext: platform, scope: records-inputs}
-```
-
-```yaml
-# defaults/api.yaml
-{}
-```
-
-The recipe needs a Template schema and gets no service schema association.
-The managed service view still shows requirements that a recipe may supply
+Defaults need a Template schema and have no service schema association. The
+managed service view still shows requirements that a recipe may supply
 during completion.
-
-See “Records exports a release-owned authoring schema for API and the original
-schema for Preview” in
-[ReleasePackageJourneySpec](src/test/groovy/io/schelm/cli/ReleasePackageJourneySpec.groovy).
 
 ### Grouping deployments with scopes
 

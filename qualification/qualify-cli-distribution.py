@@ -290,8 +290,47 @@ def qualify_yaml_databases(run, work, repository):
 
 
 
+def qualify_checkout_schemas(managed, independent, grouped_files, preview_files, api_path, preview_path,
+                             release_path, api, preview, release, maven_release, store_member):
+    def validator(output, associations, document, schema_name):
+        assert associations[document] == schema_name
+        schema = json.loads((output / schema_name).read_bytes())
+        Draft202012Validator.check_schema(schema)
+        return Draft202012Validator(schema)
+
+    grouped_schema = "io.schelm.cli.GitOpsDescriptor.grouped.schema.json"
+    independent_schema = "io.schelm.cli.GitOpsDescriptor.schema.json"
+    release_schema = "io.schelm.cli.GitOpsRelease.schema.json"
+    grouped = validator(managed, grouped_files, api_path, grouped_schema)
+    standalone = validator(independent, preview_files, preview_path, independent_schema)
+    release_validator = validator(managed, grouped_files, release_path, release_schema)
+
+    grouped.validate(api)
+    grouped.validate(dict(api, render={"defaultNamespace": "records", "inputs": "scripts"}))
+    assert not grouped.is_valid(dict(api, applicationPackage=preview["applicationPackage"]))
+    assert not grouped.is_valid(dict(api, applicationPackage=None))
+    assert not grouped.is_valid(dict(api, repository="https://packages.example.invalid/"))
+    assert not grouped.is_valid(dict(api, render={"output": "published/records"}))
+    assert not grouped.is_valid(dict(api, render={"output": None}))
+    standalone.validate(preview)
+    standalone.validate(dict(preview, repository="https://packages.example.invalid/",
+                             render={"output": "published/preview"}))
+    assert not standalone.is_valid(api)
+
+    release_validator.validate(release)
+    release_validator.validate(maven_release)
+    for locator in ({}, {"location": ""}, {"module": " \t\n"}, {"location": None}, {"module": 17},
+                    {"location": "packages/store.zip", "module": "io.schelm:records-store-package"},
+                    {"location": "packages/store.zip", "module": ""}):
+        invalid = dict(release, members=release["members"] | {store_member: {"id": store_member, **locator}})
+        assert not release_validator.is_valid(invalid), invalid
+    return {name: sha256((directory / name).read_bytes()) for name, directory in (
+        (grouped_schema, managed), (independent_schema, independent), (release_schema, managed))}
+
+
 def qualify_release_authoring(run, work, repository, java_home):
     checkout = work / "records"
+    shutil.copytree(ROOT / "modules/cli/fixtures/records", checkout)
     version = "0.1.0-SNAPSHOT"
     release_file = "releases/records.yaml"
 
@@ -303,8 +342,11 @@ def qualify_release_authoring(run, work, repository, java_home):
     def invoke(label, *args, stage="test", status=0, options=None):
         return run(f"records-{label}", *args, "--checkout", checkout, "-e", stage, status=status, options=options)
 
-    def model(member):
-        return f"workloads/{member}/application.yaml"
+    def model(workload):
+        return f"workloads/{workload}/application.yaml"
+
+    def read(path):
+        return yaml.safe_load((checkout / path).read_text())
 
     def package(name):
         archive = repository / f"io/schelm/{name}/{version}/{name}-{version}.zip"
@@ -313,44 +355,31 @@ def qualify_release_authoring(run, work, repository, java_home):
         shutil.copyfile(archive, local)
         return local
 
-    api, sync, operator = map(package, ("api-service-package", "sync-service-package", "ops-package"))
-    members = {member: {"id": member + "-service", "location": archive.relative_to(checkout).as_posix()}
-               for member, archive in (("api", api), ("sync", sync))}
-    catalog = {"stages": {"test": {"production": False}, "prod": {"production": True}},
-               "releases": {"records": {"selection": release_file, "members": list(members)}},
-               "deployments": {}, "operationsProjects": {"platform": {"project": "ops/project.yaml"}}}
-    for member in ("api", "sync", "preview"):
-        descriptor = f"workloads/{member}/deployment.yaml"
-        catalog["deployments"][member] = {"descriptor": descriptor, "operationsContext": "platform"}
-        deployment = {"deploymentId": member, "models": {"application": model(member)}}
-        if member == "preview":
-            deployment["applicationPackage"] = dict(members["api"], version=version)
-        write(descriptor, deployment)
-    write("schelm-repo.yaml", catalog)
-    write(release_file, {"version": version, "members": members})
-    write("ops/project.yaml", {"operatorProfiles": {"default": {"package": {
-        "id": "reference-ops", "version": version, "location": operator.relative_to(checkout).as_posix()}}},
-        "stages": {stage: {"environment": "ops/environment.yaml"} for stage in ("test", "prod")}})
-    write("ops/environment.yaml", (ROOT / "modules/cli/fixtures/api-service/models/environment.yaml").read_text())
-    service = {"config": {"MESSAGE": "records-api"}}
-    write(model("api"), service)
-    write(model("sync"), "unsupported: [unopened sibling model")
-    write(model("preview"), dict(service, version=version))
+    api, store, operator = map(package, ("records-api-package", "records-store-package", "ops-package"))
+    selection = read(release_file)
+    members = selection["members"]
+    api_member, store_member, preview_member = "records-api", "records-store", "records-preview"
+    api_descriptor = "workloads/api/deployment.yaml"
+    preview_descriptor = "workloads/preview/deployment.yaml"
+    service = read(model("api"))
+    preview_model = read(model("preview"))
+    write(model("store"), "unsupported: [unopened sibling model")
 
     help_text = b" ".join(run("records-schemas-help", "schemas", "--help").stdout.split())
     assert b"Run resolve --release first" in help_text and b"choose that member with --deployment" in help_text
-    assert not invoke("cold-schemas", "schemas", "--deployment", "api", status=6).stdout
-    with https_repository(checkout, java_home, sync) as (scope, truststore):
-        write(release_file, {"version": version, "members": dict(members, sync=dict(members["sync"], location=scope + sync.name))})
+    assert not invoke("cold-schemas", "schemas", "--deployment", api_member, status=6).stdout
+    with https_repository(checkout, java_home, store) as (scope, truststore):
+        write(release_file, dict(selection, members=members | {
+            store_member: dict(members[store_member], location=scope + store.name)}))
         resolved = invoke("test-resolve", "resolve", "--release", "records", "--repository-auth-scope", scope,
                           "--repository-username-env", "ARCHIVE_USER", "--repository-password-env", "ARCHIVE_PASSWORD",
                           options={"ARCHIVE_USER": "archive-fixture", "ARCHIVE_PASSWORD": "archive-fixture-pass",
                                    "SCHELM_OPTS": f'-Djavax.net.ssl.trustStore="{truststore}" -Djavax.net.ssl.trustStorePassword=changeit'})
         assert b"Verified release" in resolved.stderr and not resolved.stdout
     assert not (checkout / "locks").exists()
-    report = json.loads(invoke("test-inspect", "ops", "inspect", "--deployment", "api", "--format", "json").stdout)
-    assert report["scope"]["release"]["selectedMember"] == "api"
-    assert report["scope"]["release"]["admittedMembers"] == ["api", "sync"]
+    report = json.loads(invoke("test-inspect", "ops", "inspect", "--deployment", api_member, "--format", "json").stdout)
+    assert report["scope"]["release"]["selectedMember"] == api_member
+    assert report["scope"]["release"]["admittedMembers"] == [api_member, store_member]
     assert report["scope"]["release"]["selection"] == release_file
     assert report["scope"]["release"]["versionPointer"] == "/version"
     assert report["scope"]["application"]["archiveSha256"] == sha256(api.read_bytes())
@@ -358,32 +387,39 @@ def qualify_release_authoring(run, work, repository, java_home):
     for role in ("application", "operator"):
         assert report["scope"][role]["proof"] == {"source": "verified-local-selection", "lockPath": None}
     write(model("api"), dict(service, version=version))
-    bad = invoke("authored-version", "ops", "inspect", "--deployment", "api", "--format", "json", status=5)
+    bad = invoke("authored-version", "ops", "inspect", "--deployment", api_member, "--format", "json", status=5)
     assert not bad.stdout and (model("api") + "#/version").encode() in bad.stderr
     write(model("api"), service)
 
     # Resolve the same finished bytes through file and Maven shortcuts on a cold Prod candidate.
     shutil.rmtree(checkout / ".schelm")
-    write(release_file, {"version": version, "repository": repository.as_uri() + "/", "members": {
-        "api": dict(members["api"], location=api.as_uri()), "sync": {"id": "sync-service", "module": "io.schelm:sync-service-package"}}})
+    maven_selection = dict(selection, repository=repository.as_uri() + "/", members={
+        api_member: dict(members[api_member], location=api.as_uri()),
+        store_member: {"id": store_member, "module": "io.schelm:records-store-package"}})
+    write(release_file, maven_selection)
     release = ("resolve", "--release", "records", "--write-lock")
     missing = invoke("prod-missing-operator", *release, stage="prod", status=6)
     assert b"Missing required Operator lock" in missing.stderr
     invoke("prod-operator", "resolve", "--operations", "platform", "--write-lock", stage="prod")
     invoke("prod-release", *release, stage="prod")
-    prod = json.loads(invoke("prod-inspect", "ops", "inspect", "--deployment", "api", "--format", "json", stage="prod").stdout)
+    prod = json.loads(invoke("prod-inspect", "ops", "inspect", "--deployment", api_member, "--format", "json", stage="prod").stdout)
     assert prod["scope"]["release"] == report["scope"]["release"]
     for role, lock in (("application", "releases/records.lock"), ("operator", "operations/platform.lock")):
         assert prod["scope"][role]["archiveSha256"] == report["scope"][role]["archiveSha256"]
         assert prod["scope"][role]["proof"] == {"source": "verified-lock", "lockPath": f"locks/prod/{lock}"}
-    invoke("prod-schemas", "schemas", "--deployment", "api", stage="prod")
-    invoke("preview-resolve", "resolve", "--deployment", "preview")
-    invoke("preview-schemas", "schemas", "--deployment", "preview")
-    managed = checkout / "schemas/prod/deployments/api"
-    independent = checkout / "schemas/test/deployments/preview"
+    invoke("prod-schemas", "schemas", "--deployment", api_member, stage="prod")
+    invoke("preview-resolve", "resolve", "--deployment", preview_member)
+    invoke("preview-schemas", "schemas", "--deployment", preview_member)
+    managed = checkout / "schemas/prod/deployments" / api_member
+    independent = checkout / "schemas/test/deployments" / preview_member
     grouped_files = yaml.safe_load((managed / "associations.yaml").read_text())["files"]
     preview_files = yaml.safe_load((independent / "associations.yaml").read_text())["files"]
-    assert model("sync") not in grouped_files
+    assert model("store") not in grouped_files
+    assert release_file not in preview_files
+    configuration_schemas = qualify_checkout_schemas(
+        managed, independent, grouped_files, preview_files, api_descriptor, preview_descriptor,
+        release_file, read(api_descriptor), read(preview_descriptor), selection, maven_selection, store_member,
+    )
     view, original = grouped_files[model("api")], preview_files[model("preview")]
     assert view.endswith(".authored-input.schema.json") and view != original
     schemas = {}
@@ -398,23 +434,30 @@ def qualify_release_authoring(run, work, repository, java_home):
         schema = json.loads(path.read_bytes())
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
-        assert validator.is_valid(service) == (path.name == view)
+        managed_view = path.name == view
+        assert validator.is_valid(service) == managed_view
+        assert validator.is_valid(preview_model) != managed_view
+        payload = service if managed_view else preview_model
+        assert not validator.is_valid(dict(payload, connector={}))
         for value in (version, "different", None):
             assert validator.is_valid(dict(service, version=value)) == (path.name == original and value is not None)
     pins = {path.relative_to(checkout): sha256(path.read_bytes()) for path in (checkout / "locks").rglob("*.lock")}
     pin = checkout / "locks/prod/releases/records.lock"
-    for member, archive in (("api", api), ("sync", sync)):
+    for member, archive in ((api_member, api), (store_member, store)):
         assert f"members.{member}.sha256={sha256(archive.read_bytes())}" in pin.read_text()
-    assert b"pending #149" in invoke("render-scope", "render", "--deployment", "api", status=3).stderr
+    assert b"pending #149" in invoke("render-scope", "render", "--deployment", api_member, status=3).stderr
     shutil.rmtree(checkout / ".schelm")
-    write(release_file, {"version": version, "members": dict(members, sync=dict(members["sync"], location="packages/missing.zip"))})
+    write(release_file, dict(selection, members=members | {
+        store_member: dict(members[store_member], location="packages/missing.zip")}))
     reviewed = {path: sha256(path.read_bytes()) for path in managed.iterdir()}
     assert not invoke("late-missing-member", *release, stage="prod", status=4).stdout
-    assert not invoke("blocked-member-schemas", "schemas", "--deployment", "api", stage="prod", status=6).stdout
+    assert not invoke("blocked-member-schemas", "schemas", "--deployment", api_member, stage="prod", status=6).stdout
     assert all(sha256(path.read_bytes()) == digest for path, digest in reviewed.items())
     assert all(sha256((checkout / path).read_bytes()) == digest for path, digest in pins.items())
-    return {"serviceAssociation": view, "originalSchemas": schemas, "pins": {str(path): digest for path, digest in pins.items()},
-            "archiveSha256": {name: sha256(path.read_bytes()) for name, path in {"api": api, "sync": sync, "operator": operator}.items()}}
+    return {"serviceAssociation": view, "originalSchemas": schemas, "configurationSchemas": configuration_schemas,
+            "pins": {str(path): digest for path, digest in pins.items()},
+            "archiveSha256": {name: sha256(path.read_bytes()) for name, path in {
+                api_member: api, store_member: store, "reference-ops": operator}.items()}}
 
 
 def qualify(archive, jar, repository, output):

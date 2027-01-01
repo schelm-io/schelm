@@ -152,7 +152,7 @@ def main():
     # Check the actual products and standard BOMs produced by the normal qualification graph.
     products = list((skeleton / 'examples/standard-applications').glob('*/build/distributions/*.zip'))
     products += list((producers / 'operator/build/distributions').glob('example-operator-package-3.2.0.zip'))
-    assert len(products) == 3, products
+    assert len(products) == 5, products
     for product in products:
         with ZipFile(product) as archive:
             members = archive.namelist()

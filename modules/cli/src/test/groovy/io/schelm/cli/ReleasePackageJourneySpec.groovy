@@ -9,9 +9,7 @@ import groovy.yaml.YamlSlurper
 import io.schelm.distribution.PackageResolver.Proof
 import io.schelm.targets.yaml.ManifestYaml
 import spock.lang.Issue
-import spock.lang.See
 import spock.lang.Specification
-import spock.lang.Tag
 import spock.lang.TempDir
 
 import java.nio.file.Files
@@ -68,10 +66,8 @@ class ReleasePackageJourneySpec extends Specification {
 
     def cleanup() { server?.stop(0) }
 
-    @Tag('documentary')
-    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#resolving-and-pinning-a-release')
     @Issue('https://github.com/schelm-io/schelm/issues/148')
-    def 'Records resolves three original pairs and writes a single reviewed Application release pin'() {
+    def 'resolve three original pairs and write a single reviewed Application release pin'() {
         when:
         def test = executable('resolve', '--release', 'records', '-e', 'test')
         def local = replay('test')
@@ -118,10 +114,8 @@ class ReleasePackageJourneySpec extends Specification {
         Files.readAllBytes(operatorLock('prod')) == reviewedOperator
     }
 
-    @Tag('documentary')
-    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#inspecting-one-release-member')
     @Issue('https://github.com/schelm-io/schelm/issues/148')
-    def 'Records inspects the selected member with the release-owned version and rejects even the same authored value'() {
+    def 'inspect with the release-owned version and reject even the same authored value'() {
         given: 'the original finished pairs and reviewed proofs for every member'
         file('ops/test.yaml', Files.readString(fixtures.resolve('api-service/models/environment.yaml')))
         file(model('api'), [config: [MESSAGE: 'records-api']])
@@ -169,10 +163,8 @@ class ReleasePackageJourneySpec extends Specification {
         Files.readString(output) == 'previous output'
     }
 
-    @Tag('documentary')
-    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#authoring-one-release-member')
     @Issue('https://github.com/schelm-io/schelm/issues/148')
-    def 'Records exports a release-owned authoring schema for API and the original schema for Preview'() {
+    def 'export a release-owned authoring schema for API and the original schema for Preview'() {
         given:
         file(model('api'), [config: [MESSAGE: 'records-api']])
         file(model('preview'), [version: VERSION, config: [MESSAGE: 'records-preview']])

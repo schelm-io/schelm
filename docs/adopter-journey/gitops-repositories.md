@@ -374,6 +374,201 @@ deployments” in [the executable example](../../modules/cli/src/test/groovy/io/
 The test compares the full published files for unaffected deployments and
 checks that the Orders edit leaves the shared defaults file intact.
 
+## Admit and promote a local release
+
+Records API and Records Store ship together as the `records` release. Records
+Preview can use the same finished API Package and keep its own selection and
+Model. Three catalog choices have separate owners.
+
+| Catalog choice | What it controls | In this checkout |
+| --- | --- | --- |
+| Scope | Shared typed Application defaults | API and Preview share `api-inputs`. Store has `store-inputs`. Both scopes start without defaults. |
+| Release | The shared version and exact Application member set | API and Store belong to `records`. |
+| Operations context | Operator Package, stage inputs and Operator pins | All three deployments use the `platform` context. |
+
+### Publish the two Application Packages once
+
+The Application maintainers build and publish separate, finished Packages at
+`0.1.0-SNAPSHOT`. With the Engine and Manifests inputs prepared as described in
+the [Package authoring guide](package-authoring.md), run this from the
+ScHelm repository root. Set `repository` to the absolute path of your staged
+Maven repository and `checkout` to a new absolute directory. Use the same
+`schelmEngineVersion` and `schelmManifestsVersion` Gradle properties as the
+producer builds in that guide. The reference Operator Package comes from the
+[separate Operator build](../../examples/reference-operator).
+
+```sh
+examples/standard-applications/gradlew -p examples/standard-applications \
+  "-Dmaven.repo.local=$repository" \
+  :records-api:publishToMavenLocal :records-store:publishToMavenLocal
+
+cp -R modules/cli/fixtures/records "$checkout"
+mkdir "$checkout/packages"
+for artifact in records-api-package records-store-package ops-package; do
+  cp "$repository/io/schelm/$artifact/0.1.0-SNAPSHOT/$artifact-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
+done
+cd "$checkout"
+```
+
+### Select one release version
+
+The [checkout catalog](../../modules/cli/fixtures/records/schelm-repo.yaml)
+registers the deployment descriptors, scopes and Operations context. The
+release entry declares exactly which deployment keys must travel together.
+
+```yaml
+# schelm-repo.yaml (release entry)
+releases:
+  records:
+    selection: releases/records.yaml
+    members: [records-api, records-store]
+```
+
+The operator updates one `version` and the corresponding Package sources in
+the registered release file. Each member needs an intrinsic Package ID and
+one nonblank `location` or `module`. The catalog and release member keys must
+agree exactly. With a Maven-layout repository, you can replace Store's
+`location` with `module: 'io.schelm:records-store-package'` and set
+`repository` on the release selection. The CLI adds the shared version to
+the Maven coordinate and verifies the finished ZIP in either case.
+
+```yaml
+# releases/records.yaml
+version: '0.1.0-SNAPSHOT'
+members:
+  records-api: {id: records-api, location: packages/records-api-package-0.1.0-SNAPSHOT.zip}
+  records-store: {id: records-store, location: packages/records-store-package-0.1.0-SNAPSHOT.zip}
+```
+
+API and Store each name their Model in their own deployment descriptor.
+Release member descriptors omit `applicationPackage`, `repository` and
+`render.output`. Preview declares its independent `applicationPackage` even
+when it selects the same API Package.
+
+```yaml
+# workloads/api/deployment.yaml
+deploymentId: records-api
+models: {application: workloads/api/application.yaml}
+```
+
+```yaml
+# workloads/preview/deployment.yaml
+deploymentId: records-preview
+applicationPackage:
+  id: records-api
+  version: '0.1.0-SNAPSHOT'
+  location: packages/records-api-package-0.1.0-SNAPSHOT.zip
+models: {application: workloads/preview/application.yaml}
+```
+
+### Admit the entire group and author one member
+
+Operations can first admit its own Operator Package and validate the Test
+Environment defined in [its project](../../modules/cli/fixtures/records/ops/project.yaml).
+Explicit group resolve then checks both Application Packages and their
+selected Operator partners before any Application Model executes.
+
+```sh
+schelm resolve --operations platform -e test
+schelm ops validate --operations platform -e test
+schelm resolve --release records -e test
+```
+
+The resolve log includes `Verified release records:0.1.0-SNAPSHOT with 2 members`
+and lists each admitted Package's ID, version, archive digest and proof. This
+Test policy permits locally verified selections. An applicable pin, when
+present, is binding even at Test.
+
+Use the selected member's schema and inspect commands after group resolve.
+Both commands replay group admission. Schema export associates only the
+selected service Model. Inspection completes only the selected deployment's
+Application Model. Preview resolves and exports on its independent path.
+
+```sh
+schelm schemas --deployment records-api -e test
+schelm ops inspect --deployment records-api -e test --format json > api-test.json
+schelm ops inspect --deployment records-store -e test --format json > store-test.json
+schelm resolve --deployment records-preview -e test
+schelm schemas --deployment records-preview -e test
+```
+
+The exported associations show the difference between the two views.
+
+```yaml
+# schemas/test/deployments/records-api/associations.yaml (excerpt)
+files:
+  releases/records.yaml: io.schelm.cli.GitOpsRelease.schema.json
+  workloads/api/deployment.yaml: io.schelm.cli.GitOpsDescriptor.grouped.schema.json
+  workloads/api/application.yaml: example.records.RecordsApplication.authored-input.schema.json
+```
+
+```yaml
+# schemas/test/deployments/records-preview/associations.yaml (excerpt)
+files:
+  workloads/preview/deployment.yaml: io.schelm.cli.GitOpsDescriptor.schema.json
+  workloads/preview/application.yaml: example.records.RecordsApplication.schema.json
+```
+
+The API Model omits the root `version`. ScHelm supplies it from
+`releases/records.yaml#/version` before ordinary completion. Preview authors
+its own root version. Both author the independent nested `connector.version`.
+
+```yaml
+# workloads/api/application.yaml
+serviceName: records-api
+connector: {version: '3.2.0'}
+```
+
+```yaml
+# workloads/preview/application.yaml
+serviceName: records-preview
+connector: {version: '3.2.0'}
+version: '0.1.0-SNAPSHOT'
+```
+
+Give the group member its own physical Application Model file. Schema export
+rejects a file shared across deployments when either authored view manages
+the root version, even if the two views could be identical. Paths that
+resolve to the same file, including symlinks and hardlinks, count as shared.
+A failed export preserves the previous files. Sharing a file between
+identical managed views remains an authoring limitation.
+
+### Promote the same Application ZIPs to Prod
+
+Carry the catalog, release selection and intended Application Models forward
+with the same finished ZIP bytes. The Operations project selects a distinct
+Prod Environment. The Prod checkout can also register a different Operator
+context or profile. Establish the Prod Operator pin first and then write
+the single Application-side release pin after both Prod pairs pass.
+
+```sh
+schelm resolve --operations platform -e prod --write-lock
+schelm resolve --release records -e prod --write-lock
+schelm ops inspect --deployment records-api -e prod --format json > api-prod.json
+schelm ops inspect --deployment records-store -e prod --format json > store-prod.json
+```
+
+Review `locks/prod/operations/platform.lock` with the Operations owners and
+`locks/prod/releases/records.lock` with the release selection. Compare the
+`scope.application` ID, version, `archiveSha256` and `descriptorSha256` in
+each member's Test and Prod report. Those values agree in this promotion.
+The Test Applications report `verified-local-selection` and the Prod
+Applications report `verified-lock` against the single release lock. Review
+`scope.operator` in each stage independently. Here Prod's Operator proof
+points to `locks/prod/operations/platform.lock`.
+
+This journey establishes complete release input admission. Group rendering,
+cross-member target checks and one local aggregate publication are tracked
+in [#149](https://github.com/schelm-io/schelm/issues/149). External rollout
+belongs to the deployer's own tooling.
+
+See the [local release CLI reference](../../modules/cli/README.md#selecting-a-local-release)
+for selection and lock rules. The scenario “Records promotes the admitted
+API and Store bytes with stage-owned Operations proof” in
+[RecordsReleaseJourneySpec](../../modules/cli/src/test/groovy/io/schelm/cli/RecordsReleaseJourneySpec.groovy)
+uses this [checkout fixture](../../modules/cli/fixtures/records) and the
+finished Packages.
+
 ## Team-owned Operations alongside a deployment
 
 Here Commerce owns its Orders deployment and its Operations project. The
