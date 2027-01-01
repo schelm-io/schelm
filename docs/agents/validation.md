@@ -149,10 +149,10 @@ done
 ```
 
 The archive probe makes cold copies of the Order and Records checkouts from
-their descriptors and Models and takes the finished ZIPs from the same repository. The
-existing `prepareGitOpsFixtures` task resolves its checkouts up front and
-exports their schemas through the direct JAR. Using its prepared state would
-skip the archive's cold resolve. The JVM test suite's HTTPS fixture runs a
+their descriptors and Models and takes the finished ZIPs from the same
+repository. `prepareGitOpsFixtures` resolves Order up front and exports its
+schemas through the direct JAR. Using its prepared Order state would skip the
+archive's cold resolve. The JVM test suite's HTTPS fixture runs a
 JSSE peer backed by PKCS12. The focused archive probe runs a Python peer that
 loads a PEM certificate and private key, generated together by OpenSSL.
 `keytool` imports the certificate into the probe client's truststore.

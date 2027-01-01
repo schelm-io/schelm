@@ -19,7 +19,10 @@ configure([project(':records-api'), project(':records-store')]) {
     apply plugin: 'com.blackbuild.convention.groovy'
     apply plugin: 'com.blackbuild.klum-ast-schema'
     apply plugin: 'io.schelm.package'
-    groovyDependencies { groovyVersion = '5.1.3' }
+    groovyDependencies {
+        groovyVersion = '5.1.3'
+        skipSpock()
+    }
     def applicationType = 'example.records.RecordsApplication'
     sourceSets.main.groovy.srcDir(rootProject.file('records/src/main/groovy'))
     klumSchema.jsonSchema.rootTypes.add(applicationType)
