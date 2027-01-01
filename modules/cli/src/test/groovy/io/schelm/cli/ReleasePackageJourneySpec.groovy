@@ -380,7 +380,7 @@ class ReleasePackageJourneySpec extends Specification {
         change                   | value
         'stage'                  | 'prod'
         'scope'                  | 'application'
-        'runtime'                | '1'
+        'runtime'                | '99'
         'release.version'        | '  '
         'members.orders.id'      | null
         'members.orders.sha256'  | 'ffffffff'
