@@ -394,13 +394,15 @@ the [Package authoring guide](package-authoring.md), run this from the
 ScHelm repository root. Set `repository` to the absolute path of your staged
 Maven repository and `checkout` to a new absolute directory. Use the same
 `schelmEngineVersion` and `schelmManifestsVersion` Gradle properties as the
-producer builds in that guide. The reference Operator Package comes from the
-[separate Operator build](../../examples/reference-operator).
+producer builds in that guide. Publish the reference Operator Package from
+its [separate build](../../examples/reference-operator) before copying the ZIPs.
 
 ```sh
 examples/standard-applications/gradlew -p examples/standard-applications \
   "-Dmaven.repo.local=$repository" \
   :records-api:publishToMavenLocal :records-store:publishToMavenLocal
+examples/reference-operator/gradlew -p examples/reference-operator \
+  "-Dmaven.repo.local=$repository" publishToMavenLocal
 
 cp -R modules/cli/fixtures/records "$checkout"
 mkdir "$checkout/packages"
