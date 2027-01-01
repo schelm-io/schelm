@@ -445,7 +445,7 @@ def qualify_release_authoring(run, work, repository, java_home):
     pin = checkout / "locks/prod/releases/records.lock"
     for member, archive in ((api_member, api), (store_member, store)):
         assert f"members.{member}.sha256={sha256(archive.read_bytes())}" in pin.read_text()
-    assert b"pending #149" in invoke("render-scope", "render", "--deployment", api_member, status=3).stderr
+    assert b"render --release records" in invoke("render-scope", "render", "--deployment", api_member, status=3).stderr
     shutil.rmtree(checkout / ".schelm")
     write(release_file, dict(selection, members=members | {
         store_member: dict(members[store_member], location="packages/missing.zip")}))

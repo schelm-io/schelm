@@ -2,6 +2,7 @@
 package io.schelm.cli
 
 import com.sun.net.httpserver.HttpServer
+import io.schelm.artifact.ArtifactChecks
 import io.schelm.cli.CheckoutRepository.Command
 import io.schelm.targets.yaml.ManifestYaml
 import spock.lang.Issue
@@ -244,7 +245,9 @@ members:
 
         expect:
         select(Command.RESOLVE, release: 'records').release().stage().name == 'prod'
+        select(Command.RENDER, release: 'records').release().stage().name == 'prod'
         cli('resolve', '--release', 'records', '-e', 'test').err.contains('eligible stages: [prod]')
+        cli('render', '--release', 'records', '-e', 'test').err.contains('eligible stages: [prod]')
         select(Command.INTRINSIC_OPERATIONS, deployment: 'records-api', stage: 'test').selected().stageName() == 'test'
 
         when:
@@ -284,10 +287,14 @@ members:
         ['ops', 'template', '--release', 'records']                    | 'Select a member with --deployment'
         ['ops', 'schemas', '--release', 'records']                     | 'Select a member with --deployment'
         ['ops', 'ide', '--release', 'records', '--editor', 'vscode']    | 'Select a member with --deployment'
-        ['render', '--release', 'records']                             | 'pending #149'
-        ['render', '--deployment', 'records-sync', '--output', '-']   | 'pending #149'
-        ['render', '--release', 'records', '--output', '-']            | 'pending #149'
-        ['render', SYNC, '--output', 'publish']                       | 'pending #149'
+        ['render']                                                   | 'render --release records'
+        ['render', '--operations', 'platform']                       | 'needs a registered deployment'
+        ['render', RELEASE, '--release', 'records']                   | 'Invalid invocation configuration'
+        ['render', RELEASE]                                          | 'render --release records'
+        ['render', 'releases/']                                      | 'render --release records'
+        ['render', '--release', 'records']                           | 'Missing local Package selection'
+        ['render', '--deployment', 'records-sync', '--output', '-']   | 'render --release records'
+        ['render', SYNC, '--output', 'publish']                       | 'render --release records'
         ['schemas', '--deployment', 'records-sync']                   | 'Missing local Package selection'
         ['ops', 'inspect', '--deployment', 'records-sync']            | 'Missing local Package selection'
     }
@@ -303,6 +310,7 @@ members:
 
         expect:
         cli('resolve').err.contains('resolve --release records')
+        cli('render').err.contains('render --release records')
         select(Command.SCHEMAS).selected().descriptor() == root.resolve(API)
 
         when:
@@ -371,6 +379,114 @@ members:
 
         then:
         thrown(IllegalArgumentException)
+    }
+
+    @Issue('https://github.com/schelm-io/schelm/issues/149')
+    def 'a release rejects output overrides before cache replay: #override'() {
+        expect:
+        def result = cli('render', '--release', 'records', '--output', override)
+        result.code == 3
+        result.err.contains('directory-only')
+        result.err.contains('published/releases/records/test')
+        result.out.empty
+        Files.notExists(root.resolve('.schelm'))
+        Files.notExists(root.resolve('published'))
+
+        where:
+        override << ['', ' ', '-', 'elsewhere', 'published/releases/records/prod', 'published/releases/Records/test']
+    }
+
+    def 'an explicit release output uses the caller working directory and checkout root spelling'() {
+        given:
+        Path alias = root.resolve('checkout-alias')
+        Files.createSymbolicLink(alias, root)
+        def request = new GitOpsTarget(alias.resolve('workloads'), alias.toString(), null, null, null, 'records', 'test')
+        def release = CheckoutRepository.select(request, Command.RENDER).release()
+
+        expect:
+        release.output(request, '../published/releases/records/test') == root.resolve('published/releases/records/test')
+    }
+
+    def 'the release footprint rejects a dangling alias before replay'() {
+        given:
+        Files.createSymbolicLink(root.resolve('published'), Path.of('nowhere'))
+
+        expect:
+        def result = cli('render', '--release', 'records')
+        result.code == 3
+        result.err.contains('without symbolic links')
+        Files.exists(root.resolve('published'), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        Files.notExists(root.resolve('.schelm'))
+    }
+
+    def 'the managed release namespace and independent publication protect each other'() {
+        given:
+        member('records-preview', PREVIEW, [applicationPackage: independentPackage(),
+                                           render: [output: 'published/releases/records']])
+        def request = new GitOpsTarget(root, null, null, null, null, 'records', 'test')
+        def release = CheckoutRepository.select(request, Command.RENDER).release()
+
+        when:
+        release.protectOutput(release.output(request, null))
+
+        then:
+        thrown(CheckoutProblem)
+
+        when:
+        def independent = cli('render', '--deployment', 'records-preview')
+
+        then:
+        independent.code == 3
+        independent.err.contains('protected checkout path')
+        Files.notExists(root.resolve('published'))
+    }
+
+    def 'bounded release diagnostics retain both sides of a conflict with many artifacts'() {
+        given:
+        def release = select(Command.RENDER, release: 'records').release()
+        def sources = (1..9).collect { new ReleaseArtifacts.Source('records-api', "artifact-${it}.yaml") }
+        sources << new ReleaseArtifacts.Source('records-sync', 'application.yaml')
+        def locations = sources.withIndex().collect { source, index ->
+            new ArtifactChecks.Location(index, "${source.deploymentKey()}/${source.memberPath()}", null, [])
+        }
+        def finding = new ArtifactChecks.Finding(ArtifactChecks.Status.VIOLATION, 'RELEASE_ROOT_CONFLICT',
+                'SECRET_UNPROJECTED_FINDING', locations, null)
+        def failure = new ReleaseRenderFailure(release, null, sources,
+                new ArtifactChecks.CheckFailure(new ArtifactChecks.Report([finding])))
+        def text = new StringWriter()
+
+        expect:
+        FailureDiagnostic.report(failure, new PrintWriter(text), false) == 10
+        text.toString().contains("member='records-api'")
+        text.toString().contains("member='records-sync'")
+        text.toString().readLines().count { it.startsWith('schelm: member=') } == 8
+        !text.toString().contains('SECRET_UNPROJECTED_FINDING')
+    }
+
+    def 'release publication protects #kind at its reserved footprint: #path'() {
+        given:
+        def request = new GitOpsTarget(root, null, null, null, null, 'records', 'test')
+        switch (kind) {
+            case 'Model' -> member('records-api', API, [models: [application: path]])
+            case 'Operator pin' -> file('schelm-repo.yaml', repo() + [lockDirectory: path])
+            case 'local ZIP' -> writeRelease(['records-api': [id: 'records-api', location: path], 'records-sync': releasePackage('sync')])
+            case 'nested Git' -> Files.createDirectories(root.resolve(path))
+        }
+        def release = CheckoutRepository.select(request, Command.RENDER).release()
+
+        when:
+        release.protectOutput(release.output(request, null))
+
+        then:
+        def problem = thrown(CheckoutProblem)
+        problem.message.contains(message)
+
+        where:
+        kind            | path                                                       | message
+        'Model'         | 'published/releases/records/.test.schelm-staging/app.yaml'  | 'protected checkout path'
+        'Operator pin'  | 'published/releases/records/.test.schelm-backup'            | 'protected checkout path'
+        'local ZIP'     | 'published/releases/records/test/app.zip'                  | 'protected checkout path'
+        'nested Git'    | 'published/releases/records/test/nested/.git'              | 'replace a Git checkout'
     }
 
     def 'a local Package cannot alias a different member Model or registered defaults'() {

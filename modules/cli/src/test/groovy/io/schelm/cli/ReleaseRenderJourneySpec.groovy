@@ -2,21 +2,29 @@
 package io.schelm.cli
 
 import groovy.yaml.YamlSlurper
-import io.schelm.artifact.ArtifactChecks
-import io.schelm.runtime.ModelRenderFailure
+import io.schelm.artifact.ArtifactPublisher
 import spock.lang.Issue
+import spock.lang.See
 import spock.lang.Specification
+import spock.lang.Tag
 import spock.lang.TempDir
 
 import static io.schelm.distribution.PackageResolver.AdmissionAction.RESOLVE
 
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.TimeUnit
 
 @Issue('https://github.com/schelm-io/schelm/issues/149')
 class ReleaseRenderJourneySpec extends Specification {
     @TempDir Path checkout
+    @TempDir Path streams
+
+    static final String DESTINATION = 'published/releases/records/test'
+    static final List<String> BUNDLES = ['records-api/application.yaml', 'records-store/application.yaml']
 
     def 'Records API and Store produce one checked snapshot from their original, separately built Packages'() {
         given:
@@ -24,9 +32,7 @@ class ReleaseRenderJourneySpec extends Specification {
         Path api = checkout.resolve('workloads/api/deployment.yaml')
         Path store = checkout.resolve('workloads/store/deployment.yaml')
         Path preview = checkout.resolve('workloads/preview/deployment.yaml')
-        [api, store, preview].each {
-            Files.writeString(it, '\nrender: {defaultNamespace: records}\n', StandardOpenOption.APPEND)
-        }
+        [api, store, preview].each { defaultNamespace(it) }
         String storeDescriptor = Files.readString(store)
         def release = select()
         release.admit(RESOLVE, null, null)
@@ -45,7 +51,7 @@ class ReleaseRenderJourneySpec extends Specification {
         then:
         jars.toSet().size() == 2
         !Files.isSameFile(jars[0], jars[1])
-        output*.path() == ['records-api/application.yaml', 'records-store/application.yaml']
+        output*.path() == BUNDLES
         finished.sources()*.memberPath() == ['application.yaml', 'application.yaml']
         documents*.metadata*.name == ['records-api', 'records-store']
         documents*.data*.applicationVersion == [admitted.version(), admitted.version()]
@@ -55,38 +61,226 @@ class ReleaseRenderJourneySpec extends Specification {
         parser.parseText(independent.content()).metadata.name == 'records-preview'
         Files.notExists(checkout.resolve('published'))
 
-        when: 'the Store member passes with a different default, but the complete group cannot share it'
-        Files.writeString(store, storeDescriptor.replace('defaultNamespace: records', 'defaultNamespace: other'))
-        renderRelease()
+        when:
+        def result = runRelease()
+        def destination = checkout.resolve(DESTINATION)
+        def previous = publishedFiles(destination)
 
         then:
-        def fallbackFailure = thrown(ArtifactChecks.CheckFailure)
-        fallbackFailure.report().findings()*.code() == ['CONFLICTING_DEFAULT_NAMESPACE']
-        fallbackFailure.report().findings().first().locations()*.path() == output*.path()
+        result.code == 0
+        result.out.empty
+        previous == output.collect { [it.path(), it.content().getBytes('UTF-8')] }
+
+        when: 'the Store member passes with a different default, but the complete group cannot share it'
+        Files.writeString(store, storeDescriptor.replace('defaultNamespace: records', 'defaultNamespace: other'))
+        result = runRelease()
+
+        then:
+        result.code == 10
+        result.out.empty
+        result.err.contains('CONFLICTING_DEFAULT_NAMESPACE')
+        result.err.contains('Align member namespace defaults')
+        BUNDLES.every { result.err.contains(it) }
+        publishedFiles(destination) == previous
 
         when: 'the same identity is rendered by two individually valid original Scripts'
         Files.writeString(store, storeDescriptor)
         Files.writeString(checkout.resolve('workloads/store/application.yaml'),
                 'serviceName: records-api\nconnector: {version: "3.2.0"}\n')
-        renderRelease()
+        result = runRelease()
 
         then:
-        def duplicate = thrown(ArtifactChecks.CheckFailure)
-        duplicate.report().findings()*.code() == ['DUPLICATE_RESOURCE']
-        duplicate.report().findings().first().locations()*.path() == output*.path()
-        ExitClassification.classify(duplicate).status() == ExitStatus.CHECK
+        result.code == 10
+        result.out.empty
+        result.err.contains('DUPLICATE_RESOURCE')
+        BUNDLES.each { path ->
+            assert result.err.readLines().any { it.contains("artifact='$path'") && it.contains("member path='application.yaml'")
+                    && it.contains('document=1') && it.contains('records.render.groovy') }
+        }
+        publishedFiles(destination) == previous
 
         when: 'a required check fails inside the Store member'
         Files.writeString(store, storeDescriptor.replace('defaultNamespace: records', 'defaultNamespace: ""'))
-        renderRelease()
+        result = runRelease()
 
         then:
-        def memberFailure = thrown(ModelRenderFailure)
-        memberFailure.stage() == ModelRenderFailure.Stage.RENDERING
-        memberFailure.cause.report().findings()*.code() == ['MISSING_NAMESPACE']
-        memberFailure.cause.report().findings().first().locations()*.path() == ['application.yaml']
-        ExitClassification.classify(memberFailure).status() == ExitStatus.CHECK
-        Files.notExists(checkout.resolve('published'))
+        result.code == 10
+        result.err.contains('RENDERING')
+        result.err.contains('MISSING_NAMESPACE')
+        result.err.contains("member='records-store'")
+        result.err.contains("artifact='records-store/application.yaml'")
+        publishedFiles(destination) == previous
+
+        when: 'a separately admitted fault copy fails in the Store Script'
+        Files.writeString(store, storeDescriptor)
+        useFailingStoreScript()
+        resolveRecords()
+        result = runRelease()
+
+        then:
+        result.code == 9
+        result.err.contains('RENDERING')
+        result.err.contains("member='records-store'")
+        !result.err.contains('SECRET_RELEASE_BODY')
+        !result.err.contains('.schelm/')
+        result.out.empty
+        publishedFiles(destination) == previous
+    }
+
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#publish-a-release')
+    def 'publish both Records bundles to the fixed directory with empty stdout'() {
+        given:
+        prepareRecords()
+        Path destination = checkout.resolve(DESTINATION)
+
+        when:
+        def first = launch(['render', '--release', 'records', '-e', 'test'])
+
+        then:
+        first.code == 0
+        first.out.empty
+        first.err.contains("Rendering release 'records', stage 'test'")
+        first.err.contains("Published 2 artifacts for release 'records', stage 'test' to")
+        first.err.contains(DESTINATION)
+        bundles(destination) == BUNDLES
+
+        when:
+        def previous = BUNDLES.collect { Files.readAllBytes(destination.resolve(it)) }
+        destination.toFile().deleteDir()
+        Files.delete(destination.parent)
+        def second = launch(['-q', 'render', '--release', 'records', '-e', 'test', '--output', DESTINATION])
+
+        then:
+        second.code == 0
+        second.out.empty
+        second.err.empty
+        bundles(destination) == BUNDLES
+        BUNDLES.collect { Files.readAllBytes(destination.resolve(it)) } == previous
+    }
+
+    def 'a cold release attempts rendering before protecting and creating the parent in either output spelling'() {
+        given:
+        prepareRecords()
+        Path store = checkout.resolve('workloads/store/application.yaml')
+        String original = Files.readString(store)
+        Files.writeString(checkout.resolve('workloads/preview/deployment.yaml'),
+                '\nrender: {output: published/releases/records}\n', StandardOpenOption.APPEND)
+        Files.writeString(store, 'serviceName: [')
+        Path destination = checkout.resolve(DESTINATION)
+
+        when:
+        def result = runRelease(override)
+
+        then:
+        result.code == 5
+        result.err.contains("member='records-store'")
+        Files.notExists(destination.parent)
+
+        when:
+        Files.writeString(store, original)
+        def guarded = runRelease(override)
+
+        then:
+        guarded.code == 3
+        guarded.err.contains('protected checkout path')
+        Files.notExists(destination.parent)
+
+        where:
+        override << [[], ['-o', DESTINATION]]
+    }
+
+    def 'proof failure leaves startup state untouched and a retained backup blocks a warm render'() {
+        given:
+        prepareRecords()
+        var paths = ArtifactPublisher.publicationPaths(checkout.resolve(DESTINATION))
+        [paths.destination(), paths.staging(), paths.backup()].each {
+            Files.createDirectories(it)
+            Files.writeString(it.resolve('sentinel'), it.fileName.toString())
+        }
+        Path selection = checkout.resolve('releases/records.yaml')
+        String original = Files.readString(selection)
+
+        when:
+        Files.writeString(selection, original.replace('records-store-package-', 'missing-store-package-'))
+        def rejected = runRelease()
+
+        then:
+        rejected.code == 6
+        Files.readString(paths.staging().resolve('sentinel')) == paths.staging().fileName.toString()
+
+        when:
+        Files.writeString(selection, original)
+        Files.writeString(checkout.resolve('workloads/store/application.yaml'), 'serviceName: [')
+        def blocked = runRelease()
+
+        then:
+        blocked.code == 11
+        blocked.err.contains('OUTPUT_PREPARATION')
+        Files.notExists(paths.staging())
+        Files.readString(paths.destination().resolve('sentinel')) == 'test'
+        Files.readString(paths.backup().resolve('sentinel')) == paths.backup().fileName.toString()
+    }
+
+    def 'release publisher failure at #phase retains the real replacement state'() {
+        given:
+        prepareRecords()
+        var paths = ArtifactPublisher.publicationPaths(checkout.resolve(DESTINATION))
+        Files.createDirectories(paths.destination())
+        Files.writeString(paths.destination().resolve('old.txt'), 'previous complete output')
+        if (phase == 'CLEANUP_BACKUP')
+            Files.setPosixFilePermissions(paths.destination(), PosixFilePermissions.fromString('r-x------'))
+
+        when:
+        def result = launch(['-q', 'render', '--release', 'records', '-e', 'test'], step)
+
+        then:
+        result.code == code
+        result.out.empty
+        result.err.contains(phase)
+        !result.err.contains('Published ')
+        !result.err.contains('SECRET_PUBLICATION_SENTINEL')
+        if (code == 20) {
+            assert bundles(paths.staging()) == BUNDLES
+            assert Files.exists(paths.destination()) == (step == 1)
+            assert Files.exists(paths.backup()) == (step == 2)
+        } else {
+            assert bundles(paths.destination()) == BUNDLES
+            assert Files.notExists(paths.staging())
+            assert result.err.contains('new destination is complete; backup remains')
+        }
+        Files.readString((step == 1 ? paths.destination() : paths.backup()).resolve('old.txt')) == 'previous complete output'
+
+        cleanup:
+        for (Path directory : [paths.destination(), paths.backup()])
+            if (Files.isDirectory(directory))
+                Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString('rwx------'))
+
+        where:
+        phase                 | code | step
+        'RETIRE_DESTINATION'  | 20   | 1
+        'PROMOTE_STAGING'     | 20   | 2
+        'CLEANUP_BACKUP'      | 21   | null
+    }
+
+    def 'cooperative cancellation after warm startup leaves the previous release directory intact'() {
+        given:
+        prepareRecords()
+        var paths = ArtifactPublisher.publicationPaths(checkout.resolve(DESTINATION))
+        Files.createDirectories(paths.destination())
+        Files.createDirectories(paths.staging())
+        Files.writeString(paths.destination().resolve('old.txt'), 'previous complete output')
+
+        when:
+        var result = launch(['render', '--release', 'records', '-e', 'test'], 0)
+
+        then:
+        result.code == 12
+        result.out.empty
+        !result.err.contains('Published ')
+        Files.readString(paths.destination().resolve('old.txt')) == 'previous complete output'
+        Files.notExists(paths.staging())
+        Files.notExists(paths.backup())
     }
 
     def 'a catalogued device name admits Packages but is invalid as a release output root'() {
@@ -118,19 +312,75 @@ class ReleaseRenderJourneySpec extends Specification {
         CheckoutRepository.select(target, CheckoutRepository.Command.RESOLVE).release()
     }
 
-    private ReleaseArtifacts.Checked renderRelease() {
-        def release = select()
-        GitOpsRenderer.renderRelease(release, release.replay())
+    private void prepareRecords() {
+        copyRecords()
+        ['api', 'store'].each { defaultNamespace(checkout.resolve("workloads/$it/deployment.yaml")) }
+        resolveRecords()
     }
 
     private void copyRecords() {
-        Path fixture = Path.of(System.getProperty('schelm.cli.fixtures'), 'records')
-        Files.walk(fixture).withCloseable { paths ->
-            paths.forEach { source ->
-                Path target = checkout.resolve(fixture.relativize(source))
-                if (Files.isDirectory(source)) Files.createDirectories(target)
-                else Files.copy(source, target)
-            }
+        checkout = checkout.toRealPath()
+        ResolvedFixture.copyTree(Path.of(System.getProperty('schelm.cli.fixtures'), 'records'), checkout)
+    }
+
+    private static void defaultNamespace(Path descriptor) {
+        Files.writeString(descriptor, '\nrender: {defaultNamespace: records}\n', StandardOpenOption.APPEND)
+    }
+
+    private void resolveRecords() {
+        select().admit(RESOLVE, null, null)
+    }
+
+    private void useFailingStoreScript() {
+        Path selection = checkout.resolve('releases/records.yaml')
+        Path variant = checkout.resolve('packages/store-render-failure.zip')
+        Files.copy(checkout.resolve('packages/records-store-package-0.1.0-SNAPSHOT.zip'), variant)
+        FileSystems.newFileSystem(variant).withCloseable { zip ->
+            Files.writeString(zip.getPath('/render/records.render.groovy'), 'throw new IllegalStateException("SECRET_RELEASE_BODY")')
+        }
+        Files.writeString(selection, Files.readString(selection).replace('records-store-package-0.1.0-SNAPSHOT.zip', variant.fileName.toString()))
+    }
+
+    private static List<String> bundles(Path destination) {
+        Files.walk(destination).withCloseable { paths ->
+            paths.filter { Files.isRegularFile(it) }.map { destination.relativize(it).toString() }.sorted().toList()
+        }
+    }
+
+    private static List<List> publishedFiles(Path destination) {
+        bundles(destination).collect { [it, Files.readAllBytes(destination.resolve(it))] }
+    }
+
+    private Map runRelease(List<String> override = []) {
+        var output = new ByteArrayOutputStream()
+        var errors = new ByteArrayOutputStream()
+        int code = SchelmCli.run((['-q', 'render', '--checkout', checkout.toString(), '--release', 'records', '-e', 'test']
+                + override.collect { it == DESTINATION ? checkout.resolve(it).toString() : it }) as String[],
+                new PrintStream(output), new PrintStream(errors), [:])
+        [code: code, out: output.toString('UTF-8'), err: errors.toString('UTF-8')]
+    }
+
+    private Map launch(List<String> args, Integer step = null) {
+        Path out = Files.createTempFile(streams, 'stdout-', '.txt')
+        Path err = Files.createTempFile(streams, 'stderr-', '.txt')
+        String jar = System.getProperty('schelm.cli.jar')
+        List<String> entry = ['-jar', jar]
+        if (step != null) {
+            String classpath = [jar, PublicationFailureLauncher, io.schelm.artifact.FailingDirectoryPublisher].collect {
+                it instanceof Class ? it.protectionDomain.codeSource.location.toURI().getPath() : it
+            }.join(File.pathSeparator)
+            entry = ['-cp', classpath, PublicationFailureLauncher.name, step.toString()]
+        }
+        def builder = new ProcessBuilder(JourneyJava.command() + entry + args).directory(checkout.toFile())
+                .redirectOutput(out.toFile()).redirectError(err.toFile())
+        builder.environment().keySet().removeIf { it.startsWith('SCHELM_') }
+        def process = builder.start()
+        process.outputStream.close()
+        try {
+            assert process.waitFor(35, TimeUnit.SECONDS): 'packaged CLI exceeded deadline'
+            [code: process.exitValue(), out: Files.readString(out), err: Files.readString(err)]
+        } finally {
+            if (process.alive) process.destroyForcibly()
         }
     }
 }

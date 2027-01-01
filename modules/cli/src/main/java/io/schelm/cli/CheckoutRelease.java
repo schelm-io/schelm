@@ -9,6 +9,7 @@ import io.schelm.distribution.RepositoryAuthentication;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -108,6 +109,42 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
 
     PackageResolver.ReleaseAdmission replay() {
         return admit(AdmissionAction.REPLAY, null, null);
+    }
+
+    Path output(GitOpsTarget request, String override) throws IOException {
+        var repository = first().repository();
+        Path destination = repository.releasePublicationRoot().resolve(registration.id()).resolve(stage.getName());
+        if (override != null) {
+            String advice = "Release output is directory-only. Omit --output or use "
+                    + repository.paths.root().relativize(destination) + " in the checkout";
+            if (override.isBlank() || RenderOutputPolicy.selectsStdout(override)) throw new CheckoutProblem(advice);
+            try {
+                if (!destination.equals(repository.paths.invocationPath(request.cwd().resolve(override).normalize())))
+                    throw new CheckoutProblem(advice);
+            } catch (InvalidPathException invalid) {
+                throw new CheckoutProblem(advice, invalid);
+            }
+        }
+        for (Path affected : RenderOutputPolicy.publicationFootprint(destination)) repository.paths.ownPath(affected);
+        return destination;
+    }
+
+    void protectOutput(Path destination) throws IOException {
+        var repository = first().repository();
+        for (Path affected : RenderOutputPolicy.publicationFootprint(destination)) repository.paths.ownPath(affected);
+        var protectedPaths = first().protectedPaths(destination, CheckoutSelection.Publication.RELEASE_RENDER);
+        protectedPaths.addAll(physicalInputs);
+        for (var group : repository.releases.values()) {
+            Path location = repository.releasePublicationRoot().resolve(group.id());
+            if (!group.equals(registration)) {
+                protectedPaths.add(location);
+            } else {
+                for (String name : repository.policy.getStages().keySet())
+                    if (!name.equals(stage.getName()))
+                        protectedPaths.addAll(RenderOutputPolicy.publicationFootprint(location.resolve(name)));
+            }
+        }
+        CheckoutSelection.protectPublication(repository.paths, destination, protectedPaths);
     }
 
     PackageResolver.ReleaseAdmission admit(AdmissionAction action, RepositoryAuthentication authentication,

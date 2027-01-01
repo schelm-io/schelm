@@ -100,13 +100,13 @@ class CliContractExecutableSpec extends Specification {
         then:
         result.code == 0
         result.err.empty
-        result.out.contains('Render the named Environment from verified local Packages')
+        result.out.replaceAll(/\s+/, ' ').contains('Select --release for checked directory publication.')
         result.out.contains('Explicit GitOps root.')
         result.out.contains('-e, --environment=<environment>')
         result.out.contains("Select a stage, or assert agreement with the repository's activeStage.")
         result.out.contains('-o, --output=<output>')
         result.out.replaceAll(/\s+/, ' ').contains(
-                "Output directory overriding render.output. Use '-' to force stdout. With neither setting, emit one YAML artifact on stdout.")
+                "Release output is fixed at published/releases/RELEASE/STAGE. For a deployment, override render.output or use '-' for stdout.")
         result.out.contains('Diagnostics' + System.lineSeparator() + 'Shared diagnostic inputs')
         result.out.indexOf('Diagnostics') < result.out.indexOf('--stacktrace')
         result.out.count('--stacktrace') == 1

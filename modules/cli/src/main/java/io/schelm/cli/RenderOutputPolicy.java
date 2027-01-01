@@ -17,6 +17,9 @@ import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
+import static com.blackbuild.klum.cli.KlumCli.checkCancellation;
+import static io.schelm.cli.GitOpsRenderer.stage;
+
 /** Completed-invocation output policy; Package rendering must finish before publication starts. */
 public final class RenderOutputPolicy {
     private static final Logger LOG = LoggerFactory.getLogger(RenderOutputPolicy.class);
@@ -55,24 +58,72 @@ public final class RenderOutputPolicy {
     void publish(Path checkout, Path output, List<Path> protectedInputs, PrintWriter out,
                  Supplier<ArtifactSnapshot> renderer) throws IOException {
         checkCancellation();
-        ArtifactPublisher publisher;
         try {
             if (output != null) protectPaths(checkout, output, protectedInputs);
         } catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT_PROTECTION, failure); }
-        try { publisher = output == null ? null : publishers.open(output); }
-        catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT_PREPARATION, failure); }
+        ArtifactPublisher publisher = output == null ? null : open(output);
         ArtifactSnapshot snapshot = renderer.get();
         checkCancellation();
-        try {
-            if (output == null) out.print(YamlStdout.content(snapshot));
-            else publisher.publish(snapshot, List.of());
-        } catch (ArtifactPublisher.FatalPublicationException failure) { throw failure; }
-        catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT, failure); }
-        if (output != null && reportStatus) {
+        if (publisher == null) {
+            stage(OperationFailure.Stage.OUTPUT, () -> {
+                out.print(YamlStdout.content(snapshot));
+                return null;
+            });
+        } else {
+            publishDirectory(publisher, snapshot);
+        }
+        if (publisher != null && reportStatus) {
             int count = snapshot.artifacts().size();
             String displayedDestination = publisher.destination().toString().replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", "?");
             LOG.info("Published {} {} to {}", count, count == 1 ? "artifact" : "artifacts", displayedDestination);
         }
+    }
+
+    void publishRelease(CheckoutRelease release, Path output, Supplier<ArtifactSnapshot> renderer) throws IOException {
+        checkCancellation();
+        boolean needsParent = Files.notExists(output.getParent());
+        if (!needsParent) protectRelease(release, output);
+        String id = FailureDiagnostic.identifier(release.registration().id());
+        String selectedStage = FailureDiagnostic.identifier(release.stage().getName());
+        if (reportStatus) LOG.info("Rendering release {}, stage {}", id, selectedStage);
+        ArtifactPublisher publisher;
+        ArtifactSnapshot snapshot;
+        if (needsParent) {
+            snapshot = renderer.get();
+            checkCancellation();
+            protectRelease(release, output);
+            checkCancellation();
+            stage(OperationFailure.Stage.OUTPUT_PREPARATION, () -> Files.createDirectories(output.getParent()));
+            publisher = open(output);
+        } else {
+            checkCancellation();
+            publisher = open(output);
+            snapshot = renderer.get();
+        }
+        publishDirectory(publisher, snapshot);
+        if (reportStatus) {
+            int count = snapshot.artifacts().size();
+            LOG.info("Published {} {} for release {}, stage {} to {}", count, count == 1 ? "artifact" : "artifacts",
+                    id, selectedStage, FailureDiagnostic.identifier(publisher.destination().toString(), 512));
+        }
+    }
+
+    private static void protectRelease(CheckoutRelease release, Path output) {
+        stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
+            release.protectOutput(output);
+            return null;
+        });
+    }
+
+    private ArtifactPublisher open(Path output) {
+        return stage(OperationFailure.Stage.OUTPUT_PREPARATION, () -> publishers.open(output));
+    }
+
+    private static void publishDirectory(ArtifactPublisher publisher, ArtifactSnapshot snapshot) throws IOException {
+        checkCancellation();
+        try { publisher.publish(snapshot, List.of()); }
+        catch (ArtifactPublisher.FatalPublicationException failure) { throw failure; }
+        catch (Exception failure) { throw new OperationFailure(OperationFailure.Stage.OUTPUT, failure); }
     }
 
     static void protectPaths(Path checkout, Path output, List<Path> protectedInputs) throws IOException {
@@ -117,11 +168,6 @@ public final class RenderOutputPolicy {
             if (!path.getName(i).toString().equalsIgnoreCase(parent.getName(i).toString())) return false;
         return true;
     }
-    private static void checkCancellation() {
-        if (Thread.currentThread().isInterrupted())
-            throw new java.util.concurrent.CancellationException("Invocation interrupted before publication");
-    }
-
     /** No part of the publisher's footprint may replace its checkout or product materialization. */
     static void protectCheckout(Path checkout, Path output) throws IOException {
         Path logicalRoot = checkout.toAbsolutePath().normalize();

@@ -63,12 +63,14 @@ record CheckoutPaths(Path root, Path invocationRoot) {
     }
 
     void ownPath(Path path) throws IOException {
+        if (!path.startsWith(root))
+            throw new CheckoutProblem("Path is outside the checkout: " + path);
+        for (Path component = path; !component.equals(root); component = component.getParent())
+            if (Files.isSymbolicLink(component))
+                throw new CheckoutProblem("Path must use its own checkout location without symbolic links: " + component);
         contained(path);
         if (!RenderOutputPolicy.resolvedPath(path).equals(path))
             throw new CheckoutProblem("Path must use its own checkout location: " + path);
-        for (Path component = path; !component.equals(root); component = component.getParent())
-            if (Files.isSymbolicLink(component))
-                throw new CheckoutProblem("Path cannot use a symbolic link: " + component);
     }
 
     private void rejectNested(Path path) {

@@ -8,7 +8,7 @@ import io.schelm.cli.RenderOutputPolicy;
 import java.io.IOException;
 import java.io.PrintWriter;
 
-/** Renders the selected deployment and applies the requested output policy. */
+/** Renders the selected deployment or release and applies the requested output policy. */
 public final class RenderHandler implements InvocationCli.Handler {
     @FunctionalInterface
     public interface Rendering {

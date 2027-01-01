@@ -157,7 +157,8 @@ final class CheckoutRepository {
     private Path releasePath(RegisteredRelease release) throws IOException {
         Path selection = paths.local(release.getSelection());
         paths.ownPath(selection);
-        var reserved = new ArrayList<>(List.of(lockDirectory));
+        var reserved = new ArrayList<>(List.of(lockDirectory, releasePublicationRoot()));
+        if (Files.exists(releasePublicationRoot())) reserved.add(releasePublicationRoot().toRealPath());
         for (String name : List.of(".git", ".schelm", "schemas", "ops-schemas", ".idea", ".vscode")) {
             var directory = paths.root().resolve(name);
             reserved.add(directory);
@@ -195,8 +196,7 @@ final class CheckoutRepository {
         if (request.release() != null) {
             var release = releases.get(request.release());
             if (release == null) throw new CheckoutProblem("Unknown release: " + request.release());
-            if (command == Command.RENDER) throw groupRender(release);
-            if (command != Command.RESOLVE) {
+            if (command != Command.RESOLVE && command != Command.RENDER) {
                 if (allowOperations) throw new CheckoutProblem("Select a member with --deployment or an Operations context with --operations");
                 throw requiresDeployment();
             }
@@ -211,14 +211,14 @@ final class CheckoutRepository {
         } else if (target != null && !(Files.exists(target) && target.toRealPath().equals(paths.root()))) {
             paths.ownPath(target);
             var group = releases.values().stream().filter(entry -> entry.selection().equals(target)).findFirst();
-            if (group.isPresent()) throw releaseSelector(group.get());
+            if (group.isPresent()) throw releaseSelector(group.get(), command);
             var matches = deployments.values().stream().filter(entry -> matches(target, entry.descriptor())).toList();
             var projects = operations.values().stream().filter(entry -> matches(target, entry.project())).toList();
             var groups = releases.values().stream().filter(entry -> matches(target, entry.selection())).toList();
             int eligible = matches.size() + (allowOperations ? projects.size() : 0) + groups.size();
             if (eligible > 1)
                 throw new CheckoutProblem("Ambiguous target path; select a registered file, --deployment, --operations or --release: " + target);
-            if (!groups.isEmpty()) throw releaseSelector(groups.getFirst());
+            if (!groups.isEmpty()) throw releaseSelector(groups.getFirst(), command);
             if (eligible == 0) {
                 if (!projects.isEmpty()) throw requiresDeployment();
                 throw new CheckoutProblem("Path is not a registered target: " + target);
@@ -243,8 +243,7 @@ final class CheckoutRepository {
 
         var release = deployment == null ? null : membership.get(deployment.id());
         if (release != null && command != Command.INTRINSIC_OPERATIONS) {
-            if (command == Command.RENDER) throw groupRender(release);
-            if (command == Command.RESOLVE) throw releaseSelector(release);
+            if (command == Command.RENDER || command == Command.RESOLVE) throw releaseSelector(release, command);
             var group = CheckoutRelease.select(this, release, request.stage());
             return new Target(group.members().get(deployment.id()), group);
         }
@@ -297,13 +296,12 @@ final class CheckoutRepository {
         return new CheckoutProblem("This command needs a registered deployment; select --deployment or a deployment path");
     }
 
-    private static CheckoutProblem releaseSelector(Release release) {
-        return new CheckoutProblem("Select the release explicitly with resolve --release " + release.id());
+    private static CheckoutProblem releaseSelector(Release release, Command command) {
+        return new CheckoutProblem("Select the release explicitly with "
+                + (command == Command.RENDER ? "render" : "resolve") + " --release " + release.id());
     }
 
-    private static CheckoutProblem groupRender(Release release) {
-        return new CheckoutProblem("Rendering release " + release.id() + " is pending #149");
-    }
+    Path releasePublicationRoot() { return paths.root().resolve("published/releases"); }
 
     private Authored<GitOpsDescriptor> readDeploymentDocument(Path descriptor, Consumer<Map<?, ?>> preflight) throws IOException {
         var document = read(descriptor, GitOpsDescriptor.class,

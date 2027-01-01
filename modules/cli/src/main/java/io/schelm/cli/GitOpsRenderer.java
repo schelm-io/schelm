@@ -119,7 +119,12 @@ public final class GitOpsRenderer {
     }
 
     public static ArtifactSnapshot render(GitOpsTarget request) {
-        var input = CheckoutRepository.select(request, Command.RENDER).selected();
+        var target = CheckoutRepository.select(request, Command.RENDER);
+        if (target.release() != null) {
+            var release = target.release();
+            return renderRelease(release, replayRelease(release)).snapshot();
+        }
+        var input = target.selected();
         return render(input, input.readScopedApplication());
     }
 
@@ -129,7 +134,12 @@ public final class GitOpsRenderer {
 
     public static void renderTo(GitOpsTarget request, String output, PrintWriter out,
                          RenderOutputPolicy publisher) throws IOException {
-        var input = CheckoutRepository.select(request, Command.RENDER).selected();
+        var target = CheckoutRepository.select(request, Command.RENDER);
+        if (target.release() != null) {
+            publishRelease(request, output, target.release(), publisher);
+            return;
+        }
+        var input = target.selected();
         var scoped = input.readScopedApplication();
         Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
             if (output == null) return input.configuredOutput();
@@ -153,6 +163,28 @@ public final class GitOpsRenderer {
             publisher.publish(input.checkout(), destination, protectedInputs, out, () -> snapshot);
         } else {
             publisher.publish(input.checkout(), destination, protectedInputs, out, () -> render(input, scoped));
+        }
+    }
+
+    private static void publishRelease(GitOpsTarget request, String override, CheckoutRelease release,
+                                       RenderOutputPolicy publisher) throws IOException {
+        try {
+            checkCancellation();
+            Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> release.output(request, override));
+            var admission = replayRelease(release);
+            publisher.publishRelease(release, destination, () -> renderRelease(release, admission).snapshot());
+        } catch (ReleaseRenderFailure failure) {
+            throw failure;
+        } catch (RuntimeException | LinkageError | AssertionError failure) {
+            throw new ReleaseRenderFailure(release, null, List.of(), failure);
+        }
+    }
+
+    private static PackageResolver.ReleaseAdmission replayRelease(CheckoutRelease release) {
+        try {
+            return stage(OperationFailure.Stage.LOCK, release::replay);
+        } catch (OperationFailure failure) {
+            throw new ReleaseRenderFailure(release, null, List.of(), failure);
         }
     }
 
@@ -181,15 +213,26 @@ public final class GitOpsRenderer {
         for (var member : admitted.members().entrySet()) {
             checkCancellation();
             String key = member.getKey();
-            var input = release.members().get(key);
-            var scoped = input.readScopedApplication(admitted.version());
-            var targetInputs = new AtomicReference<List<KubernetesDuplicateCheck.Inputs>>();
-            var checked = render(input, scoped, member.getValue().pair(),
-                    (snapshot, requests) -> targetInputs.set(ReleaseArtifacts.targetInputs(requests)));
-            group.add(key, checked, targetInputs.get());
+            try {
+                var input = release.members().get(key);
+                var scoped = input.readScopedApplication(admitted.version());
+                var targetInputs = new AtomicReference<List<KubernetesDuplicateCheck.Inputs>>();
+                var checked = render(input, scoped, member.getValue().pair(),
+                        (snapshot, requests) -> targetInputs.set(ReleaseArtifacts.targetInputs(requests)));
+                stage(OperationFailure.Stage.RELEASE_AGGREGATION, () -> {
+                    group.add(key, checked, targetInputs.get());
+                    return null;
+                });
+            } catch (RuntimeException | LinkageError | AssertionError failure) {
+                throw new ReleaseRenderFailure(release, key, List.of(), failure);
+            }
         }
         checkCancellation();
-        return group.finish();
+        try {
+            return stage(OperationFailure.Stage.RELEASE_AGGREGATION, group::finish);
+        } catch (OperationFailure failure) {
+            throw new ReleaseRenderFailure(release, null, group.sources(), failure);
+        }
     }
 
     private static ArtifactSnapshot render(CheckoutSelection input, ScopedApplication scoped, PackageResolver.Admission resolved,
