@@ -1,0 +1,17 @@
+stages:
+  test: {production: false}
+  prod: {production: true}
+defaultDeployment: records-api
+scopes:
+  api-inputs: {}
+  store-inputs: {}
+deployments:
+  records-api: {descriptor: workloads/api/deployment.yaml, operationsContext: platform, scope: api-inputs}
+  records-store: {descriptor: workloads/store/deployment.yaml, operationsContext: platform, scope: store-inputs}
+  records-preview: {descriptor: workloads/preview/deployment.yaml, operationsContext: platform, scope: api-inputs}
+operationsProjects:
+  platform: {project: ops/project.yaml, profile: default}
+releases:
+  records:
+    selection: releases/records.yaml
+    members: [records-api, records-store]

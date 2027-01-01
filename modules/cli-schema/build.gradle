@@ -43,22 +43,48 @@ klumSchema.jsonSchema {
     rootTypes.add('io.schelm.cli.ApplicationOperationsGrant')
 }
 
-// KlumAST generates the typed grant leaf. ScHelm owns the three catalogue keys.
+// Add checkout rules that depend on the catalog or on the presence of two fields.
 def schemaDirectory = klumSchema.jsonSchema.outputDirectory
 tasks.named('generateKlumJsonSchema') {
     doLast {
-        def schemaFile = schemaDirectory.file('io.schelm.cli.GitOpsRepository.schema.json').get().asFile
-        def schema = new groovy.json.JsonSlurper().parse(schemaFile)
-        def body = java.net.URI.create(schema.'$ref').fragment.substring('/$defs/'.length())
-        def grantFile = schemaDirectory.file('io.schelm.cli.ApplicationOperationsGrant.schema.json').get().asFile
-        def grant = new groovy.json.JsonSlurper().parse(grantFile)
+        def schemaFile = { name -> schemaDirectory.file("io.schelm.cli.${name}.schema.json").get().asFile }
+        def readSchema = { name -> new groovy.json.JsonSlurper().parse(schemaFile(name)) }
+        def writeSchema = { name, schema ->
+            schemaFile(name).setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(schema)) + '\n', 'UTF-8')
+        }
+        def definition = { schema, reference ->
+            schema.'$defs'[java.net.URI.create(reference).fragment.substring('/$defs/'.length())]
+        }
+
+        // KlumAST generates the typed grant leaf. ScHelm owns the three catalogue keys.
+        def schema = readSchema('GitOpsRepository')
+        def grant = readSchema('ApplicationOperationsGrant')
         schema.'$defs'.putAll(grant.'$defs')
         Map entry = ['$ref': grant.'$ref']
         3.times {
             entry = [type: 'object', propertyNames: [pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'], additionalProperties: entry]
         }
-        schema.'$defs'[body].properties.applicationOperations = entry
-        schemaFile.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(schema)) + '\n', 'UTF-8')
+        definition(schema, schema.'$ref').properties.applicationOperations = entry
+        writeSchema('GitOpsRepository', schema)
+
+        // Keep the generated independent descriptor intact and publish a separate member view.
+        def grouped = readSchema('GitOpsDescriptor')
+        def descriptor = definition(grouped, grouped.'$ref')
+        descriptor.required.remove('applicationPackage')
+        descriptor.properties.applicationPackage = false
+        descriptor.properties.repository = false
+        definition(grouped, descriptor.properties.render.'$ref').properties.output = false
+        grouped.title = 'Release member deployment'
+        grouped.description = 'Select the Application Package in the registered release file.'
+        writeSchema('GitOpsDescriptor.grouped', grouped)
+
+        def release = readSchema('GitOpsRelease')
+        def selection = definition(release, release.'$ref')
+        def member = definition(release, selection.properties.members.additionalProperties.'$ref')
+        member.properties.module.pattern = '\\S'
+        member.properties.location.pattern = '\\S'
+        member.oneOf = [[required: ['module']], [required: ['location']]]
+        writeSchema('GitOpsRelease', release)
     }
 }
 

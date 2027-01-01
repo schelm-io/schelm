@@ -1,0 +1,4 @@
+version: '0.1.0-SNAPSHOT'
+members:
+  records-api: {id: records-api, location: packages/records-api-package-0.1.0-SNAPSHOT.zip}
+  records-store: {id: records-store, location: packages/records-store-package-0.1.0-SNAPSHOT.zip}

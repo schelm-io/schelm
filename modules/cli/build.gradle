@@ -60,6 +60,8 @@ dependencies {
 
     gitOpsFixtures 'io.schelm:sync-service-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:api-service-package:0.1.0-SNAPSHOT@zip'
+    gitOpsFixtures 'io.schelm:records-api-package:0.1.0-SNAPSHOT@zip'
+    gitOpsFixtures 'io.schelm:records-store-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:order-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:worker-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:ops-package:0.1.0-SNAPSHOT@zip'
@@ -153,6 +155,12 @@ def fixtures = tasks.register('prepareGitOpsFixtures', Sync) {
             }
         }
     }
+    into('records') {
+        from 'fixtures/records'
+        into('packages') {
+            from(configurations.gitOpsFixtures) { include 'ops-package-*.zip', 'records-*-package-*.zip' }
+        }
+    }
     doLast {
         ['order', 'worker', 'sync-service', 'api-service'].each { name ->
             def checkout = gitOpsCheckouts.get().dir(name).asFile
@@ -194,6 +202,7 @@ def publishedPackageSpecs = [
     'ModelDiagnosticsExecutableSpec',
     'ProcessBoundarySpec',
     'PromotionStatusExecutableSpec',
+    'RecordsReleaseJourneySpec',
     'ReleasePackageJourneySpec',
     'RepositoryAuthenticationExecutableSpec',
     'SchemaExportSpec',

@@ -5,9 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import io.schelm.cli.CheckoutRepository.Command
 import io.schelm.targets.yaml.ManifestYaml
 import spock.lang.Issue
-import spock.lang.See
 import spock.lang.Specification
-import spock.lang.Tag
 import spock.lang.TempDir
 
 import java.nio.file.Files
@@ -28,10 +26,8 @@ class ReleaseSelectionSpec extends Specification {
         writeCheckout()
     }
 
-    @Tag('documentary')
-    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#selecting-a-local-release')
     @Issue('https://github.com/schelm-io/schelm/issues/148')
-    def 'Records selects a release explicitly and keeps member and Operations scopes'() {
+    def 'select a release explicitly and keep member and Operations scopes'() {
         given:
         file('workloads/api/application.yaml', [serviceName: 'records-api'])
         file('workloads/sync/application.yaml', [serviceName: 'records-sync'])

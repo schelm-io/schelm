@@ -13,5 +13,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'standard-applications'
 include 'sync-service', 'api-service'
+include 'records-api', 'records-store'
 
 apply from: file('../../gradle/dependency-locking.gradle')

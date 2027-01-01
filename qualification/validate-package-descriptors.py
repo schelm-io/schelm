@@ -16,6 +16,8 @@ SCHEMA_NAME = "io.schelm.distribution.schema.PackageSchema.schema.json"
 PRODUCTS = {
     "sync-service-package": "examples/standard-applications/sync-service",
     "api-service-package": "examples/standard-applications/api-service",
+    "records-api-package": "examples/standard-applications/records-api",
+    "records-store-package": "examples/standard-applications/records-store",
     "neutral-source-package": "integration/fixtures/kafka-access/application-package",
     "ops-package": "examples/reference-operator",
     "order-package": "examples/order/order-package",
@@ -86,7 +88,7 @@ def main():
         results.append({"projection-limit": name, "runtime-authoritative": True})
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(results, indent=2) + "\n")
-    print(f"Qualified all eight emitted Package descriptors, {len(controls)} projected negatives and two documented runtime boundaries")
+    print(f"Qualified all {len(PRODUCTS)} emitted Package descriptors, {len(controls)} projected negatives and two documented runtime boundaries")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,6 @@
+deploymentId: records-preview
+applicationPackage:
+  id: records-api
+  version: '0.1.0-SNAPSHOT'
+  location: packages/records-api-package-0.1.0-SNAPSHOT.zip
+models: {application: workloads/preview/application.yaml}
