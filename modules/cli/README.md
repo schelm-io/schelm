@@ -567,6 +567,24 @@ See the [exit-status catalog](../../docs/reference/exit-status.md)
 and [directory publication contract](../runtime/PUBLICATION.md) for the retained
 states and visibility limits.
 
+### Render a checked snapshot from Java
+
+`GitOpsRenderer.render(GitOpsTarget)` returns an `ArtifactSnapshot` for both
+an independent deployment and an explicit release. After resolving Records for
+Test, call it with the checkout root and release selection.
+
+```java
+var request = new GitOpsTarget(root, root.toString(), null, null, null, "records", "test");
+ArtifactSnapshot snapshot = GitOpsRenderer.render(request);
+```
+
+The checked snapshot contains `records-api/application.yaml` and
+`records-store/application.yaml`. The call leaves directory publication to
+the caller. Use `GitOpsRenderer.renderTo` for ScHelm's output handling, including
+the managed release directory. The [Records release snapshot test](src/test/groovy/io/schelm/cli/ReleaseRenderJourneySpec.groovy)
+“Records API and Store produce one checked snapshot from their original, separately built Packages”
+checks the release snapshot and the independent Preview call.
+
 ### Diagnostics
 
 Options can interleave with the positional target after the verb. Scalar duplicates fail.

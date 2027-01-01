@@ -3,6 +3,7 @@ package io.schelm.cli
 
 import groovy.yaml.YamlSlurper
 import io.schelm.artifact.ArtifactPublisher
+import io.schelm.artifact.ArtifactSnapshot
 import io.schelm.artifact.FailingDirectoryPublisher
 import spock.lang.Issue
 import spock.lang.See
@@ -26,6 +27,8 @@ class ReleaseRenderJourneySpec extends Specification {
     static final String DESTINATION = 'published/releases/records/test'
     static final List<String> BUNDLES = ['records-api/application.yaml', 'records-store/application.yaml']
 
+    @Tag('documentary')
+    @See('https://github.com/schelm-io/schelm/blob/main/modules/cli/README.md#render-a-checked-snapshot-from-java')
     def 'Records API and Store produce one checked snapshot from their original, separately built Packages'() {
         given:
         copyRecords()
@@ -35,6 +38,7 @@ class ReleaseRenderJourneySpec extends Specification {
         release.admit(RESOLVE, null, null)
         def proof = release.replayForRender()
         def admitted = proof.proofFor(release)
+        def releaseTarget = new GitOpsTarget(checkout, checkout.toString(), null, null, null, 'records', 'test')
         def previewTarget = new GitOpsTarget(checkout, checkout.toString(), null, 'records-preview', null, null, 'test')
         GitOpsRenderer.resolve(previewTarget, null)
         def jars = admitted.members().values().collect { it.pair().application().product().role('applicationJar') }
@@ -44,6 +48,7 @@ class ReleaseRenderJourneySpec extends Specification {
         def finished = GitOpsRenderer.renderRelease(release, proof)
         def output = finished.snapshot().artifacts()
         def documents = output.collect { parser.parseText(it.content()) }
+        ArtifactSnapshot snapshot = GitOpsRenderer.render(releaseTarget)
         def independent = GitOpsRenderer.render(previewTarget).artifacts().first()
 
         then:
@@ -55,6 +60,8 @@ class ReleaseRenderJourneySpec extends Specification {
         documents*.data*.applicationVersion == [admitted.version(), admitted.version()]
         documents.every { !it.metadata.containsKey('namespace') }
         output.every { it.origins().first().source().relativePath() == 'records.render.groovy' }
+        snapshot.artifacts()*.path() == BUNDLES
+        snapshot.artifacts()*.content() == output*.content()
         independent.path() == 'application.yaml'
         parser.parseText(independent.content()).metadata.name == 'records-preview'
         Files.notExists(checkout.resolve('published'))

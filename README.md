@@ -239,6 +239,27 @@ authored Models and assignments. A [local release group](docs/adopter-journey/gi
 admits all its Application and Operator pairs with one Application-side group
 pin and separately owned Operator-context pins.
 
+Records API and Records Store are built and packaged independently. From the
+Records checkout, select and render them together for Test.
+
+```sh
+schelm resolve --release records -e test
+schelm render --release records -e test
+```
+
+```text
+published/releases/records/test/
+├── records-api/
+│   └── application.yaml
+└── records-store/
+    └── application.yaml
+```
+
+ScHelm keeps each member's Models and Classes isolated, checks the output across
+the release, and publishes one complete local directory. Your deployment
+tooling applies the manifests. See the [Records GitOps journey](docs/adopter-journey/gitops-repositories.md#admit-and-promote-a-local-release)
+and the [CLI release publication reference](modules/cli/README.md#publish-a-release).
+
 - `ops validate` completes the selected Operations Model and strictly checks
   its intrinsic inventory and publications.
 - `ops inspect` completes both Models for one deployment and stage. It reports
