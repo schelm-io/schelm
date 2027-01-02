@@ -614,52 +614,123 @@ finished Packages.
 
 ### Limit a release member to dev and int
 
-Extend the Records checkout with the separately built `records-mock`
-Application Package. From the ScHelm source root, publish it with the same
-staged repository and producer versions used above.
+Start with a fresh copy of the Records fixture and its API, Store and
+Operations ZIPs from [the build step above](#publish-the-two-application-packages-once).
+From the ScHelm source root, publish the separately built Mock Package with
+the same staged Maven repository and producer versions.
 
 ```sh
 examples/standard-applications/gradlew -p examples/standard-applications \
   "-Dmaven.repo.local=$repository" :records-mock:publishToMavenLocal
-cp "$repository/io/schelm/records-mock-package/0.1.0-SNAPSHOT/records-mock-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
+mock_zip="$repository/io/schelm/records-mock-package/0.1.0-SNAPSHOT/records-mock-package-0.1.0-SNAPSHOT.zip"
+cd "$checkout"
 ```
 
-In the checkout, register its deployment and add the key to both
-`releases.records.members` in the catalog and `members` in
-`releases/records.yaml`. Configure `dev` and `int` in the repository and
-the Operations project. In `schelm-repo.yaml`, give Mock an explicit list.
+In `schelm-repo.yaml`, replace the `stages` mapping, add Mock alongside
+the existing deployment entries, and extend the Records release entry.
 
 ```yaml
+stages:
+  dev: {production: false}
+  int: {production: false}
+  approval: {production: false}
+  prod: {production: true}
 deployments:
   records-mock:
     descriptor: workloads/mock/deployment.yaml
     operationsContext: platform
     eligibleStages: [dev, int]
+releases:
+  records:
+    selection: releases/records.yaml
+    members: [records-api, records-store, records-mock]
 ```
 
-Dev and Int both use `workloads/mock/application.yaml` and the same finished
-Mock ZIP. API and Store omit `eligibleStages`. A newly configured `approval`
-Stage with Operations support includes API and Store. Mock participates only
-on the two stages in its list.
+Keep the common `version: '0.1.0-SNAPSHOT'` and the API and Store entries in
+`releases/records.yaml`. Add this third entry to its `members` mapping.
+
+```yaml
+members:
+  records-mock:
+    id: records-mock
+    location: packages/records-mock-package-0.1.0-SNAPSHOT.zip
+```
+
+In `ops/project.yaml`, keep the Operations profile and replace its
+`stages` mapping with these Environment Model paths.
+
+```yaml
+stages:
+  dev: {environment: ops/dev.yaml}
+  int: {environment: ops/int.yaml}
+  approval: {environment: ops/approval.yaml}
+  prod: {environment: ops/prod.yaml}
+```
+
+The fixture already supplies `ops/prod.yaml` and Mock's
+`workloads/mock/application.yaml`. Add the three remaining Environment Models.
 
 ```sh
+for stage in dev int approval; do
+  printf 'platform: {zone: records-%s}\n' "$stage" > "ops/$stage.yaml"
+done
+```
+
+Resolve and publish Prod from this cold checkout before copying in the Mock
+ZIP. The catalog and release selection still declare Mock.
+
+```sh
+test ! -e "packages/${mock_zip##*/}"
 schelm resolve --operations platform -s prod --write-lock
 schelm resolve --release records -s prod --write-lock
 schelm render --release records -s prod
 schelm ops inspect --deployment records-api -s prod --format json
 ```
 
-The Prod pin and published directory contain API and Store. Prod can resolve
-with the Mock ZIP absent, and the inspection report lists API and Store as
-the admitted members. If a reviewed catalog change removes Mock from Int,
-refresh the Int pin with `resolve --release records -s int --write-lock`.
-The next successful Int render replaces that stage's directory and removes
-the old Mock bundle.
+The Prod pin, inspection report and published directory contain API and Store.
+Now copy the already published Mock ZIP into the checkout and publish the
+other three stages.
 
-The scenario “Records callable and CLI select exactly the members eligible
-on each Stage” in
-[RecordsReleaseJourneySpec](../../modules/cli/src/test/groovy/io/schelm/cli/RecordsReleaseJourneySpec.groovy)
-checks the Prod pair and the identical Mock ZIP on Dev and Int.
+```sh
+cp "$mock_zip" packages/
+for stage in dev int approval; do
+  schelm resolve --release records -s "$stage" --write-lock
+  schelm render --release records -s "$stage"
+done
+```
+
+Dev and Int publish API, Store and Mock using the same Mock Model and ZIP.
+Approval publishes API and Store because their registrations omit
+`eligibleStages` and the Operations project supports Approval.
+
+Change Mock's catalog entry to `eligibleStages: [dev]`. Keep Mock declared
+in both release member lists. The ordinary Int replay now exits 6 because
+its pin still includes Mock, and the previous Int publication remains intact.
+
+```sh
+schelm render --release records -s int
+test -f published/releases/records/int/records-mock/application.yaml
+```
+
+After review, explicitly update the Int pin and render again.
+
+```sh
+schelm resolve --release records -s int --write-lock
+schelm render --release records -s int
+test ! -e published/releases/records/int/records-mock
+test -f published/releases/records/dev/records-mock/application.yaml
+```
+
+The successful render replaces the Int directory with API and Store.
+The Dev, Approval and Prod directories retain their previous bytes.
+
+[RecordsReleaseJourneySpec](../../modules/cli/src/test/groovy/io/schelm/cli/RecordsReleaseJourneySpec.groovy),
+“Records callable and CLI select exactly the members eligible on each Stage,”
+checks the Prod pair and the identical Mock ZIP on Dev and Int. The
+[extracted CLI witness](../../qualification/qualify-cli-distribution.py),
+`qualify_release_eligibility`, exercises cold Prod, the stale Int pin, a
+failed render, and Int replacement with byte comparisons for neighboring
+stages.
 
 ## Team-owned Operations alongside a deployment
 
