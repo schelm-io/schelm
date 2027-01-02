@@ -152,7 +152,15 @@ def main():
     # Check the actual products and standard BOMs produced by the normal qualification graph.
     products = list((skeleton / 'examples/standard-applications').glob('*/build/distributions/*.zip'))
     products += list((producers / 'operator/build/distributions').glob('example-operator-package-3.2.0.zip'))
-    assert len(products) == 5, products
+    expected_products = [
+        'api-service-package-0.1.0-SNAPSHOT.zip',
+        'example-operator-package-3.2.0.zip',
+        'records-api-package-0.1.0-SNAPSHOT.zip',
+        'records-mock-package-0.1.0-SNAPSHOT.zip',
+        'records-store-package-0.1.0-SNAPSHOT.zip',
+        'sync-service-package-0.1.0-SNAPSHOT.zip',
+    ]
+    assert sorted(product.name for product in products) == expected_products, (expected_products, products)
     for product in products:
         with ZipFile(product) as archive:
             members = archive.namelist()
