@@ -376,6 +376,30 @@ members:
         Files.notExists(root.resolve('.schelm'))
     }
 
+    @Issue('https://github.com/schelm-io/schelm/issues/191')
+    def 'checked publication still protects an excluded member Model at the release footprint'() {
+        given:
+        def config = repo() + [activeStage: 'prod']
+        config.deployments['records-sync'].eligibleStages = ['test']
+        file('schelm-repo.yaml', config)
+        String authored = 'published/releases/records/.prod.schelm-backup/mock.yaml'
+        member('records-sync', SYNC, [models: [application: authored]])
+        file(authored, 'invalid: [unopened excluded Model')
+        var request = new GitOpsTarget(root, null, null, null, null, 'records', 'prod')
+        var release = CheckoutRepository.select(request, Command.RENDER).release()
+
+        expect:
+        release.members().keySet().toList() == ['records-api']
+
+        when:
+        release.protectOutput(release.output(request, null))
+
+        then:
+        def problem = thrown(CheckoutProblem)
+        problem.message.contains('protected checkout path')
+        Files.readString(root.resolve(authored)) == 'invalid: [unopened excluded Model'
+    }
+
     def 'CLI checks release, member and Operations command boundaries before transfer or output'() {
         expect:
         def result = cli(*args)

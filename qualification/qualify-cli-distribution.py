@@ -939,8 +939,11 @@ def qualify_release_eligibility(run, work, repository, java_home, archive_jar):
         prod_pin_bytes = prod_pin.read_bytes()
         assert set(prod) == {f"{name}/application.yaml" for name in base}
         assert mock.encode() not in prod_pin_bytes
-        assert mock_digest not in (checkout / ".schelm/resolutions.properties").read_text()
-        assert not (checkout / ".schelm/packages" / mock_digest).exists()
+        cache = checkout / ".schelm/packages"
+        assert {path.name for path in cache.iterdir()} == {
+            product["archiveSha256"] for product in [*products[:2], operator]}
+        index = checkout / ".schelm/resolutions.properties"
+        assert not index.exists() or mock_digest not in index.read_text()
         prod_schemas = checkout / "schemas/prod/deployments"
         assert {path.name for path in prod_schemas.iterdir()} == {"records-api"}
         assert mock.encode() not in (prod_schemas / "records-api/associations.yaml").read_bytes()
@@ -954,7 +957,8 @@ def qualify_release_eligibility(run, work, repository, java_home, archive_jar):
             "SCHELM_OPTS": f'-Djavax.net.ssl.trustStore="{truststore}" -Djavax.net.ssl.trustStorePassword=changeit',
         })
 
-    assert inspect("int") == full
+    before = inspect("int")
+    assert before == sorted(full)
     prior = render("int", "int-render", full)
     previous_pin = release_lock.read_bytes()
     assert mock_digest.encode() in previous_pin
@@ -1013,7 +1017,7 @@ def qualify_release_eligibility(run, work, repository, java_home, archive_jar):
     assert records_tree(output / "approval") == approval and prod_pin.read_bytes() == prod_pin_bytes
     after = inspect("int")
     assert after == base
-    return {"prodMembers": base, "intMembersBefore": full, "intMembersAfter": after,
+    return {"prodMembers": base, "intMembersBefore": before, "intMembersAfter": after,
             "mockArchiveSha256": mock_digest, "prodClassSources": prod_classes,
             "intPinBefore": sha256(previous_pin), "intPinAfter": sha256(repin)}
 
