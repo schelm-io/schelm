@@ -430,6 +430,31 @@ class ReleaseRenderJourneySpec extends Specification {
         out.toString().empty
     }
 
+    @Issue('https://github.com/schelm-io/schelm/issues/191')
+    def 'publication rejects a change to the effective selection after replay'() {
+        given:
+        prepareRecords()
+        assert runRelease() == [code: 0, out: '', err: '']
+        Path destination = checkout.resolve(DESTINATION)
+        def previous = publishedFiles(destination)
+        Path catalog = checkout.resolve('schelm-repo.yaml')
+        def request = new GitOpsTarget(checkout, checkout.toString(), null, null, null, 'records', 'test')
+        def publisher = new RenderOutputPolicy({ path ->
+            assert path == destination
+            Files.writeString(catalog, Files.readString(catalog).replace('scope: store-inputs}', 'scope: store-inputs, eligibleStages: [prod]}'))
+            new ArtifactPublisher(path)
+        })
+
+        when:
+        GitOpsRenderer.renderTo(request, null, new PrintWriter(new StringWriter()), publisher)
+
+        then:
+        def failure = thrown(ReleaseRenderFailure)
+        failure.cause.stage() == OperationFailure.Stage.OUTPUT_PROTECTION
+        failure.cause.cause.message.contains('Release selection documents changed before publication')
+        publishedFiles(destination) == previous
+    }
+
     private CheckoutRelease select() {
         def target = new GitOpsTarget(checkout, checkout.toString(), null, null, null, 'records', 'test')
         CheckoutRepository.select(target, CheckoutRepository.Command.RESOLVE).release()

@@ -62,6 +62,8 @@ class RegisteredDeployment {
     @MandatoryInput String operationsContext
     String scope
     Map<String, String> assignments
+    /** When supplied, only these repository Stages may select this deployment. */
+    List<String> eligibleStages
 
     @Validate
     void validName() {

@@ -62,6 +62,7 @@ dependencies {
     gitOpsFixtures 'io.schelm:api-service-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:records-api-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:records-store-package:0.1.0-SNAPSHOT@zip'
+    gitOpsFixtures 'io.schelm:records-mock-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:order-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:worker-package:0.1.0-SNAPSHOT@zip'
     gitOpsFixtures 'io.schelm:ops-package:0.1.0-SNAPSHOT@zip'

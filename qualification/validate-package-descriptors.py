@@ -18,6 +18,7 @@ PRODUCTS = {
     "api-service-package": "examples/standard-applications/api-service",
     "records-api-package": "examples/standard-applications/records-api",
     "records-store-package": "examples/standard-applications/records-store",
+    "records-mock-package": "examples/standard-applications/records-mock",
     "neutral-source-package": "integration/fixtures/kafka-access/application-package",
     "ops-package": "examples/reference-operator",
     "order-package": "examples/order/order-package",

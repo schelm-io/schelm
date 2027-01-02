@@ -79,9 +79,9 @@ public final class RenderOutputPolicy {
         }
     }
 
-    void publishRelease(CheckoutRelease release, Path output, Supplier<ArtifactSnapshot> renderer) throws IOException {
+    void publishRelease(CheckoutRelease release, Path output, Supplier<ArtifactSnapshot> renderer,
+                        CheckoutRelease.WriteGuard beforeWrite) throws IOException {
         checkCancellation();
-        protectRelease(release, output);
         boolean needsParent = Files.notExists(output.getParent());
         String id = FailureDiagnostic.identifier(release.registration().id());
         String selectedStage = FailureDiagnostic.identifier(release.stage().getName());
@@ -91,7 +91,7 @@ public final class RenderOutputPolicy {
         if (needsParent) {
             snapshot = renderer.get();
             checkCancellation();
-            protectRelease(release, output);
+            beforeWrite.verify();
             checkCancellation();
             stage(OperationFailure.Stage.OUTPUT_PREPARATION, () -> Files.createDirectories(output.getParent()));
             publisher = open(output);
@@ -99,6 +99,7 @@ public final class RenderOutputPolicy {
             checkCancellation();
             publisher = open(output);
             snapshot = renderer.get();
+            beforeWrite.verify();
         }
         publishDirectory(publisher, snapshot);
         if (reportStatus) {
@@ -106,13 +107,6 @@ public final class RenderOutputPolicy {
             LOG.info("Published {} {} for release {}, stage {} to {}", count, count == 1 ? "artifact" : "artifacts",
                     id, selectedStage, FailureDiagnostic.identifier(publisher.destination().toString(), 512));
         }
-    }
-
-    private static void protectRelease(CheckoutRelease release, Path output) {
-        stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
-            release.protectOutput(output);
-            return null;
-        });
     }
 
     private ArtifactPublisher open(Path output) {

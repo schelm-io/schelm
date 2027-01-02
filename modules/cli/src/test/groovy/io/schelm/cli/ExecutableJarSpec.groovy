@@ -475,7 +475,7 @@ scopes:
         result.exitCode == 3
         result.stdout.empty
         result.stderr.contains('[DESCRIPTOR]')
-        result.stderr.contains('Stage is not configured')
+        result.stderr.contains('Unknown repository stage missing')
     }
 
     def 'wrong package version #version safely identifies resolution failure'() {

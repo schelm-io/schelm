@@ -19,10 +19,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** The repository-owned catalog and the common F6 selection for CLI and callable hosts. */
 final class CheckoutRepository {
-    record Deployment(String id, Path descriptor, String context, Map<String, String> assignments, String scope) {}
+    record Deployment(String id, Path descriptor, String context, Map<String, String> assignments, String scope,
+                      Set<String> eligibleStages) {
+        boolean eligibleOn(String stage) { return eligibleStages.contains(stage); }
+
+        String exclusion(String stage) {
+            return "Deployment " + id + " is excluded on stage " + stage + " by deployments." + id + ".eligibleStages";
+        }
+    }
     record Operations(String id, Path project, String profile, Path sourceRoot) {}
     record Release(String id, Path selection, Set<String> members) {}
 
@@ -55,7 +63,8 @@ final class CheckoutRepository {
         this.paths = paths;
         source = paths.root().resolve(CheckoutPaths.CONFIG);
         if (captureRelease != null) writeSources.put(source, null);
-        var config = read(source, GitOpsRepository.class, (values, name) -> GitOpsRepository.Create.FromStruct(values, name));
+        var config = read(source, GitOpsRepository.class, GitOpsRepository.Create::FromStruct,
+                CheckoutRepository::checkAllowlistShapes);
         policy = config.model();
         scopes = CheckoutScopes.read(paths, config.input(), policy);
         lockDirectory = paths.local(policy.getLockDirectory());
@@ -76,11 +85,20 @@ final class CheckoutRepository {
             for (var entry : policy.getDeployments().values()) {
                 Path descriptor = paths.local(entry.getDescriptor());
                 paths.ownPath(descriptor);
-                for (String stage : entry.getAssignments().keySet())
+                var eligible = entry.getEligibleStages().isEmpty() ? policy.getStages().keySet() : entry.getEligibleStages();
+                for (String stage : eligible)
                     if (!policy.getStages().containsKey(stage))
-                        throw new CheckoutProblem("Unknown assignment stage " + stage + " for deployment " + entry.getName());
+                        throw new CheckoutProblem("Unknown stage " + stage + " in deployments." + entry.getName() + ".eligibleStages");
+                for (var assignment : entry.getAssignments().entrySet()) {
+                    if (!policy.getStages().containsKey(assignment.getKey()))
+                        throw new CheckoutProblem("Unknown assignment stage " + assignment.getKey() + " for deployment " + entry.getName());
+                    if (!eligible.contains(assignment.getKey()))
+                        throw new CheckoutProblem("Assignment stage " + assignment.getKey() + " is outside deployments."
+                                + entry.getName() + ".eligibleStages");
+                    paths.local(assignment.getValue());
+                }
                 deployed.put(entry.getName(), new Deployment(entry.getName(), descriptor,
-                        entry.getOperationsContext(), entry.getAssignments(), entry.getScope()));
+                        entry.getOperationsContext(), entry.getAssignments(), entry.getScope(), Set.copyOf(eligible)));
             }
             for (var entry : policy.getOperationsProjects().values()) {
                 Path project = paths.local(entry.getProject());
@@ -93,7 +111,7 @@ final class CheckoutRepository {
         } else {
             var descriptor = paths.root().resolve("schelm.yaml");
             var id = readDeploymentDocument(descriptor, null).model().getDeploymentId();
-            deployed.put(id, new Deployment(id, descriptor, "default", Map.of(), null));
+            deployed.put(id, new Deployment(id, descriptor, "default", Map.of(), null, Set.copyOf(policy.getStages().keySet())));
             projects.put("default", new Operations("default", paths.root().resolve("ops.schelm.yaml"), "default", paths.root()));
         }
 
@@ -154,6 +172,17 @@ final class CheckoutRepository {
 
     Map<Path, String> releaseWriteSources() { return Map.copyOf(writeSources); }
 
+    private static void checkAllowlistShapes(Map<?, ?> input) {
+        if (!(input.get("deployments") instanceof Map<?, ?> deployments)) return;
+        for (var entry : deployments.entrySet()) {
+            if (!(entry.getValue() instanceof Map<?, ?> deployment) || !deployment.containsKey("eligibleStages")) continue;
+            if (!(deployment.get("eligibleStages") instanceof List<?> stages) || stages.isEmpty()
+                    || stages.stream().anyMatch(stage -> !(stage instanceof String))
+                    || new LinkedHashSet<>(stages).size() != stages.size())
+                throw new CheckoutProblem("deployments." + entry.getKey() + ".eligibleStages must be a nonempty list of distinct stage names");
+        }
+    }
+
     private Path releasePath(RegisteredRelease release) throws IOException {
         Path selection = paths.local(release.getSelection());
         paths.ownPath(selection);
@@ -174,7 +203,7 @@ final class CheckoutRepository {
         return select(request, command, false);
     }
 
-    static Target select(GitOpsTarget request, Command command, boolean writeRelease) {
+    static Target select(GitOpsTarget request, Command command, boolean captureRelease) {
         return GitOpsRenderer.stage(OperationFailure.Stage.DESCRIPTOR, () -> {
             Path cwd = request.cwd();
             Path target = absolute(cwd, request.target());
@@ -184,7 +213,7 @@ final class CheckoutRepository {
             if (selectors > 1)
                 throw new CheckoutProblem("Select only one positional target, --deployment, --operations or --release");
             var paths = CheckoutPaths.discover(target == null ? cwd : target, explicitRoot);
-            var repository = new CheckoutRepository(paths, writeRelease ? request.release() : null);
+            var repository = new CheckoutRepository(paths, captureRelease ? request.release() : null);
             return repository.selectTarget(request, target == null ? null : paths.invocationPath(target), command);
         });
     }
@@ -200,7 +229,7 @@ final class CheckoutRepository {
                 if (allowOperations) throw new CheckoutProblem("Select a member with --deployment or an Operations context with --operations");
                 throw requiresDeployment();
             }
-            return new Target(null, CheckoutRelease.select(this, release, request.stage()));
+            return new Target(null, CheckoutRelease.select(this, release, request.stage(), null));
         } else if (request.deployment() != null) {
             deployment = deployments.get(request.deployment());
             if (deployment == null) throw new CheckoutProblem("Unknown deployment: " + request.deployment());
@@ -244,13 +273,19 @@ final class CheckoutRepository {
         var release = deployment == null ? null : membership.get(deployment.id());
         if (release != null && command != Command.INTRINSIC_OPERATIONS) {
             if (command == Command.RENDER || command == Command.RESOLVE) throw releaseSelector(release, command);
-            var group = CheckoutRelease.select(this, release, request.stage());
+            var group = CheckoutRelease.select(this, release, request.stage(), deployment);
             return new Target(group.members().get(deployment.id()), group);
         }
         if (deployment != null) context = operations.get(deployment.context());
-        var descriptor = deployment == null ? null : readDeployment(deployment, release).model();
         var project = readProject(context);
-        var stage = selectStage(Map.of(context, project), request.stage());
+        var selectedDeployment = deployment;
+        var selectedContext = context;
+        String label = deployment == null ? "Operations context " + context.id() : "deployment " + deployment.id();
+        var stage = selectStage(request.stage(), label, name -> {
+            if (selectedDeployment != null && !selectedDeployment.eligibleOn(name)) return selectedDeployment.exclusion(name);
+            return unsupportedStage(selectedContext, project.model(), name);
+        });
+        var descriptor = deployment == null ? null : readDeployment(deployment, release).model();
         var operator = operatorSelection(context, project.model());
         var app = descriptor == null || release != null ? null
                 : CheckoutSelection.selection(paths, descriptor.getApplicationPackage());
@@ -263,23 +298,33 @@ final class CheckoutRepository {
         return profile.getSelection();
     }
 
-    RepositoryStage selectStage(Map<Operations, Authored<OperationsProject>> projects, String requested) {
+    static String unsupportedStage(Operations context, OperationsProject project, String stage) {
+        return project.getStages().containsKey(stage) ? null
+                : "Stage is not configured in Operations context " + context.id() + ": " + stage;
+    }
+
+    RepositoryStage selectStage(String requested, String target, Function<String, String> unavailable) {
+        if (requested != null && !policy.getStages().containsKey(requested))
+            throw new CheckoutProblem("Unknown repository stage " + requested + " for " + target);
         var active = policy.getActiveStage();
         if (active != null && requested != null && !active.equals(requested))
             throw new CheckoutProblem("Requested stage " + requested + " conflicts with activeStage " + active);
         var selected = active == null ? requested : active;
-        var contexts = projects.keySet().stream().map(Operations::id).toList();
-        var eligible = policy.getStages().keySet().stream()
-                .filter(name -> projects.values().stream().allMatch(project -> project.model().getStages().containsKey(name))).toList();
-        if (selected == null && eligible.size() == 1) selected = eligible.getFirst();
-        if (selected == null) {
-            if (eligible.isEmpty()) throw new CheckoutProblem("No configured stage is supported by all selected Operations contexts " + contexts);
-            throw new CheckoutProblem("Select a stage with -s/--stage: " + eligible + " for Operations contexts " + contexts);
+        if (selected != null) {
+            var reason = unavailable.apply(selected);
+            if (reason != null) throw new CheckoutProblem(target + " on " + selected + ": " + reason);
+            return policy.getStages().get(selected);
         }
-        if (!eligible.contains(selected))
-            throw new CheckoutProblem("Stage is not configured for the selected Operations contexts " + contexts
-                    + ": " + selected + "; eligible stages: " + eligible);
-        return policy.getStages().get(selected);
+        var eligible = new ArrayList<String>();
+        var rejected = new LinkedHashMap<String, String>();
+        for (String name : policy.getStages().keySet().stream().sorted().toList()) {
+            var reason = unavailable.apply(name);
+            if (reason == null) eligible.add(name);
+            else rejected.put(name, reason);
+        }
+        if (eligible.size() == 1) return policy.getStages().get(eligible.getFirst());
+        if (eligible.isEmpty()) throw new CheckoutProblem("No configured stage is available for " + target + ": " + rejected);
+        throw new CheckoutProblem("Select a stage with -s/--stage: " + eligible + " for " + target);
     }
 
     private static Path absolute(Path cwd, String value) {
@@ -322,6 +367,16 @@ final class CheckoutRepository {
         var descriptor = readDeploymentDocument(path, preflight);
         if (!registration.id().equals(descriptor.model().getDeploymentId()))
             throw new CheckoutProblem("deploymentId must match registered deployment " + registration.id() + ": " + path);
+        int stagePosition = 0;
+        for (var changes : descriptor.model().getOperationsChanges().values()) {
+            stagePosition++;
+            if (!policy.getStages().containsKey(changes.getStage()))
+                throw new CheckoutProblem(paths.root().relativize(path) + " /operationsChanges[" + stagePosition
+                        + "]: expected a configured repository stage");
+            if (changes.getAssignments() != null && !registration.eligibleOn(changes.getStage()))
+                throw new CheckoutProblem(path + " /operationsChanges/" + changes.getStage()
+                        + "/assignments: stage is outside deployments." + registration.id() + ".eligibleStages");
+        }
         if (release == null && descriptor.model().getApplicationPackage() == null)
             throw new DescriptorProblem(paths.root().relativize(path).toString(),
                     List.of("applicationPackage is required and must be a mapping"), false,

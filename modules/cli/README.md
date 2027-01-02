@@ -157,11 +157,17 @@ uses `deployments: {}`.
 | `--deployment NAME` or `--operations NAME` | Select by catalog key. Use `--checkout DIR` to supply a root from outside the checkout. |
 | `--release NAME` | Select a registered release group for `resolve` or `render`. |
 | No target | Use `defaultDeployment` or the sole deployment. Multiple deployments need a selection. With zero deployments, `resolve` and intrinsic `ops` commands can select the sole Operations context. |
-| `-s STAGE` or `--stage STAGE` | Select a stage declared in the repository and supported by the selected Operations projects. If `activeStage` is set, the explicit value must agree with it. With no option, use `activeStage` or the sole eligible stage. Multiple eligible stages without a default require an explicit choice. |
+| `-s STAGE` or `--stage STAGE` | Select an eligible repository stage with Operations support for the selected target. If `activeStage` is set, the explicit value must agree with it. With no option, use `activeStage` or the sole eligible stage. Multiple eligible stages without a default require an explicit choice. |
 
 A Stage selects the repository policy and the relevant Operations inputs.
 Those inputs construct the Environment Model. The Kubernetes ownership
 annotation `schelm.io/environment` carries the selected stage name.
+An explicit `eligibleStages` list on a deployment allows only those configured
+stages. Supply at least one stage and list it once. Omitting the list allows
+every configured stage that its Operations context supports. Intrinsic
+`ops` commands selected with `--deployment` use that deployment's eligibility
+and Operations grant. Explicit `--operations` uses that context's stage
+support. Stage selection is independent of branch and directory names.
 
 `render` accepts a deployment or an explicit release. Top-level `schemas`
 requires a deployment. All checkout commands use the same discovery rules.
@@ -212,7 +218,12 @@ declare its own Application Package selection.
 | `schelm ops validate --operations platform -s test` | Uses the Operations Package and intrinsic Stage inputs. |
 | `schelm resolve --deployment records-preview -s test` | Admits the independent deployment's Application and Operations Packages. |
 
-The selected stage must be supported by all member Operations contexts.
+The release selection declares exactly the same members as the catalog.
+ScHelm filters that list by `eligibleStages` before acquiring any Packages.
+At least one member must remain, and every remaining member's Operations
+context must support the stage. A missing or invalid eligible Package fails
+the whole operation. Selected-member schemas and inspection replay the
+complete effective release on that stage.
 Use the configured `activeStage` or the sole eligible stage when omitting
 `-s`. Use `--release` explicitly when starting from a release selection
 file or its directory.
@@ -228,7 +239,7 @@ Java callers can get the complete `ReleaseAdmission` from
 An explicit `resolve --release <release> -s <stage> --write-lock` writes one
 Application-side pin under `locks/<stage>/releases/`. The pin records the
 stage, release version, and `members.<deployment>.id` and
-`members.<deployment>.sha256` for every registered member. Operations teams use
+`members.<deployment>.sha256` for every eligible member on the Stage. Operations teams use
 separate context pins under `locks/<stage>/operations/`. Establish all
 applicable Operations Package pins before writing a production group pin. A present
 pin is binding in optional stages too.
@@ -569,6 +580,9 @@ fallbacks include the namespace used at each location. Ordinary
 publication I/O exits 11. Retirement or promotion failure exits 20 and can
 leave staging and backup for inspection. Cleanup failure exits 21 after
 the new directory is complete. Fatal diagnostics identify the release and stage.
+After eligibility narrows and the applicable pin is updated, successful
+publication replaces the selected stage directory and retires artifacts for
+members that are now excluded. Other stage directories are protected.
 See the [exit-status catalog](../../docs/reference/exit-status.md)
 and [directory publication contract](../runtime/PUBLICATION.md) for the retained
 states and visibility limits.
