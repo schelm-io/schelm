@@ -3,6 +3,8 @@ package io.schelm.cli
 
 import groovy.json.JsonSlurper
 import groovy.yaml.YamlSlurper
+import io.schelm.distribution.PackageResolver
+import io.schelm.targets.yaml.ManifestYaml
 import spock.lang.Issue
 import spock.lang.See
 import spock.lang.Specification
@@ -26,14 +28,7 @@ class RecordsReleaseJourneySpec extends Specification {
 
     def 'Records renders and publishes the complete local release'() {
         given: 'a cold Records checkout with separately published Application and Operations Packages'
-        Path fixture = Path.of(System.getProperty('schelm.cli.fixtures'), 'records')
-        Files.walk(fixture).withCloseable { paths ->
-            paths.forEach { source ->
-                Path target = checkout.resolve(fixture.relativize(source))
-                if (Files.isDirectory(source)) Files.createDirectories(target)
-                else Files.copy(source, target)
-            }
-        }
+        copyRecords()
 
         when: 'Operations validates its own stage and Test admits the entire Records release'
         run('resolve', '--operations', 'platform', '-s', 'test')
@@ -121,6 +116,73 @@ class RecordsReleaseJourneySpec extends Specification {
         rejected.err.contains('DUPLICATE_RESOURCE')
         MEMBERS.every { rejected.err.contains("${it}/application.yaml") }
         bundles(testOutput) == testBundles
+    }
+
+    @Tag('documentary')
+    @Issue('https://github.com/schelm-io/schelm/issues/191')
+    @See('https://github.com/schelm-io/schelm/blob/main/docs/adopter-journey/gitops-repositories.md#limit-a-release-member-to-dev-and-int')
+    def 'Records callable and CLI select exactly the members eligible on each Stage'() {
+        given: 'a single shared Model and finished Package for Mock, registered for dev and int'
+        copyRecords()
+        Path configFile = checkout.resolve('schelm-repo.yaml')
+        Path projectFile = checkout.resolve('ops/project.yaml')
+        Path releaseFile = checkout.resolve('releases/records.yaml')
+        def yaml = new YamlSlurper()
+        def config = yaml.parse(configFile.toFile())
+        def operations = yaml.parse(projectFile.toFile())
+        ['dev', 'int'].each { stage ->
+            config.stages[stage] = [production: false]
+            operations.stages[stage] = [environment: "ops/${stage}.yaml".toString()]
+            Files.writeString(checkout.resolve("ops/${stage}.yaml"), "platform: {zone: records-${stage}}\n")
+        }
+        config.deployments['records-mock'] = [descriptor: 'workloads/mock/deployment.yaml',
+                operationsContext: 'platform', eligibleStages: ['dev', 'int']]
+        config.releases.records.members += 'records-mock'
+        def release = yaml.parse(releaseFile.toFile())
+        Path mockPackage = checkout.resolve("packages/records-mock-package-${VERSION}.zip")
+        release.members['records-mock'] = [id: 'records-mock', location: checkout.relativize(mockPackage).toString()]
+        Files.writeString(configFile, ManifestYaml.dump(config))
+        Files.writeString(projectFile, ManifestYaml.dump(operations))
+        Files.writeString(releaseFile, ManifestYaml.dump(release))
+        def prod = new GitOpsTarget(checkout, checkout.toString(), null, null, null, 'records', 'prod')
+        def dev = new GitOpsTarget(checkout, checkout.toString(), null, null, null, 'records', 'dev')
+        def intTarget = new GitOpsTarget(checkout, checkout.toString(), null, null, null, 'records', 'int')
+        Path unused = mockPackage.resolveSibling('held.zip')
+        Files.move(mockPackage, unused)
+
+        when: 'Prod admits and renders with the Mock ZIP absent'
+        run('resolve', '--operations', 'platform', '-s', 'prod', '--write-lock')
+        def prodProof = GitOpsRenderer.resolveScope(prod, null, true) as PackageResolver.ReleaseAdmission
+        def prodArtifacts = GitOpsRenderer.render(prod).artifacts()
+        def prodView = inspect('records-api', 'prod')
+
+        then:
+        prodProof.members().keySet().toList() == MEMBERS
+        prodArtifacts*.path() == ['records-api/application.yaml', 'records-store/application.yaml']
+        prodView.release.admittedMembers == MEMBERS
+        !Files.exists(checkout.resolve('schemas/prod/deployments/records-mock'))
+
+        when: 'the two eligible Stages resolve the same finished Mock Package'
+        Files.move(unused, mockPackage)
+        def devProof = GitOpsRenderer.resolveScope(dev, null, true) as PackageResolver.ReleaseAdmission
+        def intProof = GitOpsRenderer.resolveScope(intTarget, null, true) as PackageResolver.ReleaseAdmission
+        def mockArtifacts = [dev, intTarget].collect { target ->
+            GitOpsRenderer.render(target).artifacts().find { it.path() == 'records-mock/application.yaml' }
+        }
+
+        then:
+        [devProof, intProof]*.members().every { it.keySet().toList() == MEMBERS + 'records-mock' }
+        def pairs = [devProof, intProof].collect { it.members()['records-mock'].pair() }
+        pairs.every { it.application().product().archiveSha256() == digest('records-mock') }
+        def jar = pairs.first().application().product().role('applicationJar')
+        Files.isSameFile(jar, pairs.last().application().product().role('applicationJar'))
+        mockArtifacts.collect { yaml.parseText(it.content()).data.zone } == ['records-dev', 'records-int']
+        mockArtifacts.every { it.origins().first().source().relativePath() == 'records.render.groovy' }
+    }
+
+    private void copyRecords() {
+        Path fixture = Path.of(System.getProperty('schelm.cli.fixtures'), 'records')
+        ResolvedFixture.copyTree(fixture, checkout)
     }
 
     private static Map bundles(Path directory) {

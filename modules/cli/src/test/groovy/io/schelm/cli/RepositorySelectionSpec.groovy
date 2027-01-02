@@ -563,7 +563,7 @@ class RepositorySelectionSpec extends Specification {
 
         then:
         def failure9 = thrown(OperationFailure)
-        failure9.cause.message.contains('Select a stage with -s/--stage: [dev, approval]')
+        failure9.cause.message.contains('Select a stage with -s/--stage: [approval, dev]')
 
         expect:
         select(stage: 'approval').lockMode() == LockMode.REQUIRED
@@ -613,18 +613,25 @@ class RepositorySelectionSpec extends Specification {
 
     def 'an actual detached linked worktree selects its registered files'() {
         given:
-        catalog(['orders'], ['central'])
+        catalog(['orders'], ['central'], [
+            stages: [dev: [production: false], prod: [production: true]],
+            deployments: [orders: [descriptor: 'workloads/orders/descriptor.yaml',
+                                   operationsContext: 'central', eligibleStages: ['dev']]]
+        ])
+        project('ops/central/project.yaml', ['dev', 'prod'])
         git(root, 'init')
         git(root, 'add', '.')
         git(root, '-c', 'user.name=ScHelm Test', '-c', 'user.email=test@example.invalid',
                 '-c', 'commit.gpgsign=false', 'commit', '-m', 'Fixture')
-        Path linked = temp.resolve('linked-worktree')
+        Path linked = temp.resolve('prod')
         git(root, 'worktree', 'add', '--detach', linked.toString())
 
         expect:
         Files.isRegularFile(linked.resolve('.git'))
         select(cwd: linked.resolve('workloads/orders')).checkout() == linked.toRealPath()
-        select(cwd: temp, target: 'linked-worktree/workloads/orders').deployment().deploymentId == 'orders'
+        select(cwd: temp, target: 'prod/workloads/orders').deployment().deploymentId == 'orders'
+        select(cwd: linked).stageName() == 'dev'
+        select(cwd: linked, operations: 'central', stage: 'prod').stageName() == 'prod'
     }
 
     private static void git(Path cwd, String... args) {

@@ -19,7 +19,7 @@ repository layout](README.md#repository-layout) and [CLI contract](modules/cli/R
 | Stage | A repository-declared selection such as `dev` or `prod` that selects Operations inputs and lock policy for the target. |
 | Environment Model | The typed Operations Model completed from the selected inputs. It supplies Facts and Operations values to the Application. |
 | Defaults Scope | A registered hierarchy of shared Application defaults used to construct a deployment's Application Model. |
-| Release Group | An exact set of deployment keys with a shared versioned selection. A local release group is evaluated within one checkout. |
+| Release Group | An exact declaration of deployment keys with a shared versioned selection. A local release group admits the exact eligible subset for one checkout Stage. |
 | Fact | Typed information about the platform or a dependency, such as Kafka or PostgreSQL. |
 | Domain | A semantic part of the Application contract, such as Kafka messaging or HTTP access. A Domain is a leaf of the Domain structure and may contain its own submodels. |
 | DomainProvider | An Application or Supplier grouping that controls which Domains and child Providers it exposes. Provider and Domain are separate recommended roles. |

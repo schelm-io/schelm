@@ -30,14 +30,6 @@ record ApplicationOperationsPlan(List<OperationsSources.Fragment> fragments, Pat
             throws IOException {
         if (deployment == null) return new ApplicationOperationsPlan(List.of(), null);
         Path descriptorPath = repository.paths.root().relativize(deployment.descriptor());
-        int stagePosition = 0;
-        for (String name : descriptor.getOperationsChanges().keySet()) {
-            stagePosition++;
-            if (!repository.policy.getStages().containsKey(name))
-                throw new CheckoutProblem(descriptorPath + " /operationsChanges[" + stagePosition
-                        + "]: expected a configured repository stage");
-        }
-
         var changes = descriptor.getOperationsChanges().get(stage);
         String repositoryAssignment = deployment.assignments().get(stage);
         Path assignment = repositoryAssignment == null ? null : repository.paths.local(repositoryAssignment);

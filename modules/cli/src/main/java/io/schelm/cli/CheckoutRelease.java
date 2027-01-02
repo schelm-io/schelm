@@ -18,17 +18,22 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** The complete checkout selection used by package-only resolve and paired member replay. */
 record CheckoutRelease(CheckoutRepository.Release registration, String version, String repositoryUrl,
                        RepositoryStage stage, Path lock, Map<String, CheckoutSelection> members, List<Path> physicalInputs) {
-    static CheckoutRelease select(CheckoutRepository repository, CheckoutRepository.Release release, String requested)
+    static CheckoutRelease select(CheckoutRepository repository, CheckoutRepository.Release release, String requested,
+                                  CheckoutRepository.Deployment selectedMember)
             throws IOException {
         if (release.members().size() > PackageResolver.MAX_RELEASE_MEMBERS)
             throw new CheckoutProblem("Release " + release.id() + " supports at most " + PackageResolver.MAX_RELEASE_MEMBERS + " members");
         var sources = readSources(repository, release);
         var descriptors = new LinkedHashMap<CheckoutRepository.Deployment, GitOpsDescriptor>();
         var projects = new LinkedHashMap<CheckoutRepository.Operations, CheckoutRepository.Authored<OperationsProject>>();
+        var inputs = new LinkedHashSet<Path>();
+        var applications = new LinkedHashSet<Path>();
+        var operators = new LinkedHashSet<Path>();
         for (String id : release.members()) {
             var deployment = repository.deployments.get(id);
             var descriptor = repository.readDeployment(deployment, release, authored -> {
@@ -43,27 +48,48 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
                         + " requires a .yaml or .yml Application source: " + path);
             descriptors.put(deployment, descriptor);
             var context = repository.operations.get(deployment.context());
+            var declared = new ArrayList<>(List.of(deployment.descriptor(), repository.source, context.project()));
+            declared.addAll(repository.releaseFiles());
+            declared.add(repository.paths.local(path));
+            for (String value : descriptor.getModels().getInputs().values()) declared.add(repository.paths.local(value));
+            var render = descriptor.getRender();
+            if (render != null && render.getInputs() != null) declared.add(repository.paths.local(render.getInputs()));
+            OperationsFilePlan.requireDistinct(declared);
+            inputs.addAll(declared);
+            for (String value : deployment.assignments().values()) inputs.add(repository.paths.local(value));
+            var appSource = sources.locations().get(id);
+            if ("file".equals(appSource.getScheme())) applications.add(Path.of(appSource));
             if (!projects.containsKey(context)) projects.put(context, repository.readProject(context));
         }
 
-        var stage = repository.selectStage(projects, requested);
+        var eligible = new LinkedHashMap<String, List<CheckoutRepository.Deployment>>();
+        String scope = "release " + release.id();
+        if (selectedMember != null) scope += " member " + selectedMember.id();
+        var stage = repository.selectStage(requested, scope, name -> {
+            var effective = descriptors.keySet().stream().filter(member -> member.eligibleOn(name)).toList();
+            if (selectedMember != null && !effective.contains(selectedMember)) return selectedMember.exclusion(name);
+            if (effective.isEmpty()) return "No eligible members; excluded by eligibleStages: " + release.members();
+            for (var member : effective) {
+                var context = repository.operations.get(member.context());
+                var unsupported = CheckoutRepository.unsupportedStage(context, projects.get(context).model(), name);
+                if (unsupported != null) return "Eligible member " + member.id() + ": " + unsupported;
+            }
+            eligible.put(name, effective);
+            return null;
+        });
         var lock = repository.releaseLock(stage.getName(), release.id());
         repository.paths.ownPath(lock);
         var members = new LinkedHashMap<String, CheckoutSelection>();
-        var inputs = new LinkedHashSet<Path>();
-        var applications = new LinkedHashSet<Path>();
-        var operators = new LinkedHashSet<Path>();
         var locks = new LinkedHashSet<Path>();
         locks.add(lock);
-        for (var entry : descriptors.entrySet()) {
-            var deployment = entry.getKey();
+        for (var deployment : eligible.get(stage.getName())) {
             var context = repository.operations.get(deployment.context());
             var project = projects.get(context);
             var operator = repository.operatorSelection(context, project.model());
             var ops = CheckoutSelection.selection(repository.paths, operator);
             // Validate both locators using the same expansion as admission, without contacting sources.
             URI opsSource = PackageResolver.source(repository.paths.root(), project.model().getRepository(), ops);
-            var selection = CheckoutSelection.create(repository, deployment, entry.getValue(), context, project,
+            var selection = CheckoutSelection.create(repository, deployment, descriptors.get(deployment), context, project,
                     stage, sources.applications().get(deployment.id()), operator);
             var independentLock = selection.applicationLock();
             if (!Files.notExists(independentLock, LinkOption.NOFOLLOW_LINKS))
@@ -75,10 +101,8 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
             if (renderInputs != null) proofs.add(renderInputs);
             repository.paths.ownPath(selection.operatorLock());
             locks.add(selection.operatorLock());
-            var appSource = sources.locations().get(deployment.id());
             OperationsFilePlan.requireDistinct(proofs);
             inputs.addAll(proofs);
-            if ("file".equals(appSource.getScheme())) applications.add(Path.of(appSource));
             if ("file".equals(opsSource.getScheme())) operators.add(Path.of(opsSource));
             members.put(deployment.id(), selection);
         }
@@ -180,15 +204,35 @@ record CheckoutRelease(CheckoutRepository.Release registration, String version, 
 
     PackageResolver.BeforeLockWrite writeGuard(GitOpsTarget request) throws IOException {
         protectLock();
+        return beforeWrite(request, CheckoutRepository.Command.RESOLVE, null)::verify;
+    }
+
+    @FunctionalInterface
+    interface WriteGuard {
+        void verify() throws IOException;
+    }
+
+    WriteGuard outputGuard(GitOpsTarget request, Path destination) throws IOException {
+        protectOutput(destination);
+        return beforeWrite(request, CheckoutRepository.Command.RENDER, destination);
+    }
+
+    private WriteGuard beforeWrite(GitOpsTarget request, CheckoutRepository.Command command, Path destination)
+            throws IOException {
         var documents = first().repository().releaseWriteSources();
         var paths = physicalPaths();
+        String boundary = destination == null ? "during resolution" : "before publication";
         return () -> GitOpsRenderer.stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> {
-            var current = CheckoutRepository.select(request, CheckoutRepository.Command.RESOLVE, true).release();
+            var current = CheckoutRepository.select(request, command, true).release();
             if (!documents.equals(current.first().repository().releaseWriteSources()))
-                throw new CheckoutProblem("Release selection documents changed during resolution: " + registration.id());
+                throw new CheckoutProblem("Release selection documents changed " + boundary + ": " + registration.id());
+            if (!stage.getName().equals(current.stage.getName()) || !members.keySet().equals(current.members.keySet())
+                    || !version.equals(current.version) || !Objects.equals(repositoryUrl, current.repositoryUrl))
+                throw new CheckoutProblem("Release selection changed " + boundary + ": " + registration.id());
             if (!paths.equals(current.physicalPaths()))
-                throw new CheckoutProblem("Release input paths changed during resolution: " + registration.id());
-            current.protectLock();
+                throw new CheckoutProblem("Release input paths changed " + boundary + ": " + registration.id());
+            if (destination == null) current.protectLock();
+            else current.protectOutput(destination);
             return null;
         });
     }

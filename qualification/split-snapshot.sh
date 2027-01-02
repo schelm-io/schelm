@@ -60,6 +60,7 @@ case "${1:-}" in
             engine/examples/standard-applications/api-service/build/distributions/api-service-package-0.1.0-SNAPSHOT.zip
             engine/examples/standard-applications/records-api/build/distributions/records-api-package-0.1.0-SNAPSHOT.zip
             engine/examples/standard-applications/records-store/build/distributions/records-store-package-0.1.0-SNAPSHOT.zip
+            engine/examples/standard-applications/records-mock/build/distributions/records-mock-package-0.1.0-SNAPSHOT.zip
             engine/examples/standard-applications/sync-service/build/distributions/sync-service-package-0.1.0-SNAPSHOT.zip
             engine/integration/fixtures/kafka-access/application-package/build/distributions/neutral-source-package-0.1.0-SNAPSHOT.zip
         )

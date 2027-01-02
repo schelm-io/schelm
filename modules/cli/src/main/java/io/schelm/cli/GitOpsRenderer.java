@@ -135,7 +135,7 @@ public final class GitOpsRenderer {
 
     public static void renderTo(GitOpsTarget request, String output, PrintWriter out,
                          RenderOutputPolicy publisher) throws IOException {
-        var target = CheckoutRepository.select(request, Command.RENDER);
+        var target = CheckoutRepository.select(request, Command.RENDER, true);
         if (target.release() != null) {
             publishRelease(request, output, target.release(), publisher);
             return;
@@ -173,7 +173,8 @@ public final class GitOpsRenderer {
             checkCancellation();
             Path destination = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> release.output(request, override));
             var admission = replayRelease(release);
-            publisher.publishRelease(release, destination, () -> renderRelease(release, admission).snapshot());
+            var guard = stage(OperationFailure.Stage.OUTPUT_PROTECTION, () -> release.outputGuard(request, destination));
+            publisher.publishRelease(release, destination, () -> renderRelease(release, admission).snapshot(), guard);
         } catch (ReleaseRenderFailure failure) {
             throw failure;
         } catch (ArtifactPublisher.FatalPublicationException | RuntimeException | LinkageError | AssertionError failure) {

@@ -330,6 +330,11 @@ def qualify_checkout_schemas(source_jar, checkout, managed, independent, grouped
     catalog = read(repository_path)
     repository.validate(catalog)
     assert not repository.is_valid(dict(catalog, activeStage=[]))
+    for allowlist, valid in ((["test"], True), ([], False), (["test", "test"], False),
+                             ("test", False), ([True], False), (None, False)):
+        deployments = catalog["deployments"] | {
+            "records-api": dict(catalog["deployments"]["records-api"], eligibleStages=allowlist)}
+        assert repository.is_valid(dict(catalog, deployments=deployments)) == valid
     project = read(project_path)
     operations.validate(project)
     assert not operations.is_valid(dict(project, profiles=[]))
@@ -850,6 +855,169 @@ def qualify_release_authoring(run, work, repository, java_home, archive_jar, dir
             }}
 
 
+def qualify_release_eligibility(run, work, repository, java_home, archive_jar):
+    checkout = work / "prod-looking-export"
+    shutil.copytree(ROOT / "modules/cli/fixtures/records", checkout)
+    version = "0.1.0-SNAPSHOT"
+    mock = "records-mock"
+    base = ["records-api", "records-store"]
+    full = [*base, mock]
+
+    def read(path):
+        return yaml.safe_load((checkout / path).read_text())
+
+    def write(path, document):
+        (checkout / path).write_text(yaml.safe_dump(document, sort_keys=False))
+
+    def invoke(label, *args, stage, status=0, options=None):
+        return run(f"eligibility-{label}", *args, "--checkout", checkout, "-s", stage, status=status, options=options)
+
+    def package(name):
+        artifact = f"{name}-package"
+        return repository / f"io/schelm/{artifact}/{version}/{artifact}-{version}.zip"
+
+    def inspect(stage):
+        result = invoke(f"{stage}-inspect", "ops", "inspect", "--deployment", "records-api", "--format", "json", stage=stage)
+        return json.loads(result.stdout)["scope"]["release"]["admittedMembers"]
+
+    def render(stage, label, expected):
+        result = invoke(label, "render", "--release", "records", stage=stage)
+        assert not result.stdout
+        files = records_tree(output / stage)
+        assert set(files) == {f"{member}/application.yaml" for member in expected}
+        for member in expected:
+            config = yaml.safe_load(files[f"{member}/application.yaml"])
+            assert_records_ownership(config, member, member, version, stage)
+            assert config["data"]["zone"] == f"records-{stage}"
+        return files
+
+    catalog = read("schelm-repo.yaml")
+    catalog["stages"].pop("test")
+    catalog["deployments"][mock] = {"descriptor": "workloads/mock/deployment.yaml",
+                                    "operationsContext": "platform", "eligibleStages": ["dev", "int"]}
+    catalog["releases"]["records"]["members"] = full
+    project = read("ops/project.yaml")
+    project["stages"].pop("test")
+    for stage in ("dev", "int", "approval"):
+        catalog["stages"][stage] = {"production": False}
+        project["stages"][stage] = {"environment": f"ops/{stage}.yaml"}
+        write(f"ops/{stage}.yaml", {"platform": {"zone": f"records-{stage}"}})
+    write("ops/project.yaml", project)
+    write("schelm-repo.yaml", catalog)
+
+    (checkout / "packages").mkdir()
+    for name in (*base, "ops"):
+        shutil.copyfile(package(name), checkout / "packages" / package(name).name)
+    products = [records_product(package(name), "application")[0] for name in full]
+    operator, operator_schemas = records_product(package("ops"), "environment")
+    mock_product, mock_schemas = records_product(package(mock), "application")
+    mock_digest = mock_product["archiveSha256"]
+    selection_file = "releases/records.yaml"
+    selection = read(selection_file)
+    mock_model = checkout / "workloads/mock/application.yaml"
+    mock_model_bytes = mock_model.read_bytes()
+    output = checkout / "published/releases/records"
+    resolve = ("resolve", "--release", "records", "--write-lock")
+    schema = ("schemas", "--deployment", "records-api")
+    release_lock = checkout / "locks/int/releases/records.lock"
+
+    # The peer requires exactly one authenticated request, made by Int. Prod runs first with a cold cache.
+    with https_repository(checkout, java_home, package(mock)) as (scope, truststore):
+        selection["members"][mock] = {"id": mock, "location": scope + package(mock).name}
+        write(selection_file, selection)
+        mock_model.write_text("invalid: [unopened excluded Model")
+        trace = work / "eligibility-prod.classes"
+        invoke("prod-ops", "resolve", "--operations", "platform", "--write-lock", stage="prod")
+        invoke("prod-resolve", *resolve, stage="prod")
+        assert inspect("prod") == base
+        invoke("prod-schema", *schema, stage="prod")
+        invoke("prod-render", "render", "--release", "records", stage="prod",
+               options={"SCHELM_OPTS": f'"-Xlog:class+load=info:file={trace}"'})
+        prod_classes = verify_records_classes(trace, [*products[:2], operator], archive_jar)
+        prod = records_tree(output / "prod")
+        prod_pin = checkout / "locks/prod/releases/records.lock"
+        prod_pin_bytes = prod_pin.read_bytes()
+        assert set(prod) == {f"{name}/application.yaml" for name in base}
+        assert mock.encode() not in prod_pin_bytes
+        assert mock_digest not in (checkout / ".schelm/resolutions.properties").read_text()
+        assert not (checkout / ".schelm/packages" / mock_digest).exists()
+        prod_schemas = checkout / "schemas/prod/deployments"
+        assert {path.name for path in prod_schemas.iterdir()} == {"records-api"}
+        assert mock.encode() not in (prod_schemas / "records-api/associations.yaml").read_bytes()
+        denied = invoke("prod-excluded-mock", "schemas", "--deployment", mock, stage="prod", status=3)
+        assert b"is excluded" in denied.stderr
+
+        mock_model.write_bytes(mock_model_bytes)
+        invoke("int-resolve", *resolve, "--repository-auth-scope", scope,
+               "--repository-username-env", "ARCHIVE_USER", "--repository-password-env", "ARCHIVE_PASSWORD", stage="int", options={
+            "ARCHIVE_USER": "archive-fixture", "ARCHIVE_PASSWORD": "archive-fixture-pass",
+            "SCHELM_OPTS": f'-Djavax.net.ssl.trustStore="{truststore}" -Djavax.net.ssl.trustStorePassword=changeit',
+        })
+
+    assert inspect("int") == full
+    prior = render("int", "int-render", full)
+    previous_pin = release_lock.read_bytes()
+    assert mock_digest.encode() in previous_pin
+    invoke("int-api-schema", *schema, stage="int")
+    invoke("int-mock-schema", "schemas", "--deployment", mock, stage="int")
+    for name, original in (mock_schemas | operator_schemas).items():
+        assert (checkout / "schemas/int/deployments" / mock / name).read_bytes() == original
+    api_schemas = checkout / "schemas/int/deployments/records-api"
+    reviewed_schemas = records_tree(api_schemas)
+    cached = checkout / ".schelm/packages" / mock_digest / "product.zip"
+    held = cached.with_name("held.zip")
+    cached.rename(held)
+    try:
+        for label, args in (("schema", schema), ("inspect", ("ops", "inspect", "--deployment", "records-api"))):
+            rejected = invoke(f"int-missing-sibling-{label}", *args, stage="int", status=6)
+            assert not rejected.stdout and mock.encode() in rejected.stderr
+        assert records_tree(api_schemas) == reviewed_schemas
+    finally:
+        held.rename(cached)
+
+    shutil.copyfile(package(mock), checkout / "packages" / package(mock).name)
+    selection["members"][mock]["location"] = f"packages/{package(mock).name}"
+    write(selection_file, selection)
+    invoke("dev-resolve", *resolve, stage="dev")
+    dev = render("dev", "dev-render", full)
+    invoke("approval-resolve", *resolve, stage="approval")
+    approval = render("approval", "approval-render", base)
+
+    catalog["deployments"][mock]["eligibleStages"] = ["dev"]
+    write("schelm-repo.yaml", catalog)
+    stale = invoke("int-stale-pin", "render", "--release", "records", stage="int", status=6)
+    assert b"expected [records-api, records-store]" in stale.stderr
+    store = selection["members"]["records-store"]
+    store_location = store["location"]
+    store["location"] = "packages/missing.zip"
+    write(selection_file, selection)
+    missing = invoke("int-missing-eligible", *resolve, stage="int", status=4)
+    assert b"records-store" in missing.stderr
+    assert release_lock.read_bytes() == previous_pin and records_tree(output / "int") == prior
+
+    store["location"] = store_location
+    write(selection_file, selection)
+    invoke("int-repin", *resolve, stage="int")
+    repin = release_lock.read_bytes()
+    assert repin == b"".join(line for line in previous_pin.splitlines(keepends=True) if not line.startswith(b"members.records-mock."))
+    store_model = "workloads/store/application.yaml"
+    original = read(store_model)
+    write(store_model, dict(original, serviceName="records-api"))
+    failed = invoke("int-failed-render", "render", "--release", "records", stage="int", status=10)
+    assert b"DUPLICATE_RESOURCE" in failed.stderr
+    assert records_tree(output / "int") == prior and release_lock.read_bytes() == repin
+    write(store_model, original)
+    narrowed = render("int", "int-replace", base)
+    assert narrowed == {path: value for path, value in prior.items() if not path.startswith(f"{mock}/")}
+    assert records_tree(output / "dev") == dev and records_tree(output / "prod") == prod
+    assert records_tree(output / "approval") == approval and prod_pin.read_bytes() == prod_pin_bytes
+    after = inspect("int")
+    assert after == base
+    return {"prodMembers": base, "intMembersBefore": full, "intMembersAfter": after,
+            "mockArchiveSha256": mock_digest, "prodClassSources": prod_classes,
+            "intPinBefore": sha256(previous_pin), "intPinAfter": sha256(repin)}
+
+
 def qualify(archive, jar, repository, output, thin_launcher=None):
     output.mkdir()
     installation, version = extract(archive, jar, output)
@@ -968,9 +1136,11 @@ def qualify(archive, jar, repository, output, thin_launcher=None):
         wait_for_signal(entry, render, work, env, sig)
     databases = qualify_yaml_databases(run, work, repository)
     release_authoring = qualify_release_authoring(run, work, repository, java_home, installation / JAR, jar, thin_launcher)
+    release_eligibility = qualify_release_eligibility(run, work, repository, java_home, installation / JAR)
     evidence = {
         "databasePublications": databases,
         "releaseAuthoring": release_authoring,
+        "releaseEligibility": release_eligibility,
         "platform": platform.platform(), "java": java.strip(), "version": version,
         "archive": {"name": archive.name, "sha256": sha256(archive.read_bytes())},
         "containedJar": {"path": JAR, "sha256": sha256(jar.read_bytes())},

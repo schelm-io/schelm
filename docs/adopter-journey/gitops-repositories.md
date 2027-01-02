@@ -612,6 +612,55 @@ The scenario “Records renders and publishes the complete local release” in
 uses this [checkout fixture](../../modules/cli/fixtures/records) and the
 finished Packages.
 
+### Limit a release member to dev and int
+
+Extend the Records checkout with the separately built `records-mock`
+Application Package. From the ScHelm source root, publish it with the same
+staged repository and producer versions used above.
+
+```sh
+examples/standard-applications/gradlew -p examples/standard-applications \
+  "-Dmaven.repo.local=$repository" :records-mock:publishToMavenLocal
+cp "$repository/io/schelm/records-mock-package/0.1.0-SNAPSHOT/records-mock-package-0.1.0-SNAPSHOT.zip" "$checkout/packages/"
+```
+
+In the checkout, register its deployment and add the key to both
+`releases.records.members` in the catalog and `members` in
+`releases/records.yaml`. Configure `dev` and `int` in the repository and
+the Operations project. In `schelm-repo.yaml`, give Mock an explicit list.
+
+```yaml
+deployments:
+  records-mock:
+    descriptor: workloads/mock/deployment.yaml
+    operationsContext: platform
+    eligibleStages: [dev, int]
+```
+
+Dev and Int both use `workloads/mock/application.yaml` and the same finished
+Mock ZIP. API and Store omit `eligibleStages`. A newly configured `approval`
+Stage with Operations support includes API and Store. Mock participates only
+on the two stages in its list.
+
+```sh
+schelm resolve --operations platform -s prod --write-lock
+schelm resolve --release records -s prod --write-lock
+schelm render --release records -s prod
+schelm ops inspect --deployment records-api -s prod --format json
+```
+
+The Prod pin and published directory contain API and Store. Prod can resolve
+with the Mock ZIP absent, and the inspection report lists API and Store as
+the admitted members. If a reviewed catalog change removes Mock from Int,
+refresh the Int pin with `resolve --release records -s int --write-lock`.
+The next successful Int render replaces that stage's directory and removes
+the old Mock bundle.
+
+The scenario “Records callable and CLI select exactly the members eligible
+on each Stage” in
+[RecordsReleaseJourneySpec](../../modules/cli/src/test/groovy/io/schelm/cli/RecordsReleaseJourneySpec.groovy)
+checks the Prod pair and the identical Mock ZIP on Dev and Int.
+
 ## Team-owned Operations alongside a deployment
 
 Here Commerce owns its Orders deployment and its Operations project. The

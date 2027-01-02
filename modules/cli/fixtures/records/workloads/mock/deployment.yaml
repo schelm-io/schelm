@@ -1,0 +1,3 @@
+deploymentId: records-mock
+models: {application: workloads/mock/application.yaml}
+render: {defaultNamespace: records}

@@ -15,7 +15,7 @@ subprojects {
     java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 }
 
-configure([project(':records-api'), project(':records-store')]) {
+configure([project(':records-api'), project(':records-store'), project(':records-mock')]) {
     apply plugin: 'com.blackbuild.convention.groovy'
     apply plugin: 'com.blackbuild.klum-ast-schema'
     apply plugin: 'io.schelm.package'

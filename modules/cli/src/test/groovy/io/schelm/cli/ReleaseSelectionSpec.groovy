@@ -249,8 +249,8 @@ members:
         expect:
         select(Command.RESOLVE, release: 'records').release().stage().name == 'prod'
         select(Command.RENDER, release: 'records').release().stage().name == 'prod'
-        cli('resolve', '--release', 'records', '-s', 'test').err.contains('eligible stages: [prod]')
-        cli('render', '--release', 'records', '-s', 'test').err.contains('eligible stages: [prod]')
+        cli('resolve', '--release', 'records', '-s', 'test').err.contains('Eligible member records-sync')
+        cli('render', '--release', 'records', '-s', 'test').err.contains('Stage is not configured in Operations context secondary')
         select(Command.INTRINSIC_OPERATIONS, deployment: 'records-api', stage: 'test').selected().stageName() == 'test'
 
         when:
@@ -266,6 +266,114 @@ members:
 
         then:
         cli('resolve', '--release', 'records').err.contains('No configured stage')
+    }
+
+    @Issue('https://github.com/schelm-io/schelm/issues/191')
+    def 'allowlists select an exact group before admission and keep distinct member and Operations scopes'() {
+        given: 'a plain export with a misleading directory name and a secondary context'
+        root = Files.createDirectory(root.resolve('prod'))
+        def config = repo()
+        config.remove('activeStage')
+        config.stages = [prod: [production: true], int: [production: false], dev: [production: false]]
+        config.deployments['records-sync'] = deployment(SYNC, 'secondary') + [eligibleStages: ['dev', 'int']]
+        config.deployments['records-preview'].eligibleStages = ['int']
+        config.operationsProjects.secondary = [project: 'secondary/project.yaml']
+        writeCheckout(config)
+        project(OPS, ['dev', 'int', 'prod'])
+        project('secondary/project.yaml', ['dev', 'int'])
+        file('workloads/sync/application.yaml', 'model: [not finished')
+
+        expect:
+        cli('resolve', '--release', 'records').err.contains('[dev, int, prod]')
+        cli('resolve', '--release', 'records', '-s', 'missing').err.contains('Unknown repository stage missing')
+        select(Command.RESOLVE, release: 'records', stage: 'prod').release().members().keySet().toList() == ['records-api']
+        select(Command.RESOLVE, release: 'records', stage: 'dev').release().members().keySet().toList() == ['records-api', 'records-sync']
+        select(Command.SCHEMAS, deployment: 'records-api', stage: 'prod').release().members().keySet().toList() == ['records-api']
+        select(Command.INSPECT, deployment: 'records-sync', stage: 'dev').release().members().keySet().toList() == ['records-api', 'records-sync']
+        select(Command.RESOLVE, deployment: 'records-preview').selected().stageName() == 'int'
+        cli('render', '--deployment', 'records-preview', '-s', 'prod').err.contains('records-preview is excluded')
+        cli('schemas', '--deployment', 'records-sync', '-s', 'prod').err.contains('records-sync is excluded')
+        cli('ops', 'inspect', '--deployment', 'records-sync', '-s', 'prod').err.contains('records-sync is excluded')
+        cli('ops', 'validate', '--deployment', 'records-sync', '-s', 'prod').err.contains('records-sync is excluded')
+        select(Command.INTRINSIC_OPERATIONS, operations: 'platform', stage: 'prod').selected().registration() == null
+        cli('resolve', '--deployment', 'records-sync', '-s', 'prod').err.contains('resolve --release records')
+        cli('render', '-s', 'prod').err.contains('render --release records')
+        Files.notExists(root.resolve('.schelm'))
+
+        when: 'the secondary context no longer supports an explicitly allowed stage'
+        project('secondary/project.yaml', ['dev'])
+
+        then:
+        cli('resolve', '--release', 'records', '-s', 'int').err.contains('Eligible member records-sync')
+        cli('schemas', '--deployment', 'records-api', '-s', 'int').err.contains('Operations context secondary')
+        select(Command.INTRINSIC_OPERATIONS, deployment: 'records-api', stage: 'int').selected().stageName() == 'int'
+
+        when: 'a fixed stage selects the group but excludes the requested paired member'
+        file('schelm-repo.yaml', config + [activeStage: 'prod'])
+
+        then:
+        select(Command.RESOLVE, release: 'records').release().stage().name == 'prod'
+        cli('schemas', '--deployment', 'records-sync').err.contains('is excluded on stage prod')
+        cli('resolve', '--release', 'records', '-s', 'dev').err.contains('conflicts with activeStage')
+    }
+
+    @Issue('https://github.com/schelm-io/schelm/issues/191')
+    def 'the catalog rejects malformed eligibility and assignments before target selection'() {
+        given:
+        def config = repo()
+        config.deployments['records-sync'].putAll(fields)
+        file('schelm-repo.yaml', config)
+
+        expect:
+        def failed = cli('resolve', '--operations', 'platform')
+        failed.code == 3
+        failed.err.contains(message)
+        Files.notExists(root.resolve('.schelm'))
+
+        where:
+        fields                                               | message
+        [eligibleStages: null]                               | 'nonempty list of distinct stage names'
+        [eligibleStages: []]                                 | 'nonempty list of distinct stage names'
+        [eligibleStages: ['test', 'test']]                    | 'nonempty list of distinct stage names'
+        [eligibleStages: 'test']                             | 'nonempty list of distinct stage names'
+        [eligibleStages: [true]]                             | 'nonempty list of distinct stage names'
+        [eligibleStages: ['future']]                         | 'Unknown stage future'
+        [eligibleStages: ['prod'], assignments: [test: 'assignments.yaml']] | 'Assignment stage test is outside'
+    }
+
+    @Issue('https://github.com/schelm-io/schelm/issues/191')
+    def 'an empty effective group fails and excluded member declarations remain checked'() {
+        given:
+        def config = repo()
+        config.deployments['records-api'].eligibleStages = ['test']
+        config.deployments['records-sync'].eligibleStages = ['test']
+        config.remove('activeStage')
+        file('schelm-repo.yaml', config)
+
+        expect:
+        cli('resolve', '--release', 'records', '-s', 'prod').err.contains('No eligible members')
+
+        when: 'one member becomes eligible but an excluded member is missing from the release declaration'
+        config.deployments['records-api'].remove('eligibleStages')
+        file('schelm-repo.yaml', config)
+        writeRelease(['records-api': releasePackage('api')])
+
+        then:
+        cli('resolve', '--release', 'records', '-s', 'prod').err.contains('missing [records-sync]')
+
+        when: 'its locator or Model path is invalid'
+        writeRelease(['records-api': releasePackage('api'), 'records-sync': [id: 'records-sync', location: '../secret.zip']])
+
+        then:
+        cli('resolve', '--release', 'records', '-s', 'prod').err.contains('invalid Application Package locator')
+
+        when:
+        writeRelease()
+        member('records-sync', SYNC, [models: [application: '../secret.yaml']])
+
+        then:
+        cli('resolve', '--release', 'records', '-s', 'prod').err.contains('must not traverse parents')
+        Files.notExists(root.resolve('.schelm'))
     }
 
     def 'CLI checks release, member and Operations command boundaries before transfer or output'() {

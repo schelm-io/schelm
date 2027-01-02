@@ -64,7 +64,11 @@ tasks.named('generateKlumJsonSchema') {
         3.times {
             entry = [type: 'object', propertyNames: [pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'], additionalProperties: entry]
         }
-        definition(schema, schema.'$ref').properties.applicationOperations = entry
+        def repository = definition(schema, schema.'$ref').properties
+        repository.applicationOperations = entry
+        def deployment = definition(schema, repository.deployments.additionalProperties.'$ref')
+        deployment.properties.eligibleStages.minItems = 1
+        deployment.properties.eligibleStages.uniqueItems = true
         writeSchema('GitOpsRepository', schema)
 
         // Keep the generated independent descriptor intact and publish a separate member view.
